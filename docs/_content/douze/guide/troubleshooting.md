@@ -155,11 +155,12 @@ error: render: /index.md: undefined variable 'nme'
 ### Invalid front matter
 
 ```
-error: pages: /index.md: (Lin: 1, Col: 0, Chr: 12) - (Lin: 1, Col: 0, Chr: 12): While parsing a flow sequence, did not find expected ',' or ']'.
+error: pages: /_content/index.md: line 3, column 12: unexpected end of input inside a YAML flow collection
 ```
 
-The YAML of the front matter does not parse; the position is inside the front matter. Quote values that start with
-`[`, `{`, `*` or `&`, or that contain `:`.
+The YAML of the front matter does not parse; the position is in the file. Quote values that start with `[`, `{`, `*` or
+`&`, or that contain `: `. The lines of a `[...]` or `{...}` that spans several lines must be indented more than its key,
+the closing bracket included.
 
 ### Two files have the same output
 

@@ -5,7 +5,6 @@ using Douze.Markdown;
 using Douze.FileSystems;
 using Douze.Nodes;
 using Douze.Workflow.Steps;
-using SharpYaml.Model;
 
 namespace Douze.Workflow.Yaml;
 

@@ -10,6 +10,7 @@ internal static class FrontMatter
     /// <summary>
     /// Returns the front matter values (empty when there is no front matter) and the content without the block.
     /// </summary>
+    /// <exception cref="YamlSyntaxException">The front matter is not valid YAML; the position is in <paramref name="text"/>.</exception>
     public static (NodeObject Values, string Content) Parse(string text)
     {
         var (frontMatter, content) = Split(text);
@@ -19,7 +20,20 @@ internal static class FrontMatter
             return (new NodeObject(), content);
         }
 
-        return YamlHelper.Parse(frontMatter) switch
+        Node? node;
+
+        try
+        {
+            node = YamlHelper.Parse(frontMatter);
+        }
+        catch (YamlSyntaxException e)
+        {
+            // The position in the file rather than in the block.
+            var start = text.AsSpan(0, text.IndexOf(frontMatter, StringComparison.Ordinal)).Count('\n');
+            throw new YamlSyntaxException(e.Reason, start + e.Line, e.Column);
+        }
+
+        return node switch
         {
             NodeObject values => (values, content),
             null => (new NodeObject(), content),

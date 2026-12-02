@@ -1,6 +1,5 @@
 using Douze.Workflow;
 using Douze.Workflow.Yaml;
-using SharpYaml.Model;
 
 namespace Douze.Validation;
 
@@ -19,10 +18,10 @@ internal static class WorkflowSnippet
     private static readonly WorkflowEnvironment Environment = new("other", "other", new Dictionary<string, string>(), watch: false);
 
     /// <param name="code">The sample, valid YAML.</param>
-    /// <param name="stream">The sample, parsed.</param>
-    public static async ValueTask<IReadOnlyList<CodeError>> CheckAsync(string code, YamlStream stream)
+    /// <param name="documents">The sample, parsed.</param>
+    public static async ValueTask<IReadOnlyList<CodeError>> CheckAsync(string code, IReadOnlyList<YamlElement> documents)
     {
-        var steps = IsStepsExcerpt(stream);
+        var steps = IsStepsExcerpt(documents);
 
         // An excerpt of 'steps' is indented under a 'steps:' line: positions move by a line and two columns.
         var text = steps ? "steps:\n" + string.Join('\n', code.Split('\n').Select(x => x.Length == 0 ? x : "  " + x)) : code;
@@ -68,9 +67,9 @@ internal static class WorkflowSnippet
         return errors;
     }
 
-    private static bool IsStepsExcerpt(YamlStream stream)
+    private static bool IsStepsExcerpt(IReadOnlyList<YamlElement> documents)
     {
-        if (stream.Count != 1 || stream[0].Contents is not YamlMapping { Count: > 0 } root)
+        if (documents.Count != 1 || documents[0] is not YamlMapping { Count: > 0 } root)
         {
             return false;
         }

@@ -646,6 +646,43 @@ that by a fifth), so the opt-in was removed in 0.3.2. The pages are byte-identic
 grammars, which now win over tm-grammars', change YAML (`: ` is one token) and dotenv (numbers are not colored); C#,
 TypeScript, JSON, XML, shell and PowerShell are unchanged.
 
+### Styml instead of SharpYaml, Fluid 3.0.1, 2026-12-02
+
+Apple M4 Pro, 14 cores, 48 GB, native AOT, Satori GC. **main** is eea447e (Fluid 3.0.0, SharpYaml 3.18.0), **fluid** adds
+Fluid 3.0.1 (packed locally from the release's commit), **styml** adds Styml 0.1.1. Clean builds, one run of each
+binary per round, the order rotated each round; medians, with **main again** (a copy of the same binary) as the noise
+floor. The machine was busy (an antivirus scans every written file: load average 10 to 20), so user time and peak RSS
+say more than wall time.
+
+The **YAML-heavy** site has 16,000 pages with 11 front matter keys (nested objects, lists, a block scalar) and 40 YAML
+data files of 500 KB; 9 rounds (written by a throwaway script, not a `Douze.Bench` scenario). The **synthetic 32000** site has 3 short keys per page; 7 rounds.
+
+| Site | Binary | Wall (s) | User (s) | Sys (s) | Peak RSS (MB) |
+|---|---|---:|---:|---:|---:|
+| YAML-heavy | main | 2.79 | 8.59 | 6.21 | 1264 |
+| YAML-heavy | main again | 2.86 | 8.59 | 5.97 | 1203 |
+| YAML-heavy | fluid | 2.98 | 8.41 | 6.17 | 1235 |
+| YAML-heavy | styml | 2.39 | 6.34 | 5.99 | 1013 |
+| synthetic 32000 | main | 5.33 | 16.28 | 13.38 | 2069 |
+| synthetic 32000 | main again | 5.37 | 16.56 | 13.84 | 2007 |
+| synthetic 32000 | fluid | 5.25 | 14.82 | 13.41 | 2050 |
+| synthetic 32000 | styml | 5.26 | 16.10 | 13.77 | 2066 |
+
+Parsing alone (native AOT, the standard GC, one thread), from the text or the bytes to `Node`s:
+
+| Input | SharpYaml 3.18.0 | Styml 0.1.1 | Time | Allocated |
+|---|---:|---:|---:|---:|
+| Front matter, 3 keys | 3.0 us, 9.9 KB | 0.64 us, 0.76 KB | 4.7x less | 13x less |
+| Front matter, 11 keys | 21.8 us, 57.7 KB | 4.1 us, 5.4 KB | 5.4x less | 11x less |
+| Data file, 500 KB | 47 ms, 56 MB | 5.5 ms, 5.4 MB | 8 to 9x less | 10x less |
+
+- On the YAML-heavy site: 25% less user time, 16 to 20% less peak RSS, 14 to 20% less wall time, all larger than the
+  difference between the two runs of main.
+- On the synthetic site the differences are within the noise: 32,000 small front matters are 0.1 s of CPU out of 30.
+- Fluid 3.0.1 alone is within the noise on both.
+- Most of the gain is the missing layer: `YamlHelper` builds the nodes from the tokens of `Utf8YamlReader`, where the
+  SharpYaml version built a model (events, scalars, elements) first.
+
 ## Findings
 
 Measured on the engine of phase 1b. None of these are fixed here (phase B owns only `bench/`); they feed phase 5.

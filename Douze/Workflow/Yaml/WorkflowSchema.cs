@@ -4,7 +4,6 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using Douze.Nodes;
-using SharpYaml.Model;
 
 namespace Douze.Workflow.Yaml;
 

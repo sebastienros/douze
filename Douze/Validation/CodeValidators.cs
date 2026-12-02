@@ -6,8 +6,6 @@ using System.Xml;
 using Douze.Liquid;
 using Douze.Workflow.Yaml;
 using Fluid;
-using SharpYaml;
-using SharpYaml.Model;
 
 namespace Douze.Validation;
 
@@ -65,25 +63,24 @@ internal static partial class CodeValidators
     public static IReadOnlyList<CodeError> CheckYaml(string code) => CheckYaml(code, out _);
 
     /// <param name="code">The YAML text.</param>
-    /// <param name="stream">The parsed stream, when there is no syntax error.</param>
-    public static IReadOnlyList<CodeError> CheckYaml(string code, out YamlStream? stream)
+    /// <param name="documents">The parsed documents, when there is no syntax error.</param>
+    public static IReadOnlyList<CodeError> CheckYaml(string code, out IReadOnlyList<YamlElement>? documents)
     {
         try
         {
-            using var reader = new StringReader(code);
-            stream = YamlStream.Load(reader);
+            documents = YamlElement.ParseAll(code);
         }
-        catch (YamlException e)
+        catch (YamlSyntaxException e)
         {
-            stream = null;
-            return [new CodeError(e.Start.Line + 1, e.Start.Column + 1, YamlSource.ErrorMessage(e.Message))];
+            documents = null;
+            return [new CodeError(e.Line, e.Column, e.Reason)];
         }
 
         var errors = new List<CodeError>();
 
-        foreach (var document in stream)
+        foreach (var document in documents)
         {
-            AddDuplicateKeys(document.Contents, errors);
+            AddDuplicateKeys(document, errors);
         }
 
         return errors;
@@ -101,8 +98,7 @@ internal static partial class CodeValidators
                     // '<<' merges a mapping: it is not a key of the data.
                     if (key is YamlValue { Value: var text } && text != "<<" && !keys.Add(text))
                     {
-                        var start = YamlSource.Start(key);
-                        errors.Add(new CodeError(start.Line + 1, start.Column + 1, $"duplicate key '{text}'"));
+                        errors.Add(new CodeError(key.Line, key.Column, $"duplicate key '{text}'"));
                     }
 
                     AddDuplicateKeys(key, errors);

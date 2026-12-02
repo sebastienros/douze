@@ -376,7 +376,7 @@ public class WorkflowLoaderTests
     [Fact]
     public void YamlSyntaxError()
     {
-        AssertError("steps:\n  x: [a\n", "while parsing a flow sequence, did not find expected ',' or ']'", 3, 1);
+        AssertError("steps:\n  x: [a\n", "unexpected end of input inside a YAML flow collection", 3, 1);
     }
 
     [Fact]
