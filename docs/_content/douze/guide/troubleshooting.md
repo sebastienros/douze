@@ -159,8 +159,8 @@ error: pages: /_content/index.md: line 3, column 12: unexpected end of input ins
 ```
 
 The YAML of the front matter does not parse; the position is in the file. Quote values that start with `[`, `{`, `*` or
-`&`, or that contain `: `. The lines of a `[...]` or `{...}` that spans several lines must be indented more than its key,
-the closing bracket included.
+`&`, or that contain a colon followed by a space. The lines of a `[...]` or `{...}` that spans several lines must be
+indented more than its key, the closing bracket included.
 
 ### Two files have the same output
 
