@@ -208,8 +208,8 @@ internal sealed class CheckCodeStep : Step, IMapStep, IReplayObserver
         switch (validator)
         {
             case CodeValidators.Yaml:
-                var errors = CodeValidators.CheckYaml(code, out var stream);
-                return errors.Count == 0 && workflow ? await WorkflowSnippet.CheckAsync(code, stream!) : errors;
+                var errors = CodeValidators.CheckYaml(code, out var documents);
+                return errors.Count == 0 && workflow ? await WorkflowSnippet.CheckAsync(code, documents!) : errors;
 
             case CodeValidators.Json:
             case CodeValidators.Jsonc:
