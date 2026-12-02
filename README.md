@@ -9,18 +9,18 @@ The documentation is at <https://sebastienros.github.io/douze/>, built by Douze 
 
 # performance
 
-Build times of Douze, Hugo, Eleventy, Astro and Jekyll, each in its own Docker image on an Apple M4 Pro (14 cores),
-fastest of 3 clean builds, in seconds. The Markdown column is Zach Leatherman's
+Build times of Douze, Hugo, Eleventy, Astro and Jekyll, each in its own Docker image, in a VM with 4 of the 14
+cores of an Apple M4 Pro, fastest of 3 clean builds, in seconds. The Markdown column is Zach Leatherman's
 [Markdown build benchmark](https://www.zachleat.com/web/build-benchmark/) with 4,000 files; the other two build
 documentation pages of about 8 KB with highlighted code and heading ids.
 
 | Generator | 4,000 Markdown files | 4,000 docs pages | 16,000 docs pages |
 |---|---:|---:|---:|
-| Douze | 0.387 | 0.963 | 4.138 |
-| Hugo | 0.412 | 1.639 | 6.105 |
-| Jekyll | 1.793 | 20.051 | 81.746 |
-| Eleventy | 6.363 | 5.947 | 38.122 |
-| Astro | 3.295 | 16.244 | failed |
+| Douze | 0.577 | 1.106 | 4.361 |
+| Hugo | 0.677 | 2.610 | 11.012 |
+| Jekyll | 1.984 | 20.829 | 85.575 |
+| Eleventy | 6.733 | 6.592 | 40.730 |
+| Astro | 3.367 | 16.113 | failed |
 
 Astro fails at 16,000 pages: its content layer data store grows past the largest string V8 allows. Hugo writes only the
 post pages in the Markdown benchmark, so it does less work there. The setup, the caveats and the other sizes are in the
