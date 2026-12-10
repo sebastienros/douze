@@ -8,6 +8,12 @@ liquid: false
 A command step with `tool: pagefind` runs it: Douze downloads Pagefind's binary for the platform on first use, so the
 site needs neither Node nor npm.
 
+:::tip[Built-in alternative]
+For small to medium sites (up to a few thousand pages), Douze also ships a built-in
+[`minisearch`](../reference/steps/minisearch.md) step with typo tolerance, field boosting and no external binary.
+Pagefind scales better on very large sites because it loads its index in chunks.
+:::
+
 ## Add the step
 
 A command step runs after `layout`, on the final HTML. Declaring `steps` replaces the default workflow, so `douze.yml`

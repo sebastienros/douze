@@ -351,9 +351,9 @@ entering files that its `match` selects, and the others pass through it unchange
 | `needs` | none | a step name or a list: the steps whose files, and data, enter this step |
 | `inputs` | none | a glob or a list: the source files that enter this step |
 | `match` | the step's own | a glob or a list: the entering files the step consumes |
-| `uses` | | a built-in step: `data`, `frontmatter`, `parse`, `dotnet-api`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `replace`, `fork`, `liquid`, `layout`, `images`, `image-map`, `pictures`, `social-image`, `hover-typescript`, `hover-csharp`, `hover-go`, `highlight`, `check-code`, `links`, `check-links`, `write` |
+| `uses` | | a built-in step: `data`, `frontmatter`, `parse`, `dotnet-api`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `replace`, `fork`, `liquid`, `layout`, `images`, `image-map`, `pictures`, `social-image`, `hover-typescript`, `hover-csharp`, `hover-go`, `highlight`, `check-code`, `links`, `check-links`, `minisearch`, `write` |
 | `with` | none | the options of the built-in step |
-| `group-by` | none | `file`, `dir`, or a Liquid template: processes the files in groups (`liquid` with a `template`) |
+| `group-by` | none | `file`, `dir`, or a Liquid template: processes the files in groups (`liquid` with a `template`, `minisearch`) |
 | `incremental` | `true` | `false` runs the step on every build |
 | `enabled` | `true` | `true`, `false` or a Liquid expression (see below): a step that is not enabled is left out, and the steps that need it need what it needs (a switch between two steps) |
 | `run`, `tool`, `mode`, `outputs`, `sources`, `version`, `env`, `cwd`, `timeout`, `stderr`, `shell` | | command steps, see "commands" |

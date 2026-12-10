@@ -164,15 +164,16 @@ test.describe("documentation layout", () => {
 });
 
 test.describe("search", () => {
-  test("finds pages with Pagefind", async ({ page }) => {
+  test("finds pages with MiniSearch, tolerates typos and supports keyboard navigation", async ({ page }) => {
     await page.goto("/douze/guide/why-douze/");
     await page.keyboard.press("/");
     const input = page.locator(".search-dialog input");
     await expect(input).toBeVisible();
-    await input.fill("pagination");
-    const result = page.locator(".pagefind-ui__result-link").first();
+    await input.fill("paginaton");
+    const result = page.locator(".douze-search__title").first();
     await expect(result).toBeVisible();
-    await result.click();
+    await expect(result).toContainText(/paginat/i);
+    await input.press("Enter");
     await expect(page).toHaveURL(/\/douze\//);
     await expect(page.locator("h1")).toBeVisible();
   });

@@ -118,7 +118,7 @@ if (outlineLinks.length) {
   update();
 }
 
-// Search: Pagefind's UI, loaded on first use.
+// Search: Douze's MiniSearch UI, loaded on first use.
 
 const dialog = document.querySelector("[data-search-dialog]");
 let searchLoaded = false;
@@ -127,19 +127,25 @@ async function openSearch() {
   if (!dialog) return;
   if (!searchLoaded) {
     searchLoaded = true;
-    const base = document.querySelector("[data-pagefind-ui]").dataset.base;
+    const base = document.querySelector("[data-search-ui]").dataset.base;
     const css = document.createElement("link");
     css.rel = "stylesheet";
-    css.href = `${base}pagefind/pagefind-ui.css`;
+    css.href = `${base}search/search.css`;
     document.head.append(css);
     await new Promise((resolve, reject) => {
       const script = document.createElement("script");
-      script.src = `${base}pagefind/pagefind-ui.js`;
+      script.src = `${base}search/search.js`;
       script.onload = resolve;
       script.onerror = reject;
       document.head.append(script);
     }).then(() => {
-      new PagefindUI({ element: "#search", showSubResults: true, showImages: false, resetStyles: false });
+      new DouzeSearchUI({
+        element: "#search",
+        base: `${base}search/`,
+        placeholder: "Search the documentation",
+        showSubResults: true,
+        onSelect: () => dialog.close(),
+      });
     }).catch(() => {
       document.querySelector("#search").textContent = "Search is available once the site is built with its search step.";
     });

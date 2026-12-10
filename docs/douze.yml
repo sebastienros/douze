@@ -73,10 +73,12 @@ steps:
   check-links:
     needs: links
     uses: check-links
-  write:
-    needs: links
-    uses: write
   search:
-    needs: write
-    tool: pagefind
-    run: "{{ tool }} --site {{ site }}/douze --glob \"**/*.html\" --quiet"
+    needs: links
+    uses: minisearch
+    with:
+      output: douze/search
+      skip: ["douze/index.html", "douze/404.html"]
+  write:
+    needs: [links, search]
+    uses: write

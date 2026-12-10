@@ -67,8 +67,8 @@
   {{ content | raw }}
   <dialog class="search-dialog" data-search-dialog aria-label="Search">
     <div class="search-dialog__panel">
-      <div id="search" data-pagefind-ui data-base="{{ base }}"></div>
-      <p class="search-dialog__hint"><kbd>Esc</kbd> to close</p>
+      <div id="search" data-search-ui data-base="{{ base }}"></div>
+      <p class="search-dialog__hint"><kbd>↑</kbd><kbd>↓</kbd> to navigate <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
     </div>
   </dialog>
   <script src="{{ base }}assets/site.js" defer></script>

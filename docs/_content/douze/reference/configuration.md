@@ -269,7 +269,7 @@ A step has either `uses` (a [built-in step](steps/index.md)) or `run` (a [comman
 | `match` | glob or list | the step's own | The entering files the step consumes. The others pass through. |
 | `uses` | built-in step name | | The built-in step to run. |
 | `with` | mapping | none | The options of the built-in step, or for `mode: worker`, the options sent to the worker. |
-| `group-by` | `file`, `dir` or a Liquid template | none | Processes the files in groups, one unit per group. Only some steps support it (`liquid`, batch commands). |
+| `group-by` | `file`, `dir` or a Liquid template | none | Processes the files in groups, one unit per group. Only some steps support it (`liquid`, `minisearch`, batch commands). |
 | `incremental` | `true` or `false` | `true` | `false` runs the step on every build instead of reusing cached results. |
 | `enabled` | `true`, `false` or a Liquid expression | `true` | A step that is not enabled is left out: the steps that need it need what it needs instead. |
 | `run` | string | | The command line of a command step. |

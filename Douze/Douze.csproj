@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <!-- Native AOT builds of douze (publish, and the RID-specific tool packages) use the Satori GC: an experimental third
        party build of the runtime, faster and using more memory on large sites (bench/README.md, finding 9); its version
@@ -56,6 +56,10 @@
     <!-- The grammars and themes of the highlight step (scripts/update-textmate.cs) and its default templates. -->
     <EmbeddedResource Include="Highlighting\textmate.zip" LogicalName="textmate.zip" />
     <EmbeddedResource Include="Highlighting\Templates\*.liquid" LogicalName="highlight/%(Filename)%(Extension)" />
+    <!-- Client runtime and default UI of the minisearch step (scripts/update-minisearch.cs). -->
+    <EmbeddedResource Include="Search\minisearch.js" LogicalName="search/minisearch.js" />
+    <EmbeddedResource Include="Search\search.js" LogicalName="search/search.js" />
+    <EmbeddedResource Include="Search\search.css" LogicalName="search/search.css" />
   </ItemGroup>
 
   <ItemGroup>

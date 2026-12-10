@@ -464,21 +464,23 @@ kbd {
   border-radius: 14px;
   background: var(--surface);
   color: var(--ink);
+  overflow: hidden;
   box-shadow: 0 30px 80px -20px rgb(0 0 0 / 45%);
 }
 .search-dialog::backdrop { background: rgb(20 16 10 / 45%); backdrop-filter: blur(3px); }
 .search-dialog__panel { padding: 16px; }
 .search-dialog__hint { margin: 10px 0 0; font-size: 12.5px; color: var(--muted); text-align: right; }
 .search-dialog {
-  --pagefind-ui-scale: 0.85;
-  --pagefind-ui-primary: var(--accent-ink);
-  --pagefind-ui-text: var(--ink);
-  --pagefind-ui-background: var(--surface);
-  --pagefind-ui-border: var(--line-strong);
-  --pagefind-ui-tag: var(--paper-2);
-  --pagefind-ui-border-width: 1px;
-  --pagefind-ui-border-radius: 10px;
-  --pagefind-ui-font: var(--font-body);
+  --douze-search-scale: 0.92;
+  --douze-search-primary: var(--accent-ink);
+  --douze-search-text: var(--ink);
+  --douze-search-muted: var(--muted);
+  --douze-search-background: var(--surface);
+  --douze-search-surface: var(--paper-2);
+  --douze-search-border: var(--line-strong);
+  --douze-search-highlight: var(--accent-soft);
+  --douze-search-radius: 10px;
+  --douze-search-font: var(--font-body);
 }
 .search-dialog mark { background: var(--accent-soft); color: inherit; }
 
