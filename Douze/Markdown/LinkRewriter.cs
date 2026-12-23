@@ -17,8 +17,9 @@ namespace Douze.Markdown;
 /// <param name="Dependencies">Records what the links depend on.</param>
 /// <param name="Source">The source file of the page, for the messages.</param>
 /// <param name="Tag">The tag or filter that renders the Markdown, for the messages; null for the page itself.</param>
-/// <param name="Warn">Receives the broken links (<see cref="BrokenLinks.Warn"/>).</param>
-internal sealed record LinkContext(Metadata Page, ScopeSet Scopes, DependencyTracker? Dependencies, FPath? Source = null, string? Tag = null, Action<string>? Warn = null)
+/// <param name="Warn">Receives the broken links, which every build then reports again; null when another step reports them.</param>
+/// <param name="Reports">False for a text that is not a page of its own, whose broken links are not an error.</param>
+internal sealed record LinkContext(Metadata Page, ScopeSet Scopes, DependencyTracker? Dependencies, FPath? Source = null, string? Tag = null, Action<string>? Warn = null, bool Reports = true)
 {
     /// <summary>
     /// <paramref name="message"/> after the name of the source file and of the tag.
@@ -89,13 +90,14 @@ internal sealed class LinkRewriter
 
             if (!await ExistsAsync(target))
             {
-                context.Dependencies?.RecordTemplate(target, DependencySet.Absent);
+                context.Dependencies?.RecordExists(target, exists: false);
                 (broken ??= []).Add($"broken link '{url}': '{target}' does not exist");
             }
             else if (!urls.IsComplete())
             {
                 if (target.FullName.StartsWith(_contentFolder.FullName, StringComparison.Ordinal))
                 {
+                    context.Dependencies?.RecordExists(target, exists: true);
                     link.Url = LocaleSet.NormalizeUrl(PermalinkResolver.Url(PermalinkResolver.Default(target, _contentFolder))) + suffix;
                 }
             }

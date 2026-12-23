@@ -83,7 +83,7 @@ Renders a string as Markdown to HTML with the site's pipeline (the `markdown` se
 {{ "**a** &amp; [b](c)" | strip_markdown }}
 ```
 
-`a & b`: the Markdown rendered, then its tags removed and entities decoded, trimmed.
+`a & b`: the Markdown rendered, then its tags removed and entities decoded, trimmed. Broken links are not reported.
 
 ### excerpt
 

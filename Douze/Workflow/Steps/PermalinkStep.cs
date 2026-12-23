@@ -37,7 +37,7 @@ internal sealed class PermalinkStep : Step, IMapStep
     {
         // A paginated file gets one path per page from the paginate step: its permalink template reads the page's
         // alias, which does not exist yet, so it is not resolved here.
-        var root = _root ?? context.Build.Site.ContentFolder;
+        var root = PermalinkResolver.EffectiveRoot(file.Path, _root ?? context.Build.Site.ContentFolder, context.Build.Locales);
 
         var paginated = context.Scopes.TryResolve(file.Metadata, PaginateStep.Key, null, context.Dependencies, out var pagination, out _) && pagination is NodeObject;
 
@@ -50,30 +50,16 @@ internal sealed class PermalinkStep : Step, IMapStep
             return FileList.None;
         }
 
-        NodeValue<string>? pagePermalink = null;
-
-        if (_prefix != FPath.Root)
-        {
-            output = StepPaths.AddPrefix(output, _prefix);
-
-            // The paginate step renders the permalink of each page: it gets the prefix too.
-            if (paginated && context.Scopes.TryResolve(file.Metadata, PermalinkResolver.Key, null, context.Dependencies, out var permalink, out _)
-                && permalink is NodeValue<string> { Value: var template } && !string.IsNullOrWhiteSpace(template))
-            {
-                // Text, not a path: it is a Liquid template.
-                var text = template.TrimStart('/');
-                var folder = root.FullName[1..];
-                pagePermalink = new NodeValue<string>(_prefix.FullName + (text.StartsWith(folder, StringComparison.Ordinal) ? text[folder.Length..] : text));
-            }
-        }
+        output = StepPaths.AddPrefix(output, _prefix);
 
         var metadata = file.Metadata.With(own =>
         {
             own["url"] = NodeValue.Create(PermalinkResolver.Url(output));
 
-            if (pagePermalink != null)
+            if (paginated)
             {
-                own[PermalinkResolver.Key] = pagePermalink;
+                // The paginate step renders the permalink of each page, with the root and the prefix of this step.
+                own[PermalinkResolver.Base] = new NodeArray(NodeValue.Create(root.FullName), NodeValue.Create(_prefix.FullName));
             }
         });
 

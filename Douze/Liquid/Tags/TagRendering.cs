@@ -72,16 +72,17 @@ internal static class TagRendering
 
     /// <summary>
     /// Renders Markdown to HTML with the site's pipeline, with the page's folder for links and the unit's tracker.
+    /// With <paramref name="reportsLinks"/> false (an excerpt, whose page reports them), broken links are not reported.
     /// With <paramref name="inline"/>, a single paragraph is returned without its <c>&lt;p&gt;</c> element.
     /// </summary>
-    public static async ValueTask<string> RenderMarkdownAsync(string markdown, TemplateContext context, bool inline, string tag)
+    public static async ValueTask<string> RenderMarkdownAsync(string markdown, TemplateContext context, bool inline, string tag, bool reportsLinks = true)
     {
         var step = RequireStep(context, tag);
         var file = File(context);
         var page = PageName(context);
 
         var links = file == null ? null : new LinkContext(file.Metadata, step.Scopes, Dependencies(context) ?? step.Dependencies, file.SourcePath ?? file.Path, tag,
-            message => step.Log(LogLevel.Warning, message));
+            reportsLinks && step.Build.WarnsOfBrokenLinks(step.StepName) ? message => step.Build.WarnOnce(step.StepName, message) : null, reportsLinks);
 
         var html = await step.Build.Markdown.RenderAsync(markdown, links,
             warn: warning => step.Log(LogLevel.Warning, $"{page}: {tag}: {warning.Message}"));

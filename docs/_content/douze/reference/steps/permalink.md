@@ -84,7 +84,8 @@ root removed instead of `root`, when the locale root is inside `root`: `docs/ja/
 ### Paginated files
 
 A file whose `pagination` is an object gets its default path, without its `permalink` being rendered: its permalink
-reads the items of each page, which the [`paginate`](paginate.md) step computes later.
+reads the items of each page, which the [`paginate`](paginate.md) step computes later, with the `root` and the `prefix`
+of this step.
 
 ## Options
 

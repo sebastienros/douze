@@ -38,6 +38,19 @@ language server, gopls, the `tool` of command steps) into `<cache>/tools/`, for 
 douze tools install --cache-dir .cache/douze
 ```
 
+## A link leads to a missing page
+
+A link to a `.md` file that does not exist or is not published is a warning of the build, with the file that has the
+link:
+
+```
+warning: markdown: /_content/docs/index.md: broken link 'instal.md': '/_content/docs/instal.md' does not exist
+```
+
+`broken-links: fail` in the `markdown` section makes it an error. To check the other links too (to images, headings,
+and the links of the layouts), add the [`check-links` step](../reference/steps/check-links.md). See
+[Links to other pages](markdown.md#links-to-other-pages).
+
 ## Read an error
 
 A build error names the step, the file and, when it is known, the line and column:

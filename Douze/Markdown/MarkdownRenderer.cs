@@ -65,14 +65,15 @@ internal sealed class MarkdownRenderer
 
         if (_links != null && links != null && await _links.RewriteAsync(document, links) is { } broken)
         {
-            switch (Options.BrokenLinks)
+            if (Options.BrokenLinks == BrokenLinks.Fail && links.Reports)
             {
-                case BrokenLinks.Fail:
-                    throw new DouzeException(string.Join(Environment.NewLine, broken.Select(links.Describe)));
-                case BrokenLinks.Warn:
-                    broken.ForEach(x => links.Warn?.Invoke(links.Describe(x)));
-                    links.Dependencies?.DoNotReuse();
-                    break;
+                throw new DouzeException(string.Join(Environment.NewLine, broken.Distinct().Select(links.Describe)));
+            }
+
+            if (links.Warn is { } report)
+            {
+                broken.ForEach(x => report(links.Describe(x)));
+                links.Dependencies?.DoNotReuse();
             }
         }
 

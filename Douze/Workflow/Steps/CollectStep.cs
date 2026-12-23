@@ -45,7 +45,7 @@ internal sealed class CollectStep : Step, IReduceStep
     private readonly string _name;
     private readonly bool _content;
     private LocaleSet _locales = LocaleSet.None;
-    private FPath _contentFolder = FPath.Root;
+    private bool _seesEveryPage;
 
     public CollectStep(StepDefinition definition) : base(definition)
     {
@@ -71,12 +71,17 @@ internal sealed class CollectStep : Step, IReduceStep
     public override bool Consumes(VirtualFile file) => _name == Collections && IsMarkdown(file);
 
     // Version 2: the urls by source path.
-    public override Hash128 CacheVersion => Hash128.Combine(_locales.Hash, Hash128.OfText(_contentFolder.FullName), Hash128.OfText("2"));
+    public override Hash128 CacheVersion => Hash128.Combine(_locales.Hash, Hash128.OfText(_seesEveryPage ? "2 every page" : "2"));
 
     public override ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
     {
         _locales = context.Locales;
-        _contentFolder = context.Site.ContentFolder;
+
+        // The pages of a permalink step that is not before this one are not given to it.
+        _seesEveryPage = Definition.Match.IsEmpty
+            && context.Graph is { } graph
+            && graph.Nodes.All(x => x.Step is not PermalinkStep || graph.Ancestors(Name).Contains(x.Definition.Name));
+
         return default;
     }
 
@@ -165,9 +170,9 @@ internal sealed class CollectStep : Step, IReduceStep
     /// </summary>
     private async ValueTask<NodeObject?> GetSourcesAsync(IReadOnlyList<VirtualFile> files, NodeObject collections, StepContext context, CancellationToken ct)
     {
-        var sources = new NodeObject();
-        var ranks = new Dictionary<string, int>(StringComparer.Ordinal);
-        var partial = !Definition.Match.IsEmpty;
+        var sources = new NodeObject(files.Count);
+        var ranks = new Dictionary<string, int>(files.Count, StringComparer.Ordinal);
+        var partial = !_seesEveryPage;
         StepContext? pageContext = null;
         DependencyTracker? pageDependencies = null;
 
@@ -265,7 +270,7 @@ internal sealed class CollectStep : Step, IReduceStep
     {
         try
         {
-            return await PaginateStep.FirstUrlAsync(file, context, _contentFolder, ct);
+            return await PaginateStep.FirstUrlAsync(file, context, ct);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {

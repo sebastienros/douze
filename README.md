@@ -419,7 +419,8 @@ step's). An unknown name is an error (`unknown Markdown extension 'tabels'; did 
   the rest of the info string, for highlighters; a `passthrough` language renders as `<pre class="mermaid">`.
 - Links: a relative link to a `.md` file becomes the url where its page is written, `permalink` included (`other.md`
   is `/docs/other/`, `index.md` is `/docs/`, `#fragment` kept), in the page's locale. A link to a file that does not
-  exist or is not published is left as it is, with a warning (`broken-links`).
+  exist or is not published is left as it is, with a warning (`broken-links`), or an
+  error of `check-links` when the workflow has it.
 - Raw regions: a line that starts and ends with the U+001E character is HTML written as it is, its U+001D characters
   being newlines, for tags that produce block HTML (shortcodes).
 

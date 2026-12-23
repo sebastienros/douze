@@ -18,7 +18,7 @@ internal static class StepPaths
     /// Adds <paramref name="prefix"/>, a directory, to the start of <paramref name="path"/>: <c>/a/index.html</c> becomes
     /// <c>/en/latest/a/index.html</c>.
     /// </summary>
-    public static FPath AddPrefix(FPath path, FPath prefix) => new(prefix.FullName + path.FullName[1..]);
+    public static FPath AddPrefix(FPath path, FPath prefix) => prefix == FPath.Root ? path : new(prefix.FullName + path.FullName[1..]);
 
     /// <summary>
     /// Removes <paramref name="root"/> from the start of <paramref name="path"/>: <c>/_content/a/index.html</c> becomes

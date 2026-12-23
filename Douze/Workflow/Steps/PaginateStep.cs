@@ -97,6 +97,7 @@ internal sealed class PaginateStep : Step, IMapStep
             {
                 own[PermalinkResolver.Key] = NodeValue.Create(path.FullName);
                 own["url"] = NodeValue.Create(PermalinkResolver.Url(path));
+                own.Remove(PermalinkResolver.Base);
             });
 
             outputs.Add(file.With(Name, path: path, metadata: metadata));
@@ -109,8 +110,11 @@ internal sealed class PaginateStep : Step, IMapStep
     /// The url of the first page of <paramref name="file"/>, as <see cref="ProcessAsync"/> gives it, null when it has
     /// none; <c>false</c> when its data is not found. Two pages tell whether the pages share a path.
     /// </summary>
-    public static async ValueTask<(bool Known, string? Url)> FirstUrlAsync(VirtualFile file, StepContext context, FPath root, CancellationToken ct)
+    public static async ValueTask<(bool Known, string? Url)> FirstUrlAsync(VirtualFile file, StepContext context, CancellationToken ct)
     {
+        // The permalink step told the root: collect records the files that have a url only.
+        var root = FPath.Root;
+
         if (GetPages(file, context) is not { } pages)
         {
             return (false, null);

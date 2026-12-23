@@ -969,6 +969,13 @@ internal sealed class Scheduler
 
             var dependencies = deps.ToSet();
 
+            // The contribution of a reduce step is final: the steps that wait for it start while its result is stored,
+            // which takes longer than computing it for the collections of a large site.
+            if (contributions != null)
+            {
+                ContributionReady.TrySetResult();
+            }
+
             if (replay != null)
             {
                 dependencies = replay.Cache.Intern(dependencies);

@@ -42,8 +42,8 @@ values that filters taking a member name (`sort`, `where`, `map`) need, since th
   `url` (before [`permalink`](permalink.md)) are not in it.
 
 The step named `collections` also records the url of every `.md` file, for the [links](markdown.md#links) between them.
-Templates don't see these urls. When `match` leaves pages out, the links to those pages get the url of the default
-paths.
+Templates don't see these urls. Links to a page that the step does not receive (`match` leaves it out, or the step does
+not need the `permalink` step of the page) get the url of the default paths.
 
 Because the files the step consumes do not come out of it, a step that needs the pages and the collections needs
 both: `needs: [permalink, collections]`.

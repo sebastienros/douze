@@ -175,6 +175,148 @@ public class PageLinksTests : CacheTestBase
         Assert.Contains("href=\"/docs/a/\"", await ReadAsync("/b/index.html"));
     }
 
+    // Paths settled by the permalink step.
+
+    [Theory]
+    [InlineData("root: docs, prefix: docs", "", "permalink: \"/tags/{{ pagination.pageNumber }}/\"", "/docs/tags/0/")]
+    [InlineData("root: docs, prefix: docs", "", "title: x", "/docs/list/")]
+    [InlineData("root: docs, prefix: en/latest", "", "permalink: 2024", "/en/latest/2024/")]
+    [InlineData("root: docs", "root: docs", "permalink: \"docs/pages/{{ pagination.pageNumber }}/\"", "/pages/0/")]
+    [InlineData("root: docs", "", "permalink: \"docs/pages/{{ pagination.pageNumber }}/\"", "/pages/0/")]
+    public async Task PaginatedPagesKeepTheRootAndThePrefix(string permalink, string paginate, string frontMatter, string url)
+    {
+        await WriteAsync("/docs/list.md", $"---\n{frontMatter}\nitems: [1, 2]\npagination:\n  data: items\n  size: 1\n---\nList");
+        await WriteAsync("/docs/a.md", "[list](list.md)");
+
+        foreach (var site in new[] { "site: { content: docs }", "" })
+        {
+            Output = new MemoryFileSystem();
+            await BuildCachedAsync(await LoadAsync($$"""
+                {{site}}
+                steps:
+                  pages: { inputs: "docs/**", uses: frontmatter }
+                  permalink: { needs: pages, uses: permalink, with: { {{permalink}} } }
+                  collections: { needs: permalink, uses: collect }
+                  paginate: { needs: [permalink, collections], uses: paginate, with: { {{paginate}} } }
+                  markdown: { needs: paginate, uses: markdown }
+                  write: { needs: markdown, uses: write }
+                """), cache: false);
+
+            Assert.True((await Output.GetFileEntryAsync(url + "index.html")).Exists, url);
+            Assert.Contains($"href=\"{url}\"", await ReadAsync(permalink.Contains("latest") ? "/en/latest/a/index.html" : permalink.Contains("prefix") ? "/docs/a/index.html" : "/a/index.html"));
+        }
+    }
+
+    // What the collections do not know.
+
+    [Fact]
+    public async Task CollectionsOfSomePermalinkStepsDoNotReportTheOthers()
+    {
+        await WriteAsync("/src/docs/a.md", "[setup](setup.md)");
+        await WriteAsync("/src/docs/setup.md", "Setup");
+        await WriteAsync("/src/blog/b.md", "B");
+
+        await BuildCachedAsync(await LoadAsync("""
+            site: { content: src }
+            steps:
+              docs: { inputs: "src/docs/**", uses: frontmatter }
+              blog: { inputs: "src/blog/**", uses: frontmatter }
+              docs-paths: { needs: docs, uses: permalink }
+              blog-paths: { needs: blog, uses: permalink }
+              collections: { needs: blog-paths, uses: collect }
+              markdown: { needs: [docs-paths, blog-paths, collections], uses: markdown }
+              write: { needs: markdown, uses: write }
+            """));
+
+        Assert.Contains("href=\"/docs/setup/\"", await ReadAsync("/docs/a/index.html"));
+        Assert.Empty(Warnings());
+    }
+
+    [Fact]
+    public async Task ADeletedPageIsReportedWithoutTheCollections()
+    {
+        const string Workflow = """
+            steps:
+              pages: { inputs: "_content/**", uses: frontmatter }
+              permalink: { needs: pages, uses: permalink }
+              markdown: { needs: permalink, uses: markdown }
+              write: { needs: markdown, uses: write }
+            """;
+        await WriteAsync("/_content/a.md", "[b](b.md)");
+        await WriteAsync("/_content/b.md", "B");
+        await BuildCachedAsync(await LoadAsync(Workflow));
+
+        // Its content is not a dependency, its existence is.
+        await WriteAsync("/_content/b.md", "Edited");
+        Assert.Equal(["/b/index.md"], Executed(await BuildCachedAsync(await LoadAsync(Workflow)), "markdown"));
+
+        await Source.DeleteFileAsync("/_content/b.md");
+        await BuildCachedAsync(await LoadAsync(Workflow));
+
+        Assert.Contains("'/_content/b.md' does not exist", Assert.Single(Warnings()));
+        Assert.Contains("href=\"b.md\"", await ReadAsync("/a/index.html"));
+    }
+
+    // One report per link.
+
+    [Fact]
+    public async Task ExcerptsAndTextDoNotReportLinks()
+    {
+        await WriteAsync("/_content/index.html", "{{ '[b](none.md)' | strip_markdown }} {{ '[b](none.md)' | excerpt }}");
+
+        await BuildCachedAsync(await LoadAsync("markdown: { broken-links: fail }"));
+
+        Assert.StartsWith("b ", await ReadAsync("/index.html"));
+    }
+
+    [Fact]
+    public async Task ABrokenLinkOfAPageAndItsTwinIsReportedOnce()
+    {
+        await WriteAsync("/_content/a.md", "[x](none.md) [x](none.md)");
+
+        await BuildCachedAsync(await LoadAsync("""
+            steps:
+              pages: { inputs: "_content/**", uses: frontmatter }
+              permalink: { needs: pages, uses: permalink }
+              collections: { needs: permalink, uses: collect }
+              twins: { needs: [permalink, collections], uses: fork, with: { permalink: "/print{{ url | replace: '.html', '.md' }}" } }
+              markdown: { needs: twins, uses: markdown }
+              write: { needs: markdown, uses: write }
+            """));
+
+        Assert.Single(Warnings());
+    }
+
+    [Fact]
+    public async Task CheckLinksReportsTheBrokenLinksOfItsPages()
+    {
+        static string Workflow(string checkLinks) => $$"""
+            steps:
+              pages: { inputs: "_content/**", uses: frontmatter }
+              permalink: { needs: pages, uses: permalink }
+              collections: { needs: permalink, uses: collect }
+              markdown: { needs: [permalink, collections], uses: markdown }
+              links: { needs: markdown, uses: links }
+              {{checkLinks}}
+              write: { needs: links, uses: write }
+            """;
+        await WriteAsync("/_content/a.md", "[x](none.md)");
+        var check = Workflow("check-links: { needs: links, uses: check-links, with: { errors: warn } }");
+
+        await BuildCachedAsync(await LoadAsync(check));
+        Assert.Contains("none.md", Assert.Single(Warnings()));
+
+        // Nothing to report: the page is replayed.
+        Messages.Clear();
+        Assert.Empty(StepsThatRan(await BuildCachedAsync(await LoadAsync(check))));
+        Assert.Single(Warnings());
+
+        // Without the check, the page reports its link again, whatever the cache holds.
+        Messages.Clear();
+        await BuildCachedAsync(await LoadAsync(Workflow("")));
+        Assert.Contains("broken link 'none.md'", Assert.Single(Warnings()));
+    }
+
     // Everywhere Markdown is rendered.
 
     [Fact]

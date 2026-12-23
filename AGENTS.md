@@ -118,7 +118,9 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
 - `collections.urls` keys pages by normalized url (`LocaleSet.NormalizeUrl`: no trailing `index.html`); the navigation and locale filters compare urls the same way.
 - `collect` also contributes `collections:sources` (`CollectStep.Sources`), the url of every `.md` source file, which
   `LinkRewriter` reads to resolve links between pages. A step that changes the url of pages runs before `collect`, or
-  the links do not follow it (`paginate` runs after it: `collect` computes the url of the first page).
+  the links do not follow it (`paginate` runs after it: `collect` computes the url of the first page). A broken link is
+  reported once: by `check-links` when it runs after the step that renders, else by that step (`WarnsOfBrokenLinks`).
+- Hash small inputs with `HashWriter` over a `stackalloc` buffer, not a new `XxHash128`: replays compute millions of them.
 - Filters read page and site data through the model (`FilterHelpers.ResolveAsync`, member by member), never from the scopes directly, so that a render depends on what it read; a filter that uses a whole value reads it whole (`NodeArrayValue.ReadAll`), and one that uses the locales reads `site.locales` (`FilterHelpers.GetLocalesAsync`). A step that looks values up from C# records its member reads on the `AccessRecorder` that `ScopeSet.TryResolveTracked` returns (`LocalizeStep`).
 - A page and its locale fallback copies are variants (`VirtualFile.Variant`, set by `localize`): a map step that
   declares `RecordsOwnReads` has its units record every own metadata key they read (`ScopeSet.TryResolve` does it;

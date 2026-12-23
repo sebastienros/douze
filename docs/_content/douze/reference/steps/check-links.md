@@ -71,6 +71,10 @@ For each link of each page, the step resolves the url like a static file server:
   url, 8 at a time, 10 seconds each, with a `HEAD` request (then `GET` when the server refuses `HEAD`). A failure is a
   warning, never an error, since the network changes from one build to the next.
 
+Relative links between `.md` files are resolved [when the Markdown is rendered](markdown.md#links). With `check-links`
+in the workflow, a broken one is reported here only, not as a warning of the `markdown` step too, unless
+`broken-links: fail` stops the build there.
+
 ## Options
 
 `links` has no options. The options of `check-links`:

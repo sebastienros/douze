@@ -559,10 +559,13 @@ the one `collect` recorded for the source path under the site key `collections:s
 with an `AccessRecorder`, so that a page depends on the entries of its targets only; the default permalink rules apply
 without a `collect` step upstream, or for what its `match` left out. `collect` is the barrier that sites already have:
 no step was added. A paginated file has the url of its first page, computed by `collect` with
-`PaginateStep.FirstUrlAsync` once the collections are built. In a locale, the target's translation, then its fallback
-copy, are used. A link to a file that does not exist or is not published is left as is and reported
-(`MarkdownOptions.BrokenLinks`); the result of a unit that warned is not cached (`DependencyTracker.DoNotReuse`), so
-that every build reports it. Absolute and root relative urls, mailto, anchors and images are untouched.
+`PaginateStep.FirstUrlAsync` once the collections are built, with the root and prefix that `permalink` left in the
+metadata of the file (`PermalinkResolver.Base`), which `paginate` uses too. In a locale, the target's translation, then its fallback
+copy, are used. A target missing from the map is not published when `collect` needs every `permalink` step of the graph
+(`BuildContext.Graph`), unknown otherwise. A link to a file that does not exist or is not published is left as is and
+reported (`MarkdownOptions.BrokenLinks`), by `check-links` when it runs after the render
+(`BuildContext.WarnsOfBrokenLinks`), else as a warning; the result of a unit that warned is not cached
+(`DependencyTracker.DoNotReuse`), so that every build reports it. Absolute and root relative urls, mailto, anchors and images are untouched.
 
 `Douze/Markdown/MarkdownRenderer.cs`
 

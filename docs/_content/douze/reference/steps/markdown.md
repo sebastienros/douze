@@ -39,8 +39,8 @@ A relative link to a `.md` file leads to where the page of that file is written.
 
 The urls come from the [`collect`](collect.md) step named `collections` that ran before (`name` is not set), as in the
 default workflow. The step sees every page after [`permalink`](permalink.md), so the options of that step (`root`,
-`prefix`) are followed too. Without such a step, or for a page that its `match` leaves out, the url is the one of the
-default paths.
+`prefix`) are followed too. Without such a step, or for a page it does not receive (its `match` leaves the page out, or
+it does not need the `permalink` step of the page), the url is the one of the default paths.
 
 The same links work wherever Markdown is rendered: the `markdownify` filter, the `markdown` and `include_markdown`
 tags, and the bodies of shortcodes. They start from the folder of the page, also in an included file.
@@ -50,14 +50,18 @@ target, else to the fallback copy, else to the page of the default locale. A lin
 is followed as it is written.
 
 A link to a file that does not exist or is not published is left as it is, and reported with the source file of the
-page:
+page, once for each link:
 
 ```
 warning: markdown: /_content/a/linker.md: broken link 'missing.md': '/_content/a/missing.md' does not exist
 ```
 
 `broken-links` in the [`markdown` section](../configuration.md#markdown) makes it an error (`fail`) or silences it
-(`ignore`). `links: false` turns the rewriting off. Absolute urls, root-relative paths, `mailto:`, anchors and images
+(`ignore`). In a workflow with a [`check-links`](check-links.md) step after this one, `warn` leaves the report to that
+step, which checks every link of the site and fails the build. `strip_markdown` and `excerpt` do not report links: the
+page that the text comes from does.
+
+`links: false` turns the rewriting off. Absolute urls, root-relative paths, `mailto:`, anchors and images
 are left alone, and so are links in HTML (`<a href="b.md">`).
 
 ## Heading ids
@@ -77,8 +81,8 @@ The names are those of the `markdown.extensions` key: see [`markdown` in douze.y
 
 The step's version includes the hash of the Markdown options (the section, or the step's `extensions`), so changing
 them renders every page again. A page also depends on the urls of the `.md` files it links to, and on nothing else of
-them: when a page gets another `permalink`, the pages that link to it render again, and no others. A page with a broken
-link renders again in every build, so that the warning is not lost.
+them: when a page gets another `permalink`, the pages that link to it render again, and no others. A page that logged a
+broken link renders again in every build, so that the warning is not lost.
 
 ## Errors
 
@@ -121,4 +125,5 @@ steps:
 - [`markdown` section of douze.yml](../configuration.md)
 - [liquid](liquid.md), [headings](headings.md), [highlight](highlight.md),
   [layout](layout.md)
+- [collect](collect.md), [check-links](check-links.md)
 - Guides: [Markdown](../../guide/markdown.md), [Syntax highlighting](../../guide/syntax-highlighting.md)

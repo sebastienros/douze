@@ -62,14 +62,14 @@ of the paths as `permalink` does. An empty list gives no page: nothing is writte
 A relative link to the `.md` file of a paginated page leads to its first page. This needs the data of
 `pagination.data` in the [`collect`](collect.md) step: when another step makes it, `collect` needs that step too.
 
-The paginated page is in `collections.all` once, with the `url` of its first page, since collections are built
-before pagination.
+The paginated page is in `collections.all` once, with the `url` of its default path, since collections are built before
+pagination.
 
 ## Options
 
 | Option | Type | Default | Meaning |
 |---|---|---|---|
-| `root` | folder | the content folder | The folder removed from the start of the paths, as for [`permalink`](permalink.md) |
+| `root` | folder | the content folder | The folder removed from the start of the paths, in a workflow where no [`permalink`](permalink.md) step ran before. After one, the `root` and the `prefix` of that step apply |
 
 ## Errors
 

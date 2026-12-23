@@ -46,6 +46,7 @@ rewritten.
 | `page.date` (front matter `date`, else the file's creation time) | `date` is the front matter value; `page.date` is always the file's modification time |
 | `page.fileSlug`, `page.inputPath`, `page.outputPath` | none |
 | `permalink: /about/`, `permalink: false` | the same |
+| `inputPathToUrl` | built in for Markdown links: `[About](about.md)` leads to the page, `permalink` included ([Markdown](../guide/markdown.md)) |
 | `pagination` (`data`, `size`, `alias`, `resolve: values`) | the same ([Pagination](../guide/pagination.md)) |
 | `pagination.href.next`, `pagination.href.previous` | `pagination.page.next.href`, `pagination.page.previous.href` |
 | `pagination.filter`, `reverse`, `before`, `addAllPagesToCollections` | none |
