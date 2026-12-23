@@ -11,9 +11,13 @@ internal sealed class GitLogParser(GitHistory history)
     private const byte CommitMark = 1;
     private const byte CoAuthorSeparator = 2;
 
-    // The mark, the side ('<' for a commit that is no longer reachable) and the hash; the author date, name and email;
+    // More than Git's default (1000), above which it lists the moved files as deleted and added: comparing 3,000 files
+    // takes a few seconds, once.
+    private const int RenameLimit = 3000;
+
+    // The mark, the side ('<' for a commit that is no longer reachable) and the hash; the tree; the author date, name and email;
     // the values of the Co-authored-by trailers.
-    private const string Format = "%x01%m%H%x00%at%x00%an%x00%ae%x00%(trailers:key=Co-authored-by,valueonly,unfold,separator=%x02)%x00";
+    private const string Format = "%x01%m%H%x00%T%x00%at%x00%an%x00%ae%x00%(trailers:key=Co-authored-by,valueonly,unfold,separator=%x02)%x00";
 
     /// <summary>
     /// The arguments of <c>git log</c>, but for the revisions. A merge lists the files that differ from all its parents
@@ -22,11 +26,11 @@ internal sealed class GitLogParser(GitHistory history)
     /// <param name="exactRenames">Only follow files renamed without a change, which needs no content.</param>
     public static string[] Arguments(bool exactRenames) =>
     [
-        "log", "--left-right", "--ignore-missing", "--no-show-signature", "--no-color", "--encoding=UTF-8", "--no-relative",
-        $"--format=tformat:{Format}", "--raw", "-z", "-c", exactRenames ? "-M100%" : "-M", "--no-abbrev",
+        "-c", "log.showRoot=true", "log", "--left-right", "--no-show-signature", "--no-color", "--encoding=UTF-8", "--no-relative",
+        $"--format=tformat:{Format}", "--raw", "-z", "-c", exactRenames ? "-M100%" : "-M", $"-l{RenameLimit}", "--no-abbrev",
     ];
 
-    private enum State { Record, Date, Name, Email, CoAuthors, From, Path }
+    private enum State { Record, Tree, Date, Name, Email, CoAuthors, From, Path }
 
     private readonly List<GitChange> _changes = [];
     private readonly List<int> _people = [];
@@ -55,6 +59,11 @@ internal sealed class GitLogParser(GitHistory history)
     /// The first reachable commit listed, with changes or not: the commit the log starts from.
     /// </summary>
     public string? First { get; private set; }
+
+    /// <summary>
+    /// The tree of <see cref="First"/>.
+    /// </summary>
+    public string FirstTree { get; private set; } = "";
 
     public bool IsEmpty => First == null && Removed.Count == 0;
 
@@ -116,7 +125,7 @@ internal sealed class GitLogParser(GitHistory history)
                     EndCommit();
                     _isRemoved = field[1] == '<';
                     _id = Encoding.ASCII.GetString(field[2..]);
-                    _state = State.Date;
+                    _state = State.Tree;
                 }
                 else if (field.Length > 0 && field[0] == ':')
                 {
@@ -127,6 +136,15 @@ internal sealed class GitLogParser(GitHistory history)
                     throw new InvalidDataException($"unexpected output of git log: '{Encoding.UTF8.GetString(field)}'");
                 }
 
+                break;
+
+            case State.Tree:
+                if (First == null && !_isRemoved)
+                {
+                    FirstTree = Encoding.ASCII.GetString(field);
+                }
+
+                _state = State.Date;
                 break;
 
             case State.Date:
@@ -216,12 +234,12 @@ internal sealed class GitLogParser(GitHistory history)
         var name = (start < 0 ? value : value[..start]).Trim();
         var email = start < 0 ? "" : value[(start + 1)..].TrimEnd().TrimEnd('>').Trim();
 
-        if (name.Length == 0)
+        if (start < 0 && name.Contains('@', StringComparison.Ordinal))
         {
-            name = email;
+            email = name;
         }
 
-        if (name.Length > 0 && history.PersonIndex(name, email) is var person && !_people.Contains(person))
+        if ((name.Length > 0 || email.Length > 0) && history.PersonIndex(name, email) is var person && !_people.Contains(person))
         {
             _people.Add(person);
         }

@@ -7,8 +7,6 @@ namespace Douze.Git;
 /// </summary>
 internal sealed class Mailmap
 {
-    public static readonly Mailmap Empty = new();
-
     // By lowercase email, then by lowercase name ("" for any name).
     private readonly Dictionary<string, Dictionary<string, (string? Name, string? Email)>> _entries = new(StringComparer.Ordinal);
 

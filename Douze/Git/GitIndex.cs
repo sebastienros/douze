@@ -10,13 +10,21 @@ namespace Douze.Git;
 /// </summary>
 internal sealed class GitIndex
 {
+    private const uint TypeMask = 0xF000;
+    private const uint LinkType = 0xA000;
     private const int ConflictMask = 0x3000;
     private const int ExtendedFlag = 0x4000;
     private const int NameMask = 0xFFF;
 
     /// <param name="Blob">The first 8 bytes of the id of the staged content; 0 for a file in conflict.</param>
     /// <param name="Modified">The modification time of the file, in ticks since year 1 (UTC), 0 when it cannot be trusted.</param>
-    public readonly record struct Entry(ulong Blob, long Modified);
+    /// <param name="IsLink">Whether the entry is a symbolic link, whose content is the path of its target.</param>
+    public readonly record struct Entry(ulong Blob, long Modified, bool IsLink);
+
+    /// <summary>
+    /// The id of the tree the whole index makes, null once something is staged: the tree of the last commit until then.
+    /// </summary>
+    public string? Tree { get; private set; }
 
     public Dictionary<string, Entry> Entries { get; } = new(StringComparer.Ordinal);
 
@@ -54,6 +62,8 @@ internal sealed class GitIndex
             var entry = data[position..];
             var seconds = BinaryPrimitives.ReadUInt32BigEndian(entry[8..]);
             var nanoseconds = BinaryPrimitives.ReadUInt32BigEndian(entry[12..]);
+            var type = BinaryPrimitives.ReadUInt32BigEndian(entry[24..]) & TypeMask;
+            var size = BinaryPrimitives.ReadUInt32BigEndian(entry[36..]);
             var blob = BinaryPrimitives.ReadUInt64BigEndian(entry[40..]);
             var flags = BinaryPrimitives.ReadUInt16BigEndian(entry[(40 + idLength)..]);
             var header = 42 + idLength + ((flags & ExtendedFlag) != 0 ? 2 : 0);
@@ -96,7 +106,9 @@ internal sealed class GitIndex
 
             index.Entries[path] = new Entry(
                 (flags & ConflictMask) != 0 ? 0 : blob,
-                modified < written.Ticks ? modified : 0);
+                // Git gives a size of 0 to a file that changed again within the resolution of its time.
+                modified < written.Ticks && size != 0 ? modified : 0,
+                type == LinkType);
         }
 
         // The extensions follow, then the checksum.
@@ -107,10 +119,27 @@ internal sealed class GitIndex
                 return null;
             }
 
-            position += 8 + BinaryPrimitives.ReadInt32BigEndian(data[(position + 4)..]);
+            var length = BinaryPrimitives.ReadInt32BigEndian(data[(position + 4)..]);
+
+            if (data[position..].StartsWith("TREE"u8))
+            {
+                index.Tree = ReadTree(data.Slice(position + 8, length), idLength);
+            }
+
+            position += 8 + length;
         }
 
         return index;
+    }
+
+    /// <summary>
+    /// The root of the cached trees: an empty path and a NUL byte, the number of entries, -1 when the tree is not known
+    /// anymore, a space, the number of subtrees, a line feed, and the id.
+    /// </summary>
+    private static string? ReadTree(ReadOnlySpan<byte> data, int idLength)
+    {
+        var start = data.IndexOf((byte)'\n') + 1;
+        return data.Length < 3 || data[0] != 0 || data[1] == '-' || start == 0 || data.Length < start + idLength ? null : Convert.ToHexStringLower(data.Slice(start, idLength));
     }
 
     // The variable length integer of the offsets of a pack file.

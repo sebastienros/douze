@@ -109,6 +109,145 @@ public sealed class GitStepTests : IDisposable
     }
 
     [Fact]
+    public async Task APageThatTakesTheNameOfARenamedOneKeepsItsHistory()
+    {
+        _git.CommitFile("_content/a.md", string.Concat(Enumerable.Range(0, 9).Select(i => $"a {i}\n")), "Ada");
+        _git.CommitFile("_content/b.md", string.Concat(Enumerable.Range(0, 9).Select(i => $"b {i}\n")), "Barbara");
+        _git.Git("mv", "_content/b.md", "_content/c.md");
+        _git.Commit(name: "Grace");
+        _git.Git("mv", "_content/a.md", "_content/b.md");
+        _git.Commit(name: "Linus");
+
+        var pages = Pages(await _git.BuildAsync());
+
+        Assert.Equal(("Ada 1, Linus 1", false), (Authors(pages["/_content/b.md"]), pages["/_content/b.md"]["uncommitted"]!.GetValue<bool>()));
+        Assert.Equal("Barbara 1, Grace 1", Authors(pages["/_content/c.md"]));
+    }
+
+    [Fact]
+    public async Task APageThatAMergeKeptAfterADeletionHasItsCommits()
+    {
+        _git.CommitFile(A, "1", "Ada");
+        _git.Git("checkout", "--quiet", "-b", "side");
+        _git.CommitFile(A, "2", "Grace");
+        _git.Git("checkout", "--quiet", "main");
+        File.Delete(_git.FullPath(A));
+        _git.Commit(name: "Linus");
+        _git.Git("checkout", "--quiet", "side");
+        _git.Git("merge", "--quiet", "-s", "ours", "main", "-m", "keep");
+
+        var page = await _git.PageAsync("/_content/a.md");
+
+        Assert.Equal(("Ada 1, Grace 1", false), (Authors(page), page["uncommitted"]!.GetValue<bool>()));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnOlderContentIsNotCommitted(bool index)
+    {
+        _git.CommitFile(A, "1", "Ada");
+        _git.CommitFile(A, "2", "Ada");
+        _git.Git("checkout", "HEAD~1", "--", A);
+
+        if (!index)
+        {
+            File.Delete(_git.FullPath(".git/index"));
+        }
+
+        Assert.True((await _git.PageAsync("/_content/a.md"))["uncommitted"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public async Task AnAddressIsNeverAName()
+    {
+        _git.Write(A, "1");
+        _git.Commit("x\n\nCo-authored-by: bob@example.com\nCo-authored-by: <carol@example.com>\nCo-authored-by: <dan@example.com>", name: "eve@example.com");
+        _git.Write(".mailmap", "Dan <dan@example.com>\n");
+
+        Assert.Equal("Dan 1, bob 1, carol 1, eve 1", Authors(await _git.PageAsync("/_content/a.md")));
+    }
+
+    [Fact]
+    public async Task TheConfigurationOfGitDoesNotHideTheFirstCommit()
+    {
+        _git.CommitFile(A, "1", "Ada");
+        _git.Git("config", "log.showRoot", "false");
+
+        Assert.Equal("Ada 1", Authors(await _git.PageAsync("/_content/a.md")));
+    }
+
+    [Fact]
+    public async Task AnEditWithTheTimeOfTheCommitIsSeen()
+    {
+        // Git marks the entry of a file that changed within the resolution of its time with a size of 0.
+        var date = DateTime.UtcNow.AddHours(1);
+        _git.Write(A, "1");
+        File.SetLastWriteTimeUtc(_git.FullPath(A), date);
+        _git.Commit();
+        _git.Write(A, "2");
+        File.SetLastWriteTimeUtc(_git.FullPath(A), date);
+        _git.Write("_content/b.md", "1");
+        _git.Git("add", "_content/b.md");
+        File.SetLastWriteTimeUtc(_git.FullPath(".git/index"), date.AddHours(1));
+
+        Assert.True((await _git.PageAsync("/_content/a.md"))["uncommitted"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public async Task ManyPagesMovedAndEditedAtOnceAreFollowed()
+    {
+        // More than the limit of Git's rename detection (1000).
+        const int Count = 1050;
+        string Path(string folder, int i) => $"_content/{folder}/{i}/index.md";
+        string Text(int i) => $"page {i}\n{Hash128.OfText($"{i}")}\n{Hash128.OfText($"x{i}")}\n{Hash128.OfText($"y{i}")}\n";
+
+        for (var i = 0; i < Count; i++)
+        {
+            _git.Write(Path("old", i), Text(i));
+        }
+
+        _git.Commit(name: "Ada");
+        _git.Git("mv", "_content/old", "_content/new");
+
+        for (var i = 0; i < Count; i++)
+        {
+            _git.Write(Path("new", i), Text(i) + "moved\n");
+        }
+
+        _git.Commit(name: "Grace");
+
+        Assert.All(Pages(await _git.BuildAsync()).Values, x => Assert.Equal("Ada 1, Grace 1", Authors(x)));
+    }
+
+    [Fact]
+    public async Task LinkedFilesAndFoldersHaveTheCommitsOfTheirTarget()
+    {
+        _git.CommitFile("CHANGELOG.md", "1", "Ada");
+        _git.CommitFile("docs/guide/a.md", "1", "Grace");
+        Directory.CreateDirectory(_git.FullPath("_content"));
+
+        try
+        {
+            File.CreateSymbolicLink(_git.FullPath("_content/changelog.md"), Path.Combine("..", "CHANGELOG.md"));
+            Directory.CreateSymbolicLink(_git.FullPath("_content/docs"), Path.Combine("..", "docs"));
+        }
+        catch (IOException)
+        {
+            Assert.Skip("links need a privilege on Windows");
+        }
+
+        _git.Commit(name: "Linus");
+        var pages = Pages(await _git.BuildAsync());
+
+        Assert.Equal(("Ada 1", false), (Authors(pages["/_content/changelog.md"]), pages["/_content/changelog.md"]["uncommitted"]!.GetValue<bool>()));
+        Assert.Equal(("Grace 1", false), (Authors(pages["/_content/docs/guide/a.md"]), pages["/_content/docs/guide/a.md"]["uncommitted"]!.GetValue<bool>()));
+
+        _git.Write("CHANGELOG.md", "2");
+        Assert.True((await _git.PageAsync("/_content/changelog.md"))["uncommitted"]!.GetValue<bool>());
+    }
+
+    [Fact]
     public async Task ARestoredFileKeepsItsFirstCommits()
     {
         _git.CommitFile(A, "one", "Ada");

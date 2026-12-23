@@ -1,3 +1,5 @@
+using System.Buffers;
+using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.IO.Enumeration;
 using System.Security.Cryptography;
@@ -41,9 +43,16 @@ internal sealed class GitStep : Step, IVersionedMapStep
     private readonly ConcurrentDictionary<string, GitRepository?> _repositories = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, bool> _warned = new(StringComparer.Ordinal);
 
+    // The pages of the previous builds of the session, with what their history came from.
+    private readonly ConcurrentDictionary<FPath, KnownPage> _known = new();
+
     // Those of the current build.
     private ConcurrentDictionary<string, Lazy<Task<GitRepository?>>> _loaded = new(StringComparer.Ordinal);
     private ConcurrentDictionary<FPath, Lazy<Task<PageHistory>>> _pages = new();
+
+    // Pages share their authors: one node, whose hash is computed once, for all those with the same number of commits.
+    private readonly ConcurrentDictionary<GitAuthor, NodeObject> _authorNodes = new();
+    private ConcurrentDictionary<string, string> _realDirectories = new(StringComparer.Ordinal);
     private BuildContext? _build;
     private CancellationToken _cancellation;
 
@@ -92,12 +101,13 @@ internal sealed class GitStep : Step, IVersionedMapStep
         _cancellation = ct;
         _loaded = new(StringComparer.Ordinal);
         _pages = new();
+        _realDirectories = new(StringComparer.Ordinal);
 
         // Read while the first pages are on their way; the units wait for it. From the content folder, which can be the
         // clone of another repository than the one of the site, if any.
         if (context.Site.SourceDirectory is { } source)
         {
-            var loading = FindRepositoryAsync(Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Combine(source, context.Site.ContentFolder.ToRelative().FullName))));
+            var loading = FindRepositoryAsync(RealDirectory(Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Combine(source, context.Site.ContentFolder.ToRelative().FullName)))));
 
             // One error for the step rather than one per page.
             if (_required)
@@ -159,7 +169,7 @@ internal sealed class GitStep : Step, IVersionedMapStep
     {
         var known = commits
             .Where(x => !_ignoreAuthors.Any(p => FileSystemName.MatchesSimpleExpression(p, x.Name) || FileSystemName.MatchesSimpleExpression(p, x.Email)))
-            .Select(ToNode)
+            .Select(x => _authorNodes.GetOrAdd(x, ToNode))
             .ToList();
 
         if (frontMatter is null)
@@ -245,17 +255,57 @@ internal sealed class GitStep : Step, IVersionedMapStep
             return PageHistory.None;
         }
 
-        var path = Path.GetFullPath(Path.Combine(root, source.ToRelative().FullName));
-
-        if (await FindRepositoryAsync(Path.GetDirectoryName(path)!) is not { } repository)
+        // In a watch session, most pages have neither changed nor new commits.
+        if (_known.TryGetValue(source, out var known) && known.Modified == modified && await FindRepositoryAsync(known.Repository.Root) == known.Repository && known.Version == known.Repository.Version)
         {
-            return PageHistory.None;
+            return known.History;
         }
 
-        var relative = Path.GetRelativePath(repository.Root, path).Replace(Path.DirectorySeparatorChar, '/');
-        var (file, isCommitted) = await repository.GetFileAsync(relative, modified, _cancellation);
+        var path = Path.GetFullPath(Path.Combine(root, source.ToRelative().FullName));
 
-        return new PageHistory(file, isCommitted);
+        // At most twice: the target of a link is not a link.
+        while (true)
+        {
+            var directory = RealDirectory(Path.GetDirectoryName(path)!);
+
+            if (await FindRepositoryAsync(directory) is not { } repository)
+            {
+                return PageHistory.None;
+            }
+
+            var relative = Path.GetRelativePath(repository.Root, Path.Combine(directory, Path.GetFileName(path))).Replace(Path.DirectorySeparatorChar, '/');
+
+            if (repository.IsLink(relative) && File.ResolveLinkTarget(path, returnFinalTarget: true)?.FullName is { } target && target != path)
+            {
+                path = target;
+                continue;
+            }
+
+            var (file, isCommitted) = await repository.GetFileAsync(relative, modified, _cancellation);
+            var history = new PageHistory(file, isCommitted);
+            _known[source] = new KnownPage(modified, repository, repository.Version, history);
+            return history;
+        }
+    }
+
+    private sealed record KnownPage(DateTime Modified, GitRepository Repository, int Version, PageHistory History);
+
+    /// <summary>
+    /// <paramref name="directory"/> without symbolic links: Git knows the files of a linked folder by their own path.
+    /// </summary>
+    private string RealDirectory(string directory)
+    {
+        return _realDirectories.GetOrAdd(directory, static (directory, step) =>
+        {
+            if (Path.GetDirectoryName(directory) is not { } parent)
+            {
+                return directory;
+            }
+
+            return Directory.ResolveLinkTarget(directory, returnFinalTarget: true)?.FullName is { } target && target != directory
+                ? step.RealDirectory(Path.TrimEndingDirectorySeparator(target))
+                : Path.Combine(step.RealDirectory(parent), Path.GetFileName(directory));
+        }, this);
     }
 
     /// <summary>
@@ -290,7 +340,7 @@ internal sealed class GitStep : Step, IVersionedMapStep
         var build = _build!;
 
         // Relative, so that a cache restored in another folder is used.
-        var key = Hash128.OfText($"git {Path.GetRelativePath(build.Site.SourceDirectory!, repository.Root)}");
+        var key = Hash128.OfText($"git {Path.GetRelativePath(RealDirectory(Path.TrimEndingDirectorySeparator(Path.GetFullPath(build.Site.SourceDirectory!))), repository.Root)}");
 
         try
         {
@@ -298,14 +348,18 @@ internal sealed class GitStep : Step, IVersionedMapStep
                 () => build.Cache is { } cache && cache.TryGetMemo(Name, key, out var memo) ? memo : null,
                 bytes => build.Cache?.PutMemo(Name, key, bytes),
                 _options,
-                build.Trace,
-                Name,
+                new GitCommands(build.MaxDegreeOfParallelism, build.ProcessSlots, build.Trace, Name),
                 _cancellation);
         }
-        catch (Exception e) when (e is DouzeException or IOException)
+        catch (Exception e) when (e is DouzeException or IOException or UnauthorizedAccessException or InvalidDataException)
         {
             Report($"cannot read the commits of '{repository.Root}': 'page.updated' is the date of the files, and 'page.authors' only has those of the front matter. {e.Message}");
             return null;
+        }
+
+        if (repository.Warning is { } warning)
+        {
+            _build!.View.Message(LogLevel.Warning, Name, warning);
         }
 
         if (repository.IsShallow)
@@ -341,17 +395,42 @@ internal sealed class GitStep : Step, IVersionedMapStep
     {
         public static readonly PageHistory None = new(null, false);
 
-        public Hash128 Hash { get; } = Hash128.OfStrings(
-        [
-            IsCommitted ? "committed" : "uncommitted",
-            .. File == null ? (IEnumerable<string>)[] :
-            [
-                // The date of an uncommitted file is a dependency of what reads it.
-                File.Updated.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                File.Created.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                File.Commit,
-                .. File.Authors.SelectMany(x => new[] { x.Name, x.Commits.ToString(System.Globalization.CultureInfo.InvariantCulture), x.Email }),
-            ],
-        ]);
+        public Hash128 Hash { get; } = ComputeHash(File, IsCommitted);
+
+        private static Hash128 ComputeHash(GitFile? file, bool isCommitted)
+        {
+            // The date of an uncommitted file is a dependency of what reads it.
+            if (file == null)
+            {
+                return new Hash128(isCommitted ? 1UL : 0, 0);
+            }
+
+            var buffer = new ArrayBufferWriter<byte>(64 + (file.Authors.Count * 48));
+            Number(isCommitted ? 1 : 0);
+            Number(file.Updated.Ticks);
+            Number(file.Created.Ticks);
+            Text(file.Commit);
+
+            foreach (var author in file.Authors)
+            {
+                Number(author.Commits);
+                Text(author.Name);
+                Text(author.Email);
+            }
+
+            return Hash128.Of(buffer.WrittenSpan);
+
+            void Number(long value)
+            {
+                BinaryPrimitives.WriteInt64LittleEndian(buffer.GetSpan(8), value);
+                buffer.Advance(8);
+            }
+
+            void Text(string value)
+            {
+                Number(value.Length);
+                Encoding.UTF8.GetBytes(value, buffer);
+            }
+        }
     }
 }

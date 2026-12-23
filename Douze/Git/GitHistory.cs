@@ -33,7 +33,7 @@ internal sealed record GitCommit(string Id, long Date, int[] People, GitChange[]
 /// </summary>
 internal sealed class GitHistory
 {
-    private const byte FormatVersion = 1;
+    private const byte FormatVersion = 2;
 
     private readonly Dictionary<string, int> _pathIndexes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int>.AlternateLookup<ReadOnlySpan<char>> _pathLookup;
@@ -44,7 +44,12 @@ internal sealed class GitHistory
         _pathLookup = _pathIndexes.GetAlternateLookup<ReadOnlySpan<char>>();
     }
 
-    public string Head { get; set; } = "";
+    public string Head { get; private set; } = "";
+
+    /// <summary>
+    /// The tree of <see cref="Head"/>, or empty when the log did not list that commit (after a reset).
+    /// </summary>
+    public string HeadTree { get; private set; } = "";
 
     public List<string> Paths { get; } = [];
 
@@ -83,16 +88,44 @@ internal sealed class GitHistory
     /// Moves the history to <paramref name="head"/>: adds the commits it did not have, newest first, and removes those
     /// that are no longer reachable (another branch, an amended commit).
     /// </summary>
-    public void Update(string head, IReadOnlyList<GitCommit> added, IReadOnlySet<string> removed)
+    public void Update(string head, string headTree, IReadOnlyList<GitCommit> added, IReadOnlySet<string> removed)
     {
         Commits = [.. added, .. removed.Count == 0 ? Commits : Commits.Where(x => !removed.Contains(x.Id))];
         Head = head;
+        HeadTree = headTree;
+    }
+
+    /// <summary>
+    /// Appends the commits of <paramref name="part"/>, older than those of this history, whose paths and people have
+    /// indexes of their own. The result is the one of a single log.
+    /// </summary>
+    public void Append(GitHistory part, IReadOnlyList<GitCommit> commits)
+    {
+        var paths = part.Paths.Select(x => PathIndex(x)).ToArray();
+        var people = part.People.Select(x => PersonIndex(x.Name, x.Email)).ToArray();
+
+        foreach (var commit in commits)
+        {
+            for (var i = 0; i < commit.People.Length; i++)
+            {
+                commit.People[i] = people[commit.People[i]];
+            }
+
+            for (var i = 0; i < commit.Changes.Length; i++)
+            {
+                var change = commit.Changes[i];
+                commit.Changes[i] = change with { Path = paths[change.Path], From = change.From < 0 ? -1 : paths[change.From] };
+            }
+
+            Commits.Add(commit);
+        }
     }
 
     public void Write(BinaryWriter writer)
     {
         writer.Write(FormatVersion);
         writer.Write(Head);
+        writer.Write(HeadTree);
         writer.Write7BitEncodedInt(Paths.Count);
 
         foreach (var path in Paths)
@@ -150,7 +183,7 @@ internal sealed class GitHistory
             return null;
         }
 
-        var history = new GitHistory { Head = reader.ReadString() };
+        var history = new GitHistory { Head = reader.ReadString(), HeadTree = reader.ReadString() };
         var count = reader.Read7BitEncodedInt();
         history._pathIndexes.EnsureCapacity(count);
 
