@@ -291,4 +291,128 @@ public class RelativeLinksTests : CacheTestBase
             Assert.Equal(path.Contains("/page/"), html.Contains("<img src=\"/assets/tag/pic-20."));
         }
     }
+
+    /// <summary>
+    /// <c>images</c>, <c>image-map</c> and <c>pictures</c> after the given steps, the last of which is <c>markdown</c>.
+    /// </summary>
+    private static WorkflowDefinition Pictures(params StepDefinition[] steps) => StepTestBase.Workflow(
+    [
+        .. steps,
+        StepTestBase.Step("images", "images", inputs: ["_content/**/*.png"]),
+        StepTestBase.Step("image-map", "image-map", needs: ["images"]),
+        StepTestBase.Step("pictures", "pictures", needs: ["markdown", "image-map"]),
+        StepTestBase.Step("write", "write", needs: ["pictures", "images"]),
+    ]);
+
+    [Theory]
+    [InlineData(null, "/_content/a/page.html")]
+    [InlineData("_content/docs", "/_content/a/page/index.html")]
+    public async Task PicturesFindImagesOutsideThePermalinkRoots(string? root, string output)
+    {
+        await Source.WriteBinaryFileAsync("/_content/a/pic.png", TestImages.Solid(20, 10, (0, 128, 0)));
+        await Source.WriteTextFileAsync("/_content/a/page.md", "![Pic](pic.png)");
+
+        await BuildCachedAsync(root == null
+            ? Pictures(StepTestBase.Step("markdown", "markdown", inputs: ["_content/**/*.md"]))
+            : Pictures(
+                StepTestBase.Step("permalink", "permalink", inputs: ["_content/**/*.md"], with: StepTestBase.With(("root", NodeValue.Create(root)))),
+                StepTestBase.Step("markdown", "markdown", needs: ["permalink"])));
+
+        Assert.Contains("src=\"/assets/images/pic-20.", await PageAsync(output));
+    }
+
+    [Fact]
+    public async Task PicturesPreferTheImageUnderTheRootOfThePage()
+    {
+        // Two images with one url, once the locale root is removed.
+        await Source.WriteBinaryFileAsync("/_content/images/logo.png", TestImages.Solid(20, 10, (0, 128, 0)));
+        await Source.WriteBinaryFileAsync("/_content/docs/images/logo.png", TestImages.Solid(40, 10, (128, 0, 0)));
+        await Source.WriteTextFileAsync("/_content/docs/page.md", "![Logo](images/logo.png)");
+        await Source.WriteTextFileAsync("/_content/page.md", "---\npermalink: /top/\n---\n![Logo](images/logo.png)");
+        await SiteAsync("site:\n  locales: { default: en, root: docs, languages: { ja: { lang: ja } } }\n");
+
+        await BuildCachedAsync(Pictures(
+            StepTestBase.Step("pages", "frontmatter", inputs: ["_content/**/*.md"]),
+            StepTestBase.Step("permalink", "permalink", needs: ["pages"]),
+            StepTestBase.Step("markdown", "markdown", needs: ["permalink"])));
+
+        Assert.Contains("width=\"40\"", await PageAsync("/page/index.html"));
+        Assert.Contains("width=\"20\"", await PageAsync("/top/index.html"));
+    }
+
+    [Fact]
+    public async Task AFileOutsideThePermalinkRootsKeepsItsPathWithLocales()
+    {
+        await Source.WriteTextFileAsync("/_content/blog/pic.png", "png");
+        await Source.WriteTextFileAsync("/_content/blog/post.md", "![Pic](pic.png)");
+        await Source.WriteTextFileAsync("/_content/docs/index.md", "docs");
+        await SiteAsync("site:\n  locales: { default: en, languages: { ja: { lang: ja } } }\n");
+
+        // check-links passes.
+        await BuildCachedAsync(Localized(StepTestBase.With(("root", NodeValue.Create("_content/docs")))));
+
+        Assert.Equal("<p><img src=\"/_content/blog/pic.png\" alt=\"Pic\" /></p>\n", await PageAsync("/_content/blog/post/index.html"));
+    }
+
+    [Fact]
+    public async Task ALinkToAnHtmlPageWithAPermalinkIsLeftAsWritten()
+    {
+        await Source.WriteTextFileAsync("/_content/docs/demo.html", "---\npermalink: /docs/demo.html\n---\ndemo");
+        await Source.WriteTextFileAsync("/_content/docs/plain.html", "plain");
+        await Source.WriteTextFileAsync("/_content/docs/index.md", "[Demo](demo.html) [Plain](plain.html)");
+
+        await BuildCachedAsync();
+        Assert.Equal("<p><a href=\"demo.html\">Demo</a> <a href=\"/docs/plain/\">Plain</a></p>\n", await PageAsync("/docs/index.html"));
+
+        // The page follows the front matter of the target.
+        await Source.WriteTextFileAsync("/_content/docs/demo.html", "demo");
+        await BuildCachedAsync();
+        Assert.Equal("<p><a href=\"/docs/demo/\">Demo</a> <a href=\"/docs/plain/\">Plain</a></p>\n", await PageAsync("/docs/index.html"));
+    }
+
+    [Fact]
+    public async Task MarkdownRenderedToAnotherPathThanThePage()
+    {
+        await Source.WriteTextFileAsync("/_content/a/pic.png", "png");
+        await Source.WriteTextFileAsync("/_content/a/index.md", "![Pic](pic.png)");
+        await Source.WriteTextFileAsync("/_includes/print.html", "{% markdown %}{{ file.content }}{% endmarkdown %}");
+
+        await BuildCachedAsync(StepTestBase.Workflow(
+            StepTestBase.Step("permalink", "permalink", inputs: ["_content/**"]),
+            StepTestBase.Step("print", "liquid", needs: ["permalink"], match: ["**/*.md"], with: StepTestBase.With(
+                ("template", NodeValue.Create("print.html")), ("permalink", NodeValue.Create("/print/index.html")), ("encode", NodeValue.Create("none")))),
+            StepTestBase.Step("write", "write", needs: ["print"])));
+
+        Assert.Contains("src=\"/a/pic.png\"", await PageAsync("/print/index.html"));
+    }
+
+    [Fact]
+    public async Task APageDependsOnTheFilesItReferencesOnly()
+    {
+        for (var i = 0; i < 5; i++)
+        {
+            await Source.WriteTextFileAsync($"/_content/a/pic-{i}.png", "png");
+        }
+
+        await Source.WriteTextFileAsync("/_content/a/page.md", "![One](pic-1.png) <img src=\"pic-3.png\"> ![None](none.png)");
+
+        var result = await BuildCachedAsync();
+
+        Assert.Equal(
+            [("/_content/a/none.png", DependencySet.Absent), ("/_content/a/pic-1.png", DependencySet.Present), ("/_content/a/pic-3.png", DependencySet.Present)],
+            result["markdown"].Results.Single(x => x.Files.Any(f => f.Path == "/a/page/index.html")).Dependencies.Templates.Select(x => (x.Path.FullName, x.Hash)));
+
+        // Deleting an image that no page references, or changing one, renders nothing.
+        await Source.DeleteFileAsync("/_content/a/pic-0.png");
+        await Source.WriteTextFileAsync("/_content/a/pic-1.png", "changed");
+        Assert.Empty(Executed(await BuildCachedAsync(), "markdown"));
+    }
+
+    [Fact]
+    public void ImagesInAPictureAreTold()
+    {
+        var tags = Douze.Workflow.Steps.ImgScanner.Scan("<img src=1><picture><source srcset=x><img src=2></picture><img src=3><pre><picture></pre><PICTURE class=\"a\">\n<img src=4></PICTURE ><img src=5>");
+
+        Assert.Equal(["1 False", "2 True", "3 False", "4 True", "5 False"], tags.Select(x => $"{x.Attribute("src")} {x.InPicture}"));
+    }
 }

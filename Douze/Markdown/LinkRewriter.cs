@@ -5,6 +5,7 @@ using System.Text;
 using Douze.FileSystems;
 using Douze.Nodes;
 using Douze.Workflow;
+using Douze.Workflow.Steps;
 using Markdig.Helpers;
 using Markdig.Syntax;
 using Markdig.Syntax.Inlines;
@@ -17,16 +18,17 @@ namespace Douze.Markdown;
 /// <c>other.md</c> is <c>/docs/other/</c>, <c>../a/b.md#usage</c> is <c>/a/b/#usage</c>, <c>pic.png</c> is
 /// <c>/docs/pic.png</c>. Inline and reference links and images are rewritten, and the url attributes of raw HTML
 /// (<see cref="LinkScanner.IsLink"/>), the HTML that tags and shortcodes wrote in the page included. A link whose target
-/// is not a file of the content folder is left as it is. Absolute urls, root relative paths, <c>mailto:</c>,
+/// is not a file of the content folder is left as it is, and so is a link to an HTML page whose front matter sets a
+/// <c>permalink</c>, which is not followed. Absolute urls, root relative paths, <c>mailto:</c>,
 /// <c>data:</c> and anchors are left as they are.
 /// </summary>
 /// <remarks>
 /// A pass over the document between parsing and rendering rather than a Markdig extension: the existence of a target is
 /// read from the source file system, which is asynchronous. It is recorded, present or not, so that creating or deleting
 /// the file renders the page again. The urls are root relative, so they do not depend on the output path of the page: a
-/// page and its locale copies share them (<see cref="Workflow.Scheduling.VariantSharing"/>). The exception is a link to a
-/// file that is right as it is written, because the page is written to the folder of its source (<c>index.md</c>): it is
-/// kept, and the unit then depends on the url of the page.
+/// page and its locale copies share them (<see cref="Workflow.Scheduling.VariantSharing"/>). The exception, in the
+/// Markdown of the page itself, is a link to a file that is right as it is written, because the page is written to the
+/// folder of its source (<c>index.md</c>): it is kept, and the unit then depends on the url of the page.
 /// </remarks>
 internal sealed class LinkRewriter
 {
@@ -41,8 +43,8 @@ internal sealed class LinkRewriter
     private readonly IFileSystem _source;
     private readonly SourceUrls _urls;
 
-    // Whether each target exists, read once per build (the source does not change during a build).
-    private readonly ConcurrentDictionary<FPath, bool> _exists = new();
+    // Each target, read once per build (the source does not change during a build).
+    private readonly ConcurrentDictionary<FPath, Target> _targets = new();
 
     public LinkRewriter(IFileSystem source, SourceUrls urls)
     {
@@ -51,24 +53,27 @@ internal sealed class LinkRewriter
     }
 
     /// <param name="document">The parsed document; its links are changed.</param>
-    /// <param name="page">The metadata of the page: relative links start from its source folder.</param>
-    /// <param name="deps">Records whether the targets exist, and the url of the page when a link depends on it.</param>
-    public async ValueTask RewriteAsync(MarkdownDocument document, Metadata page, DependencyTracker? deps)
+    /// <param name="directory">The source folder of the page, which relative links start from.</param>
+    /// <param name="metadata">The metadata of the page when the document is written at its url, null otherwise.</param>
+    /// <param name="deps">Records what the targets are, and the url of the page when a link depends on it.</param>
+    public async ValueTask RewriteAsync(MarkdownDocument document, FPath directory, Metadata? metadata, DependencyTracker? deps)
     {
+        var page = new LinkedPage(directory, metadata, deps);
+
         foreach (var node in document.Descendants())
         {
             switch (node)
             {
                 case LinkInline { Url: { Length: > 0 } url } link:
-                    link.Url = await RewriteUrlAsync(url, canBePage: !link.IsImage, page, deps) ?? url;
+                    link.Url = await RewriteUrlAsync(url, canBePage: !link.IsImage, page) ?? url;
                     break;
 
                 case HtmlInline inline when HasLinks(inline.Tag):
-                    inline.Tag = await RewriteHtmlAsync(inline.Tag, page, deps) ?? inline.Tag;
+                    inline.Tag = await RewriteHtmlAsync(inline.Tag, page) ?? inline.Tag;
                     break;
 
                 case HtmlBlock block when HasLinks(block.Lines):
-                    if (await RewriteHtmlAsync(block.Lines.ToString(), page, deps) is { } html)
+                    if (await RewriteHtmlAsync(block.Lines.ToString(), page) is { } html)
                     {
                         block.Lines = new StringLineGroup(html);
                     }
@@ -76,7 +81,7 @@ internal sealed class LinkRewriter
                     break;
 
                 case RawRegionExtension.RawRegionBlock region when HasLinks(region.Html):
-                    region.Html = await RewriteHtmlAsync(region.Html, page, deps) ?? region.Html;
+                    region.Html = await RewriteHtmlAsync(region.Html, page) ?? region.Html;
                     break;
             }
         }
@@ -100,52 +105,84 @@ internal sealed class LinkRewriter
     /// <summary>
     /// The url of the file that <paramref name="url"/> leads to, or null to leave it as it is.
     /// </summary>
-    private async ValueTask<string?> RewriteUrlAsync(string url, bool canBePage, Metadata page, DependencyTracker? deps)
+    private async ValueTask<string?> RewriteUrlAsync(string url, bool canBePage, LinkedPage page)
     {
         if (!TrySplit(url, out var path, out var suffix)
             || !canBePage && path.EndsWith(MarkdownExtension, StringComparison.Ordinal)
-            || Resolve(page.Directory, path) is not { } target
-            || !_urls.IsContent(target))
+            || Resolve(page.Directory, path) is not { } file
+            || !_urls.IsContent(file))
         {
             return null;
         }
 
-        var exists = await ExistsAsync(target);
-        deps?.RecordExistence(target, exists);
+        var target = await GetTargetAsync(file);
 
-        if (!exists)
+        if (target.Content is { } hash)
         {
-            return null;
+            page.Dependencies?.RecordTemplate(file, hash);
+        }
+        else
+        {
+            page.Dependencies?.RecordExists(file, target.Exists);
         }
 
-        var targetUrl = _urls.Of(target);
-        return IsRightAsWritten(path, targetUrl, page, deps) ? null : Encode(targetUrl) + suffix;
+        return target.Url == null || page.IsRightAsWritten(path, target.Url) ? null : target.EncodedUrl + suffix;
     }
 
-    /// <summary>
-    /// Whether a browser resolves <paramref name="path"/> to <paramref name="targetUrl"/> from the url of the page, which
-    /// the <c>permalink</c> step sets; a page without one is not at its output path yet.
-    /// </summary>
-    private static bool IsRightAsWritten(string path, string targetUrl, Metadata page, DependencyTracker? deps)
+    private async ValueTask<Target> GetTargetAsync(FPath file)
     {
-        // A locale copy and its page decide from the url of the page, whichever renders for the others: they differ only
-        // when the link is right from there.
-        var isCopy = page.Own["original_url"] is NodeValue<string>;
-
-        if (page.Own[isCopy ? "original_url" : "url"] is not NodeValue<string> { Value: ['/', ..] url }
-            || Resolve(new FPath(url[..(url.LastIndexOf('/') + 1)]), path)?.FullName != targetUrl)
+        if (!_targets.TryGetValue(file, out var target))
         {
-            return false;
+            target = await ReadTargetAsync(file);
+            _targets[file] = target;
         }
 
-        deps?.RecordOwn(page, "url");
-        return !isCopy;
+        return target;
+    }
+
+    private async ValueTask<Target> ReadTargetAsync(FPath file)
+    {
+        if (!(await _source.GetFileEntryAsync(file)).Exists)
+        {
+            return default;
+        }
+
+        Hash128? content = null;
+
+        // An HTML page can have a permalink of its own. That of a Markdown page is not followed either, but a link to an
+        // .md file is never right as it is written.
+        if (file.GetExtensionWithDot() is ".html" or ".liquid")
+        {
+            var bytes = await _source.ReadFileAsync(file);
+            content = Hash128.Of(bytes);
+
+            if (HasPermalink(await FileContent.FromBytes(bytes, isText: true).ReadTextAsync(CancellationToken.None)))
+            {
+                return new Target(Exists: true, null, null, content);
+            }
+        }
+
+        var url = _urls.Of(file);
+        return new Target(Exists: true, url, Encode(url), content);
+    }
+
+    private static bool HasPermalink(string text)
+    {
+        try
+        {
+            return FrontMatter.Parse(text).Values.ContainsKey(PermalinkResolver.Key);
+        }
+        catch (DouzeException)
+        {
+            // Reported by the step that reads the page.
+            return false;
+        }
     }
 
     /// <summary>
     /// <paramref name="html"/> with its urls rewritten, or null when none is.
     /// </summary>
-    private async ValueTask<string?> RewriteHtmlAsync(string html, Metadata page, DependencyTracker? deps)
+    private async ValueTask<string?> RewriteHtmlAsync(string html, LinkedPage page)
     {
         var collector = new Collector(html);
         LinkScanner.Scan(html, ref collector);
@@ -160,11 +197,16 @@ internal sealed class LinkRewriter
 
         foreach (var (start, end, kind) in links)
         {
-            var value = WebUtility.HtmlDecode(html[start..end]);
+            var value = html[start..end];
+
+            if (value.Contains('&'))
+            {
+                value = WebUtility.HtmlDecode(value);
+            }
 
             var rewritten = kind == LinkKind.Srcset
-                ? await RewriteSrcsetAsync(value, page, deps)
-                : value.Trim() is { Length: > 0 } url ? await RewriteUrlAsync(url, canBePage: kind == LinkKind.Href, page, deps) : null;
+                ? await RewriteSrcsetAsync(value, page)
+                : value.Trim() is { Length: > 0 } url ? await RewriteUrlAsync(url, canBePage: kind == LinkKind.Href, page) : null;
 
             if (rewritten == null)
             {
@@ -184,14 +226,14 @@ internal sealed class LinkRewriter
         return builder?.Append(html, position, html.Length - position).ToString();
     }
 
-    private async ValueTask<string?> RewriteSrcsetAsync(string srcset, Metadata page, DependencyTracker? deps)
+    private async ValueTask<string?> RewriteSrcsetAsync(string srcset, LinkedPage page)
     {
         StringBuilder? builder = null;
         var position = 0;
 
         foreach (var range in LinkScanner.SrcsetUrls(srcset))
         {
-            if (await RewriteUrlAsync(srcset[range], canBePage: false, page, deps) is { } rewritten)
+            if (await RewriteUrlAsync(srcset[range], canBePage: false, page) is { } rewritten)
             {
                 (builder ??= new StringBuilder()).Append(srcset, position, range.Start.Value - position).Append(rewritten);
                 position = range.End.Value;
@@ -257,15 +299,59 @@ internal sealed class LinkRewriter
         }
     }
 
-    private async ValueTask<bool> ExistsAsync(FPath path)
+    /// <summary>
+    /// A file that a link leads to.
+    /// </summary>
+    /// <param name="Exists">Whether the file exists.</param>
+    /// <param name="Url">Its url, not encoded; null when a link to it is left as it is.</param>
+    /// <param name="EncodedUrl">Its url, percent-encoded.</param>
+    /// <param name="Content">The hash of its content, when the url depends on it.</param>
+    private readonly record struct Target(bool Exists, string? Url, string? EncodedUrl, Hash128? Content);
+
+    /// <summary>
+    /// The page a document is rendered for: where its links start from, and what the render depends on.
+    /// </summary>
+    private sealed class LinkedPage
     {
-        if (!_exists.TryGetValue(path, out var exists))
+        private readonly Metadata? _metadata;
+
+        // The folder of the url of the page, or null when the output is not at a url known now.
+        private readonly FPath? _urlFolder;
+        private readonly bool _isCopy;
+
+        public LinkedPage(FPath directory, Metadata? metadata, DependencyTracker? dependencies)
         {
-            exists = (await _source.GetFileEntryAsync(path)).Exists;
-            _exists[path] = exists;
+            Directory = directory;
+            Dependencies = dependencies;
+            _metadata = metadata;
+
+            // A locale copy and its page decide from the url of the page, whichever renders for the others: they differ
+            // only when a link is right from there.
+            _isCopy = metadata?.Own["original_url"] is NodeValue<string>;
+
+            if (metadata?.Own[_isCopy ? "original_url" : "url"] is NodeValue<string> { Value: ['/', ..] url })
+            {
+                _urlFolder = new FPath(url[..(url.LastIndexOf('/') + 1)]);
+            }
         }
 
-        return exists;
+        public FPath Directory { get; }
+
+        public DependencyTracker? Dependencies { get; }
+
+        /// <summary>
+        /// Whether a browser resolves <paramref name="path"/> to <paramref name="targetUrl"/> from the url of the page.
+        /// </summary>
+        public bool IsRightAsWritten(string path, string targetUrl)
+        {
+            if (_urlFolder is not { } folder || !LeadsTo(folder, path, targetUrl))
+            {
+                return false;
+            }
+
+            Dependencies?.RecordOwn(_metadata!, "url");
+            return !_isCopy;
+        }
     }
 
     /// <summary>
@@ -292,6 +378,13 @@ internal sealed class LinkRewriter
         }
 
         path = Uri.UnescapeDataString(rawPath);
+
+        // A browser reads '\\' as '/', the source folder may not: a url with one is not a path.
+        if (path.Contains('\\'))
+        {
+            return false;
+        }
+
         suffix = end < 0 ? "" : url[end..];
         return true;
     }
@@ -314,6 +407,11 @@ internal sealed class LinkRewriter
     /// </summary>
     internal static FPath? Resolve(FPath directory, string relative)
     {
+        if (TryClimb(directory, relative, out var folder, out var rest))
+        {
+            return new FPath(string.Concat(folder, rest), validate: false);
+        }
+
         var segments = new List<string>(directory.FullName.Split('/', StringSplitOptions.RemoveEmptyEntries));
 
         foreach (var segment in relative.Split('/'))
@@ -338,5 +436,44 @@ internal sealed class LinkRewriter
         }
 
         return segments.Count == 0 ? (FPath?)null : new FPath("/" + string.Join('/', segments));
+    }
+
+    /// <summary>
+    /// Whether <paramref name="relative"/> is <paramref name="path"/> from <paramref name="directory"/>.
+    /// </summary>
+    private static bool LeadsTo(FPath directory, string relative, string path)
+    {
+        return TryClimb(directory, relative, out var folder, out var rest)
+            ? path.Length == folder.Length + rest.Length && path.StartsWith(folder, StringComparison.Ordinal) && path.EndsWith(rest, StringComparison.Ordinal)
+            : Resolve(directory, relative)?.FullName == path;
+    }
+
+    /// <summary>
+    /// Splits the usual relative path, a name after any number of <c>../</c>, into the folder it climbs to and the rest,
+    /// which has no segment to resolve, without allocating. Returns <c>false</c> for any other path.
+    /// </summary>
+    private static bool TryClimb(FPath directory, string relative, out ReadOnlySpan<char> folder, out ReadOnlySpan<char> rest)
+    {
+        folder = directory.FullName;
+        rest = relative;
+
+        if (!directory.IsDirectory)
+        {
+            return false;
+        }
+
+        while (rest.StartsWith("../", StringComparison.Ordinal))
+        {
+            if (folder.Length == 1)
+            {
+                return false;
+            }
+
+            folder = folder[..(folder[..^1].LastIndexOf('/') + 1)];
+            rest = rest[3..];
+        }
+
+        return rest.Length > 0 && rest[0] is not ('.' or '/') && rest[^1] != '/' && !rest.Contains('\\')
+            && !rest.Contains("/.", StringComparison.Ordinal) && !rest.Contains("//", StringComparison.Ordinal);
     }
 }

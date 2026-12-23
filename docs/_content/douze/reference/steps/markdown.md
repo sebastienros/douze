@@ -1,6 +1,7 @@
 ---
 title: markdown
 description: Renders Markdown files to HTML with the site's Markdown pipeline.
+liquid: false
 ---
 
 `uses: markdown` renders Markdown files to HTML with the site's Markdown pipeline, configured by the `markdown`
@@ -32,10 +33,9 @@ section of `douze.yml`, and changes their extension to `.html`, so that the step
 With `links: true` in the `markdown` section (the default), these urls are resolved from the folder of the source file,
 percent-decoded, when they are relative:
 
-| In the page | Attributes |
-|---|---|
-| Links and images, inline or by reference, images in links | |
-| Raw HTML, and the HTML that tags, shortcodes and includes write in the page | `href`, `src`, each candidate of `srcset`, `poster`, `data-src` |
+- links and images, inline or by reference, and images in links;
+- in raw HTML, and in the HTML that tags, shortcodes and includes write in the page, the attributes `href`, `src`,
+  `poster` and `data-src`, and each candidate of `srcset`.
 
 From `_content/docs/setup.md`, whose url is `/docs/setup/`:
 
@@ -44,17 +44,20 @@ From `_content/docs/setup.md`, whose url is `/docs/setup/`:
 | `![](pic.png)` | `/docs/pic.png` | |
 | `[Guide](../files/guide.pdf#page=2)` | `/files/guide.pdf#page=2` | the query and the fragment are kept |
 | `[Usage](usage.md)` | `/docs/usage/` | the url of the page |
-| `[Demo](demo.html)` | `/docs/demo/` | an HTML page too |
+| `[Demo](demo.html)` | `/docs/demo/` | an HTML page too, unless its front matter sets a `permalink`: then as written |
 | `![](missing.png)` | `missing.png` | no such file: as written |
 | `[Usage](../usage/)` | `../usage/` | a folder: as written |
 
 - The url is that of the target with the default permalinks: the `root` of the [permalink](permalink.md) step is
-  removed, or the locale root. A `permalink` that the target sets is not followed. With several `permalink` steps, the
-  longest `root` that contains the target is removed; without any, files keep their path.
+  removed, or the locale root. A `permalink` that the target sets, in its front matter or by folder data, is not
+  followed. With several `permalink` steps, the longest `root` that contains the target is removed; without any, files
+  keep their path.
 - A link to a file that is right as written is not changed: in `index.md`, which is written to its own folder, `pic.png`
   stays `pic.png`.
+- The Markdown that a tag or a filter renders (`{% markdown %}`, `markdownify`, the body of a shortcode) can be written
+  to another path than the page's: its links to files are always rewritten.
 - Absolute paths (`/a.png`), other hosts (`//host/a.png`), urls with a scheme (`https:`, `mailto:`, `data:`) and anchors
-  are not changed, nor is a target outside the content folder.
+  are not changed, nor is a target outside the content folder, nor a path with a backslash.
 - When the step runs before `permalink`, the url of the page is not known yet, and every link to a file is rewritten.
 
 Heading ids are not set here (Markdig's `autoidentifiers` is not available): the [headings](headings.md)
@@ -72,7 +75,8 @@ The names are those of the `markdown.extensions` key: see [`markdown` in douze.y
 
 The step's version includes the hash of the Markdown options (the section, or the step's `extensions`), so changing
 them renders every page again. A page also depends on whether the files its relative links lead to exist: it renders
-again when one is created or deleted, not when its content changes. The fallback copies that `localize` makes of a page
+again when one is created or deleted, not when its content changes (but for a linked `.html` page, whose front matter is
+read). The fallback copies that `localize` makes of a page
 share its result, unless the page has a link that is kept because it is right as written.
 
 ## Errors
@@ -115,4 +119,5 @@ steps:
 - [`markdown` section of douze.yml](../configuration.md)
 - [liquid](liquid.md), [headings](headings.md), [highlight](highlight.md),
   [layout](layout.md)
+- [check-links](check-links.md): fails the build on a link to a missing file
 - Guides: [Markdown](../../guide/markdown.md), [Syntax highlighting](../../guide/syntax-highlighting.md)

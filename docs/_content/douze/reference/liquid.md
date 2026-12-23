@@ -76,6 +76,7 @@ scripts are kept.
 
 Renders a string as Markdown to HTML with the site's pipeline (the `markdown` section of `douze.yml`). With
 `inline: true`, a single paragraph is returned without its `<p>`: `<strong>a</strong> b`. Nil is an empty string.
+Relative links and images start from the folder of the page.
 
 ### strip_markdown
 
@@ -442,7 +443,8 @@ Some *Markdown* in a layout.
 ```
 
 Renders its body as Markdown to HTML with the site's pipeline, in layouts and HTML pages. In a Markdown page its output
-is a raw region that the page's Markdown pass keeps as it is.
+is a raw region that the page's Markdown pass keeps as it is. Relative links and images start from the folder of the
+page, in a layout too.
 
 ### include_markdown
 

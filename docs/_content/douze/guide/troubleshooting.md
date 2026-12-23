@@ -177,6 +177,13 @@ In the default workflow, every `.json`, `.yml`, `.yaml` and `.xml` file of the c
 not copied. Name a published JSON file `name.json.liquid`, or put it in a folder that the default `inputs` do not
 read. See [Data files](data.md#folder-data).
 
+### An image of a Markdown page is missing
+
+`![](pic.png)` leads to the `pic.png` next to the page's source file. When there is none, the link stays as you wrote it
+and the browser looks for it under the page's URL. Check the path from the source file, and its case, or add the
+[check-links step](../reference/steps/check-links.md), which fails the build on it. In a layout or an HTML page, write a
+root-relative URL. See [Markdown](markdown.md#images-and-files-next-to-a-page).
+
 ### A code sample fails the build
 
 A fence that a hover step checks has a compile error. Fix the sample, or list the expected error

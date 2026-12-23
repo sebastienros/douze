@@ -82,8 +82,9 @@ internal sealed class MarkdownStep : Step, IMapStep
         var markdown = await file.Content.ReadTextAsync(ct);
         var source = file.SourcePath ?? file.Path;
 
-        var html = await renderer.RenderAsync(markdown, file.Metadata, context.Dependencies,
-            warn: warning => context.Log(LogLevel.Warning, $"{source}({warning.Line},{warning.Column}): {warning.Message}"));
+        var html = await renderer.RenderAsync(markdown, file.Metadata.Directory, context.Dependencies,
+            warn: warning => context.Log(LogLevel.Warning, $"{source}({warning.Line},{warning.Column}): {warning.Message}"),
+            page: file.Metadata);
 
         var path = new FPath(Path.ChangeExtension(file.Path.FullName, ".html"));
 

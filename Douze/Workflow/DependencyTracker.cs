@@ -81,26 +81,25 @@ internal sealed class DependencyTracker
 
         lock (_lock)
         {
-            SetTemplate(path, contentHash);
+            _templates[path] = contentHash;
         }
     }
 
     /// <summary>
-    /// Records that the unit depends on whether the source file <paramref name="path"/> exists, not on its content (a
-    /// link to it).
+    /// Records that the unit looked whether the source file <paramref name="path"/> exists, without reading it: a result
+    /// is reused only while the answer is the same, whatever the content of the file.
     /// </summary>
-    public void RecordExistence(FPath path, bool exists) => RecordTemplate(path, exists ? DependencySet.Present : DependencySet.Absent);
-
-    private void SetTemplate(FPath path, Hash128 contentHash)
+    public void RecordExists(FPath path, bool exists)
     {
-        // A file whose content was read exists: its hash says more than its presence.
-        if (contentHash != DependencySet.Present)
+        if (!_enabled)
         {
-            _templates[path] = contentHash;
+            return;
         }
-        else
+
+        lock (_lock)
         {
-            _templates.TryAdd(path, contentHash);
+            // The content of a file the unit also reads says that it exists.
+            _templates.TryAdd(path, exists ? DependencySet.Present : DependencySet.Absent);
         }
     }
 
@@ -266,7 +265,14 @@ internal sealed class DependencyTracker
         {
             foreach (var (path, hash) in set.Templates)
             {
-                SetTemplate(path, hash);
+                if (hash == DependencySet.Present)
+                {
+                    _templates.TryAdd(path, hash);
+                }
+                else
+                {
+                    _templates[path] = hash;
+                }
             }
 
             foreach (var lookup in set.Lookups)
@@ -385,7 +391,7 @@ internal sealed record DependencySet(
     public static readonly Hash128 Absent = default;
 
     /// <summary>
-    /// The hash of a file the unit depends on the existence of only (<see cref="DependencyTracker.RecordExistence"/>).
+    /// The hash of a file the unit depends on the existence of only (<see cref="DependencyTracker.RecordExists"/>).
     /// </summary>
     public static readonly Hash128 Present = Hash128.OfText("present");
 
@@ -408,6 +414,16 @@ internal sealed record DependencySet(
     /// A hash of every dependency, to share equal sets between units and to check a set once per step.
     /// </summary>
     public Hash128 Hash => _hash.Get(this, static x => x.ComputeHash());
+
+    /// <summary>
+    /// A set read back from the cache, whose hash was stored with it.
+    /// </summary>
+    public static DependencySet FromCache(Hash128 hash, ImmutableArray<(FPath, Hash128)> templates, ImmutableArray<Lookup> lookups, ImmutableArray<(FPath, long, DateTime)> written, ImmutableArray<(FPath, DateTime)> dates)
+    {
+        var set = new DependencySet(templates, lookups, written, dates);
+        set._hash.Set(hash);
+        return set;
+    }
 
     public bool Equals(DependencySet? other)
     {

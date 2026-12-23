@@ -889,3 +889,14 @@ time.
    posts in Docker (0.330 to 0.325 s), within noise on macOS. Left: opening 4000 sources still takes most of the 45 to
    130 ms before the first page renders, on macOS especially; the scan could read them with fewer threads too, which
    was not measured.
+
+18. *Fixed: `PicturesStep`.* **`pictures` was quadratic in the images of a page**: each `<img>` searched the page
+   backwards for a `<picture`. The scan of the tags now tells the images in a `<picture>`. Two pages of 5,000 images on
+   4 cores of a cloud VM: 3.46 to 0.08 s; 2,000 pages of 50 images: 0.67 to 0.59 s.
+
+19. **Relative links and images cost about 1.7 us of CPU each** in the `markdown` step (4,000 pages of 50 each: 0.86 to
+   0.98 s of wall time at `-p 4`, 2.35 to 2.87 s at `-p 1`), half of it to resolve and rewrite the url, half to record
+   and hash that the page depends on the file. A page is one unit and its links are rewritten serially: 20,000 links in
+   one page take 0.02 s, less than parsing it. A site without relative links does not change (medians of 15 clean
+   builds of 4,000 pages: 1.05 and 1.07 s). A dependency set read from the cache keeps the hash stored with it instead
+   of computing it again, which was 9% of a warm build of that site.

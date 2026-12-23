@@ -14,7 +14,6 @@ internal sealed class ReplayState
     private readonly BuildContext _context;
     private readonly ConcurrentDictionary<(string Step, Hash128 Dependencies), Task<bool>> _checked = new();
     private readonly ConcurrentDictionary<FPath, Lazy<Task<Hash128>>> _templates = new();
-    private readonly ConcurrentDictionary<FPath, bool> _exists = new();
 
     public ReplayState(BuildCache cache, BuildContext context)
     {
@@ -30,7 +29,7 @@ internal sealed class ReplayState
     public SourceDates SourceDates { get; set; } = SourceDates.Empty;
 
     /// <summary>
-    /// Whether every dependency of a cached result is unchanged: each template has its hash, each lookup resolves to the
+    /// Whether every dependency of a cached result is unchanged: each template has its hash (or still exists, when it was not read), each lookup resolves to the
     /// same value in <paramref name="scopes"/> (or the same part of it, for what a template read), each written file is
     /// in the output folder as it was written, each source file whose date was read still has that date.
     /// </summary>
@@ -102,17 +101,12 @@ internal sealed class ReplayState
     }
 
     /// <summary>
-    /// Whether a source file exists, looked up once per build.
+    /// Whether a source file exists: the source files of the build are listed already, the file system is asked for the
+    /// others only.
     /// </summary>
     private async ValueTask<bool> ExistsAsync(FPath path)
     {
-        if (!_exists.TryGetValue(path, out var exists))
-        {
-            exists = (await _context.Source.GetFileEntryAsync(path)).Exists;
-            _exists[path] = exists;
-        }
-
-        return exists;
+        return SourceDates.TryGet(path, out _) || (await _context.Source.GetFileEntryAsync(path)).Exists;
     }
 
     /// <summary>

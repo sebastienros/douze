@@ -53,7 +53,7 @@ internal static class DoctorCommand
 
         try
         {
-            return await BuildContext.CreateAsync(site, options, view, NullTraceRecorder.Instance, ct: ct);
+            return await BuildContext.CreateAsync(site, options, view, NullTraceRecorder.Instance, ct);
         }
         catch (WorkflowValidationException e)
         {

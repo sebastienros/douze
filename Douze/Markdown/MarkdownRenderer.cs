@@ -53,17 +53,18 @@ internal sealed class MarkdownRenderer
     }
 
     /// <param name="markdown">The Markdown source.</param>
-    /// <param name="page">The metadata of the page: its source folder, which relative links start from, and its url; <c>null</c> leaves links as they are.</param>
+    /// <param name="directory">The source folder of the page, which relative links start from; <c>null</c> leaves links as they are.</param>
     /// <param name="deps">Records the link targets, and the url of the page when a link depends on it.</param>
     /// <param name="asideTitles">Titles of aside kinds that replace the configured ones (localized titles).</param>
     /// <param name="warn">Receives the warnings of the render: unknown aside kinds.</param>
-    public async ValueTask<string> RenderAsync(string markdown, Metadata? page, DependencyTracker? deps, IReadOnlyDictionary<string, string>? asideTitles = null, Action<MarkdownWarning>? warn = null)
+    /// <param name="page">The metadata of the page when the HTML is written at its url: the links that are right as they are written are kept. Without it, every link to a file is rewritten.</param>
+    public async ValueTask<string> RenderAsync(string markdown, FPath? directory, DependencyTracker? deps, IReadOnlyDictionary<string, string>? asideTitles = null, Action<MarkdownWarning>? warn = null, Metadata? page = null)
     {
         var document = Markdig.Markdown.Parse(markdown, Pipeline);
 
-        if (_links != null && page != null)
+        if (_links != null && directory is { } folder)
         {
-            await _links.RewriteAsync(document, page, deps);
+            await _links.RewriteAsync(document, folder, page, deps);
         }
 
         if (!_pool.TryTake(out var renderer))

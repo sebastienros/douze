@@ -23,7 +23,7 @@ internal sealed class BuildContext : IAsyncDisposable
     /// the source files (<see cref="Urls"/>).
     /// </summary>
     /// <exception cref="WorkflowValidationException">A shortcode is invalid: the build does not start.</exception>
-    public static async Task<BuildContext> CreateAsync(SiteOptions site, BuildOptions options, IProgressView view, ITraceRecorder trace, WorkflowGraph? graph = null, CancellationToken ct = default)
+    public static async Task<BuildContext> CreateAsync(SiteOptions site, BuildOptions options, IProgressView view, ITraceRecorder trace, CancellationToken ct = default, WorkflowGraph? graph = null)
     {
         // Watch mode reuses a template loader across rebuilds: the shortcodes are registered on its parser, and what it
         // parsed with other shortcodes is parsed again.

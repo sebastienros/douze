@@ -16,12 +16,15 @@ internal sealed class SourceUrls
     // The folders the permalink steps remove, the longest first; empty when no step moves files.
     private readonly ImmutableArray<FPath> _permalinkRoots;
 
+    // Every folder a root relative url can start from.
+    private readonly ImmutableArray<FPath> _roots;
+
     public SourceUrls(FPath contentFolder, LocaleSet locales, ImmutableArray<FPath> permalinkRoots)
     {
         _contentFolder = contentFolder;
         _locales = locales;
         _permalinkRoots = [.. permalinkRoots.Distinct().OrderByDescending(x => x.FullName.Length).ThenBy(x => x.FullName, StringComparer.Ordinal)];
-        Roots = [.. new[] { contentFolder }.Concat(locales.IsEnabled ? [locales.Root] : []).Concat(_permalinkRoots).Distinct()];
+        _roots = [.. new[] { contentFolder }.Concat(locales.IsEnabled ? [locales.Root] : []).Concat(_permalinkRoots).Append(FPath.Root).Distinct()];
         Hash = Hash128.OfText($"{contentFolder}|{(locales.IsEnabled ? locales.Root : "")}|{string.Join('|', _permalinkRoots)}");
     }
 
@@ -39,10 +42,15 @@ internal sealed class SourceUrls
     }
 
     /// <summary>
-    /// The folders a root relative url can start from: the content folder, the locale root, the roots of the
-    /// <c>permalink</c> steps.
+    /// The folders that a root relative url in a page of <paramref name="directory"/> can start from, the first one that
+    /// has the file being the right one: the folder removed from the url of the page itself, the content folder, the
+    /// locale root, the roots of the <c>permalink</c> steps, the source folder.
     /// </summary>
-    public ImmutableArray<FPath> Roots { get; }
+    public IEnumerable<FPath> RootsFrom(FPath directory)
+    {
+        var own = RootOf(directory);
+        return _roots.Where(x => x != own).Prepend(own);
+    }
 
     /// <summary>
     /// A hash of every setting, for the result keys of the steps that use these urls.
@@ -62,17 +70,22 @@ internal sealed class SourceUrls
             return PermalinkResolver.Url(source);
         }
 
-        var root = FPath.Root;
+        return LocaleSet.NormalizeUrl(PermalinkResolver.Url(PermalinkResolver.Default(source, RootOf(source))));
+    }
 
-        foreach (var candidate in _permalinkRoots)
+    /// <summary>
+    /// The folder that the <c>permalink</c> step removes from a source path, the source folder when it removes none.
+    /// </summary>
+    private FPath RootOf(FPath source)
+    {
+        foreach (var root in _permalinkRoots)
         {
-            if (source.FullName.StartsWith(candidate.FullName, StringComparison.Ordinal))
+            if (source.FullName.StartsWith(root.FullName, StringComparison.Ordinal))
             {
-                root = candidate;
-                break;
+                return PermalinkResolver.EffectiveRoot(source, root, _locales);
             }
         }
 
-        return LocaleSet.NormalizeUrl(PermalinkResolver.Url(PermalinkResolver.Default(source, PermalinkResolver.EffectiveRoot(source, root, _locales))));
+        return FPath.Root;
     }
 }

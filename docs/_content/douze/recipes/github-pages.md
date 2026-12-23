@@ -125,8 +125,7 @@ docs/
 
 `_content/my-site/guide.md` is written to `docs/_site/my-site/guide/index.html`, its `url` starts with `/my-site/`, and
 so do the links that Douze makes from the relative links of Markdown pages (`[Guide](guide.md)` is `/my-site/guide/`,
-`![](pic.png)` is `/my-site/pic.png`). Upload the
-folder of the repository:
+`![](pic.png)` is `/my-site/pic.png`). Upload the folder of the repository:
 
 ```yaml
       - uses: actions/upload-pages-artifact@v5

@@ -73,6 +73,12 @@ markdown:
 Heading ids come from the [`headings` step](../reference/steps/headings.md), which needs a workflow with `steps`. See
 [Markdown](../guide/markdown.md).
 
+### Relative links start from the source file
+
+In a Markdown page, `![](pic.png)` and `[Setup](setup.md)` lead to the files next to the page's source, whatever its
+URL. A relative URL written for the output path (`../pic.png` for an image next to `post.md`) still works when it names
+no source file. See [Markdown](../guide/markdown.md#images-and-files-next-to-a-page).
+
 ### There is no plugin API
 
 Douze has no JavaScript, Ruby or Go API: no custom filters written in code, no plugins. What plugins do is covered by

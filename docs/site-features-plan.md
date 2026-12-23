@@ -127,7 +127,7 @@ Douze/
     RawRegionExtension.cs        sentinel delimited HTML regions that Markdig emits as they are (3.1)
     AsideExtension.cs            ::: containers and > [!NOTE] alerts rendered as one markup (3.2)
     CodeFenceRenderer.cs         <pre> markup with the fence language and meta (3.2, 3.7)
-    LinkRewriter.cs              .md links to urls, relative links resolved (3.2)
+    LinkRewriter.cs              relative links and images to the urls of their files (3.2)
     HeadingScanner.cs            headings in rendered HTML: ids, text, depth (3.3)
     Slugger.cs                   GitHub style heading ids, shared by the slug filter (3.3)
   Liquid/
@@ -551,26 +551,30 @@ an indented code block renders as `<pre><code>`. A language in `PassthroughLangu
 `<pre class="mermaid">...escaped...</pre>` with no `<code>` element (the client script reads `.mermaid`). The
 highlighter contract of 3.7 is this markup.
 
-**Links.** `LinkRewriter` is a pass over the parsed document's `LinkInline`s (reference links included), between
-parsing and rendering, since the source file system is asynchronous: a relative url ending in `.md` (with optional
-`?query` and `#fragment`) is resolved against the page's source directory and becomes the root relative url of that
-page with the default permalink rules, without `index.html` (`other.md` -> `/docs/other/`, `index.md` -> `/docs/`,
-`../a/b.md` -> `/a/b/`), and is left as is when the target is not a file of the content folder (the lookup records
-`RecordTemplate(path, DependencySet.Absent)`, so creating the file later re-renders the page). A target's own
-`permalink` is not followed. Absolute and root relative urls, mailto, anchors and images are untouched.
+**Links.** `LinkRewriter` is a pass over the parsed document, between parsing and rendering, since the source file system
+is asynchronous. It rewrites the relative urls of links and images (reference ones included), and those of raw HTML and
+raw regions (`href`, `src`, `srcset`, `poster`, `data-src`, found by `LinkScanner`), that lead to a file of the content
+folder, resolved from the page's source directory, to the root relative url of the file with the default permalink rules
+(`SourceUrls`), without `index.html`, keeping `?query` and `#fragment` (`other.md` -> `/docs/other/`, `index.md` ->
+`/docs/`, `../a/b.md` -> `/a/b/`, `pic.png` -> `/docs/pic.png`). A url whose target does not exist is left as is, so that
+`check-links` reports what the author wrote; whether each target exists is recorded (`RecordExists`), so creating or
+deleting it renders the page again, and changing it does not. A target's own `permalink` is not followed: a link to an
+HTML page that has one is left as is. In the page's own Markdown, a url that is right from the page's url as written
+(`pic.png` in `index.md`) is kept, and the unit records that it read `url`: only then do the locale copies of the page
+render on their own. Absolute and root relative urls, other schemes and anchors are untouched.
 
 `Douze/Markdown/MarkdownRenderer.cs`
 
 ```csharp
 internal sealed class MarkdownRenderer
 {
-    public MarkdownRenderer(MarkdownOptions options, IFileSystem source, FPath contentFolder);
+    public MarkdownRenderer(MarkdownOptions options, IFileSystem source, SourceUrls urls);
     public MarkdownPipeline Pipeline { get; }
     public MarkdownOptions Options { get; }
     public MarkdownRenderer WithExtensions(ImmutableArray<string> extensions);   // the override of a markdown step
     // Pooled HtmlRenderer; raw regions written as they are; U+001E left after parsing (not delimiting a region) removed
     // from the output. Async because the link pass reads the source file system.
-    public ValueTask<string> RenderAsync(string markdown, FPath? directory, DependencyTracker? deps, IReadOnlyDictionary<string, string>? asideTitles = null, Action<MarkdownWarning>? warn = null);
+    public ValueTask<string> RenderAsync(string markdown, FPath? directory, DependencyTracker? deps, IReadOnlyDictionary<string, string>? asideTitles = null, Action<MarkdownWarning>? warn = null, Metadata? page = null);
 }
 ```
 

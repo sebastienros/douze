@@ -91,9 +91,10 @@ Absolute urls, root-relative paths, `mailto:` and anchors are left alone. `links
 turns the rewriting off, for images and files too.
 
 :::caution
-The rewritten links, to pages and to files, are computed from the source path. They do not follow a `permalink` that the target page sets, and
-they do not add the path of `site.url`. A site served under a path, such as a GitHub Pages project site, keeps its
-pages under a folder of that name in the content folder (`_content/my-repo/`).
+The rewritten links, to pages and to files, are computed from the source path. They do not follow a `permalink` that the
+target page sets, and they do not add the path of `site.url`. A site served under a path, such as a GitHub Pages project
+site, keeps its pages under a folder of that name in the content folder (`_content/my-repo/`): see
+[Deploy to GitHub Pages](../recipes/github-pages.md#sites-served-under-a-path).
 :::
 
 ## Images and files next to a page
@@ -139,7 +140,7 @@ error: check-links: /docs/setup/index.html (/_content/docs/setup.md): broken lin
 
 The HTML of shortcodes and includes, and the Markdown of `include_markdown`, resolve from the page that uses them, not
 from their own file. An image that a partial shows on pages of several folders needs a path from the root
-(`/images/logo.png`). HTML pages and layouts are not rewritten: write root-relative urls there.
+(`/images/logo.png`). The HTML of HTML pages and layouts is not rewritten: write root-relative urls there.
 
 The rules are in the [markdown step reference](../reference/steps/markdown.md#relative-links).
 
@@ -256,4 +257,5 @@ Some **Markdown** in a layout.
 - [Configuration reference: markdown](../reference/configuration.md)
 - [Liquid filters and tags](../reference/liquid.md)
 - [Syntax highlighting](syntax-highlighting.md)
+- [Images](images.md)
 - [Includes and shortcodes](shortcodes.md)

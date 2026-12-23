@@ -1,7 +1,6 @@
 using System.Collections.Immutable;
 using Douze.FileSystems;
 using Douze.Markdown;
-using Douze.Nodes;
 using Douze.Workflow;
 using Xunit;
 
@@ -13,12 +12,9 @@ public class MarkdownRendererTests
 
     private MarkdownRenderer Renderer(MarkdownOptions? options = null) => new(options ?? new MarkdownOptions(), _source, new SourceUrls(new FPath("/_content/"), LocaleSet.None, [new FPath("/_content/")]));
 
-    // A page of /_content/docs/ that no step gave a url.
-    private static readonly Metadata Page = new(new NodeObject(), new FPath("/_content/docs/"));
-
     private Task<string> RenderAsync(string markdown, MarkdownOptions? options = null, List<MarkdownWarning>? warnings = null)
     {
-        return Renderer(options).RenderAsync(markdown, Page, null, warn: warnings == null ? null : warnings.Add).AsTask();
+        return Renderer(options).RenderAsync(markdown, new FPath("/_content/docs/"), null, warn: warnings == null ? null : warnings.Add).AsTask();
     }
 
     // Default extensions.
@@ -285,7 +281,7 @@ public class MarkdownRendererTests
     {
         var deps = new DependencyTracker();
 
-        var html = await Renderer().RenderAsync("[x](missing.md)", Page, deps);
+        var html = await Renderer().RenderAsync("[x](missing.md)", new FPath("/_content/docs/"), deps);
 
         Assert.Equal("<p><a href=\"missing.md\">x</a></p>\n", html);
         Assert.Equal([(new FPath("/_content/docs/missing.md"), DependencySet.Absent)], deps.ToSet().Templates);
@@ -344,6 +340,7 @@ public class MarkdownRendererTests
     [InlineData("[x](..)")]
     [InlineData("![x](none.png)")]
     [InlineData("![x](../../secret.png)")]
+    [InlineData("<img src=\"..\\docs\\pic.png\"> <a href=\"docs\\\">x</a> <img src=\"..%5Cdocs%5Cpic.png\">")]
     [InlineData("`<img src=\"pic.png\">`")]
     [InlineData("```html\n<img src=\"pic.png\">\n```")]
     [InlineData("<!-- <img src=\"pic.png\"> -->")]
