@@ -12,6 +12,13 @@ internal abstract class FileContent
     {
         ".md", ".markdown", ".html", ".htm", ".liquid", ".json", ".yml", ".yaml", ".xml", ".txt",
         ".css", ".js", ".mjs", ".cjs", ".ts", ".svg", ".csv", ".tsv", ".map", ".rss", ".atom", ".webmanifest",
+
+        // Source code, scripts and configuration files, which pages show as samples.
+        ".cs", ".csx", ".vb", ".fs", ".fsx", ".razor", ".cshtml", ".csproj", ".fsproj", ".vbproj", ".props", ".targets", ".slnx", ".xaml",
+        ".tsx", ".jsx", ".mts", ".cts", ".vue", ".svelte", ".astro", ".scss", ".sass", ".less",
+        ".c", ".h", ".cpp", ".hpp", ".go", ".rs", ".java", ".kt", ".swift", ".dart", ".py", ".rb", ".php", ".lua", ".r",
+        ".sh", ".bash", ".zsh", ".ps1", ".psm1", ".cmd", ".bat", ".sql", ".graphql", ".proto", ".tf",
+        ".toml", ".ini", ".conf", ".config", ".properties", ".jsonc", ".jsonl", ".ndjson", ".diff", ".patch", ".log",
     };
 
     private protected readonly Lock _hashLock = new();

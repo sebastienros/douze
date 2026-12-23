@@ -132,7 +132,7 @@ locale is not in the tree, since its link would lead nowhere in the others.
 | Option | Type | Default | Meaning |
 |---|---|---|---|
 | `name` | string | `collections` | The name of the site value, so that a second `collect` step does not hide the first. Must not be empty |
-| `content` | boolean | `false` | Items also have `content`, the text of the page at that point of the workflow (`null` for a binary file) |
+| `content` | boolean | `false` | Items also have `content`, the text of the page at that point of the workflow (`null` for a binary file, see [text files](#text-files)) |
 | `sidebar` | boolean | `true`; `false` with another `name` | Generates the default `sidebar` and completes the `folder` items of `sidebar` ([Sidebar](#sidebar)) |
 
 ## Caching
@@ -156,6 +156,12 @@ error: collections: 'depth' of the 'sidebar' folder '/guides/' must be a positiv
 warning: collections: 'nav.order' of '/_content/guides/search.md' is not a number
 warning: collections: the folder '/guidez/' of 'sidebar' has no pages
 ```
+
+### Text files
+
+Douze tells text from binary files by their extension. Markup, data files, stylesheets, scripts, and the source code of
+common languages (`.cs`, `.ts`, `.py`, `.go`, `.sh`, `.sql`...) are text. To collect the content of a file with another
+extension, or without one, add `.txt` to its name.
 
 ## Example
 
