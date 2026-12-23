@@ -175,6 +175,8 @@ The `t` filter reads the page's `locale` and the strings of `site.locales.string
 | Name | Set by | Value |
 |---|---|---|
 | `api` | [dotnet-api](steps/dotnet-api.md), as site data | The assemblies, namespaces, types and members of .NET assemblies, with their urls, signatures and documentation: see [its data](steps/dotnet-api.md#data). |
+| `apiReference` | [api-pages](steps/api-pages.md#pages), as site data | The title, urls and `sidebar` of an API reference. |
+| `item` | [api-pages](steps/api-pages.md#pages), in the pages it makes | What the page shows: an index, a namespace, a type or a member. |
 
 ## Shortcode values
 

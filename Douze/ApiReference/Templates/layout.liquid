@@ -1,5 +1,7 @@
 <!doctype html>
-{%- assign nav = apiReference.sidebar | nav_active: url %}
+{%- assign current = url %}
+{%- if item.overloads %}{% assign current = item.declaringType.url %}{% endif %}
+{%- assign nav = apiReference.sidebar | nav_active: current %}
 <html lang="{{ lang | default: 'en' }}">
 <head>
   <meta charset="utf-8">
@@ -39,7 +41,7 @@
           {%- if ns.active or ns.open %}
           <ul>
             {%- for type in ns.items %}
-            <li><a href="{{ type.link }}"{% if type.active %} aria-current="page"{% endif %}>{{ type.label }}</a></li>
+            <li><a href="{{ type.link }}"{% if type.active %} aria-current="{% if item.overloads %}true{% else %}page{% endif %}"{% endif %}>{{ type.label }}</a></li>
             {%- endfor %}
           </ul>
           {%- endif %}

@@ -34,6 +34,13 @@ The step has to run before `liquid`, and the [markdown](markdown.md) step has to
 The pages are not in `collections`, which come from the pages you write. To list them there, for a sitemap, have the
 `collect` step need `api-pages` too.
 
+### Large libraries
+
+A reference of 2,840 pages (16 assemblies of .NET) with its search index and its links checked builds in about 5
+seconds on 4 cores and takes 1.8 GB of memory; `-p` changes the time, not the memory. When a type has hundreds of
+members, its page is heavy for the reader: `member-pages: true` on the [dotnet-api](dotnet-api.md#options) step gives
+each member name its own.
+
 ## Options
 
 | Option | Type | Default | Meaning |
@@ -55,6 +62,7 @@ A page has these values, next to `item`:
 |---|---|
 | `title`, `description` | The title (`Widget class`), and the summary as text |
 | `keywords` | The full name, for the search |
+| `symbols` | `true`: [minisearch](minisearch.md#symbols) ranks the names of the page first |
 | `url`, `permalink`, `layout` | Its url, and the `layout` option |
 | `item` | What the page shows |
 
@@ -65,7 +73,7 @@ A page has these values, next to `item`:
 | Index | `kind` (`index`), `title`, `url`, `assemblies`, and `namespaces`, each a `name`, a `url` and a `summary` |
 | Namespace | The [namespace](dotnet-api.md#data), with `groups`: its types by kind, each group a `kind`, a `title` (`Record structs`) and `types`. The types have `kind`, `name`, `displayName`, `url`, `summary` and `obsolete` only |
 | Type | The [type](dotnet-api.md#data), with everything it has |
-| Member | `kind`, `name`, `title`, `url`, `namespace`, `namespaceUrl`, `type` (a `name` and a `url`), and `overloads`, the members |
+| Member | `kind`, `name`, `title`, `url`, `namespace`, `namespaceUrl`, `declaringType` (its type: `name`, `url` and `html`), and `overloads`, the members |
 
 `item.language` is the `language` of the data, when it has one.
 
@@ -95,7 +103,7 @@ Create a [](api:Contoso.Widgets.Widget), or see <api:Contoso.Widgets.Widget.Resi
 | `api:Contoso.Widgets` | A namespace |
 | `api:M:Contoso.Widgets.Widget.Resize(System.Int32,System.Int32)` | Any item, by its documentation comment ID |
 
-A name with a space needs no escape when written without it: spaces do not count. Write a generic type with `<T>` or
+Spaces do not count: write a name without them, since a url in Markdown has none. Write a generic type with `<T>` or
 `{T}` rather than with the backtick of an ID: two of them in a paragraph are inline code in Markdown. The links of the
 `markdown` and `include_markdown` tags work too.
 
@@ -112,7 +120,8 @@ The value that `data` names is an object with this shape. The names in bold are 
 | A member | **`name`**, **`url`**, `anchor`, `kind`, `displayName`, `title`, `id`, `signature` or `signatureHtml`, `summary`, `type`, `value`, `parameters`, `returns`, `obsolete` |
 
 - `kind` is free: `class` and `interface`, or `function` and `variable`. The page of a namespace has a section for each.
-- The `url` of a member is the one of its type and its `anchor` (`/api/widget/#resize`), or a page of its own.
+- The `url` of a member is the one of its type with a fragment (`/api/widget/#resize`), or a page of its own. Its `anchor`
+  is that fragment when it is not given. No two items can have the same url.
 - Summaries and descriptions are HTML. A type (`type`, `returns.type`, `interfaces`) is an object with a `name` and
   `html`, its name with links.
 

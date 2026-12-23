@@ -1,5 +1,6 @@
 <section class="api-member">
-<{{ tag }} id="{{ member.anchor }}">{{ member.displayName | default: member.name }}</{{ tag }}>
+{%- assign fragment = member.url | split: "#" | last %}
+<{{ tag }} id="{{ member.anchor | default: fragment }}">{{ member.displayName | default: member.name }}</{{ tag }}>
 {%- if member.sourceUrl %}
 <a class="api-source" href="{{ member.sourceUrl }}" data-search-ignore>Source</a>
 {%- endif %}

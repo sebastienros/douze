@@ -23,8 +23,11 @@ internal sealed class SourceLinks : IDisposable
     // The method that has the code of an async or iterator method, by that method's row.
     private readonly Dictionary<int, MethodDefinitionHandle> _stateMachines = [];
 
-    private SourceLinks(MetadataReaderProvider? provider, string? warning)
+    private readonly PEReader _pe;
+
+    private SourceLinks(PEReader pe, MetadataReaderProvider? provider, string? warning)
     {
+        _pe = pe;
         _provider = provider;
         Warning = warning;
 
@@ -76,7 +79,7 @@ internal sealed class SourceLinks : IDisposable
                 if (!entries.Any(x => x.Type == DebugDirectoryEntryType.CodeView && pe.ReadCodeViewDebugDirectoryData(x).Guid == id.Guid && x.Stamp == id.Stamp))
                 {
                     provider.Dispose();
-                    return new SourceLinks(null, "is not of the same build as the assembly");
+                    return new SourceLinks(pe, null, "is not of the same build as the assembly");
                 }
             }
             else if (entries.FirstOrDefault(x => x.Type == DebugDirectoryEntryType.EmbeddedPortablePdb) is { DataSize: > 0 } embedded)
@@ -84,12 +87,12 @@ internal sealed class SourceLinks : IDisposable
                 provider = pe.ReadEmbeddedPortablePdbDebugDirectoryData(embedded);
             }
 
-            return new SourceLinks(provider, null);
+            return new SourceLinks(pe, provider, null);
         }
         catch (Exception e) when (e is BadImageFormatException or JsonException or InvalidOperationException)
         {
             provider?.Dispose();
-            return new SourceLinks(null, "is not a portable PDB with valid Source Link data");
+            return new SourceLinks(pe, null, "is not a portable PDB with valid Source Link data");
         }
     }
 
@@ -159,16 +162,100 @@ internal sealed class SourceLinks : IDisposable
             method = body;
         }
 
+        // The code of a constructor starts with the initializers of the fields and properties, at their own lines: the
+        // constructor's is the last one before it calls the constructor of its base type.
+        var call = ConstructorCall(method);
+        (DocumentHandle Document, int Line)? found = null;
+
         foreach (var point in _reader!.GetMethodDebugInformation(method).GetSequencePoints())
         {
+            if (point.Offset > call && found != null)
+            {
+                break;
+            }
+
             if (!point.IsHidden)
             {
-                return (point.Document, point.StartLine);
+                found = (point.Document, point.StartLine);
             }
         }
 
-        return null;
+        return found;
     }
+
+    /// <summary>
+    /// The offset at which a constructor of a class calls another one, of its base type or of its own; 0 for other
+    /// methods, whose code starts at their first statement.
+    /// </summary>
+    private int ConstructorCall(MethodDefinitionHandle handle)
+    {
+        var metadata = _pe.GetMetadataReader();
+        var method = metadata.GetMethodDefinition(handle);
+
+        if (!metadata.StringComparer.Equals(method.Name, ".ctor") || method.RelativeVirtualAddress == 0)
+        {
+            return 0;
+        }
+
+        var type = metadata.GetTypeDefinition(method.GetDeclaringType());
+        var il = _pe.GetMethodBody(method.RelativeVirtualAddress).GetILReader();
+
+        while (il.RemainingBytes > 0)
+        {
+            var offset = il.Offset;
+            int code = il.ReadByte();
+
+            if (code == 0xFE)
+            {
+                code = 0xFE00 | il.ReadByte();
+            }
+
+            // call <constructor>
+            if (code == 0x28)
+            {
+                var target = MetadataTokens.EntityHandle(il.ReadInt32());
+
+                var (name, owner) = target.Kind switch
+                {
+                    HandleKind.MethodDefinition when metadata.GetMethodDefinition((MethodDefinitionHandle)target) is var definition => (definition.Name, (EntityHandle)definition.GetDeclaringType()),
+                    HandleKind.MemberReference when metadata.GetMemberReference((MemberReferenceHandle)target) is var reference => (reference.Name, reference.Parent),
+                    _ => default,
+                };
+
+                if (!name.IsNil && metadata.StringComparer.Equals(name, ".ctor") && (owner == type.BaseType || owner == method.GetDeclaringType()))
+                {
+                    return offset;
+                }
+
+                continue;
+            }
+
+            var size = code == 0x45 ? il.ReadInt32() * 4 : OperandSize(code);
+
+            if (size > il.RemainingBytes)
+            {
+                break;
+            }
+
+            il.Offset += size;
+        }
+
+        return 0;
+    }
+
+    /// <summary>
+    /// The size of the operand of an instruction (ECMA-335, III).
+    /// </summary>
+    private static int OperandSize(int code) => code switch
+    {
+        >= 0x0E and <= 0x13 or 0x1F or >= 0x2B and <= 0x37 or 0xDE or 0xFE12 or 0xFE19 => 1,
+        >= 0xFE09 and <= 0xFE0E => 2,
+        0x20 or 0x22 or >= 0x27 and <= 0x29 or >= 0x38 and <= 0x44 or >= 0x6F and <= 0x75 or 0x79 or >= 0x7B and <= 0x81
+            or 0x8C or 0x8D or 0x8F or >= 0xA3 and <= 0xA5 or 0xC2 or 0xC6 or 0xD0 or 0xDD
+            or 0xFE06 or 0xFE07 or 0xFE15 or 0xFE16 or 0xFE1C => 4,
+        0x21 or 0x23 => 8,
+        _ => 0,
+    };
 
     private string Path(DocumentHandle document) => _reader!.GetString(_reader.GetDocument(document).Name);
 

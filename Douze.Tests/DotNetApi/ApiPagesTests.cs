@@ -199,6 +199,13 @@ public sealed partial class ApiPagesTests : DotNetApiTestBase
         var line = int.Parse(Text(load, "sourceUrl")!.Split("#L")[1]);
         Assert.InRange(line, Array.FindIndex(lines, x => x.Contains("LoadAsync(")) + 1, Array.FindIndex(lines, x => x.Contains("Task.Yield")) + 1);
 
+        // A constructor has its own line, not that of the first initializer.
+        foreach (var (signature, text) in new[] { ("Initialized(int)", "public Initialized(int count)"), ("Initialized(string)", "public Initialized(string text)") })
+        {
+            var constructor = Member(Type(api, "Contoso.Widgets.Constructs.Initialized"), "constructors", signature);
+            Assert.Equal(file + "Constructs.cs#L" + (Array.FindIndex(lines, x => x.Contains(text)) + 1), Text(constructor, "sourceUrl"));
+        }
+
         // A type without code has its file; an abstract member has nothing.
         Assert.Equal(file + "Widgets.cs", Text(Type(api, "Contoso.Widgets.IShape"), "sourceUrl"));
         Assert.Null(Member(Type(api, "Contoso.Widgets.IShape"), "methods", "Area()")["sourceUrl"]);
@@ -232,6 +239,8 @@ public sealed partial class ApiPagesTests : DotNetApiTestBase
         Assert.Contains("<h2 id=\"resize-contoso.widgets.size\">Resize(Size)</h2>", resize);
         Assert.Contains("<h2 id=\"resize-system.int32-system.int32\">Resize(int, int)</h2>", resize);
         Assert.Contains("<a href=\"/api/contoso.widgets.widget/\">Widget</a>", resize);
+        // The navigation is open on its type.
+        Assert.Contains("<a href=\"/api/contoso.widgets.widget/\" aria-current=\"true\">Widget</a>", resize);
 
         // The type page lists its members and has no details.
         var widget = await PageAsync("/api/contoso.widgets.widget/index.html");
@@ -321,6 +330,7 @@ public sealed partial class ApiPagesTests : DotNetApiTestBase
     [InlineData("[](api:Contoso.Widgets.Bag)", "/api/contoso.widgets.bag-1/", "<code>Bag&lt;T&gt;</code>")]
     [InlineData("[](api:T:Contoso.Widgets.Bag`1.Entry`1)", "/api/contoso.widgets.bag-1.entry-1/", "<code>Bag&lt;T&gt;.Entry&lt;TKey&gt;</code>")]
     [InlineData("[](api:Contoso.Widgets.Bag<T>.Map<TOut>)", "/api/contoso.widgets.bag-1/#map", "<code>Bag&lt;T&gt;.Map</code>")]
+    [InlineData("[](api:Contoso.Widgets.Bag.Map)", "/api/contoso.widgets.bag-1/#map", "<code>Bag&lt;T&gt;.Map</code>")]
     [InlineData("[](api:Contoso.Widgets.Widget.Resize)", "/api/contoso.widgets.widget/#resize-contoso.widgets.size", "<code>Widget.Resize</code>")]
     [InlineData("[](api:Contoso.Widgets.Widget.Resize(int,int))", "/api/contoso.widgets.widget/#resize-system.int32-system.int32", "<code>Widget.Resize</code>")]
     [InlineData("[](api:M:Contoso.Widgets.Widget.Resize(System.Int32,System.Int32))", "/api/contoso.widgets.widget/#resize-system.int32-system.int32", "<code>Widget.Resize</code>")]
@@ -443,6 +453,17 @@ public sealed partial class ApiPagesTests : DotNetApiTestBase
         Assert.Contains("<td><code>10</code></td>", widget);
         Assert.Contains("<strong>Obsolete.</strong>", widget);
 
+        // The type of a variable is not its parent.
+        Assert.DoesNotContain("href=\"\"", await PageAsync("/api/contoso-widgets.defaultname/index.html"));
+
+        // An accessor, rest parameters, and a type and a value with one name.
+        var box = PlainText(await PageAsync("/api/contoso-widgets.box/index.html"));
+        Assert.Contains("readonly area: number", box);
+        Assert.Contains("The area of the box.", box);
+        Assert.Contains(" label: string", box);
+        Assert.Contains("function log(...messages: string[]): void", PlainText(await PageAsync("/api/contoso-widgets.log/index.html")));
+        Assert.Contains("type Level", PlainText(await PageAsync("/api/contoso-widgets.level/index.html")) + PlainText(await PageAsync("/api/contoso-widgets.level-2/index.html")));
+
         // A function is a type of its own, with its parameters and what it returns.
         var function = await PageAsync("/api/contoso-widgets.createwidget/index.html");
         Assert.Contains("<a href=\"/api/contoso-widgets.widgetoptions/\">WidgetOptions</a>", function);
@@ -456,7 +477,7 @@ public sealed partial class ApiPagesTests : DotNetApiTestBase
 
         try
         {
-            using var node = Process.Start(new ProcessStartInfo("node", [Path.Combine(Fixtures, "typedoc-to-api.mjs"), Path.Combine(Fixtures, "typedoc.json"), output]))!;
+            using var node = Process.Start(new ProcessStartInfo("node", [Path.Combine(Fixtures, "typedoc-to-api.mjs"), Path.Combine(Fixtures, "package-docs.json"), output]))!;
             await node.WaitForExitAsync(TestContext.Current.CancellationToken);
             Assert.Equal(0, node.ExitCode);
             Assert.Equal((await File.ReadAllTextAsync(Path.Combine(Fixtures, "api.json"), TestContext.Current.CancellationToken)).ReplaceLineEndings("\n"), await File.ReadAllTextAsync(output, TestContext.Current.CancellationToken));
@@ -517,6 +538,24 @@ public sealed partial class ApiPagesTests : DotNetApiTestBase
         }
     }
 
+    [Fact]
+    public async Task TheAnchorOfAMemberIsInItsUrl()
+    {
+        await Source.WriteTextFileAsync("/_data/api.json", """
+            {"url": "/api/", "namespaces": [{"name": "a", "url": "/api/a/", "types": [
+              {"kind": "class", "name": "B", "url": "/api/a.b/", "methods": [{"name": "run", "url": "/api/a.b/#run"}]},
+              {"kind": "enum", "name": "E", "url": "/api/a.e/", "fields": [{"name": "x", "url": "/api/a.e/#x"}]}]}]}
+            """);
+        var workflow = SiteOf(StepTestBase.Step("data", "data", inputs: ["_data/**"], with: StepTestBase.With(("scope", "site"))), StepTestBase.With(("search", "/")));
+        // The files of the search are not there for check-links.
+        await BuildSuccessfullyAsync(StepTestBase.Workflow([.. workflow.Steps.Where(x => x.Name != "check-links")]));
+
+        Assert.Contains("<h3 id=\"run\">run</h3>", await PageAsync("/api/a.b/index.html"));
+        Assert.Contains("<tr id=\"x\">", await PageAsync("/api/a.e/index.html"));
+        // The folder of the search is the root.
+        Assert.Contains("<script src=\"/search.js\">", await PageAsync("/api/a.b/index.html"));
+    }
+
     [Theory]
     [InlineData("{}", "'api.url' is missing")]
     [InlineData("""{"url": "/api/", "namespaces": {}}""", "'api.namespaces' must be a list")]
@@ -546,6 +585,7 @@ public sealed partial class ApiPagesTests : DotNetApiTestBase
     public void Descriptions()
     {
         Assert.Equal("a < b & c", ApiPagesStep.Plain("<p>a &lt; <code>b</code>\n &amp; c</p>"));
+        Assert.Equal("Draws a widget. Thread safe. One two", ApiPagesStep.Plain("<p>Draws a <code>widget</code>.</p><p>Thread safe.</p><ul><li>One</li><li>two</li></ul>"));
         Assert.Equal(new string('x', 150) + "…", ApiPagesStep.Plain(new string('x', 150) + ". " + new string('y', 100)));
     }
 }

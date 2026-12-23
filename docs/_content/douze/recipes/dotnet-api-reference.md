@@ -69,8 +69,8 @@ Run `douze serve` and open `/api/`. The build writes:
 | `/api/contoso.widgets.widget/` | The type: declaration, base types and interfaces, type parameters, remarks, examples, members by kind, extension methods and inherited members |
 
 Every type that a declaration, a table or a comment names is a link: to its page, or to the .NET documentation for the
-types of .NET. The index of the search has the full names, so that `Widget.Resize` finds the member and `Widget` finds
-the class before the pages that mention it.
+types of .NET. A search for an exact name, `Widget` or `Widget.Resize`, finds the class or the member before the pages
+that mention it.
 
 ![The results for Resize: the class, with its two overloads](/douze/assets/api/search.webp)
 

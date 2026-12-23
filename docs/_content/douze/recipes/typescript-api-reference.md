@@ -15,17 +15,19 @@ TypeDoc writes what it knows of a package as JSON:
 
 ```sh
 npm install --save-dev typedoc typescript
-npx typedoc --json typedoc.json src/index.ts
+npx typedoc --json package-docs.json src/index.ts
 ```
 
 ## Convert it
 
 This script writes it as the data of the step: modules are namespaces, and functions and variables are types with
-their own page. It handles the usual declarations; change it for what your package needs.
+their own page. It handles the usual declarations: classes, interfaces, enums, functions, variables, type aliases,
+accessors and overloads. Mapped and conditional types are written with the name TypeDoc gives them, and namespaces
+inside a module are left out: change it for what your package needs.
 
 ```js title="scripts/typedoc-to-api.mjs"
 // Writes the JSON of TypeDoc as the data of an API reference:
-//   node typedoc-to-api.mjs typedoc.json _data/api.json
+//   node typedoc-to-api.mjs package-docs.json _data/api.json
 import { readFileSync, writeFileSync } from "node:fs";
 
 const [input, output, base = "/api/"] = process.argv.slice(2);
@@ -36,20 +38,30 @@ const lists = { 16: "fields", 512: "constructors", 1024: "properties", 2048: "me
 const memberKinds = { fields: "field", constructors: "constructor", properties: "property", methods: "method" };
 
 const slug = (text) => text.toLowerCase().replace(/[^a-z0-9._-]+/g, "-");
+// Names that differ by their case, or a type and a value with one name, have their own urls: color, color-2.
+const unique = (used, name) => {
+  let result = name;
+  for (let i = 2; used.has(result); i++) result = `${name}-${i}`;
+  used.add(result);
+  return result;
+};
 const encode = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const link = (url, html) => (url ? `<a href="${encode(String(url))}">${html}</a>` : html);
 
 // Urls first: a comment or a type links to any item by its TypeDoc id. One page per type, members are its anchors.
 const urls = new Map();
+const pages = new Set();
 const modules = project.children.some((x) => x.kind === 2) ? project.children : [project];
 
 for (const module of modules) {
-  module.url = `${base}${slug(module.name)}/`;
+  module.slug = unique(pages, slug(module.name));
+  module.url = `${base}${module.slug}/`;
   for (const item of (module.children ?? []).filter((x) => typeKinds[x.kind])) {
-    item.url = `${base}${slug(module.name)}.${slug(item.name)}/`;
+    item.url = `${base}${unique(pages, `${module.slug}.${slug(item.name)}`)}/`;
     [item, ...(item.signatures ?? [])].forEach((x) => urls.set(x.id, item.url));
+    const anchors = new Set();
     for (const member of item.children ?? []) {
-      member.anchor = slug(member.name);
+      member.anchor = unique(anchors, slug(member.name));
       [member, ...(member.signatures ?? [])].forEach((x) => urls.set(x.id, `${item.url}#${member.anchor}`));
     }
   }
@@ -79,7 +91,7 @@ function pieces(type) {
 }
 
 const parametersOf = (signature) =>
-  (signature.parameters ?? []).flatMap((x, i) => [[`${i ? ", " : ""}${x.name}${x.flags.isOptional ? "?" : ""}: `], ...pieces(x.type)]);
+  (signature.parameters ?? []).flatMap((x, i) => [[`${i ? ", " : ""}${x.flags.isRest ? "..." : ""}${x.name}${x.flags.isOptional ? "?" : ""}: `], ...pieces(x.type)]);
 const text = (parts) => parts.map(([x]) => x).join("");
 const reference = (type) => ({ name: text(pieces(type)), html: pieces(type).map(([x, url]) => link(url, encode(x))).join("") });
 
@@ -124,7 +136,8 @@ const callText = (name, signature) => `${name}${generics(signature)}(${text(para
 // One member per overload.
 function members(item, list) {
   return (item.children ?? []).filter((x) => lists[x.kind] === list).flatMap((member) =>
-    (member.signatures ?? [member]).map((x, i) => {
+    // An accessor has its type and its comment in its getter or its setter.
+    (member.signatures ?? [member.getSignature ?? member.setSignature?.parameters[0] ?? member]).map((x, i) => {
       const common = { kind: memberKinds[list], id: `${item.name}.${member.name}${i ? `-${i + 1}` : ""}`, name: member.name, ...documentation(x) };
       const anchor = i ? `${member.anchor}-${i + 1}` : member.anchor;
       const place = { url: `${item.url}#${anchor}`, anchor };
@@ -135,8 +148,8 @@ function members(item, list) {
       }
       const value = list === "fields" ? text(pieces(x.type)) : x.defaultValue;
       const signature = list === "fields" ? `${x.name} = ${value}`
-        : `${x.flags.isReadonly ? "readonly " : ""}${x.name}${x.flags.isOptional ? "?" : ""}: ${text(pieces(x.type))}`;
-      return { ...common, ...place, signature, type: list === "fields" ? undefined : reference(x.type ?? x.getSignature?.type), value };
+        : `${member.flags.isReadonly || (member.getSignature && !member.setSignature) ? "readonly " : ""}${member.name}${x.flags.isOptional ? "?" : ""}: ${text(pieces(x.type))}`;
+      return { ...common, ...place, signature, type: list === "fields" ? undefined : reference(x.type), value };
     }));
 }
 
@@ -178,7 +191,7 @@ writeFileSync(output, JSON.stringify({
 
 ```sh
 mkdir -p _data
-node scripts/typedoc-to-api.mjs typedoc.json _data/api.json
+node scripts/typedoc-to-api.mjs package-docs.json _data/api.json
 ```
 
 The file name is the name of the site value: `_data/api.json` is `api`, where the step looks by default.

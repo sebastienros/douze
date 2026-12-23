@@ -3,7 +3,6 @@
   <a href="{{ apiReference.url }}">{{ apiReference.title }}</a>
   {%- if item.namespaceUrl %} <span aria-hidden="true">/</span> <a href="{{ item.namespaceUrl }}">{{ item.namespace | default: "Global" }}</a>{% endif %}
   {%- if item.declaringType %} <span aria-hidden="true">/</span> {{ item.declaringType.html | raw }}{% endif %}
-  {%- if item.type.name %} <span aria-hidden="true">/</span> <a href="{{ item.type.url }}">{{ item.type.name }}</a>{% endif %}
 </nav>
 {%- endif %}
 <h1>{{ item.title }}</h1>

@@ -43,7 +43,7 @@ public sealed class DotNetApiStepTests : DotNetApiTestBase
         var ids = (NodeObject)api["ids"]!;
         Assert.Same(Type(api, "Contoso.Widgets.Widget"), ids["T:Contoso.Widgets.Widget"]);
         Assert.Same(widgets, ids["N:Contoso.Widgets"]);
-        Assert.Equal(24, ((NodeArray)api["types"]!).Count);
+        Assert.Equal(25, ((NodeArray)api["types"]!).Count);
     }
 
     [Fact]
@@ -373,7 +373,7 @@ public sealed class DotNetApiStepTests : DotNetApiTestBase
             """, page);
 
         // One page per type, and the dll and xml files are not written.
-        Assert.Equal(24, result.Outputs.Count(x => x.Path.FullName.StartsWith("/api/contoso.", StringComparison.Ordinal)));
+        Assert.Equal(25, result.Outputs.Count(x => x.Path.FullName.StartsWith("/api/contoso.", StringComparison.Ordinal)));
         Assert.DoesNotContain(result.Outputs, x => x.Path.FullName.EndsWith(".dll", StringComparison.Ordinal));
     }
 

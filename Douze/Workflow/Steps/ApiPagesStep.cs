@@ -48,7 +48,7 @@ internal sealed class ApiPagesStep : Step, IReduceStep
         _index = options.GetBool("index", defaultValue: true);
         _styles = options.GetStrings("styles");
         _codeStylesheet = options.GetString("code-stylesheet") is { } code ? "/" + code.TrimStart('/') : null;
-        _search = options.GetString("search") is { } search ? "/" + search.Trim('/') + "/" : null;
+        _search = options.GetString("search") is { } search ? ("/" + search.Trim('/') + "/").Replace("//", "/", StringComparison.Ordinal) : null;
 
         if (definition.With["stylesheet"] is NodeValue<bool> stylesheet)
         {
@@ -283,10 +283,10 @@ internal sealed class ApiPagesStep : Step, IReduceStep
                 var display = Text(member["displayName"]) ?? name;
                 links.Add(Text(member["id"]), [fullName + "." + display], Text(member["url"])!, text);
 
-                // Map<TOut>, whose name is Map.
+                // Map<TOut>, whose name is Map: that name is already the one without type parameters.
                 if (display.StartsWith(name + "<", StringComparison.Ordinal))
                 {
-                    links.Add(null, [fullName + "." + display.Split('(')[0]], Text(member["url"])!, text);
+                    links.Add(null, [fullName + "." + display.Split('(')[0]], Text(member["url"])!, text, withoutArity: false);
                 }
             }
 
@@ -311,7 +311,12 @@ internal sealed class ApiPagesStep : Step, IReduceStep
                 ["url"] = key,
                 ["namespace"] = item["namespace"],
                 ["namespaceUrl"] = item["namespaceUrl"],
-                ["type"] = new NodeObject { ["name"] = item["displayName"], ["url"] = typeUrl },
+                ["declaringType"] = new NodeObject
+                {
+                    ["name"] = item["displayName"],
+                    ["url"] = typeUrl,
+                    ["html"] = $"<a href=\"{WebUtility.HtmlEncode(typeUrl)}\">{WebUtility.HtmlEncode(Text(item["displayName"]))}</a>",
+                },
                 ["overloads"] = members,
             };
 
@@ -399,16 +404,27 @@ internal sealed class ApiPagesStep : Step, IReduceStep
     {
         var builder = new StringBuilder(html.Length);
         var inTag = false;
+        var start = 0;
 
-        foreach (var c in html)
+        for (var i = 0; i < html.Length; i++)
         {
+            var c = html[i];
+
             if (c == '<')
             {
                 inTag = true;
+                start = i + 1;
             }
             else if (c == '>' && inTag)
             {
                 inTag = false;
+
+                // Paragraphs and list items have no white space between them. A word before the punctuation that
+                // follows an inline element does not get a space.
+                if (IsBlock(html.AsSpan(start, i - start)))
+                {
+                    builder.Append(' ');
+                }
             }
             else if (!inTag)
             {
@@ -425,6 +441,16 @@ internal sealed class ApiPagesStep : Step, IReduceStep
 
         var end = text.LastIndexOf(' ', MaxDescription);
         return text[..(end > 0 ? end : MaxDescription)].TrimEnd('.', ',', ';', ':') + "…";
+    }
+
+    /// <summary>
+    /// Whether a tag (without its brackets) is not one of the elements that are part of a line of text.
+    /// </summary>
+    private static bool IsBlock(ReadOnlySpan<char> tag)
+    {
+        tag = tag.TrimStart('/');
+        var end = tag.IndexOfAny(' ', '/');
+        return (end < 0 ? tag : tag[..end]) is not ("a" or "b" or "code" or "del" or "em" or "i" or "kbd" or "mark" or "s" or "small" or "span" or "strong" or "sub" or "sup" or "u" or "var");
     }
 
     /// <summary>

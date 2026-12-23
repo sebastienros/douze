@@ -31,7 +31,8 @@ internal sealed class ApiLinks
     /// <param name="names">The names, the ones to show in an error first.</param>
     /// <param name="url">The url.</param>
     /// <param name="text">The text of a link without one.</param>
-    public void Add(string? id, IEnumerable<string> names, string url, string text)
+    /// <param name="withoutArity">Whether a name also stands without its type parameters.</param>
+    public void Add(string? id, IEnumerable<string> names, string url, string text, bool withoutArity = true)
     {
         var target = new NodeObject { ["url"] = url, ["text"] = text };
 
@@ -49,7 +50,7 @@ internal sealed class ApiLinks
                 continue;
             }
 
-            if (WithoutArity(key) is var shortKey && shortKey != key)
+            if (withoutArity && WithoutArity(key) is var shortKey && shortKey != key)
             {
                 if (!_short.TryGetValue(shortKey, out var targets))
                 {

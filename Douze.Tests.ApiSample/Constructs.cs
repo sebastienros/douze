@@ -61,6 +61,31 @@ public abstract class Holder<T>
     public T? Copy() => default;
 }
 
+/// <summary>Has initializers, whose code is in its constructors.</summary>
+public class Initialized
+{
+    private readonly List<int> _items = [1, 2, 3];
+
+    private readonly Dictionary<string, List<int>> _names = new(StringComparer.Ordinal) { ["a"] = [1] };
+
+    /// <summary>Creates one.</summary>
+    /// <param name="count">A count.</param>
+    public Initialized(int count)
+    {
+        _items.Add(count);
+        Count = _names.Count;
+    }
+
+    /// <summary>Creates one from a text.</summary>
+    /// <param name="text">A text.</param>
+    public Initialized(string text) : this(text.Length)
+    {
+    }
+
+    /// <summary>Gets the count.</summary>
+    public int Count { get; } = 5;
+}
+
 /// <summary>Holds a text.</summary>
 [Obsolete("Use <Holder<string>> instead.")]
 public class TextHolder : Holder<string>
