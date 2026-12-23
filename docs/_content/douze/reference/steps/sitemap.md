@@ -161,6 +161,8 @@ translations of each other link to one another:
 - Fallback copies of untranslated pages are left out, of the list too: they repeat a page in its original language,
   which is listed once.
 
+Browsers show a sitemap with these links as plain text, since the links are HTML elements: use View source to read it.
+
 ## Large sites
 
 A sitemap has at most 50,000 urls and 50 MB. Beyond, the step writes `sitemap-1.xml`, `sitemap-2.xml`... and
