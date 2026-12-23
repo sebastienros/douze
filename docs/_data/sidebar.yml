@@ -40,6 +40,7 @@
         - /douze/guide/outputs/
         - /douze/guide/navigation/
         - /douze/guide/internationalization/
+        - /douze/guide/versions/
     - label: Build your UI
       items:
         - /douze/guide/layouts/
@@ -111,6 +112,7 @@
         - { label: permalink, link: /douze/reference/steps/permalink/ }
         - { label: collect, link: /douze/reference/steps/collect/ }
         - { label: localize, link: /douze/reference/steps/localize/ }
+        - { label: versions, link: /douze/reference/steps/versions/ }
         - { label: paginate, link: /douze/reference/steps/paginate/ }
         - { label: liquid, link: /douze/reference/steps/liquid/ }
         - { label: fork, link: /douze/reference/steps/fork/ }

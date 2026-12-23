@@ -11,7 +11,7 @@ page in every version, and four short templates show a picker, a banner and the 
 This page takes a site from one version to three, in two languages. A site in one language leaves out what is about
 locales. The files below are a complete site: Douze's own tests build it.
 
-![A page of version 2.1 with the version picker open: Development, 3.0 and 2.1, and a banner that links to the same page in 3.0](../assets/versions/picker-light.png)
+![A page of version 2.1 with the version picker open: Development, 3.0 and 2.1, and a banner that links to the same page in 3.0](/douze/assets/versions/picker-light.png)
 
 ## From one version to three
 
@@ -283,7 +283,7 @@ and can keep it. A page that replaces several others lists all their paths.
 {%- endif %}
 ```
 
-![The home page of the version in development on a phone, in dark mode, with its banner](../assets/versions/banner-phone-dark.png)
+![The home page of the version in development on a phone, in dark mode, with its banner](/douze/assets/versions/banner-phone-dark.png)
 
 ```liquid title="_includes/version-head.liquid"
 {%- assign v = page_versions[url] %}
@@ -327,7 +327,7 @@ Files that a later step creates, such as resized images, have the address of the
 `group-by` gives each version and locale its own index: `/3.0/search/`, `/ja/3.0/search/`. The layout loads that of
 `v.prefix`, and `/site/search/` on the pages outside the versions.
 
-![Search results for "deploy" in version 3.0: every result is a page of 3.0](../assets/versions/search-light.png)
+![Search results for "install" in version 3.0: every result is a page of 3.0](/douze/assets/versions/search-light.png)
 
 ## Links that stay in their version
 

@@ -34,6 +34,7 @@ steps:
 | [permalink](permalink.md) | map | every file | `permalink` | Computes output paths and sets `url`. |
 | [collect](collect.md) | reduce | `**/*.html`, `**/*.md` | `collections` | Builds `collections.all`, `collections.<tag>` and `collections.urls`. |
 | [localize](localize.md) | map | `**/*.html`, `**/*.md` | | Sets `locale`, `lang`, `dir`, `alternates`, and makes fallback copies. |
+| [versions](versions.md) | reduce | every file | | Finds each page in the other versions of the docs, and publishes `page_versions`. |
 | [paginate](paginate.md) | map | `**/*.{html,md,json,liquid,xml,txt}` | `paginate` | Expands a paginated page into one page per chunk. |
 | [liquid](liquid.md) | map, or group with `template` | `**/*.{html,md,json,liquid,xml,txt}` | `render` | Renders files as Liquid templates, or renders a template per file or group. |
 | [fork](fork.md) | map | every file | | Passes each file through and adds a copy at another path. |
@@ -67,8 +68,8 @@ Only `liquid` with a `template` and `minisearch` support `group-by`; on other bu
 | group | One unit per group of files, with `group-by`. | `liquid` with `template` |
 | reduce | One unit for every file the step consumes, once all of them arrived. | `collect`, `data`, `dotnet-api`, the hover steps |
 
-A reduce step is a barrier: the steps after it wait for it. Some reduce steps (`data`, `collect`, `image-map`, `dotnet-api`)
-publish site data instead of passing files on, so a step that needs both their data and the pages needs both
+A reduce step is a barrier: the steps after it wait for it. Some reduce steps (`data`, `collect`, `versions`, `image-map`,
+`dotnet-api`) publish site data instead of passing files on, so a step that needs both their data and the pages needs both
 steps: `needs: [permalink, collections]`. See [Workflow architecture](../../guide/workflow-architecture.md).
 
 ## How steps are wired

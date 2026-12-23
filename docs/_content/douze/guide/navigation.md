@@ -114,6 +114,21 @@ of them. For a sidebar per section, a page can name its sidebar in front matter 
 and the layout picks it from a data file that holds all of them (`_data/sidebars.yml`):
 `{% assign nav = sidebars[section] | nav_active: url %}`.
 
+## A sidebar shared by versions
+
+On a site with [several versions](versions.md), the links of a sidebar start at the version folder (`/install/`). The
+named argument `prefix` of `nav_active`, `nav_prev_next`, `nav_breadcrumbs`, `nav_section` and `nav_flatten` is the
+prefix of the page's version and locale. It is removed from the URL, and used to find the titles of items that are only
+a URL. The layout writes it in front of the links:
+
+```liquid
+{%- assign v = page_versions[url] -%}
+{%- assign nav = sidebar | nav_active: url, prefix: v.prefix -%}
+{%- for group in nav %}{% for item in group.items %}
+<a href="{{ v.prefix }}{{ item.link }}">{{ item | nav_label }}</a>
+{%- endfor %}{% endfor %}
+```
+
 ## See also
 
 - [Liquid filters and tags](../reference/liquid.md)

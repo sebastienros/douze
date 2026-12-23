@@ -43,7 +43,26 @@ should not process it (a `markdown` step that must not render the Markdown twin,
 | `content` | string (Liquid) | the file's content | The copy's content, rendered with the file's data and `content`, the file's text |
 | `strip-regions` | boolean | `true` | Removes the lines that are a single U+001E character from the copy |
 | `skip` | string (Liquid condition) | none | A condition such as `draft` or `twin == false`; when it is true the file gets no copy |
+| `each` | string (Liquid expression) | none | A list, such as `aliases`: the file gets a copy per value, `item` in `permalink` and `content`, and none when the list is empty or undefined |
 | `strict` | boolean | `false` | An undefined variable of `permalink` or `content` is an error instead of nothing |
+
+## A copy per value
+
+With `each`, one step writes a file at several paths. `each` is an expression over the file's data, and `item` is the
+value in the templates. Here, a page lists its other paths in `aliases`:
+
+```yaml
+steps:
+  aliases:
+    needs: layout
+    uses: fork
+    with:
+      each: aliases
+      permalink: "{{ item }}"
+```
+
+[Versioned docs](../../guide/versions.md#several-addresses-for-a-version) uses it to serve a version at several
+addresses.
 
 ## Errors
 

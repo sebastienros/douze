@@ -59,6 +59,7 @@ aliases); in Douze some of them are templates or command steps, and some are mis
 | Goldmark (GFM extensions on) | Markdig: enable them in `markdown` |
 | Built-in RSS, sitemap, robots.txt | templates ([RSS](../recipes/rss.md), [sitemap](../recipes/sitemap.md)) |
 | Multilingual sites | `site.locales` and the `localize` step |
+| Versioned docs (`params.versions` and a branch or a site per version) | a folder per version and the `versions` step ([Versioned docs](../guide/versions.md)) |
 | `getJSON`, `resources.GetRemote` | data written before the build ([Data files](../guide/data.md)) |
 
 ## Differences to watch for

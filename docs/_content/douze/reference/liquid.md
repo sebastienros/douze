@@ -304,6 +304,10 @@ Every navigation filter compares links and urls without `index.html`, and remove
 of the sidebar has one. A page that uses one depends on the whole sidebar. See
 [Navigation and sidebars](../guide/navigation.md).
 
+The named argument `prefix` of the navigation filters (`nav_active: url, prefix: "/ja/3.0"`) is removed from the url
+instead of the locale prefix, and gives the titles of bare urls, for a
+[sidebar shared by versions](../guide/navigation.md#a-sidebar-shared-by-versions). Links stay as written.
+
 ### nav_prev_next
 
 ```liquid
