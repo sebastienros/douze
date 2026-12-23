@@ -63,7 +63,8 @@ internal abstract class FileContent
     public static FileContent FromWritten(IFileSystem fs, FPath path, long length, FileContent written) => FromWritten(fs, path, length, written.IsText, written.Hash);
 
     /// <summary>
-    /// The content of a file written to <paramref name="fs"/> as a stream, never held in memory.
+    /// The content of a file written to <paramref name="fs"/> as a stream, never held in memory. <paramref name="hash"/>
+    /// identifies the content: two contents of the file never have the same.
     /// </summary>
     public static FileContent FromWritten(IFileSystem fs, FPath path, long length, bool isText, Hash128 hash) => new WrittenContent(fs, path, length, isText, hash);
 
@@ -391,10 +392,8 @@ internal abstract class FileContent
 
         public override async ValueTask<ReadOnlyMemory<byte>> ReadBytesAsync(CancellationToken ct)
         {
-            await using var stream = await fileSystem.OpenFileAsync(path);
-            var bytes = new byte[length];
-            await stream.ReadExactlyAsync(bytes, ct);
-            return bytes;
+            var bytes = await fileSystem.ReadFileAsync(path);
+            return bytes.Length == length ? bytes : throw new IOException($"'{path}' of the output folder changed during the build");
         }
 
         public override async ValueTask<Stream> OpenReadAsync(CancellationToken ct) => await fileSystem.OpenFileAsync(path);

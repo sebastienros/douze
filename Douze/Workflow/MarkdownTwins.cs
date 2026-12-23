@@ -8,8 +8,7 @@ namespace Douze.Workflow;
 internal enum TwinKind { None, Page, Optional }
 
 /// <summary>
-/// The Markdown twins of the pages (<c>site.llms</c>): which pages have one, where it is, and how the links of a twin are
-/// written. The twin of <c>/guide/index.html</c> is <c>/guide/index.html.md</c>, the url that llmstxt.org proposes.
+/// The Markdown twins of the pages (<c>site.llms</c>): which pages have one and where it is. The twin of <c>/guide/index.html</c> is <c>/guide/index.html.md</c>, the url that llmstxt.org proposes.
 /// </summary>
 internal static partial class MarkdownTwins
 {
@@ -24,6 +23,7 @@ internal static partial class MarkdownTwins
     /// </summary>
     public const string UrlKey = "markdown_url";
 
+    private const string DraftKey = "draft";
     private const string Html = ".html";
     private const string Extension = ".md";
 
@@ -39,7 +39,7 @@ internal static partial class MarkdownTwins
         }
 
         var key = file.Metadata.Own["original_url"] is NodeValue<string> ? "original_url" : "url";
-        return UrlOf(file.Metadata, file.SourcePath, key, context) is (var url, not TwinKind.None) ? url : null;
+        return UrlOf(file.Metadata, file.SourcePath, key, context.Scopes, context.Dependencies) is (var url, not TwinKind.None) ? url : null;
     }
 
     /// <summary>
@@ -48,7 +48,7 @@ internal static partial class MarkdownTwins
     /// (<c>draft: true</c>). A Markdown file that is published as it is (<c>markdown: false</c>) has none.
     /// </summary>
     /// <exception cref="DouzeException"><c>llms</c> has another value.</exception>
-    public static (string Url, TwinKind Kind) UrlOf(Metadata metadata, FPath? source, string urlKey, StepContext context)
+    public static (string Url, TwinKind Kind) UrlOf(Metadata metadata, FPath? source, string urlKey, ScopeSet scopes, DependencyTracker dependencies)
     {
         if (metadata.Own[urlKey] is not NodeValue<string> { Value: { } url } || !url.EndsWith(Html, StringComparison.Ordinal))
         {
@@ -72,13 +72,37 @@ internal static partial class MarkdownTwins
 
         return (url + Extension, kind);
 
-        Node? Resolve(string key) => context.Scopes.TryResolve(metadata, key, null, context.Dependencies, out var value, out _) ? value : null;
+        Node? Resolve(string key) => scopes.TryResolve(metadata, key, null, dependencies, out var value, out _) ? value : null;
 
         bool IsOutByDefault() =>
             metadata.Own["pagination"] is NodeObject
             || extension is not (Extension or Html or ".liquid")
             || url.EndsWith("/404.html", StringComparison.Ordinal) || url.EndsWith("/404/index.html", StringComparison.Ordinal)
-            || Resolve("draft") is NodeValue<bool> { Value: true };
+            || Resolve(DraftKey) is NodeValue<bool> { Value: true };
+    }
+
+    /// <summary>
+    /// The hash of what the scopes say about the keys that <see cref="UrlOf"/> reads: with the front matter of a page, it
+    /// decides whether the page has a twin.
+    /// </summary>
+    public static Hash128 KeysHash(ScopeSet scopes)
+    {
+        var hashes = new List<Hash128>();
+
+        foreach (var key in new[] { Key, DraftKey, MarkdownStep.OptOutKey })
+        {
+            foreach (var folder in scopes.Folders.Values.Where(x => x.Values.ContainsKey(key)).OrderBy(x => x.Directory))
+            {
+                hashes.AddRange([Hash128.OfText(folder.Directory.FullName), Hash128.OfText(key), NodeHash.Of(folder.Values[key])]);
+            }
+
+            foreach (var site in scopes.Site.Where(x => x.ContainsKey(key)))
+            {
+                hashes.AddRange([Hash128.OfText(key), site.KeyHash(key)]);
+            }
+        }
+
+        return Hash128.Combine([.. hashes]);
     }
 
     /// <summary>
@@ -127,84 +151,6 @@ internal static partial class MarkdownTwins
     /// </summary>
     public static string Absolute(string path, StepContext context) => (context.Build.Site.Url?.TrimEnd('/') ?? "") + path;
 
-    /// <summary>
-    /// A link of the page <paramref name="page"/> as its twin has it: the twin of the page it names, the page itself when it
-    /// has none, or the file, as an absolute url. <c>Path</c> is the target inside the site, for <c>check-links</c>, null
-    /// for a link that is not inside.
-    /// </summary>
-    /// <remarks>
-    /// The pages are found in <c>collections.urls</c>: without a <c>collect</c> step upstream, links go to the HTML pages.
-    /// </remarks>
-    public static (string Url, string? Path) ResolveLink(string link, string page, StepContext context, Metadata metadata)
-    {
-        var site = context.Build.Site.Url?.TrimEnd('/');
-
-        if (site != null && link.StartsWith(site, StringComparison.OrdinalIgnoreCase) && (link.Length == site.Length || link[site.Length] is '/' or '?' or '#'))
-        {
-            link = link.Length == site.Length ? "/" : link[site.Length] == '/' ? link[site.Length..] : "/" + link[site.Length..];
-        }
-        else if (link.Length == 0 || link[0] is '#' or '?' || link.StartsWith("//", StringComparison.Ordinal) || HasScheme(link))
-        {
-            return (link, null);
-        }
-
-        var end = link.AsSpan().IndexOfAny('?', '#');
-        var suffix = end < 0 ? "" : link[end..];
-
-        if (CheckLinksStep.Resolve(new FPath(page), end < 0 ? link : link[..end]) is not { } path)
-        {
-            return (link, null);
-        }
-
-        // A site under a folder of its host (https://example.com/docs): the path may have the folder already.
-        var folder = site != null && Uri.TryCreate(site, UriKind.Absolute, out var uri) ? uri.AbsolutePath.TrimEnd('/') : "";
-        var target = Find(path);
-
-        if (target == null && folder.Length > 0 && (path == folder || path.StartsWith(folder + "/", StringComparison.Ordinal)))
-        {
-            path = path.Length == folder.Length ? "/" : path[folder.Length..];
-            target = Find(path);
-        }
-
-        path = (target ?? path) + suffix;
-        return (Absolute(path, context), path);
-
-        string? Find(string path)
-        {
-            var name = Uri.UnescapeDataString(path);
-            var item = Lookup(name) ?? (name.EndsWith('/') || Path.HasExtension(name) ? null : Lookup(name + "/"));
-
-            // A page that is not translated: the page of the default locale.
-            if (item == null && context.Build.Locales.StripPrefix(name) is var stripped && stripped != name)
-            {
-                item = Lookup(stripped);
-            }
-
-            return item != null
-                && item[CollectStep.Data] is NodeValue<Metadata> { Value: var data }
-                && UrlOf(data, item[CollectStep.InputPath] is NodeValue<string> { Value: { } input } ? new FPath(input) : (FPath?)null, "url", context) is (var twin, not TwinKind.None) ? Escape(twin) : null;
-        }
-
-        NodeObject? Lookup(string url)
-        {
-            if (!context.Scopes.TryResolveTracked(metadata, CollectStep.Collections, null, context.Dependencies, out var node, out var recorder))
-            {
-                return null;
-            }
-
-            url = LocaleSet.NormalizeUrl(url);
-            var urls = recorder?.Member(CollectStep.Urls);
-            urls?.Member(url)?.ReadWhole();
-            return node is NodeObject collections && collections[CollectStep.Urls] is NodeObject byUrl && byUrl.TryGetItem(url, out var item) ? item as NodeObject : null;
-        }
-    }
-
     [GeneratedRegex(@"<link\s[^>]*text/markdown", RegexOptions.IgnoreCase)]
     private static partial Regex AlternateLink();
-
-    private static bool HasScheme(string url)
-    {
-        var colon = url.IndexOf(':');
-        return colon > 0 && char.IsAsciiLetter(url[0]) && url.AsSpan(0, colon).IndexOfAny('/', '?', '#') < 0;
-    }
 }

@@ -53,6 +53,18 @@ internal sealed class PhysicalFileSystem : IFileSystem
         }
     }
 
+    public ValueTask<Stream?> OpenForUpdateAsync(FPath path)
+    {
+        try
+        {
+            return new(new FileStream(_basePathWithoutTrailingSeparator.FullName + path.ToAbsolute().FullName, FileMode.Open, FileAccess.ReadWrite, FileShare.Read, bufferSize: 0));
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return new((Stream?)null);
+        }
+    }
+
     public ValueTask<Stream> CreateFileAsync(FPath path)
     {
         if (!path.IsFile)

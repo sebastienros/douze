@@ -1,5 +1,6 @@
 using Douze.FileSystems;
 using Douze.Liquid;
+using Douze.Markdown;
 using Douze.Nodes;
 using Fluid;
 using Fluid.Values;
@@ -11,8 +12,8 @@ namespace Douze.Workflow.Steps;
 /// rendered with the file's model (a result without an extension is a folder: <c>index.html</c> is added). The copy's
 /// own metadata is the file's with <c>with.data</c> merged over it and <c>url</c> set to the copy's path; its content is
 /// the file's, shared, or <c>with.content</c> rendered with the file's model and the file's text as <c>content</c>.
-/// With <c>with.strip-regions</c> (default true), the lines that are a raw region marker (a single U+001E character)
-/// are removed from the copy's text. A file for which <c>with.skip</c> (a Liquid expression) is true gets no copy.
+/// With <c>with.strip-regions</c> (default true), raw regions (<see cref="RawRegionExtension"/>) are their HTML in the
+/// copy's text, without the control characters of their encoding. A file for which <c>with.skip</c> (a Liquid expression) is true gets no copy.
 /// <c>with.strict: true</c> makes an undefined variable of the permalink or the content an error. A permalink with an
 /// empty segment or an empty file name (<c>/.txt</c>, <c>/a//b.md</c>: a value that rendered nothing) is an error.
 /// </summary>
@@ -21,11 +22,6 @@ namespace Douze.Workflow.Steps;
 /// </remarks>
 internal sealed class ForkStep : Step, IMapStep
 {
-    /// <summary>
-    /// The line that delimits a raw region in a page's text.
-    /// </summary>
-    public const char RegionMarker = '\u001E';
-
     private readonly string _permalink;
     private readonly string? _content;
     private readonly NodeObject? _data;
@@ -101,7 +97,7 @@ internal sealed class ForkStep : Step, IMapStep
 
             if (_stripRegions)
             {
-                text = StripRegions(text);
+                text = RawRegionExtension.Decode(text);
             }
 
             // The same text keeps the same content instance.
@@ -155,37 +151,5 @@ internal sealed class ForkStep : Step, IMapStep
 
         var name = segments[^1];
         return !permalink.EndsWith('/') && name.LastIndexOf('.') == 0 ? "file name" : null;
-    }
-
-    /// <summary>
-    /// Removes the lines that are exactly <see cref="RegionMarker"/>; returns <paramref name="text"/> itself when it has none.
-    /// </summary>
-    internal static string StripRegions(string text)
-    {
-        if (text.IndexOf(RegionMarker) < 0)
-        {
-            return text;
-        }
-
-        var builder = new System.Text.StringBuilder(text.Length);
-        var start = 0;
-
-        while (start < text.Length)
-        {
-            var end = text.IndexOf('\n', start);
-            var next = end < 0 ? text.Length : end + 1;
-            var line = text.AsSpan(start, (end < 0 ? text.Length : end) - start);
-
-            if (line is [RegionMarker] or [RegionMarker, '\r'])
-            {
-                start = next;
-                continue;
-            }
-
-            builder.Append(text, start, next - start);
-            start = next;
-        }
-
-        return builder.ToString();
     }
 }

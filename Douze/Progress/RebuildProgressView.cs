@@ -77,7 +77,7 @@ internal sealed class RebuildProgressView : IProgressView
             return builder.ToString();
         }
 
-        var written = result.Steps.Where(x => x.Node.Definition.Uses == "write").Sum(x => x.UnitsExecuted);
+        var written = result.Steps.Where(x => x.Node.Step.WritesOutput).SelectMany(x => x.Results).Where(x => !x.Replayed).Sum(x => x.Outputs.Length);
         var deleted = result.Deleted.Count > 0 ? $", {result.Deleted.Count} deleted" : "";
         var cached = result.UnitsReplayed > 0 ? $", {result.UnitsReplayed} cached" : "";
 

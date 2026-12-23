@@ -18,6 +18,8 @@ internal sealed class WriteStep : Step, IMapStep, IReplayObserver
     // until the build ends.
     private readonly ConcurrentDictionary<FPath, Registration> _written = new();
 
+    private BuildContext? _build;
+
     private sealed record Registration(string Producer, FileRef Ref, Task Written);
 
     public WriteStep(StepDefinition definition) : base(definition)
@@ -27,10 +29,13 @@ internal sealed class WriteStep : Step, IMapStep, IReplayObserver
 
     public override StepShape NativeShape => StepShape.Map;
 
+    public override bool WritesOutput => true;
+
     public override bool ReadsScopes => false;
 
     public override ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
     {
+        _build = context;
         _written.Clear();
         return default;
     }
@@ -40,6 +45,8 @@ internal sealed class WriteStep : Step, IMapStep, IReplayObserver
         var writing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var output = context.Build.Output;
         long? length = null;
+
+        ClaimPath(file, context.Build);
 
         if (Register(file, writing.Task) is { } written)
         {
@@ -105,7 +112,19 @@ internal sealed class WriteStep : Step, IMapStep, IReplayObserver
     {
         foreach (var file in inputs)
         {
+            ClaimPath(file, _build!);
             Register(file, Task.CompletedTask);
+        }
+    }
+
+    /// <summary>
+    /// The path of a file is not that of another file that a step wrote itself; the file may be that one.
+    /// </summary>
+    private static void ClaimPath(VirtualFile file, BuildContext build)
+    {
+        if (build.Claims is { } claims && !file.Content.IsReadFrom(build.Output, file.Path))
+        {
+            claims.Written(file.Path, Describe(file));
         }
     }
 

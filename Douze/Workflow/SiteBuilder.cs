@@ -86,7 +86,7 @@ internal static class SiteBuilder
         }
 
         var outputs = result.Runs
-            .Where(x => x.Node.Definition.Uses == "write")
+            .Where(x => x.Node.Step.WritesOutput)
             .SelectMany(x => x.Results)
             .SelectMany(x => x.Outputs)
             .OrderBy(x => x.Path)

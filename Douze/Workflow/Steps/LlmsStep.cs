@@ -1,5 +1,3 @@
-using System.Buffers.Binary;
-using System.IO.Hashing;
 using System.Globalization;
 using System.Text;
 using Douze.FileSystems;
@@ -17,8 +15,7 @@ namespace Douze.Workflow.Steps;
 /// site, or one per section.
 /// </summary>
 /// <remarks>
-/// A full file is written as a stream, a twin at a time read from the output folder, and only when what it holds changed
-/// (a memo of the cache has the hash of each file by the hashes of its parts).
+/// The full files are the work of <see cref="FullFileWriter"/>.
 /// </remarks>
 internal sealed class LlmsStep : Step, IReduceStep, IReplayObserver
 {
@@ -29,12 +26,13 @@ internal sealed class LlmsStep : Step, IReduceStep, IReplayObserver
     private static readonly GlobSet Twins = GlobSet.Parse(["**/*.md"]);
 
     private LlmsOptions _options = new();
+    private readonly bool _links;
     private Hash128 _version;
     private BuildContext? _build;
 
     public LlmsStep(StepDefinition definition) : base(definition)
     {
-        _ = new WithOptions(definition);
+        _links = new WithOptions(definition, "links").GetBool("links");
     }
 
     public override StepShape NativeShape => StepShape.Reduce;
@@ -74,24 +72,22 @@ internal sealed class LlmsStep : Step, IReduceStep, IReplayObserver
         var outputs = new List<VirtualFile>();
         var warnings = new List<string>();
 
-        foreach (var file in files)
+        // In parallel: the metadata of the twins that are replayed is read from the cache here.
+        var read = new (Page Page, string Locale)?[files.Count];
+        Parallel.For(0, files.Count, new ParallelOptions { MaxDegreeOfParallelism = context.Build.MaxDegreeOfParallelism, CancellationToken = ct }, i => read[i] = Read(files[i]));
+
+        foreach (var (page, prefix) in read.OfType<(Page, string)>())
         {
-            // Not a twin: a Markdown file of a workflow that places the step itself.
-            if (file.Metadata.Own[MarkdownTwinsStep.PageKey] is not NodeValue<string> { Value: { } url })
+            if (!byLocale.TryGetValue(prefix, out var pages))
             {
-                continue;
+                byLocale[prefix] = pages = [];
             }
 
-            var locale = locales.LocaleOfUrl(url);
-
-            if (!byLocale.TryGetValue(locale.Prefix, out var pages))
-            {
-                byLocale[locale.Prefix] = pages = [];
-            }
-
-            pages.Add(new Page(file, url[locale.Prefix.Length..], Line(file.Metadata.Own[MarkdownTwinsStep.TitleKey]) ?? url,
-                Line(file.Metadata.Own[MarkdownTwinsStep.DescriptionKey]), file.Metadata.Own[MarkdownTwinsStep.OptionalKey] != null));
+            pages.Add(page);
         }
+
+        // Shared by the outputs: a list of every twin.
+        var provenance = new Provenance(Name, [.. files.Select(x => x.Ref)]);
 
         var all = locales.IsEnabled ? locales.All : [LocaleSet.None.Default];
 
@@ -101,7 +97,7 @@ internal sealed class LlmsStep : Step, IReduceStep, IReplayObserver
             if (byLocale.GetValueOrDefault(locale.Prefix) is { } pages || locale.IsDefault && (pages = []) != null)
             {
                 pages.Sort((a, b) => string.CompareOrdinal(a.Url, b.Url));
-                await WriteLocaleAsync(locale, pages, files, outputs, warnings, context, ct);
+                await WriteLocaleAsync(locale, pages, provenance, outputs, warnings, context, ct);
             }
         }
 
@@ -111,6 +107,20 @@ internal sealed class LlmsStep : Step, IReduceStep, IReplayObserver
         }
 
         return new StepOutput(FileList.Of(outputs));
+
+        (Page, string)? Read(VirtualFile file)
+        {
+            var own = file.Metadata.Own;
+
+            // Not a twin: a Markdown file of a workflow that places the step itself.
+            if (own[MarkdownTwinsStep.PageKey] is not NodeValue<string> { Value: { } url })
+            {
+                return null;
+            }
+
+            var prefix = locales.LocaleOfUrl(url).Prefix;
+            return (new Page(file, url[prefix.Length..], Line(own[MarkdownTwinsStep.TitleKey]) ?? url, Line(own[MarkdownTwinsStep.DescriptionKey]), own[MarkdownTwinsStep.OptionalKey] != null), prefix);
+        }
     }
 
     /// <summary>
@@ -120,6 +130,11 @@ internal sealed class LlmsStep : Step, IReduceStep, IReplayObserver
     {
         foreach (var output in outputs)
         {
+            if (output.Content.IsWritten)
+            {
+                _build!.Claims?.Direct(output.Path, OutputClaims.Describe(output, Name));
+            }
+
             foreach (var warning in output.Metadata.Own[WarningsKey] as NodeArray ?? [])
             {
                 _build!.View.Message(LogLevel.Warning, Name, ((NodeValue<string>)warning!).Value);
@@ -127,7 +142,7 @@ internal sealed class LlmsStep : Step, IReduceStep, IReplayObserver
         }
     }
 
-    private async ValueTask WriteLocaleAsync(Locale locale, List<Page> pages, IReadOnlyList<VirtualFile> inputs, List<VirtualFile> outputs, List<string> allWarnings, StepContext context, CancellationToken ct)
+    private async ValueTask WriteLocaleAsync(Locale locale, List<Page> pages, Provenance provenance, List<VirtualFile> outputs, List<string> allWarnings, StepContext context, CancellationToken ct)
     {
         var sections = GetSections(pages, locale, context);
         var (title, description) = Describe(pages, locale, context);
@@ -143,18 +158,23 @@ internal sealed class LlmsStep : Step, IReduceStep, IReplayObserver
 
         if (_options.Full == LlmsFull.Single && full.Count > 0)
         {
-            var path = await WriteFullAsync($"{folder}{FullName}.txt", header, [.. full.SelectMany(x => x.Pages)]);
-            index.Append("\nThe content of these pages in one file: ").Append(Link($"{FullName}.txt", path)).Append('\n');
+            if (await WriteFullAsync($"{folder}{FullName}.txt", header, [.. full.SelectMany(x => x.Pages)]) is { } path)
+            {
+                index.Append("\nThe content of these pages in one file: ").Append(Link($"{FullName}.txt", path)).Append('\n');
+            }
         }
         else if (_options.Full == LlmsFull.Sections && full.Count > 0)
         {
             var names = new Slugger.Scope();
-            index.Append("\nThe content of these pages, a file for each section:\n\n");
+            var intro = "\nThe content of these pages, a file for each section:\n\n";
 
             foreach (var section in full)
             {
-                var path = await WriteFullAsync($"{folder}{FullName}/{names.Unique(Slugger.Slug(section.Title))}.txt", $"# {HtmlToMarkdown.Escape(title)}: {HtmlToMarkdown.Escape(section.Title)}\n", section.Pages);
-                index.Append("- ").Append(Link(section.Title, path)).Append('\n');
+                if (await WriteFullAsync($"{folder}{FullName}/{names.Unique(Slugger.Slug(section.Title))}.txt", $"# {HtmlToMarkdown.Escape(title)}: {HtmlToMarkdown.Escape(section.Title)}\n", section.Pages) is { } path)
+                {
+                    index.Append(intro).Append("- ").Append(Link(section.Title, path)).Append('\n');
+                    intro = "";
+                }
             }
         }
 
@@ -166,7 +186,12 @@ internal sealed class LlmsStep : Step, IReduceStep, IReplayObserver
         Append("Optional", [.. sections.SelectMany(x => x.Pages).Where(x => x.Optional)]);
 
         var text = index.ToString();
-        var own = new NodeObject { ["url"] = NodeValue.Create(folder + IndexName), [LinksStep.LinksKey] = MarkdownTwinsStep.LinkNodes(text, links) };
+        var own = new NodeObject { ["url"] = NodeValue.Create(folder + IndexName) };
+
+        if (_links)
+        {
+            own[LinksStep.LinksKey] = MarkdownTwinsStep.LinkNodes(text, links);
+        }
 
         if (warnings.Count > 0)
         {
@@ -174,7 +199,7 @@ internal sealed class LlmsStep : Step, IReduceStep, IReplayObserver
             allWarnings.AddRange(warnings);
         }
 
-        outputs.Add(VirtualFile.Derived(Name, inputs, new FPath(folder + IndexName), FileContent.FromText(text), new Metadata(own, FPath.Root), null));
+        outputs.Add(new VirtualFile(new FPath(folder + IndexName), FileContent.FromText(text), new Metadata(own, FPath.Root), null, provenance));
 
         void Append(string name, List<Page> list)
         {
@@ -202,112 +227,32 @@ internal sealed class LlmsStep : Step, IReduceStep, IReplayObserver
         {
             path = MarkdownTwins.Escape(path);
             var url = MarkdownTwins.Absolute(path, context);
-            links.Add((url, path));
+            if (_links)
+            {
+                links.Add((url, path));
+            }
+
             return $"[{HtmlToMarkdown.Escape(label)}]({url})";
         }
 
-        async ValueTask<string> WriteFullAsync(string path, string start, List<Page> list)
+        // Null when the file would be larger than the limit: half of a site is of little use, and hosts refuse the file.
+        async ValueTask<string?> WriteFullAsync(string path, string start, List<Page> list)
         {
-            // Whole pages, up to the limit, which the note at the end is part of; the reader finds the others in llms.txt.
-            var limit = _options.MaxSize ?? long.MaxValue;
-            var size = (long)Encoding.UTF8.GetByteCount(start);
-            var count = list.Count;
-            var end = "";
+            var size = Encoding.UTF8.GetByteCount(start) + list.Sum(x => 1 + x.Twin.Content.Length!.Value);
 
-            if (size + list.Sum(x => 1 + x.Twin.Content.Length!.Value) > limit)
+            if (size > _options.MaxSize)
             {
-                size += Encoding.UTF8.GetByteCount(Note(list.Count));
-                count = 0;
-
-                while (count < list.Count && size + 1 + list[count].Twin.Content.Length!.Value is var next && next <= limit)
-                {
-                    size = next;
-                    count++;
-                }
-
-                end = Note(list.Count - count);
-
-                var advice = _options.Full == LlmsFull.Single ? "set 'full: sections' for a file per section, or raise 'max-size'" : "raise 'max-size'";
-                warnings.Add($"{path} is limited to {LlmsOptions.FormatSize(limit)}: {list.Count - count} of {list.Count} pages are not in it; {advice} in 'site.llms', or mark pages 'llms: optional'");
+                var advice = _options.Full == LlmsFull.Single ? "set 'full' to 'sections' (a file per section) or false, or raise 'max-size'" : "raise 'max-size'";
+                warnings.Add($"{path} is not written: its {list.Count} pages are {LlmsOptions.FormatSize(size)}, more than {LlmsOptions.FormatSize(_options.MaxSize!.Value)}; {advice} in 'site.llms', or mark pages 'llms: optional'");
+                return null;
             }
-
-            string Note(int left) => $"\n---\n\nThis file stops at its size limit: {left} of {list.Count} pages are not in it. [{IndexName}]({MarkdownTwins.Absolute(MarkdownTwins.Escape(folder + IndexName), context)}) lists them all.\n";
 
             var target = new FPath(path);
-            var content = await WriteStreamAsync(target, start, list.Take(count), end, context, ct);
-            var metadata = new Metadata(new NodeObject { ["url"] = NodeValue.Create(path) }, FPath.Root);
-            outputs.Add(VirtualFile.Derived(Name, inputs, target, content, metadata, null));
+            context.Build.Claims?.Direct(target, $"step '{Name}'");
+            var content = await FullFileWriter.WriteAsync(target, start, [.. list.Select(x => x.Twin.Content)], context, ct);
+            outputs.Add(new VirtualFile(target, content, new Metadata(new NodeObject { ["url"] = NodeValue.Create(path) }, FPath.Root), null, provenance));
             return path;
         }
-    }
-
-    /// <summary>
-    /// Writes a full file unless it is in the output folder already, and returns its content, which stays there.
-    /// </summary>
-    private async ValueTask<FileContent> WriteStreamAsync(FPath path, string start, IEnumerable<Page> pages, string end, StepContext context, CancellationToken ct)
-    {
-        var output = context.Build.Output;
-        var cache = context.Build.Cache;
-        var parts = pages.Select(x => x.Twin.Content).ToArray();
-        var key = Hash128.Combine([Hash128.OfText(path.FullName), Hash128.OfText(start), .. parts.Select(x => x.Hash), Hash128.OfText(end)]);
-
-        if (cache != null && cache.TryGetMemo(Name, key, out var memo) && memo.Length == 32)
-        {
-            var known = new Hash128(BinaryPrimitives.ReadUInt64LittleEndian(memo), BinaryPrimitives.ReadUInt64LittleEndian(memo.AsSpan(8)));
-            var length = BinaryPrimitives.ReadInt64LittleEndian(memo.AsSpan(16));
-
-            try
-            {
-                var info = await output.GetFileMetadataAsync(path);
-
-                if (info.Length == length && info.LastWriteTimeUtc.Ticks == BinaryPrimitives.ReadInt64LittleEndian(memo.AsSpan(24)))
-                {
-                    await WriteStep.RecordWrittenAsync(path, context);
-                    return FileContent.FromWritten(output, path, length, isText: true, known);
-                }
-            }
-            catch (FileNotFoundException)
-            {
-            }
-        }
-
-        var hash = new XxHash128();
-        var written = 0L;
-
-        await using (var stream = await output.CreateFileAsync(path))
-        {
-            await WriteAsync(Encoding.UTF8.GetBytes(start));
-
-            foreach (var part in parts)
-            {
-                await WriteAsync("\n"u8.ToArray());
-                using var bytes = await part.RentBytesAsync(ct);
-                await WriteAsync(bytes.Memory);
-            }
-
-            await WriteAsync(Encoding.UTF8.GetBytes(end));
-
-            async ValueTask WriteAsync(ReadOnlyMemory<byte> bytes)
-            {
-                hash.Append(bytes.Span);
-                written += bytes.Length;
-                await stream.WriteAsync(bytes, ct);
-            }
-        }
-
-        await WriteStep.RecordWrittenAsync(path, context);
-        var result = Hash128.FromUInt128(hash.GetCurrentHashAsUInt128());
-
-        if (cache != null)
-        {
-            var value = new byte[32];
-            result.WriteTo(value);
-            BinaryPrimitives.WriteInt64LittleEndian(value.AsSpan(16), written);
-            BinaryPrimitives.WriteInt64LittleEndian(value.AsSpan(24), (await output.GetFileMetadataAsync(path)).LastWriteTimeUtc.Ticks);
-            cache.PutMemo(Name, key, value);
-        }
-
-        return FileContent.FromWritten(output, path, written, isText: true, result);
     }
 
     /// <summary>

@@ -1,4 +1,5 @@
 using Douze.FileSystems;
+using Douze.Nodes;
 using Douze.Progress;
 using Douze.Tests.Workflow.Cache;
 using Douze.Tests.Workflow.Watch;
@@ -338,12 +339,8 @@ public class LlmsTests : CacheTestBase
         var result = await BuildSiteAsync(steps: CheckedSteps, fails: true);
         var errors = Assert.Single(result.Errors).Message.Split(Environment.NewLine);
 
-        Assert.Contains("/a/index.html.md (/_content/a.md): broken link '/gone/#x' (line 10)", errors);
-        Assert.Contains("/a/index.html.md (/_content/a.md): broken link '/a/i.png' (line 10)", errors);
-
-        // The files link the twins and the full file, which are there.
-        Assert.Equal(2, errors.Count(x => x.StartsWith("/a/index.html (", StringComparison.Ordinal)));
-        Assert.Equal(4, errors.Length);
+        // Once, for the page: the twin has the same link.
+        Assert.Equal(["/a/index.html (/_content/a.md): broken link '/gone/#x' (line 2)", "/a/index.html (/_content/a.md): broken link 'i.png' (line 2)"], errors);
     }
 
     [Fact]
@@ -369,9 +366,25 @@ public class LlmsTests : CacheTestBase
     }
 
     [Fact]
-    public async Task AFullFileStopsAtItsSizeAndSaysSo()
+    public async Task CheckLinksFindsATwinThatIsNotWritten()
     {
-        _llms = new() { MaxSize = 800 };
+        // The twins of a folder only: a page links to one that is not there.
+        await PageAsync("docs/a.md", "A", "\n[b](../blog/b.md)");
+        await PageAsync("blog/b.md", "B");
+
+        var result = await BuildSiteAsync(steps: CheckedSteps.Replace("check-links: { needs: links,", """
+            twins: { needs: render, uses: markdown-twins, match: "docs/**", with: { links: true } }
+              llms: { needs: twins, uses: llms, with: { links: true } }
+              check-links: { needs: [links, twins, llms],
+            """), fails: true);
+
+        Assert.Equal("/docs/a/index.html.md (/_content/docs/a.md): broken link '/blog/b/index.html.md' (line 8)", Assert.Single(result.Errors).Message);
+    }
+
+    [Fact]
+    public async Task AFullFileLargerThanTheLimitIsNotWrittenAndSaysSo()
+    {
+        _llms = new() { MaxSize = 1200 };
 
         for (var i = 0; i < 5; i++)
         {
@@ -379,20 +392,33 @@ public class LlmsTests : CacheTestBase
         }
 
         await BuildSiteAsync();
-        var full = await ReadAsync("/llms-full.txt");
+        Assert.False(await ExistsAsync("/llms-full.txt"));
+        Assert.DoesNotContain("llms-full", await ReadAsync("/llms.txt"));
 
-        Assert.Equal(["title: Page 0", "title: Page 1"], Lines(full, "title: "));
-        Assert.EndsWith("\n---\n\nThis file stops at its size limit: 3 of 5 pages are not in it. [llms.txt](https://example.com/llms.txt) lists them all.\n", full);
-        Assert.InRange(System.Text.Encoding.UTF8.GetByteCount(full), 600, 800);
-
-        const string warning = "/llms-full.txt is limited to 800 bytes: 3 of 5 pages are not in it; set 'full: sections' for a file per section, or raise 'max-size' in 'site.llms', or mark pages 'llms: optional'";
-        Assert.Equal([warning], Warnings());
+        var warning = Assert.Single(Warnings());
+        Assert.StartsWith("/llms-full.txt is not written: its 5 pages are 1.3 KB, more than 1.2 KB; set 'full' to 'sections' (a file per section) or false, or raise 'max-size' in 'site.llms'", warning);
 
         // A replay reports it again.
         Messages.Clear();
-        var result = await BuildSiteAsync();
-        Assert.Equal(0, result.UnitsExecuted);
+        Assert.Equal(0, (await BuildSiteAsync()).UnitsExecuted);
         Assert.Equal([warning], Warnings());
+
+        // One page less, and it fits.
+        await Source.DeleteFileAsync("/_content/p4.md");
+        await BuildSiteAsync();
+        Assert.InRange((await Output.GetFileMetadataAsync("/llms-full.txt")).Length, 1000, 1200);
+        Assert.Contains("[llms-full.txt]", await ReadAsync("/llms.txt"));
+    }
+
+    [Fact]
+    public async Task ATwinAndAnotherFileOfTheSamePathAreAnError()
+    {
+        await PageAsync("a.md", "A");
+        await WriteAsync("/_content/a/index.html.md", "---\npermalink: /a/index.html.md\nmarkdown: false\n---\nx");
+
+        const string error = "output '/a/index.html.md' is produced by both '/_content/a/index.html.md' and step 'markdown-twins' (from '/_content/a.md')";
+        Assert.Equal(error, Assert.Single((await BuildSiteAsync(fails: true)).Errors).Message);
+        Assert.Equal(error, Assert.Single((await BuildSiteAsync(fails: true)).Errors).Message);
     }
 
     [Fact]
@@ -473,7 +499,7 @@ public class LlmsTests : CacheTestBase
         var random = new Random(seed);
         var folders = new[] { "", "guide/", "blog/" };
         var pages = Enumerable.Range(0, 30).Select(i => $"{folders[i % 3]}p{i}").ToList();
-        _llms = new() { Full = seed % 2 == 0 ? LlmsFull.Sections : LlmsFull.Single, MaxSize = seed % 3 == 0 ? 2000 : null };
+        _llms = new() { Full = seed % 2 == 0 ? LlmsFull.Sections : LlmsFull.Single, MaxSize = seed % 3 == 0 ? 4000 : null };
         await LayoutAsync();
 
         Task RandomPageAsync(string name) => PageAsync(name + ".md", $"T{random.Next(100)}",
@@ -532,7 +558,8 @@ public class LlmsTests : CacheTestBase
         Assert.Equal(["pages", "permalink", "collections", "render", "markdown", "layout", "links", "check-links", "markdown-twins", "llms", "write"], workflow.Steps.Select(x => x.Name));
         Assert.Equal(["render"], workflow.Steps.Single(x => x.Name == "markdown-twins").Needs);
         Assert.Equal(["markdown-twins"], workflow.Steps.Single(x => x.Name == "llms").Needs);
-        Assert.Equal(["links", "markdown-twins", "llms"], workflow.Steps.Single(x => x.Name == "write").Needs);
+        Assert.Equal(["links", "llms"], workflow.Steps.Single(x => x.Name == "write").Needs);
+        Assert.True(workflow.Steps.Single(x => x.Name == "llms").With["links"] is NodeValue<bool> { Value: true });
         Assert.Equal(["links", "markdown-twins", "llms"], workflow.Steps.Single(x => x.Name == "check-links").Needs);
 
         // Printed and loaded again, or declared in the file: nothing is added twice.

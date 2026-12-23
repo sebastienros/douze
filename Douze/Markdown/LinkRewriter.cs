@@ -36,37 +36,41 @@ internal sealed class LinkRewriter
 
     /// <param name="document">The parsed document; its links are changed.</param>
     /// <param name="directory">The source folder of the page, which relative links start from.</param>
-    /// <param name="deps">Records the targets that do not exist.</param>
-    public async ValueTask RewriteAsync(MarkdownDocument document, FPath directory, DependencyTracker? deps)
+    /// <returns>The targets that do not exist, which every unit that uses the document depends on; null for none.</returns>
+    public async ValueTask<List<FPath>?> RewriteAsync(MarkdownDocument document, FPath directory)
     {
+        List<FPath>? absent = null;
+
         foreach (var link in document.Descendants<LinkInline>())
         {
             if (!link.IsImage && link.Url is { Length: > 0 } url)
             {
-                link.Url = await RewriteAsync(url, directory, deps);
+                (link.Url, var missing) = await RewriteAsync(url, directory);
+
+                if (missing is { } target)
+                {
+                    (absent ??= []).Add(target);
+                }
             }
         }
+
+        return absent;
     }
 
     /// <summary>
     /// The url of the page that <paramref name="url"/>, a link of a page of <paramref name="directory"/>, names, or
-    /// <paramref name="url"/> itself when it is not a link to a Markdown file of the content folder.
+    /// <paramref name="url"/> itself when it is not a link to a Markdown file of the content folder, with the file when it
+    /// does not exist.
     /// </summary>
-    public async ValueTask<string> RewriteAsync(string url, FPath directory, DependencyTracker? deps)
+    public async ValueTask<(string Url, FPath? Missing)> RewriteAsync(string url, FPath directory)
     {
         if (!TrySplit(url, out var path, out var suffix)
             || Resolve(directory, path) is not { } target || !target.FullName.StartsWith(_contentFolder.FullName, StringComparison.Ordinal))
         {
-            return url;
+            return (url, null);
         }
 
-        if (!await ExistsAsync(target))
-        {
-            deps?.RecordTemplate(target, DependencySet.Absent);
-            return url;
-        }
-
-        return Url(target) + suffix;
+        return await ExistsAsync(target) ? (Url(target) + suffix, (FPath?)null) : (url, target);
     }
 
     /// <summary>

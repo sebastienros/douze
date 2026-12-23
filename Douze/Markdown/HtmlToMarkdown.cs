@@ -25,12 +25,16 @@ internal static class HtmlToMarkdown
     private static readonly HashSet<string> Dropped =
         ["script", "style", "noscript", "template", "svg", "canvas", "button", "select", "textarea", "nav", "head", "title", "dialog", "object", "map"];
 
+    // Inline elements without a Markdown form nor a meaning of their own for a reader.
+    private static readonly HashSet<string> Transparent =
+        ["span", "small", "mark", "u", "ins", "big", "font", "abbr", "time", "label", "q", "cite", "dfn", "var", "samp", "data", "bdi", "bdo", "nobr", "wbr", "center", "tt", "picture", "source"];
+
     private static readonly HashSet<string> Blocks =
         ["address", "article", "aside", "blockquote", "body", "dd", "details", "div", "dl", "dt", "fieldset", "figcaption", "figure", "footer", "form",
          "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr", "html", "li", "main", "ol", "p", "pre", "section", "summary", "table", "tbody", "td", "tfoot",
          "th", "thead", "tr", "ul", "iframe", "video", "audio"];
 
-    private sealed class Element(string name)
+    internal sealed class Element(string name)
     {
         public string Name { get; } = name;
 
@@ -45,6 +49,16 @@ internal static class HtmlToMarkdown
 
         public bool IsDropped => Dropped.Contains(Name) || Attributes.ContainsKey("hidden") || this["aria-hidden"] == "true" || HasClass("sr-only") || HasClass("heading-anchor");
     }
+
+    /// <summary>
+    /// Whether the tags of an inline element are left out of Markdown, its content kept.
+    /// </summary>
+    public static bool IsTransparent(string name) => Transparent.Contains(name) || Blocks.Contains(name);
+
+    /// <summary>
+    /// The element of a tag alone, <c>&lt;a href="x"&gt;</c>; null for a comment or a closing tag.
+    /// </summary>
+    public static Element? ParseTag(string tag) => Parse(tag).Children is [Element element] ? element : null;
 
     /// <summary>
     /// Returns the Markdown of <paramref name="html"/>, without blank lines around it; empty when nothing is visible.

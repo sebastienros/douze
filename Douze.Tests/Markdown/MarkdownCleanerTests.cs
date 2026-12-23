@@ -1,5 +1,6 @@
 using Douze.FileSystems;
 using Douze.Markdown;
+using Douze.Workflow;
 using Xunit;
 
 namespace Douze.Tests.Markdown;
@@ -9,7 +10,7 @@ public class MarkdownCleanerTests
     private static async Task<CleanMarkdown> CleanAsync(string text, Func<string, string>? resolve = null)
     {
         var options = new MarkdownOptions();
-        return await new MarkdownRenderer(options, new MemoryFileSystem(), FPath.Root).Cleaner.CleanAsync(text, isHtml: false, FPath.Root, null, resolve ?? (x => x));
+        return await new MarkdownRenderer(options, new MemoryFileSystem(), FPath.Root).Cleaner.CleanAsync(text, isHtml: false, null, FPath.Root, null, resolve ?? (x => x));
     }
 
     private static async Task AssertAsync(string text, string expected) => Assert.Equal(expected.ReplaceLineEndings("\n") + "\n", (await CleanAsync(text)).Text);
@@ -27,7 +28,7 @@ public class MarkdownCleanerTests
         var urls = new List<string>();
 
         var clean = await CleanAsync("""
-            [a](x.md "T") ![b](<y z.png>) [c][r] [r] <a href="h?a=1&amp;b=2" class='k'>d</a> `[no](n.md)`
+            [a](x.md "T") ![b](<y z.png>) [c][r] [r] <a href="h?a=1&amp;b=2" class='k'>d [e]</a> `[no](n.md)`
 
             ```md
             [no](n.md)
@@ -38,7 +39,7 @@ public class MarkdownCleanerTests
 
         Assert.Equal(["x.md", "y z.png", "h?a=1&b=2", "ref.md"], urls);
         Assert.Equal("""
-            [a](/x.md/ "T") ![b](</y z.png/>) [c][r] [r] <a href="/h?a=1&amp;b=2/" class='k'>d</a> `[no](n.md)`
+            [a](/x.md/ "T") ![b](</y z.png/>) [c][r] [r] <a href="/h?a=1&amp;b=2/" class='k'>d [e]</a> `[no](n.md)`
 
             ```md
             [no](n.md)
@@ -140,6 +141,56 @@ public class MarkdownCleanerTests
             b
             ```
             """);
+    }
+
+    [Theory]
+    [InlineData("a <b>NOTE </b>b", "a **NOTE** b")]
+    [InlineData("<strong class='x'> *a* b</strong>.", " ***a* b**.")]
+    [InlineData("<em>a</em><i>b</i> <del>c</del>", "*a**b* ~~c~~")]
+    [InlineData("x<b>\"y\"</b>z", "x<b>\"y\"</b>z")]
+    [InlineData("<a href=\"/x y/\" target=_blank>a <b>c</b></a>", "[a **c**](</x y/>)")]
+    [InlineData("<a href=\"/x\">[a]</a> <a id=\"n\"></a><a name=\"m\">b</a>", "<a href=\"/x\">[a]</a> b")]
+    [InlineData("see <img src=\"a.png\" alt=\"A [b]\"> <img src=\"b.png\" alt=\"\"/>end", "see ![A \\[b]](a.png) end")]
+    [InlineData("<code>a.b</code> <code>a*b*</code>", "`a.b` <code>a*b*</code>")]
+    [InlineData("<kbd>Ctrl</kbd> H<sub>2</sub>O a<br>b", "<kbd>Ctrl</kbd> H<sub>2</sub>O a<br>b")]
+    [InlineData("a <span class=\"b\">c</span> <mark>d</mark><!-- e --> <button>f</button>g", "a c d g")]
+    [InlineData("List<T> of Map<K, V>", "List<T> of Map<K, V>")]
+    [InlineData("a <b>never closed", "a <b>never closed")]
+    [InlineData("a </span> </b> b", "a  </b> b")]
+    [InlineData("a <b> </b> b", "a   b")]
+    [InlineData("`<b>x</b>` \\<b>x", "`<b>x</b>` \\<b>x")]
+    public async Task InlineHtml(string text, string expected) => await AssertAsync(text, expected);
+
+    [Fact]
+    public async Task ThePageAndItsTwinShareOneDocument()
+    {
+        await WithPageAsync("[a](b.md) ::: <b>x</b>\n\n:::tip\n[c](missing.md)\n:::\n");
+        await WithPageAsync("<div>[a](b.md)</div>\n");
+
+        static async Task WithPageAsync(string text)
+        {
+            var source = new MemoryFileSystem();
+            await source.WriteTextFileAsync("/b.md", "");
+            var options = new MarkdownOptions();
+            var shared = new MarkdownRenderer(options, source, FPath.Root, hasTwins: true);
+            var alone = new MarkdownRenderer(options, source, FPath.Root);
+
+            var html = await alone.RenderAsync(text, FPath.Root, null);
+            var twin = await alone.Cleaner.CleanAsync(text, false, null, FPath.Root, null, x => x);
+
+            // Whichever comes first, and both at once.
+            for (var i = 0; i < 50; i++)
+            {
+                var page = FileContent.FromText(text);
+                var (renderDeps, twinDeps) = (new DependencyTracker(), new DependencyTracker());
+                var render = Task.Run(async () => await shared.RenderAsync(text, FPath.Root, renderDeps, page: page));
+                var clean = Task.Run(async () => await shared.Cleaner.CleanAsync(text, false, page, FPath.Root, twinDeps, x => x));
+
+                Assert.Equal(html, await render);
+                Assert.Equal(twin, await clean);
+                Assert.Equal(renderDeps.ToSet().Templates, twinDeps.ToSet().Templates);
+            }
+        }
     }
 
     [Fact]

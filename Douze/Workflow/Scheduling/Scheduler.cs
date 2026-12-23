@@ -398,7 +398,8 @@ internal sealed class Scheduler
                 if (Node.Definition.Incremental && _scheduler._replay is { } replay)
                 {
                     _replay = replay;
-                    _version = Node.Step.TracksDependencies ? Node.Step.CacheVersion : Hash128.Combine(Node.Step.CacheVersion, Run.Scopes.Hash);
+                    var scopes = Node.Step.TracksDependencies ? Node.Step.ScopesVersion(Run.Scopes) : Run.Scopes.Hash;
+                    _version = scopes == Hash128.Empty ? Node.Step.CacheVersion : Hash128.Combine(Node.Step.CacheVersion, scopes);
                 }
 
                 switch (Node.Step.EffectiveShape)

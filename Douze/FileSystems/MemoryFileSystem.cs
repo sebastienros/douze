@@ -55,6 +55,19 @@ internal sealed class MemoryFileSystem : IFileSystem
         return new WriteStream(this, path);
     }
 
+    public async ValueTask<Stream?> OpenForUpdateAsync(FPath path)
+    {
+        if (!_contents.TryGetValue(path.ToAbsolute(), out var file))
+        {
+            return null;
+        }
+
+        var stream = await CreateFileAsync(path);
+        stream.Write(file.Bytes);
+        stream.Position = 0;
+        return stream;
+    }
+
     /// <summary>
     /// Sets the modification time of a file, as a tool that preserves times would.
     /// </summary>

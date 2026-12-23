@@ -67,6 +67,35 @@ internal sealed class RawRegionExtension : IMarkdownExtension
     }
 
     /// <summary>
+    /// The text of a Markdown page with its regions as the HTML they hold, on several lines again: each line starts like
+    /// the first one, so that the HTML stays in the list item or the quote that holds it. Returns <paramref name="text"/>
+    /// itself without regions.
+    /// </summary>
+    public static string Decode(string text)
+    {
+        if (text.AsSpan().IndexOfAny(Marker, NewLine) < 0)
+        {
+            return text;
+        }
+
+        var lines = text.Split('\n');
+
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var marker = lines[i].IndexOf(Marker);
+
+            if (marker >= 0)
+            {
+                var prefix = lines[i][..marker];
+                prefix = MarkdownCleaner.IsBlockPrefix(prefix) ? MarkdownCleaner.ContinuationPrefix(prefix) : "";
+                lines[i] = lines[i].Replace(NewLine.ToString(), "\n" + prefix, StringComparison.Ordinal).Replace(Marker.ToString(), "", StringComparison.Ordinal);
+            }
+        }
+
+        return string.Join('\n', lines);
+    }
+
+    /// <summary>
     /// Removes what is left of regions that did not start a line (a region inside a paragraph) from rendered HTML: the
     /// markers are removed and the encoded newlines restored.
     /// </summary>

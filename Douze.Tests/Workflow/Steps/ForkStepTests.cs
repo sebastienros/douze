@@ -81,7 +81,7 @@ public class ForkStepTests : StepTestBase
     [Fact]
     public async Task ContentTemplateAndRegionMarkers()
     {
-        await Source.WriteTextFileAsync("/docs/a.md", "---\ntitle: A & B\n---\nintro\n\u001E\n<div>component</div>\n\u001E\nend");
+        await Source.WriteTextFileAsync("/docs/a.md", "---\ntitle: A & B\n---\nintro\n\u001E<div>\u001Dcomponent</div>\u001E\nend");
 
         var twins = TwinOptions(content: "---\ntitle: {{ title }}\n---\n{{ content }}");
         twins["permalink"] = NodeValue.Create("/twins/{{ title | slug }}.md");
@@ -91,7 +91,7 @@ public class ForkStepTests : StepTestBase
             Step("twins", "fork", needs: ["pages"], with: twins)));
 
         var twin = Outputs(result["twins"]).Single(x => x.Path.FullName.StartsWith("/twins/", StringComparison.Ordinal));
-        Assert.Equal("---\ntitle: A & B\n---\nintro\n<div>component</div>\nend", await TextAsync(twin));
+        Assert.Equal("---\ntitle: A & B\n---\nintro\n<div>\ncomponent</div>\nend", await TextAsync(twin));
     }
 
     [Fact]
@@ -107,10 +107,18 @@ public class ForkStepTests : StepTestBase
     }
 
     [Fact]
-    public void StripRegionsRemovesMarkerLinesOnly()
+    public async Task TheOutputOfAShortcodeIsItsHtml()
     {
-        Assert.Equal("a\r\nb\nc \u001E\n", Douze.Workflow.Steps.ForkStep.StripRegions("a\r\n\u001E\r\nb\n\u001E\nc \u001E\n\u001E"));
-        Assert.Equal("plain", Douze.Workflow.Steps.ForkStep.StripRegions("plain"));
+        await Source.WriteTextFileAsync("/_includes/shortcodes/box.liquid", "---\nblock: true\n---\n<div>\n{{ body }}</div>");
+        await Source.WriteTextFileAsync("/_content/a.md", "{% box %}x{% endbox %}\n\n- one\n  {% box %}y{% endbox %}\n> {% box %}z{% endbox %}\n\nIn {% box %}t{% endbox %}.\n");
+
+        var result = await BuildSuccessfullyAsync(Workflow(
+            Step("pages", "frontmatter", inputs: ["_content/**"]),
+            Step("render", "liquid", needs: ["pages"]),
+            Step("twins", "fork", needs: ["render"], with: With(("permalink", NodeValue.Create("/copy.txt"))))));
+
+        var copy = Outputs(result["twins"]).Single(x => x.Path.FullName == "/copy.txt");
+        Assert.Equal("<div>\n<p>x</p>\n</div>\n\n- one\n  <div>\n  <p>y</p>\n  </div>\n> <div>\n> <p>z</p>\n> </div>\n\nIn <div>\n<p>t</p>\n</div>.\n", await TextAsync(copy));
     }
 
     [Fact]

@@ -1,11 +1,12 @@
 using System.Collections.Immutable;
+using Douze.Nodes;
 
 namespace Douze.Workflow;
 
 /// <summary>
 /// Adds the steps of <c>site.llms</c> to a workflow, the default one or a file's: <c>markdown-twins</c> receives what the
 /// <c>markdown</c> step receives (the pages with their Liquid rendered, still in Markdown), <c>llms</c> receives the
-/// twins, and the <c>write</c> and <c>check-links</c> steps receive both. <c>--print-workflow</c> shows the result.
+/// twins, the <c>write</c> step receives the files of <c>llms</c>, and a <c>check-links</c> step the files of both. <c>--print-workflow</c> shows the result.
 /// </summary>
 internal static class LlmsWorkflow
 {
@@ -51,10 +52,13 @@ internal static class LlmsWorkflow
 
         var match = pages.SelectMany(x => x.Match).Distinct().ToArray();
 
+        var with = workflow.Steps.Any(x => x.Uses == "check-links") ? new NodeObject { ["links"] = NodeValue.Create(true) } : new NodeObject();
+
         var twins = new StepDefinition
         {
             Name = Twins,
             Uses = Twins,
+            With = with,
             Needs = [.. pages.SelectMany(x => x.Needs).Distinct()],
             Inputs = [.. pages.SelectMany(x => x.Inputs).Distinct()],
             Match = match.Length == 0 || pages.Any(x => x.Match.IsEmpty) ? [] : [.. match, "**/*.html"],
@@ -67,10 +71,12 @@ internal static class LlmsWorkflow
             if (ReferenceEquals(step, write))
             {
                 steps.Add(twins);
-                steps.Add(new StepDefinition { Name = Llms, Uses = Llms, Needs = [Twins] });
+                steps.Add(new StepDefinition { Name = Llms, Uses = Llms, With = with, Needs = [Twins] });
             }
 
-            steps.Add(ReferenceEquals(step, write) || step.Uses == "check-links" ? step with { Needs = [.. step.Needs, Twins, Llms] } : step);
+            steps.Add(ReferenceEquals(step, write) ? step with { Needs = [.. step.Needs, Llms] }
+                : step.Uses == "check-links" ? step with { Needs = [.. step.Needs, Twins, Llms] }
+                : step);
         }
 
         return workflow with { Steps = steps.MoveToImmutable() };

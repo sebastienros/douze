@@ -49,7 +49,8 @@ internal sealed class BuildContext : IAsyncDisposable
         Shortcodes = shortcodes;
         Templates = options.Templates ?? new TemplateLoader(site.Source, [site.IncludesFolder], parser);
         LiquidOptions = Liquid.LiquidOptions.Create(Templates);
-        Markdown = new MarkdownRenderer(site.Markdown, site.Source, site.ContentFolder);
+        Markdown = new MarkdownRenderer(site.Markdown, site.Source, site.ContentFolder, hasTwins: site.Llms != null);
+        Claims = site.Llms != null ? new OutputClaims() : null;
 
         // A site that is not on disk (tests) has no cache unless a folder is given; its commands use the temp folder.
         var cacheDirectory = options.CacheDirectory ?? (site.SourceDirectory is { } source ? Path.Combine(source, DefaultCacheFolder) : null);
@@ -140,6 +141,7 @@ internal sealed class BuildContext : IAsyncDisposable
     public TemplateLoader Templates { get; }        // shared parsed template cache + include file provider
     public TemplateOptions LiquidOptions { get; }   // built once by LiquidOptions.Create
     public MarkdownRenderer Markdown { get; }       // the site's Markdown pipeline (the markdown section of douze.yml), built once
+    public OutputClaims? Claims { get; }            // the paths the write and the twins steps write; null without site.llms
     public ShortcodeRegistry Shortcodes { get; }    // the shortcodes of site.shortcodes, registered on the parser of Templates
 
     /// <summary>

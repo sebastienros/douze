@@ -43,6 +43,12 @@ public interface IFileSystem
         await stream.WriteAsync(content);
     }
 
+    /// <summary>
+    /// Opens an existing file to change parts of it: a stream that reads, writes, seeks and sets its length. Null when the
+    /// file does not exist or the file system cannot: the caller writes the whole file.
+    /// </summary>
+    ValueTask<Stream?> OpenForUpdateAsync(FPath path) => new((Stream?)null);
+
     ValueTask CreateDirectoryAsync(FPath path);
 
     /// <summary>

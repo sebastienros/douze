@@ -7,7 +7,7 @@ url: https://example.com/docs/guide/start/
 # Start: here
 
 Version 2.0 v9 of [deep](https://example.com/docs/guide/deep/index.html.md#usage), [draft](https://example.com/docs/secret/draft/), [site](https://example.com/docs/guide/deep/index.html.md?a=1),
-![logo](https://example.com/docs/logo.png "Logo") and [ref][r] <kbd>/</kbd> <a href="https://example.com/docs/guide/deep/index.html.md">html</a>.
+![logo](https://example.com/docs/logo.png "Logo") and [ref][r] <kbd>/</kbd> [html](https://example.com/docs/guide/deep/index.html.md).
 
 [Card About 2.0](https://example.com/docs/guide/deep/index.html.md)
 

@@ -1,4 +1,6 @@
+using System.Net;
 using System.Text;
+using Cysharp.Text;
 using System.Text.RegularExpressions;
 using Douze.CodeHover;
 using Douze.FileSystems;
@@ -21,108 +23,104 @@ internal sealed record CleanMarkdown(string Text, string? Title);
 /// Rewrites the Markdown of a page, its Liquid rendered, for readers of Markdown (the twins of <c>site.llms</c>). The
 /// text of the author stays as it is, but for: raw regions (the output of shortcodes) and HTML blocks, converted to
 /// Markdown; asides (<c>:::tip[Title]</c>), written as quotes with their title in bold; the info string of code fences,
-/// reduced to the language and the title, and the twoslash notations of their code; links and images, resolved by the
-/// caller.
+/// reduced to the language and the title, and the twoslash notations of their code; inline HTML that Markdown
+/// has a form for; links and images, resolved by the caller.
 /// </summary>
 /// <remarks>
 /// The text is parsed with the site's options to find these, then edited line by line at the positions the parser gives:
 /// it is never written from the parsed document, which does not keep everything.
 /// </remarks>
-internal sealed partial class MarkdownCleaner
+internal sealed partial class MarkdownCleaner(MarkdownRenderer renderer, MarkdownPipeline pipeline)
 {
-    private readonly MarkdownOptions _options;
-    private readonly LinkRewriter? _links;
-    private readonly MarkdownPipeline _pipeline;
+    private readonly MarkdownOptions _options = renderer.Options;
 
-    public MarkdownCleaner(MarkdownOptions options, LinkRewriter? links)
-    {
-        _options = options;
-        _links = links;
-        _pipeline = MarkdownPipelineFactory.Create(options, preciseLocations: true);
-    }
+    /// <summary>
+    /// A range of the text and what replaces it: a text around a url, which the caller resolves.
+    /// </summary>
+    private readonly record struct Edit(int Start, int End, string Before, string? Url = null, string After = "", bool IsAttribute = false);
 
     /// <param name="text">Markdown, or HTML with <paramref name="isHtml"/>.</param>
     /// <param name="isHtml">Whether the page is HTML.</param>
+    /// <param name="page">The content that <paramref name="text"/> is the text of, whose parsed document the <c>markdown</c> step shares.</param>
     /// <param name="directory">The source folder that relative <c>.md</c> links start from; null leaves them to <paramref name="resolve"/>.</param>
     /// <param name="deps">Records the targets of <c>.md</c> links that do not exist.</param>
     /// <param name="resolve">Gives the url of a link or an image; called in the order of the text.</param>
-    public async ValueTask<CleanMarkdown> CleanAsync(string text, bool isHtml, FPath? directory, DependencyTracker? deps, Func<string, string> resolve)
+    public async ValueTask<CleanMarkdown> CleanAsync(string text, bool isHtml, FileContent? page, FPath? directory, DependencyTracker? deps, Func<string, string> resolve)
     {
-        text = text.Replace("\r\n", "\n");
+        var source = text;
+        text = text.Contains('\r') ? text.Replace("\r\n", "\n") : text;
         text = isHtml ? HtmlToMarkdown.Convert(text, _options.Aside) : ConvertRegions(text);
 
-        var document = Markdig.Markdown.Parse(text, _pipeline);
+        // Only the page as it is has a document to share.
+        var document = await ParseAsync(ReferenceEquals(text, source) ? page : null);
+        var parts = Parts.Of(document);
 
-        if (!isHtml && document.Descendants<HtmlBlock>().Any())
+        if (parts.HtmlBlocks.Count > 0 && !isHtml)
         {
-            text = ConvertHtmlBlocks(text, document);
-            document = Markdig.Markdown.Parse(text, _pipeline);
+            text = ConvertHtmlBlocks(text, parts.HtmlBlocks);
+            document = await ParseAsync(null);
+            parts = Parts.Of(document);
         }
 
-        var lines = new Lines(text);
-        var edits = new List<(int Start, int End, string Text)>();
+        var edits = new List<Edit>();
 
-        foreach (var link in document.Descendants<LinkInline>())
+        foreach (var link in parts.Links)
         {
             // A reference has the url of its definition.
             if (!link.IsAutoLink && link.Reference == null && link.Url is { Length: > 0 } url)
             {
-                await EditUrlAsync(link.UrlSpan, url, link.IsImage);
+                EditUrl(link.UrlSpan, url);
             }
         }
 
-        foreach (var definition in document.Descendants<LinkReferenceDefinition>())
+        foreach (var definition in parts.Definitions)
         {
-            // Not those that extensions add (footnotes, abbreviations), which have no url.
-            if (definition.GetType() == typeof(LinkReferenceDefinition) && definition.Url is { Length: > 0 } url)
+            if (definition.Url is { Length: > 0 } url)
             {
-                await EditUrlAsync(definition.UrlSpan, url, isImage: false);
+                EditUrl(definition.UrlSpan, await renderer.RewriteLinkAsync(url, directory, deps));
             }
         }
 
-        foreach (var html in document.Descendants<HtmlInline>())
+        if (parts.HtmlInlines.Count > 0)
         {
-            EditHtml(html);
+            EditHtml(text, parts.HtmlInlines, edits);
         }
 
-        foreach (var fence in document.Descendants<FencedCodeBlock>())
+        var lines = parts.Fences.Count > 0 || parts.Asides.Count > 0 ? new Lines(text) : null;
+        var removes = false;
+
+        foreach (var fence in parts.Fences)
         {
-            EditFence(fence, lines, edits);
+            removes |= EditFence(fence, lines!, edits);
         }
 
-        edits.Sort((a, b) => a.Start.CompareTo(b.Start));
-
-        // From the last edit to the first: the positions before it stay right. Urls resolve in the order of the text.
-        var builder = new StringBuilder(text);
-        var changes = new List<(int Start, int End, string Text)>();
-
-        foreach (var edit in edits)
+        if (edits.Count > 0)
         {
-            changes.Add(edit with
-            {
-                Text = edit.Text switch
-                {
-                    [UrlMark, .. var url] => HtmlToMarkdown.Destination(resolve(url)),
-                    [AttributeMark, .. var url] => System.Net.WebUtility.HtmlEncode(resolve(url)),
-                    var other => other,
-                },
-            });
+            text = Apply(text, edits, resolve);
         }
 
-        for (var i = changes.Count - 1; i >= 0; i--)
+        if (parts.Asides.Count > 0)
         {
-            builder.Remove(changes[i].Start, changes[i].End - changes[i].Start).Insert(changes[i].Start, changes[i].Text);
+            text = WriteAsides(text, parts.Asides, lines!);
         }
 
-        // The edits stay in their lines, but for those that remove lines, which leave a mark.
-        text = WriteAsides(builder.ToString(), document, lines);
-        text = Controls().Replace(CollapseBlankLines(text.Replace(RemovedLine + "\n", "").Replace(RemovedLine, "")), "").Trim('\n');
+        if (removes)
+        {
+            text = text.Replace(RemovedLine + "\n", "").Replace(RemovedLine, "");
+        }
 
-        var title = document.OfType<HeadingBlock>().FirstOrDefault(x => x.Level == 1);
+        text = CollapseBlankLines(text);
+        text = text.AsSpan().IndexOfAny("\u0002\u001D\u001E\u001F") < 0 ? text : Controls().Replace(text, "");
 
-        return new CleanMarkdown(text.Length == 0 ? "" : text + "\n", title?.Inline == null ? null : InlineText(title.Inline));
+        // One line end at the end, none at the start.
+        var trimmed = text.AsSpan().Trim('\n');
+        text = trimmed.Length == 0 ? "" : trimmed.Length == text.Length - 1 && text[0] != '\n' ? text : $"{trimmed}\n";
 
-        async ValueTask EditUrlAsync(SourceSpan span, string url, bool isImage)
+        return new CleanMarkdown(text, parts.Title?.Inline == null ? null : InlineText(parts.Title.Inline));
+
+        ValueTask<MarkdownDocument> ParseAsync(FileContent? shared) => renderer.ParseAsync(text, pipeline, directory, deps, shared);
+
+        void EditUrl(SourceSpan span, string url)
         {
             if (span.IsEmpty || span.Start < 0 || span.End >= text.Length)
             {
@@ -137,38 +135,265 @@ internal sealed partial class MarkdownCleaner
                 (start, end) = (start - 1, end + 1);
             }
 
-            edits.Add((start, end, UrlMark + (isImage ? url : await PageUrlAsync(url))));
+            edits.Add(new Edit(start, end, "", url));
+        }
+    }
+
+    /// <summary>
+    /// What the cleaner changes in a document, found in one pass.
+    /// </summary>
+    private sealed class Parts
+    {
+        public List<LinkInline> Links { get; } = [];
+        public List<LinkReferenceDefinition> Definitions { get; } = [];
+        public List<HtmlInline> HtmlInlines { get; } = [];
+        public List<HtmlBlock> HtmlBlocks { get; } = [];
+        public List<FencedCodeBlock> Fences { get; } = [];
+        public List<CustomContainer> Asides { get; } = [];
+        public HeadingBlock? Title { get; private set; }
+
+        public static Parts Of(MarkdownDocument document)
+        {
+            var parts = new Parts();
+            parts.Visit(document);
+            return parts;
         }
 
-        async ValueTask<string> PageUrlAsync(string url) => _links != null && directory is { } folder ? await _links.RewriteAsync(url, folder, deps) : url;
-
-        void EditHtml(HtmlInline html)
+        private void Visit(ContainerBlock container)
         {
-            var (start, end) = (html.Span.Start, html.Span.End + 1);
-
-            if (html.Span.IsEmpty || end > text.Length)
+            foreach (var block in container)
             {
-                return;
+                switch (block)
+                {
+                    case HtmlBlock html:
+                        HtmlBlocks.Add(html);
+                        break;
+                    case FencedCodeBlock fence:
+                        Fences.Add(fence);
+                        break;
+                    // Not those that extensions add (footnotes, abbreviations), which have no url.
+                    case LinkReferenceDefinition definition when definition.GetType() == typeof(LinkReferenceDefinition):
+                        Definitions.Add(definition);
+                        break;
+                    case CustomContainer aside:
+                        Asides.Add(aside);
+                        break;
+                    case HeadingBlock { Level: 1 } heading when container is MarkdownDocument:
+                        Title ??= heading;
+                        break;
+                }
+
+                if (block is ContainerBlock children)
+                {
+                    Visit(children);
+                }
+                else if (block is LeafBlock { Inline: { } inline })
+                {
+                    Visit(inline);
+                }
             }
+        }
 
-            // Markup without a meaning for a reader.
-            if (html.Tag.StartsWith("<!--", StringComparison.Ordinal) || SpanTag().IsMatch(html.Tag))
+        private void Visit(ContainerInline container)
+        {
+            for (var inline = container.FirstChild; inline != null; inline = inline.NextSibling)
             {
-                edits.Add((start, end, ""));
-                return;
-            }
+                switch (inline)
+                {
+                    case LinkInline link:
+                        Links.Add(link);
+                        break;
+                    case HtmlInline html:
+                        HtmlInlines.Add(html);
+                        break;
+                }
 
-            foreach (Match match in UrlAttribute().Matches(text[start..end]))
-            {
-                var value = match.Groups[2];
-                edits.Add((start + value.Index, start + value.Index + value.Length, AttributeMark + System.Net.WebUtility.HtmlDecode(value.Value)));
+                if (inline is ContainerInline children)
+                {
+                    Visit(children);
+                }
             }
         }
     }
 
-    // Marks of the edited text, control characters that no page has.
-    private const char UrlMark = '\u0001';
-    private const char AttributeMark = '\u0003';
+    private static string Apply(string text, List<Edit> edits, Func<string, string> resolve)
+    {
+        edits.Sort(static (a, b) => a.Start.CompareTo(b.Start));
+
+        using var builder = ZString.CreateStringBuilder();
+        var position = 0;
+
+        foreach (var edit in edits)
+        {
+            // In what another edit removed.
+            if (edit.Start < position)
+            {
+                continue;
+            }
+
+            builder.Append(text.AsSpan(position, edit.Start - position));
+            builder.Append(edit.Before);
+
+            if (edit.Url != null)
+            {
+                var url = resolve(edit.Url);
+                builder.Append(edit.IsAttribute ? WebUtility.HtmlEncode(url) : HtmlToMarkdown.Destination(url));
+            }
+
+            builder.Append(edit.After);
+            position = edit.End;
+        }
+
+        // Already with one line end at the end: trimming it would copy it.
+        builder.Append(text.AsSpan(position).TrimEnd('\n'));
+        builder.Append('\n');
+        return builder.ToString();
+    }
+
+    /// <summary>
+    /// The HTML in the text of a paragraph: emphasis, code, links and images as Markdown; the tags of elements without a
+    /// meaning (<c>span</c>) and comments removed; hidden elements removed with their content. <c>kbd</c>, <c>sub</c>,
+    /// <c>sup</c>, <c>br</c> and unknown names (<c>List&lt;T&gt;</c>) stay, and so does an element whose content Markdown
+    /// could not hold.
+    /// </summary>
+    private static void EditHtml(string text, List<HtmlInline> tags, List<Edit> edits)
+    {
+        var open = new Stack<(HtmlInline Tag, HtmlToMarkdown.Element Element)>();
+
+        foreach (var tag in tags)
+        {
+            var (start, end) = (tag.Span.Start, tag.Span.End + 1);
+
+            if (tag.Span.IsEmpty || end > text.Length)
+            {
+                continue;
+            }
+
+            if (tag.Tag.StartsWith("<!", StringComparison.Ordinal) || tag.Tag.StartsWith("<?", StringComparison.Ordinal))
+            {
+                edits.Add(new Edit(start, end, ""));
+            }
+            else if (tag.Tag.StartsWith("</", StringComparison.Ordinal))
+            {
+                var name = tag.Tag[2..^1].Trim().ToLowerInvariant();
+
+                if (open.Any(x => x.Element.Name == name && x.Tag.Parent == tag.Parent))
+                {
+                    var (opening, element) = open.Pop();
+
+                    while (element.Name != name || opening.Parent != tag.Parent)
+                    {
+                        // Never closed.
+                        EditTag(opening, element);
+                        (opening, element) = open.Pop();
+                    }
+
+                    EditPair(opening.Span.Start, opening.Span.End + 1, start, end, element);
+                }
+                else if (HtmlToMarkdown.IsTransparent(name))
+                {
+                    edits.Add(new Edit(start, end, ""));
+                }
+            }
+            else if (HtmlToMarkdown.ParseTag(tag.Tag) is { } element)
+            {
+                if (element.Name == "img" || tag.Tag.EndsWith("/>", StringComparison.Ordinal))
+                {
+                    EditTag(tag, element);
+                }
+                else
+                {
+                    open.Push((tag, element));
+                }
+            }
+        }
+
+        foreach (var (tag, element) in open)
+        {
+            EditTag(tag, element);
+        }
+
+        // A tag without its closing tag.
+        void EditTag(HtmlInline tag, HtmlToMarkdown.Element element)
+        {
+            var (start, end) = (tag.Span.Start, tag.Span.End + 1);
+
+            if (element.Name == "img" && element["src"] is { Length: > 0 } src)
+            {
+                var alt = element["alt"];
+                edits.Add(alt == "" || element.IsDropped ? new Edit(start, end, "") : new Edit(start, end, $"![{HtmlToMarkdown.Escape(alt ?? "")}](", src, ")"));
+            }
+            else if (HtmlToMarkdown.IsTransparent(element.Name) || element.IsDropped)
+            {
+                edits.Add(new Edit(start, end, ""));
+            }
+            else
+            {
+                EditAttributes(start, end);
+            }
+        }
+
+        void EditPair(int start, int contentStart, int contentEnd, int end, HtmlToMarkdown.Element element)
+        {
+            var content = text.AsSpan(contentStart, contentEnd - contentStart);
+            var isBlank = content.IsWhiteSpace();
+
+            if (element.IsDropped)
+            {
+                edits.Add(new Edit(start, end, ""));
+                return;
+            }
+
+            var mark = element.Name switch { "b" or "strong" => "**", "i" or "em" => "*", "del" or "s" => "~~", _ => null };
+
+            if (mark != null && !isBlank)
+            {
+                // The spaces inside go outside, and the marks must be next to a word or outside one.
+                var (first, last) = (contentStart + (content.Length - content.TrimStart().Length), contentEnd - (content.Length - content.TrimEnd().Length));
+
+                if ((IsWord(first) || !IsWord(start - 1)) && (IsWord(last - 1) || !IsWord(end)))
+                {
+                    edits.Add(new Edit(start, first, text[contentStart..first] + mark));
+                    edits.Add(new Edit(last, end, mark + text[last..contentEnd]));
+                    return;
+                }
+            }
+            else if (element.Name == "code" && !isBlank && content.IndexOfAny("`*_[]<&\\\n") < 0)
+            {
+                edits.Add(new Edit(start, contentStart, "`"));
+                edits.Add(new Edit(contentEnd, end, "`"));
+                return;
+            }
+            else if (element.Name == "a" && element["href"] is { Length: > 0 } href && !isBlank && content.IndexOfAny('[', ']') < 0)
+            {
+                edits.Add(new Edit(start, contentStart, "["));
+                edits.Add(new Edit(contentEnd, end, "](", href, ")"));
+                return;
+            }
+            else if (mark != null || element.Name == "a" && element["href"] == null || HtmlToMarkdown.IsTransparent(element.Name))
+            {
+                edits.Add(new Edit(start, contentStart, ""));
+                edits.Add(new Edit(contentEnd, end, ""));
+                return;
+            }
+
+            EditAttributes(start, contentStart);
+        }
+
+        // An element that stays: its links are resolved all the same.
+        void EditAttributes(int start, int end)
+        {
+            foreach (Match match in UrlAttribute().Matches(text[start..end]))
+            {
+                var value = match.Groups[2];
+                edits.Add(new Edit(start + value.Index, start + value.Index + value.Length, "", WebUtility.HtmlDecode(value.Value), IsAttribute: true));
+            }
+        }
+
+        bool IsWord(int i) => i >= 0 && i < text.Length && (char.IsLetterOrDigit(text[i]) || text[i] == '`');
+    }
+
+    // The mark of a line to remove, once the asides are written: a control character that no page has.
     private const string RemovedLine = "\u0002";
 
     /// <summary>
@@ -187,7 +412,10 @@ internal sealed partial class MarkdownCleaner
         return $"{language} title={(title.Contains('"') ? $"'{title}'" : $"\"{title}\"")}";
     }
 
-    private static void EditFence(FencedCodeBlock fence, Lines lines, List<(int, int, string)> edits)
+    /// <summary>
+    /// Reduces the info string of a fence; returns whether lines of its code are marked for removal.
+    /// </summary>
+    private static bool EditFence(FencedCodeBlock fence, Lines lines, List<Edit> edits)
     {
         var info = $"{fence.Info} {fence.Arguments}".Trim();
         var (start, end) = lines[fence.Line];
@@ -195,7 +423,7 @@ internal sealed partial class MarkdownCleaner
 
         if (info.Length == 0 || opening < 0 || opening >= end)
         {
-            return;
+            return false;
         }
 
         var clean = FenceInfo(fence.Info, fence.Arguments);
@@ -203,12 +431,12 @@ internal sealed partial class MarkdownCleaner
 
         if (lines.Text[after..end].Trim() != clean)
         {
-            edits.Add((after, end, clean));
+            edits.Add(new Edit(after, end, clean));
         }
 
         if (fence.Arguments == null || !TwoslashWord().IsMatch(fence.Arguments))
         {
-            return;
+            return false;
         }
 
         // What twoslash hides from the page: compiler options, cut code, queries.
@@ -221,7 +449,7 @@ internal sealed partial class MarkdownCleaner
         }
         catch (TwoslashException)
         {
-            return;
+            return false;
         }
 
         var position = 0;
@@ -233,22 +461,24 @@ internal sealed partial class MarkdownCleaner
             if (removals.Any(x => x.Start <= position && x.End >= lineEnd && x.End > x.Start))
             {
                 var (from, to) = lines[fence.Line + 1 + index];
-                edits.Add((from, to, RemovedLine));
+                edits.Add(new Edit(from, to, RemovedLine));
             }
 
             position = lineEnd + 1;
         }
+
+        return removals.Count > 0;
     }
 
     /// <summary>
     /// Writes the asides as quotes: <c>:::tip[Title]</c> is <c>&gt; **Tip: Title**</c>, and its lines are quoted, in the
     /// list item or the quote that holds it. The edits of <paramref name="text"/> did not change its line numbers.
     /// </summary>
-    private string WriteAsides(string text, MarkdownDocument document, Lines original)
+    private string WriteAsides(string text, List<CustomContainer> containers, Lines original)
     {
         var asides = new List<(int First, int Last, int Column, string Prefix, string Title, bool Closed)>();
 
-        foreach (var container in document.Descendants<CustomContainer>())
+        foreach (var container in containers)
         {
             var (start, end) = original[container.Line];
             var opening = original.Text.IndexOf(":::", start, StringComparison.Ordinal);
@@ -369,7 +599,7 @@ internal sealed partial class MarkdownCleaner
                 continue;
             }
 
-            if (!BlockPrefix().IsMatch(line[..start]))
+            if (!IsBlockPrefix(line[..start]))
             {
                 builder.Append(InlineRegion().Replace(line, x => Convert(x.Groups[1].Value).Replace("\n\n", " ").Replace('\n', ' '))).Append('\n');
                 continue;
@@ -389,13 +619,13 @@ internal sealed partial class MarkdownCleaner
     /// The HTML blocks of the page as Markdown. An element split by blank lines is several blocks: the Markdown between
     /// its tags stays, the tags go.
     /// </summary>
-    private string ConvertHtmlBlocks(string text, MarkdownDocument document)
+    private string ConvertHtmlBlocks(string text, List<HtmlBlock> blocks)
     {
         var lines = new Lines(text);
         var builder = new StringBuilder(text.Length);
         var next = 0;
 
-        foreach (var block in document.Descendants<HtmlBlock>().OrderBy(x => x.Line))
+        foreach (var block in blocks.OrderBy(x => x.Line))
         {
             var last = lines.LineOf(Math.Min(block.Span.End, text.Length));
 
@@ -462,32 +692,48 @@ internal sealed partial class MarkdownCleaner
     /// </summary>
     private static string CollapseBlankLines(string text)
     {
-        var lines = text.Split('\n');
-        var builder = new StringBuilder(text.Length);
+        StringBuilder? builder = null;
         var fence = "";
+        var copied = 0;
+        var blank = -1;   // the start of the blank line before, outside a fence
 
-        for (var i = 0; i < lines.Length; i++)
+        for (var start = 0; start < text.Length;)
         {
-            var match = FenceLine().Match(lines[i]);
+            var end = text.IndexOf('\n', start);
+            end = end < 0 ? text.Length : end;
+            var line = text.AsSpan(start, end - start);
 
-            if (match.Success && fence.Length == 0)
+            if (fence.Length == 0 && line.Trim(" \t>").IsEmpty)
             {
-                fence = match.Groups[1].Value;
+                if (blank >= 0)
+                {
+                    (builder ??= new StringBuilder(text.Length)).Append(text, copied, blank - copied);
+                    copied = start;
+                }
+
+                blank = start;
             }
-            else if (match.Success && match.Groups[1].Value.StartsWith(fence, StringComparison.Ordinal) && match.Groups[2].Value.Trim().Length == 0)
+            else
             {
-                fence = "";
+                blank = -1;
+
+                if ((line.IndexOf("```") >= 0 || line.IndexOf("~~~") >= 0) && FenceLine().Match(line.ToString()) is { Success: true } match)
+                {
+                    if (fence.Length == 0)
+                    {
+                        fence = match.Groups[1].Value;
+                    }
+                    else if (match.Groups[1].Value.StartsWith(fence, StringComparison.Ordinal) && match.Groups[2].Value.Trim().Length == 0)
+                    {
+                        fence = "";
+                    }
+                }
             }
 
-            if (fence.Length > 0 || !IsBlank(lines[i]) || i + 1 >= lines.Length || !IsBlank(lines[i + 1]))
-            {
-                builder.Append(lines[i]).Append('\n');
-            }
+            start = end + 1;
         }
 
-        return builder.ToString();
-
-        static bool IsBlank(string line) => line.AsSpan().Trim(" \t>").IsEmpty;
+        return builder?.Append(text, copied, text.Length - copied).ToString() ?? text;
     }
 
     private static bool EndsWithBlank(StringBuilder builder)
@@ -506,7 +752,12 @@ internal sealed partial class MarkdownCleaner
     /// <summary>
     /// The prefix of the lines after one that starts with <paramref name="prefix"/>: list markers are spaces.
     /// </summary>
-    private static string ContinuationPrefix(string prefix) => string.Concat(prefix.Select(x => x is '>' or '\t' ? x : ' '));
+    public static string ContinuationPrefix(string prefix) => string.Concat(prefix.Select(x => x is '>' or '\t' ? x : ' '));
+
+    /// <summary>
+    /// Whether a line that starts with <paramref name="prefix"/> has nothing else: indentation, quotes, list markers.
+    /// </summary>
+    public static bool IsBlockPrefix(string prefix) => BlockPrefix().IsMatch(prefix);
 
     private static string? InlineText(ContainerInline container)
     {
@@ -571,11 +822,8 @@ internal sealed partial class MarkdownCleaner
     [GeneratedRegex("\u001E([^\u001E]*)\u001E")]
     private static partial Regex InlineRegion();
 
-    [GeneratedRegex("[\u0001-\u0003\u001D-\u001F]")]
+    [GeneratedRegex("[\u0002\u001D-\u001F]")]
     private static partial Regex Controls();
-
-    [GeneratedRegex(@"^</?span[\s>/]", RegexOptions.IgnoreCase)]
-    private static partial Regex SpanTag();
 
     [GeneratedRegex(@"\s(?:href|src)\s*=\s*([""'])([^""']+)\1", RegexOptions.IgnoreCase)]
     private static partial Regex UrlAttribute();

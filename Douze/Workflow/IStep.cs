@@ -40,10 +40,21 @@ internal abstract class Step : IAsyncDisposable
     public virtual bool PassesThrough => true;
 
     /// <summary>
+    /// Whether the files the step emits are in the output folder, written by it: the outputs of a build.
+    /// </summary>
+    public virtual bool WritesOutput => false;
+
+    /// <summary>
     /// What the results of the step depend on beyond its definition and its inputs, part of every result key: for a
     /// command, the hash of its <c>version</c> and of its <c>sources</c>. Read once <see cref="InitializeAsync"/> ran.
     /// </summary>
     public virtual Hash128 CacheVersion => Hash128.Empty;
+
+    /// <summary>
+    /// What every result of the step depends on in its scopes, part of every result key: for values that most units read
+    /// and that rarely change, instead of recording them for each unit. Read once <see cref="InitializeAsync"/> ran.
+    /// </summary>
+    public virtual Hash128 ScopesVersion(ScopeSet scopes) => Hash128.Empty;
 
     /// <summary>
     /// Whether the units of the step record what they read through the scopes (<see cref="ScopeSet.TryResolve"/>). A
