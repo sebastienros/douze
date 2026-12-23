@@ -889,3 +889,11 @@ time.
    posts in Docker (0.330 to 0.325 s), within noise on macOS. Left: opening 4000 sources still takes most of the 45 to
    130 ms before the first page renders, on macOS especially; the scan could read them with fewer threads too, which
    was not measured.
+
+18. *Fixed: `HashWriter`, `DependencySet.WithKnownHash`.* **A warm build allocated a hasher object per hash.** An
+   `XxHash128` is a few hundred bytes, and a replay hashes every path, key and dependency of every unit: 776 MB of the
+   1,866 MB that a warm build of 32,000 pages with three `.md` links each allocated. Small inputs are now hashed in a
+   stack buffer (the same hashes), a dependency set read from the index keeps the hash it is stored under, and objects
+   read from the cache are created at their size: 940 MB. 4 cores, Linux, medians of 5 alternating runs, synthetic
+   32,000: warm 1.88 to 1.65 s, clean 10.98 to 8.90 s. The peak RSS of a clean build went from 1.9 to 2.2 GB with
+   Satori, which collects less often when less is allocated; with the standard GC it is the same (1.1 GB).

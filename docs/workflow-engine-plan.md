@@ -577,8 +577,7 @@ bounded. Three rules keep every wait finite, each with a test in `BackpressureTe
 - A unit releases its work slot before it writes its outputs (`RunUnitAsync` runs `ProcessUnitAsync` under the slot,
   then writes): a unit waiting for room must not hold the slot that the consumer needs to make room. A unit with more
   outputs than the consumer buffers (a paginated page) would otherwise deadlock with one slot.
-- A reduce step publishes its contribution before it stores its result in the cache and before it writes its outputs,
-  since its dependents start with it.
+- A reduce step publishes its contribution before it writes its outputs, since its dependents start with it.
 - A node that stopped reading its inputs early (a failure, a skip, a cancellation) drains them (`DrainInputs`, before
   `CompleteAsync` waits for its needs): it reads and drops what its needs still write, so they never wait for room.
 
@@ -625,7 +624,7 @@ and all bodies have returned.
 
 **Reduce.** The node reads its whole input into a list, waits for the input channel to complete,
 sorts the list by path (ordinal), acquires one slot, calls `ProcessAllAsync`, records the contribution
-(`StepOutput.Scope`, `StepOutput.Folders`), publishes it, stores the result, releases the slot, writes the outputs, and
+(`StepOutput.Scope`, `StepOutput.Folders`), releases the slot, publishes the contribution, writes the outputs, and
 completes its channel. The
 `UnitResult.Inputs` of a reduce step is the sorted list of all input refs, which is what early cutoff
 compares later.
