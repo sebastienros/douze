@@ -70,7 +70,7 @@ internal static class TagRendering
     }
 
     /// <summary>
-    /// Renders Markdown to HTML with the site's pipeline, with the page's folder for links and the unit's tracker.
+    /// Renders Markdown to HTML with the site's pipeline, with the page's metadata for links and the unit's tracker.
     /// With <paramref name="inline"/>, a single paragraph is returned without its <c>&lt;p&gt;</c> element.
     /// </summary>
     public static async ValueTask<string> RenderMarkdownAsync(string markdown, TemplateContext context, bool inline, string tag)
@@ -79,7 +79,7 @@ internal static class TagRendering
         var file = File(context);
         var page = PageName(context);
 
-        var html = await step.Build.Markdown.RenderAsync(markdown, file?.Metadata.Directory, Dependencies(context) ?? step.Dependencies,
+        var html = await step.Build.Markdown.RenderAsync(markdown, file?.Metadata, Dependencies(context) ?? step.Dependencies,
             warn: warning => step.Log(LogLevel.Warning, $"{page}: {tag}: {warning.Message}"));
 
         return inline ? Inline(html) : html;

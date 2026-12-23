@@ -19,10 +19,11 @@ internal sealed class BuildContext : IAsyncDisposable
 {
     /// <summary>
     /// Creates the context of a build: scans the shortcodes, whose tags every template of the build is parsed with,
-    /// before creating the template loader.
+    /// before creating the template loader. The <c>permalink</c> steps of <paramref name="graph"/> decide the urls of
+    /// the source files (<see cref="Urls"/>).
     /// </summary>
     /// <exception cref="WorkflowValidationException">A shortcode is invalid: the build does not start.</exception>
-    public static async Task<BuildContext> CreateAsync(SiteOptions site, BuildOptions options, IProgressView view, ITraceRecorder trace, CancellationToken ct = default)
+    public static async Task<BuildContext> CreateAsync(SiteOptions site, BuildOptions options, IProgressView view, ITraceRecorder trace, WorkflowGraph? graph = null, CancellationToken ct = default)
     {
         // Watch mode reuses a template loader across rebuilds: the shortcodes are registered on its parser, and what it
         // parsed with other shortcodes is parsed again.
@@ -30,10 +31,10 @@ internal sealed class BuildContext : IAsyncDisposable
         var shortcodes = await ShortcodeRegistry.ScanAsync(site.Source, site.ShortcodesFolder, parser, ct);
         options.Templates?.UseShortcodes(shortcodes.Hash);
 
-        return new BuildContext(site, options, view, trace, parser, shortcodes);
+        return new BuildContext(site, options, view, trace, graph, parser, shortcodes);
     }
 
-    private BuildContext(SiteOptions site, BuildOptions options, IProgressView view, ITraceRecorder trace, DouzeParser parser, ShortcodeRegistry shortcodes)
+    private BuildContext(SiteOptions site, BuildOptions options, IProgressView view, ITraceRecorder trace, WorkflowGraph? graph, DouzeParser parser, ShortcodeRegistry shortcodes)
     {
         Site = site;
         Options = options;
@@ -49,7 +50,8 @@ internal sealed class BuildContext : IAsyncDisposable
         Shortcodes = shortcodes;
         Templates = options.Templates ?? new TemplateLoader(site.Source, [site.IncludesFolder], parser);
         LiquidOptions = Liquid.LiquidOptions.Create(Templates);
-        Markdown = new MarkdownRenderer(site.Markdown, site.Source, site.ContentFolder);
+        Urls = SourceUrls.Create(site, graph);
+        Markdown = new MarkdownRenderer(site.Markdown, site.Source, Urls);
 
         // A site that is not on disk (tests) has no cache unless a folder is given; its commands use the temp folder.
         var cacheDirectory = options.CacheDirectory ?? (site.SourceDirectory is { } source ? Path.Combine(source, DefaultCacheFolder) : null);
@@ -140,6 +142,7 @@ internal sealed class BuildContext : IAsyncDisposable
     public TemplateLoader Templates { get; }        // shared parsed template cache + include file provider
     public TemplateOptions LiquidOptions { get; }   // built once by LiquidOptions.Create
     public MarkdownRenderer Markdown { get; }       // the site's Markdown pipeline (the markdown section of douze.yml), built once
+    public SourceUrls Urls { get; }                 // the urls of the source files, for relative links to them
     public ShortcodeRegistry Shortcodes { get; }    // the shortcodes of site.shortcodes, registered on the parser of Templates
 
     /// <summary>

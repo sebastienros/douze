@@ -57,7 +57,7 @@ For each link of each page, the step resolves the url like a static file server:
 |---|---|
 | `/docs/setup/` | `/docs/setup/index.html` |
 | `../setup/` | `/docs/setup/index.html` |
-| `images/a.png` | `/docs/guide/images/a.png` |
+| `images/a.png` | `/docs/guide/images/a.png`; in Markdown, the [markdown step](markdown.md#relative-links) already made it the url of the file next to the source |
 | `/docs/setup/?tab=2` | `/docs/setup/index.html`: queries are ignored |
 | `/docs/setup` | the file `/docs/setup`; with `extensionless: true`, `/docs/setup/index.html` or `/docs/setup.html` too |
 | `/docs/setup/#install` | `/docs/setup/index.html`, with an anchor `install` |
@@ -104,6 +104,16 @@ error: check-links: /docs/guide/index.html (/_content/docs/guide.md): broken lin
 /docs/guide/index.html (/_content/docs/guide.md): missing anchor '#install' in '/docs/setup/' (line 57)
 /docs/guide/index.html (/_content/docs/guide.md): missing anchor '#options' (line 80)
 ```
+
+A relative link or image of a Markdown page whose file does not exist is not rewritten, so it is reported as the author
+wrote it:
+
+```txt
+/docs/guide/index.html (/_content/docs/guide.md): broken link 'images/setup.png' (line 12)
+```
+
+A file that exists but that the site does not write (a data file, a file a step removes) is reported at its url
+(`/docs/data.json`).
 
 Every broken link of the site is reported, sorted by page and line. External links are warnings:
 

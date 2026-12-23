@@ -20,18 +20,19 @@ internal sealed class MarkdownRenderer
     private const int MaxPooledCapacity = 1 << 20;
 
     private readonly IFileSystem _source;
-    private readonly FPath _contentFolder;
+    private readonly SourceUrls _urls;
     private readonly LinkRewriter? _links;
     private readonly ConcurrentBag<PooledHtmlRenderer> _pool = [];
 
     /// <exception cref="ArgumentException">An extension name is invalid (the loader validates them first).</exception>
-    public MarkdownRenderer(MarkdownOptions options, IFileSystem source, FPath contentFolder)
+    public MarkdownRenderer(MarkdownOptions options, IFileSystem source, SourceUrls urls)
     {
         Options = options;
         _source = source;
-        _contentFolder = contentFolder;
+        _urls = urls;
+        Hash = Hash128.Combine(options.Hash, urls.Hash);
         Pipeline = MarkdownPipelineFactory.Create(options);
-        _links = options.RewriteLinks ? new LinkRewriter(source, contentFolder) : null;
+        _links = options.RewriteLinks ? new LinkRewriter(source, urls) : null;
     }
 
     public MarkdownOptions Options { get; }
@@ -39,25 +40,30 @@ internal sealed class MarkdownRenderer
     public MarkdownPipeline Pipeline { get; }
 
     /// <summary>
+    /// A hash of the options and of the url rules, for the result keys of the steps that render Markdown.
+    /// </summary>
+    public Hash128 Hash { get; }
+
+    /// <summary>
     /// A renderer with the same options but other extensions (the <c>extensions</c> option of a <c>markdown</c> step).
     /// </summary>
     public MarkdownRenderer WithExtensions(ImmutableArray<string> extensions)
     {
-        return new MarkdownRenderer(Options with { Extensions = extensions }, _source, _contentFolder);
+        return new MarkdownRenderer(Options with { Extensions = extensions }, _source, _urls);
     }
 
     /// <param name="markdown">The Markdown source.</param>
-    /// <param name="directory">The source folder of the page, which relative <c>.md</c> links start from; <c>null</c> leaves links as they are.</param>
-    /// <param name="deps">Records the link targets that do not exist.</param>
+    /// <param name="page">The metadata of the page: its source folder, which relative links start from, and its url; <c>null</c> leaves links as they are.</param>
+    /// <param name="deps">Records the link targets, and the url of the page when a link depends on it.</param>
     /// <param name="asideTitles">Titles of aside kinds that replace the configured ones (localized titles).</param>
     /// <param name="warn">Receives the warnings of the render: unknown aside kinds.</param>
-    public async ValueTask<string> RenderAsync(string markdown, FPath? directory, DependencyTracker? deps, IReadOnlyDictionary<string, string>? asideTitles = null, Action<MarkdownWarning>? warn = null)
+    public async ValueTask<string> RenderAsync(string markdown, Metadata? page, DependencyTracker? deps, IReadOnlyDictionary<string, string>? asideTitles = null, Action<MarkdownWarning>? warn = null)
     {
         var document = Markdig.Markdown.Parse(markdown, Pipeline);
 
-        if (_links != null && directory is { } folder)
+        if (_links != null && page != null)
         {
-            await _links.RewriteAsync(document, folder, deps);
+            await _links.RewriteAsync(document, page, deps);
         }
 
         if (!_pool.TryTake(out var renderer))

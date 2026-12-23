@@ -10,12 +10,15 @@ namespace Douze.Workflow.Steps;
 /// </summary>
 internal sealed class PermalinkStep : Step, IMapStep
 {
-    private readonly FPath? _root;
+    /// <summary>
+    /// The folder of <c>with.root</c>, or null for the content folder.
+    /// </summary>
+    public FPath? Root { get; }
 
     public PermalinkStep(StepDefinition definition) : base(definition)
     {
         var options = new WithOptions(definition, "root");
-        _root = options.GetString("root") is { } root ? StepPaths.Directory(root) : (FPath?)null;
+        Root = options.GetString("root") is { } root ? StepPaths.Directory(root) : (FPath?)null;
     }
 
     public override StepShape NativeShape => StepShape.Map;
@@ -24,7 +27,7 @@ internal sealed class PermalinkStep : Step, IMapStep
     {
         // A paginated file gets one path per page from the paginate step: its permalink template reads the page's
         // alias, which does not exist yet, so it is not resolved here.
-        var root = _root ?? context.Build.Site.ContentFolder;
+        var root = Root ?? context.Build.Site.ContentFolder;
 
         var path = context.Scopes.TryResolve(file.Metadata, "pagination", null, context.Dependencies, out var pagination, out _) && pagination is NodeObject
             ? PermalinkResolver.Default(file.Path, root)

@@ -454,7 +454,8 @@ is a raw region that the page's Markdown pass keeps as it is.
 Renders a Markdown file as a Liquid template with the page's variables. The path is relative to the content folder, or
 with `./` and `../` to the including file. The file's front matter values are variables that the page's names hide,
 and the named arguments hide both. In a Markdown page, the output is Markdown source that the page renders, every line
-indented like the tag so that it stays in its list item; elsewhere it is rendered to HTML. Its fences are not Liquid.
+indented like the tag so that it stays in its list item; elsewhere it is rendered to HTML. Its relative links and
+images start from the folder of the page, not of the included file. Its fences are not Liquid.
 Includes nest up to 16 deep, and the page renders again when the file changes. A partial that is not a page sets
 `permalink: false`.
 

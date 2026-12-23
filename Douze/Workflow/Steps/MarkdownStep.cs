@@ -56,13 +56,14 @@ internal sealed class MarkdownStep : Step, IMapStep
 
     public override GlobSet DefaultMatch => MarkdownFiles;
 
-    // The opt-out is resolved through the scopes; the path only gets the .html extension.
+    // The opt-out is resolved through the scopes, the renderer records the url when it matters; the path only gets the
+    // .html extension.
     public override bool RecordsOwnReads => true;
 
     /// <summary>
-    /// The Markdown options: a result rendered with other options is not reused.
+    /// The Markdown options and the url rules: a result rendered with others is not reused.
     /// </summary>
-    public override Hash128 CacheVersion => _renderer?.Options.Hash ?? Hash128.Empty;
+    public override Hash128 CacheVersion => _renderer?.Hash ?? Hash128.Empty;
 
     public override ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
     {
@@ -81,7 +82,7 @@ internal sealed class MarkdownStep : Step, IMapStep
         var markdown = await file.Content.ReadTextAsync(ct);
         var source = file.SourcePath ?? file.Path;
 
-        var html = await renderer.RenderAsync(markdown, file.Metadata.Directory, context.Dependencies,
+        var html = await renderer.RenderAsync(markdown, file.Metadata, context.Dependencies,
             warn: warning => context.Log(LogLevel.Warning, $"{source}({warning.Line},{warning.Column}): {warning.Message}"));
 
         var path = new FPath(Path.ChangeExtension(file.Path.FullName, ".html"));

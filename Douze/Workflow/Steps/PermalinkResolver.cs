@@ -90,7 +90,7 @@ internal static class PermalinkResolver
     /// The locale root when <paramref name="path"/> is under it and it is inside <paramref name="root"/>,
     /// <paramref name="root"/> otherwise.
     /// </summary>
-    private static FPath EffectiveRoot(FPath path, FPath root, LocaleSet locales)
+    public static FPath EffectiveRoot(FPath path, FPath root, LocaleSet locales)
     {
         return locales.IsEnabled
             && locales.Root.FullName.StartsWith(root.FullName, StringComparison.Ordinal)

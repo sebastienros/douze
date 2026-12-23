@@ -48,7 +48,7 @@ internal sealed record MarkdownOptions
     public AsideOptions Aside { get; init; } = AsideOptions.Default;
 
     /// <summary>
-    /// Whether relative links to <c>.md</c> files are rewritten to the urls of their pages.
+    /// Whether relative links and images are rewritten to the urls of the files they lead to.
     /// </summary>
     public bool RewriteLinks { get; init; } = true;
 
@@ -72,9 +72,10 @@ internal sealed record MarkdownOptions
     /// </summary>
     /// <summary>
     /// Changes when the rendering of the same options changes (a Douze extension, a Markdig update): every step that
-    /// renders Markdown folds <see cref="Hash"/> into its cache version. Version 2: typographic apostrophes.
+    /// renders Markdown folds <see cref="Hash"/> into its cache version. Version 2: typographic apostrophes. Version 3:
+    /// relative images and files.
     /// </summary>
-    private static readonly Hash128 RenderingVersion = Hash128.OfText("markdown-2");
+    private static readonly Hash128 RenderingVersion = Hash128.OfText("markdown-3");
 
     public Hash128 Hash => _hash.Get(this, static x => Hash128.Combine(Hash128.OfText(x.Canonical()), RenderingVersion));
 

@@ -97,7 +97,8 @@ Use **Markdown** here.
   `<p>`: `Press {% kbd %}**Ctrl**{% endkbd %}`.
 
 The output of a block shortcode in a Markdown page is kept as it is by the page's Markdown pass, blank lines included,
-even inside a list item or a block quote.
+even inside a list item or a block quote. Only its relative urls change: `{% figure src: "pic.png" %}` whose template
+writes `<img src="{{ src }}">` shows the `pic.png` next to the page's source file.
 
 ### Slots
 
@@ -164,6 +165,7 @@ permalink: false
 - In a Markdown page, the included file's output is Markdown that the page renders: its `## Requirements` is a
   heading of the page, in its table of contents. Every line is indented like the tag, so an include stays in its list
   item.
+- Its relative links and images start from the folder of the page, not of the included file.
 - In an HTML page or a layout, it is rendered to HTML.
 - The front matter of the included file provides variables, which the page's names hide; named arguments hide both.
 - `permalink: false` keeps the partial from being a page of its own.

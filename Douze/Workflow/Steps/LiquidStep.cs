@@ -102,7 +102,7 @@ internal sealed class LiquidStep : Step, IMapStep, IGroupStep
 
     public override ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
     {
-        _renderOptions = context.Site.Markdown.Hash;
+        _renderOptions = context.Markdown.Hash;
         return default;
     }
 

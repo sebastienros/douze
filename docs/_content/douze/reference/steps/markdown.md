@@ -16,14 +16,46 @@ section of `douze.yml`, and changes their extension to `.html`, so that the step
 ## What it does
 
 - Renders the file's content with Markdig and the pipeline of the `markdown` section: its extensions, asides, code
-  fence markup, `.md` link rewriting and raw regions. Without a `markdown` section, Markdown is CommonMark with no
+  fence markup, relative links and raw regions. Without a `markdown` section, Markdown is CommonMark with no
   extension (Douze's own fence markup, raw regions and link rewriting still apply).
+- Rewrites the relative links and images that lead to a file of the content folder, resolved from the folder of the
+  page's source file ([below](#relative-links)).
 - Changes the path's extension to `.html` (`/blog/post.md` becomes `/blog/post.html`, or `/blog/post/index.md`
   becomes `/blog/post/index.html` when `permalink` ran first). The data does not change.
 - A file whose `markdown` resolves to `false` (front matter, folder data or site data) passes through unchanged.
 - A Markdown page whose `permalink` is not HTML (`feed.xml`) is not rendered: after the `permalink` step its path no
   longer ends with `.md`, so the default `match` leaves it out.
 - Markdown warnings, such as an unknown aside kind, are logged with the source file and position.
+
+## Relative links
+
+With `links: true` in the `markdown` section (the default), these urls are resolved from the folder of the source file,
+percent-decoded, when they are relative:
+
+| In the page | Attributes |
+|---|---|
+| Links and images, inline or by reference, images in links | |
+| Raw HTML, and the HTML that tags, shortcodes and includes write in the page | `href`, `src`, each candidate of `srcset`, `poster`, `data-src` |
+
+From `_content/docs/setup.md`, whose url is `/docs/setup/`:
+
+| As written | Url | |
+|---|---|---|
+| `![](pic.png)` | `/docs/pic.png` | |
+| `[Guide](../files/guide.pdf#page=2)` | `/files/guide.pdf#page=2` | the query and the fragment are kept |
+| `[Usage](usage.md)` | `/docs/usage/` | the url of the page |
+| `[Demo](demo.html)` | `/docs/demo/` | an HTML page too |
+| `![](missing.png)` | `missing.png` | no such file: as written |
+| `[Usage](../usage/)` | `../usage/` | a folder: as written |
+
+- The url is that of the target with the default permalinks: the `root` of the [permalink](permalink.md) step is
+  removed, or the locale root. A `permalink` that the target sets is not followed. With several `permalink` steps, the
+  longest `root` that contains the target is removed; without any, files keep their path.
+- A link to a file that is right as written is not changed: in `index.md`, which is written to its own folder, `pic.png`
+  stays `pic.png`.
+- Absolute paths (`/a.png`), other hosts (`//host/a.png`), urls with a scheme (`https:`, `mailto:`, `data:`) and anchors
+  are not changed, nor is a target outside the content folder.
+- When the step runs before `permalink`, the url of the page is not known yet, and every link to a file is rewritten.
 
 Heading ids are not set here (Markdig's `autoidentifiers` is not available): the [headings](headings.md)
 step gives every heading an id, except those set with `{#id}` and the `attributes` extension.
@@ -39,8 +71,9 @@ The names are those of the `markdown.extensions` key: see [`markdown` in douze.y
 ## Caching
 
 The step's version includes the hash of the Markdown options (the section, or the step's `extensions`), so changing
-them renders every page again. A page also depends on the `.md` files its relative links point to: a link to a file
-that does not exist is left as written, and the page renders again when the file is created.
+them renders every page again. A page also depends on whether the files its relative links lead to exist: it renders
+again when one is created or deleted, not when its content changes. The fallback copies that `localize` makes of a page
+share its result, unless the page has a link that is kept because it is right as written.
 
 ## Errors
 

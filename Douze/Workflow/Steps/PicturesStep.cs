@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using Douze.FileSystems;
 using Douze.Images;
 
 namespace Douze.Workflow.Steps;
@@ -28,6 +29,19 @@ internal sealed class PicturesStep : Step, IMapStep
 
     public override GlobSet DefaultMatch => HtmlFiles;
 
+    /// <summary>
+    /// The url rules, which decide the images of root relative sources.
+    /// </summary>
+    public override Hash128 CacheVersion => _urls;
+
+    private Hash128 _urls;
+
+    public override ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
+    {
+        _urls = context.Urls.Hash;
+        return default;
+    }
+
     public async ValueTask<FileList> ProcessAsync(VirtualFile file, StepContext context, CancellationToken ct)
     {
         var html = await file.Content.ReadTextAsync(ct);
@@ -48,8 +62,9 @@ internal sealed class PicturesStep : Step, IMapStep
 
         foreach (var tag in ImgScanner.Scan(html))
         {
-            if (tag.Attribute("src") is not { } src
-                || ImageSources.Resolve(WebUtility.HtmlDecode(src), file.Metadata.Directory, build.Site.ContentFolder) is not { } path
+            if (tag.Attribute("src") is not { } encoded
+                || WebUtility.HtmlDecode(encoded) is not { } src
+                || ImageSources.Resolve(src, file.Metadata.Directory, build.Site.ContentFolder) is null
                 || InPicture(html, tag.Start))
             {
                 continue;
@@ -70,10 +85,7 @@ internal sealed class PicturesStep : Step, IMapStep
                 break;
             }
 
-            var url = ImageSources.Url(path, build.Site.ContentFolder);
-            recorder?.Member(url).ReadWhole();
-
-            if (ImageSet.FromNode(images[url]) is not { } set)
+            if (Find(src, file.Metadata.Directory, build, images, recorder) is not { } set)
             {
                 continue;
             }
@@ -99,6 +111,35 @@ internal sealed class PicturesStep : Step, IMapStep
 
         builder.Append(html, position, html.Length - position);
         return FileList.Of(file.With(Name, content: FileContent.FromText(builder.ToString())));
+    }
+
+    /// <summary>
+    /// The image of a source: a relative one starts from the page's source folder; one that starts with <c>/</c> is a
+    /// path of the content folder, or a url, which is a path of another folder when that folder is the one removed from
+    /// the urls (the locale root, the <c>root</c> of <c>permalink</c>).
+    /// </summary>
+    private static ImageSet? Find(string src, FPath directory, BuildContext build, Nodes.NodeObject images, AccessRecorder? recorder)
+    {
+        foreach (var root in build.Urls.Roots)
+        {
+            if (ImageSources.Resolve(src, directory, root) is { } path)
+            {
+                var url = ImageSources.Url(path, build.Site.ContentFolder);
+                recorder?.Member(url).ReadWhole();
+
+                if (ImageSet.FromNode(images[url]) is { } set)
+                {
+                    return set;
+                }
+            }
+
+            if (!src.StartsWith('/'))
+            {
+                break;
+            }
+        }
+
+        return null;
     }
 
     private static bool InPicture(string html, int position)

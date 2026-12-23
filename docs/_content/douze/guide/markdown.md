@@ -1,12 +1,12 @@
 ---
 title: Markdown
-description: How Douze renders Markdown pages, its extensions and asides, links between .md files, and how Liquid and Markdown work together.
+description: How Douze renders Markdown pages, its extensions and asides, relative links and images, and how Liquid and Markdown work together.
 liquid: false
 ---
 
 Douze renders Markdown with [Markdig](https://github.com/xoofx/markdig). A `.md` page is a Liquid template first and
 Markdown second, as in Eleventy: tags and variables run, then Markdown renders what they produced. This page covers
-the Markdown flavor and its extensions, asides, links between pages, code fences, and the ways to mix Liquid and
+the Markdown flavor and its extensions, asides, relative links and images, code fences, and the ways to mix Liquid and
 Markdown.
 
 ## CommonMark by default
@@ -88,13 +88,60 @@ See [the setup](setup.md#install) and [the guide](../guide/index.md).
 From `/docs/index.md`, `setup.md#install` is `/docs/setup/#install`. Links work in your editor and on GitHub, and on
 the site. A link to a file that does not exist is left as it is, and the page renders again once the file is created.
 Absolute urls, root-relative paths, `mailto:` and anchors are left alone. `links: false` in the `markdown` section
-turns the rewriting off.
+turns the rewriting off, for images and files too.
 
 :::caution
-The rewritten link is computed from the source path. It does not follow a `permalink` that the target page sets, and
-it does not add the path of `site.url`. A site served under a path, such as a GitHub Pages project site, keeps its
+The rewritten links, to pages and to files, are computed from the source path. They do not follow a `permalink` that the target page sets, and
+they do not add the path of `site.url`. A site served under a path, such as a GitHub Pages project site, keeps its
 pages under a folder of that name in the content folder (`_content/my-repo/`).
 :::
+
+## Images and files next to a page
+
+Keep an image or a download next to the page that shows it, and link it by its path from the source file:
+
+```txt
+_content/docs/
+├── setup.md
+├── screen.png
+└── files/guide.pdf
+```
+
+```md title="_content/docs/setup.md"
+![The setup screen](screen.png)
+
+Read [the guide](files/guide.pdf#page=2).
+
+<img src="screen.png" width="300" alt="The same, smaller">
+```
+
+`setup.md` is written to `/docs/setup/index.html`, one folder deeper than its image, so Douze rewrites the links to the
+urls of the files:
+
+```html
+<p><img src="/docs/screen.png" alt="The setup screen" /></p>
+<p>Read <a href="/docs/files/guide.pdf#page=2">the guide</a>.</p>
+<img src="/docs/screen.png" width="300" alt="The same, smaller">
+```
+
+![The setup page in a browser: the heading Setup, the image at full width, a link to the guide, and the same image at 300 pixels.](relative-images.png)
+
+The images show in your editor, on GitHub and on the site, whatever the output path of the page: a `permalink`, the
+pages of a paginated list, or the copies of a page in other locales. The same holds for reference links, and for the
+`href`, `src`, `srcset` and `poster` of raw HTML.
+
+A link to a file that does not exist is left as you wrote it. Add the
+[check-links step](../reference/steps/check-links.md) to fail the build on it:
+
+```txt
+error: check-links: /docs/setup/index.html (/_content/docs/setup.md): broken link 'screen.pgn' (line 4)
+```
+
+The HTML of shortcodes and includes, and the Markdown of `include_markdown`, resolve from the page that uses them, not
+from their own file. An image that a partial shows on pages of several folders needs a path from the root
+(`/images/logo.png`). HTML pages and layouts are not rewritten: write root-relative urls there.
+
+The rules are in the [markdown step reference](../reference/steps/markdown.md#relative-links).
 
 ## Code fences
 

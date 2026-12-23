@@ -18,7 +18,8 @@ description: "The pictures step: rewrites the img elements of pages into picture
 For each `<img src="...">` of a page:
 
 - The source is resolved like a Markdown link: relative to the page's source folder, or to the content folder when it
-  starts with `/`. A query or a fragment is ignored. External urls (`https:`, `data:`, `//`) are left alone.
+  starts with `/`. A url whose locale root or `permalink` root was removed is found too, so the images that the
+  `markdown` step rewrote (`pic.png` to `/docs/pic.png`) are found. A query or a fragment is ignored. External urls (`https:`, `data:`, `//`) are left alone.
 - When the resolved url is a key of `images`, the element is replaced by the markup of its variants: a `<picture>`
   with a `<source>` per format but the last, whose `srcset` lists every width, and an `<img>` of the last format with
   its largest width, `width`, `height`, `alt`, `loading` and `decoding`. A single format gives a plain `<img>`, with a

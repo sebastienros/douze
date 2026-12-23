@@ -42,7 +42,7 @@ internal sealed class LayoutStep : Step, IMapStep
 
     public override ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
     {
-        _renderOptions = context.Site.Markdown.Hash;
+        _renderOptions = context.Markdown.Hash;
 
         // The shared loader reads the site's includes folder; another folder gets its own loader.
         _loader = _includes is not { } includes || includes == context.Site.IncludesFolder

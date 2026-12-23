@@ -81,7 +81,26 @@ internal sealed class DependencyTracker
 
         lock (_lock)
         {
+            SetTemplate(path, contentHash);
+        }
+    }
+
+    /// <summary>
+    /// Records that the unit depends on whether the source file <paramref name="path"/> exists, not on its content (a
+    /// link to it).
+    /// </summary>
+    public void RecordExistence(FPath path, bool exists) => RecordTemplate(path, exists ? DependencySet.Present : DependencySet.Absent);
+
+    private void SetTemplate(FPath path, Hash128 contentHash)
+    {
+        // A file whose content was read exists: its hash says more than its presence.
+        if (contentHash != DependencySet.Present)
+        {
             _templates[path] = contentHash;
+        }
+        else
+        {
+            _templates.TryAdd(path, contentHash);
         }
     }
 
@@ -247,7 +266,7 @@ internal sealed class DependencyTracker
         {
             foreach (var (path, hash) in set.Templates)
             {
-                _templates[path] = hash;
+                SetTemplate(path, hash);
             }
 
             foreach (var lookup in set.Lookups)
@@ -350,7 +369,7 @@ internal readonly record struct Lookup(FPath Directory, string Key, Hash128 Hash
 /// (<see cref="ScopeSet.ResolveHash"/>), every written file is still in the output folder as it was written, and every
 /// source file whose date was read still has that date.
 /// </summary>
-/// <param name="Templates">Layouts, includes and templates, with the hash of their content, or <see cref="Absent"/> for a path looked for that did not exist.</param>
+/// <param name="Templates">Layouts, includes and templates, with the hash of their content, <see cref="Present"/> for a file whose existence only matters, or <see cref="Absent"/> for a path looked for that did not exist.</param>
 /// <param name="Lookups">Keys resolved beyond the own metadata of a file of a directory, with the hash of what they resolved to, or <see cref="Absent"/>.</param>
 /// <param name="Written">Files written to the output folder, with their length and modification time once written.</param>
 /// <param name="Dates">Source files whose modification time was read (<c>page.date</c>), with that time.</param>
@@ -364,6 +383,11 @@ internal sealed record DependencySet(
     /// The hash of a dependency that does not exist: a template that is not there, a key no scope defines.
     /// </summary>
     public static readonly Hash128 Absent = default;
+
+    /// <summary>
+    /// The hash of a file the unit depends on the existence of only (<see cref="DependencyTracker.RecordExistence"/>).
+    /// </summary>
+    public static readonly Hash128 Present = Hash128.OfText("present");
 
     public static readonly DependencySet Empty = new([], [], [], []);
 

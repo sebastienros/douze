@@ -14,6 +14,7 @@ internal sealed class ReplayState
     private readonly BuildContext _context;
     private readonly ConcurrentDictionary<(string Step, Hash128 Dependencies), Task<bool>> _checked = new();
     private readonly ConcurrentDictionary<FPath, Lazy<Task<Hash128>>> _templates = new();
+    private readonly ConcurrentDictionary<FPath, bool> _exists = new();
 
     public ReplayState(BuildCache cache, BuildContext context)
     {
@@ -70,7 +71,7 @@ internal sealed class ReplayState
 
         foreach (var (path, hash) in dependencies.Templates)
         {
-            if (await TemplateHashAsync(path) != hash)
+            if (hash == DependencySet.Present ? !await ExistsAsync(path) : await TemplateHashAsync(path) != hash)
             {
                 return false;
             }
@@ -98,6 +99,20 @@ internal sealed class ReplayState
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Whether a source file exists, looked up once per build.
+    /// </summary>
+    private async ValueTask<bool> ExistsAsync(FPath path)
+    {
+        if (!_exists.TryGetValue(path, out var exists))
+        {
+            exists = (await _context.Source.GetFileEntryAsync(path)).Exists;
+            _exists[path] = exists;
+        }
+
+        return exists;
     }
 
     /// <summary>
