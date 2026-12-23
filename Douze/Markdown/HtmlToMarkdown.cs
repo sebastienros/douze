@@ -56,6 +56,11 @@ internal static class HtmlToMarkdown
     public static bool IsTransparent(string name) => Transparent.Contains(name) || Blocks.Contains(name);
 
     /// <summary>
+    /// Whether a line that starts with a tag of this name starts a block of HTML.
+    /// </summary>
+    public static bool IsBlock(string name) => Blocks.Contains(name);
+
+    /// <summary>
     /// The element of a tag alone, <c>&lt;a href="x"&gt;</c>; null for a comment or a closing tag.
     /// </summary>
     public static Element? ParseTag(string tag) => Parse(tag).Children is [Element element] ? element : null;
@@ -86,7 +91,7 @@ internal static class HtmlToMarkdown
             var escape = c switch
             {
                 '\\' => i + 1 < text.Length && char.IsAsciiLetterOrDigit(text[i + 1]) is false && !char.IsWhiteSpace(text[i + 1]),
-                '`' or '[' => true,
+                '`' or '[' or ']' => true,
                 '*' => !(IsSpace(text, i - 1) && IsSpace(text, i + 1)),
                 '<' => i + 1 < text.Length && (char.IsAsciiLetter(text[i + 1]) || text[i + 1] is '/' or '!' or '?'),
                 '_' => !(IsWord(text, i - 1) && IsWord(text, i + 1)),
@@ -484,7 +489,29 @@ internal static class HtmlToMarkdown
 
         private string List(Element list)
         {
-            var items = list.Children.OfType<Element>().Where(x => x.Name == "li" && !x.IsDropped).ToList();
+            var items = new List<Element>();
+
+            foreach (var child in list.Children.OfType<Element>().Where(x => !x.IsDropped))
+            {
+                if (child.Name == "li")
+                {
+                    items.Add(child);
+                }
+                else if (child.Name is "ul" or "ol" && items.Count > 0)
+                {
+                    // A list next to the item it belongs to, not in it: browsers show it all the same.
+                    var item = new Element("li");
+                    item.Children.AddRange([.. items[^1].Children, child]);
+                    items[^1] = item;
+                }
+                else
+                {
+                    var item = new Element("li");
+                    item.Children.Add(child);
+                    items.Add(item);
+                }
+            }
+
             var tight = !items.Any(x => x.Children.Any(y => y is Element { Name: "p" or "pre" or "blockquote" or "table" or "div" or "aside" }));
             var number = list.Name == "ol" ? int.TryParse(list["start"], out var first) ? first : 1 : (int?)null;
             var lines = new List<string>();
@@ -653,6 +680,12 @@ internal static class HtmlToMarkdown
                 if (text.Length > 0 && text[0] == ' ' && (builder.Length == 0 || builder[^1] is ' ' or '\n'))
                 {
                     text = builder.Length == 0 ? text : text[1..];
+                }
+
+                // Not an image.
+                if (text.Length > 0 && text[0] == '[' && builder.Length > 0 && builder[^1] == '!')
+                {
+                    builder.Insert(builder.Length - 1, '\\');
                 }
 
                 builder.Append(text);

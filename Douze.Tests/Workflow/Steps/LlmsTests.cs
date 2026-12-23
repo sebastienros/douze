@@ -155,6 +155,21 @@ public class LlmsTests : CacheTestBase
         Assert.Equal(["title: TOP", "title: Z", "title: DEEP", "title: Y", "title: INDEX", "title: LOST"], Lines(await ReadAsync("/llms-full.txt"), "title: "));
     }
 
+    [Theory]
+    [InlineData("/docs/guide/set%20up/")]
+    [InlineData("/guide/set up")]
+    [InlineData("guide/set up/#install")]
+    [InlineData("https://example.com/docs/guide/set%20up/index.html")]
+    public async Task ASidebarLinkFindsItsPageHoweverItIsWritten(string link)
+    {
+        _url = "https://example.com/docs";
+        await PageAsync("guide/set up.md", "Tools[] and Set[up]");
+        await WriteAsync("/_data/sidebar.yml", $"- label: G[u]ide\n  items: [\"{link}\", \"https://other.example/\"]");
+        await BuildSiteAsync();
+
+        Assert.EndsWith("## G\\[u\\]ide\n\n- [Tools\\[\\] and Set\\[up\\]](https://example.com/docs/guide/set%20up/index.html.md)\n", await ReadAsync("/llms.txt"));
+    }
+
     [Fact]
     public async Task WithoutASidebarAFolderIsASection()
     {

@@ -287,13 +287,14 @@ internal sealed class LlmsStep : Step, IReduceStep, IReplayObserver
 
         if (Resolve(_options.Sidebar, context) is NodeArray sidebar)
         {
+            var resolver = new TwinLinks(context.Build);
             var root = new Section("Pages", []);
             sections.Add(root);
 
             foreach (var item in sidebar)
             {
                 var section = item is NodeObject { } group && group["items"] is NodeArray ? new Section(Label(group["label"], locale, context) ?? "Pages", []) : root;
-                Add(item, section.Pages);
+                Add(item, section.Pages, resolver);
 
                 if (section != root && section.Pages.Count > 0)
                 {
@@ -342,7 +343,7 @@ internal sealed class LlmsStep : Step, IReduceStep, IReplayObserver
         return sections;
 
         // Each page is listed once, where the sidebar has it first.
-        void Add(Node? item, List<Page> target)
+        void Add(Node? item, List<Page> target, TwinLinks resolver)
         {
             var link = item switch
             {
@@ -353,18 +354,19 @@ internal sealed class LlmsStep : Step, IReduceStep, IReplayObserver
 
             if (link != null)
             {
-                var url = LocaleSet.NormalizeUrl(link);
-                url = LocaleSet.HasPrefix(url, locale.Prefix) ? url[locale.Prefix.Length..] : url;
-
-                if (byUrl.Remove(url, out var page))
+                foreach (var url in resolver.PageUrls(link))
                 {
-                    target.Add(page);
+                    if (byUrl.Remove(LocaleSet.HasPrefix(url, locale.Prefix) ? url[locale.Prefix.Length..] : url, out var page))
+                    {
+                        target.Add(page);
+                        break;
+                    }
                 }
             }
 
             foreach (var child in (item as NodeObject)?["items"] as NodeArray ?? [])
             {
-                Add(child, target);
+                Add(child, target, resolver);
             }
         }
     }

@@ -57,7 +57,7 @@ internal sealed class PhysicalFileSystem : IFileSystem
     {
         try
         {
-            return new(new FileStream(_basePathWithoutTrailingSeparator.FullName + path.ToAbsolute().FullName, FileMode.Open, FileAccess.ReadWrite, FileShare.Read, bufferSize: 0));
+            return new(new FileStream(_basePathWithoutTrailingSeparator.FullName + path.ToAbsolute().FullName, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite, bufferSize: 0));
         }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
         {

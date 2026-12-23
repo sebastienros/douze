@@ -19,6 +19,10 @@ public class HtmlToMarkdownTests
     [InlineData("<img src=\"a.png\" alt=\"A\"><img src=\"b.png\" alt=\"\"><img src=\"c.png\">", "![A](a.png)![](c.png)")]
     [InlineData("<ul><li>a<ul><li>b</li></ul></li><li>c</li></ul>", "- a\n  - b\n- c")]
     [InlineData("<ul><li>a<li>b</ul>", "- a\n- b")]
+    [InlineData("<ul><li>a</li><ul><li>b</li></ul><li>c</li></ul>", "- a\n  - b\n- c")]
+    [InlineData("<ul><ol><li>b</li></ol><script>x</script><div>d</div></ul>", "- 1. b\n\n- d")]
+    [InlineData("<p>New!<a href=\"/x/\">More</a> a! <a href=\"/y/\">b</a> End!</p>", "New\\![More](/x/) a! [b](/y/) End!")]
+    [InlineData("<a href=\"/x/\">List[T]</a>", "[List\\[T\\]](/x/)")]
     [InlineData("<ol start=\"9\"><li><p>a</p><p>b</p></li><li>c</li></ol>", "9. a\n\n   b\n\n10. c")]
     [InlineData("<blockquote><p>a</p><p>b</p></blockquote>", "> a\n>\n> b")]
     [InlineData("<table><tr><th>A|B</th><th>C</th></tr><tr><td>1<br>2</td></tr></table>", "| A\\|B | C |\n|---|---|\n| 1<br>2 |  |")]
@@ -40,7 +44,7 @@ public class HtmlToMarkdownTests
     public void NothingVisible(string html) => Assert.Equal("", Convert(html));
 
     [Theory]
-    [InlineData("&lt;div&gt; &amp;lt; *a* [b] `c` _d_ e_f 2 * 3", "\\<div> \\&lt; \\*a\\* \\[b] \\`c\\` \\_d\\_ e_f 2 * 3")]
+    [InlineData("&lt;div&gt; &amp;lt; *a* [b] `c` _d_ e_f 2 * 3", "\\<div> \\&lt; \\*a\\* \\[b\\] \\`c\\` \\_d\\_ e_f 2 * 3")]
     [InlineData("<p># a</p><p>- b</p><p>1. c</p><p>&gt; d</p><p>:::e</p><p>#f -g</p>", "\\# a\n\n\\- b\n\n1\\. c\n\n\\> d\n\n\\:::e\n\n#f -g")]
     [InlineData("a < b && c > d", "a < b && c > d")]
     public void TextStaysText(string html, string expected)

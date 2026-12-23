@@ -60,14 +60,12 @@ internal sealed class TwinLinks
     {
         public Link Resolve(string link)
         {
-            if (links._site is { } site && link.StartsWith(site, StringComparison.OrdinalIgnoreCase) && (link.Length == site.Length || link[site.Length] is '/' or '?' or '#'))
-            {
-                link = link.Length == site.Length ? "/" : link[site.Length] == '/' ? link[site.Length..] : "/" + link[site.Length..];
-            }
-            else if (link.Length == 0 || link[0] is '#' or '?' || link.StartsWith("//", StringComparison.Ordinal) || HasScheme(link))
+            if (links.Local(link) is not { } local)
             {
                 return new(link, null, false);
             }
+
+            link = local;
 
             var end = link.AsSpan().IndexOfAny('?', '#');
             var suffix = end < 0 ? "" : link[end..];
@@ -87,9 +85,9 @@ internal sealed class TwinLinks
             var target = Find(path);
 
             // A site under a folder of its host: the path may have the folder already.
-            if (!target.Exists && links._folder is { Length: > 0 } folder && path.StartsWith(folder, StringComparison.Ordinal) && (path.Length == folder.Length || path[folder.Length] == '/'))
+            if (!target.Exists && links.WithoutFolder(path) is { } inside)
             {
-                path = path.Length == folder.Length ? "/" : path[folder.Length..];
+                path = inside;
                 target = Find(path);
             }
 
@@ -149,6 +147,54 @@ internal sealed class TwinLinks
 
             return new Target(true, path, path == null ? null : (links._site ?? "") + path);
         }
+    }
+
+    /// <summary>
+    /// The normalized urls that a link of a sidebar may be the url of, the most likely first; none outside the site.
+    /// </summary>
+    public IEnumerable<string> PageUrls(string link)
+    {
+        if (Local(link) is not { } local)
+        {
+            yield break;
+        }
+
+        var end = local.AsSpan().IndexOfAny('?', '#');
+        var path = LocaleSet.NormalizeUrl(Uri.UnescapeDataString(end < 0 ? local : local[..end]));
+        path = path.StartsWith('/') ? path : "/" + path;
+
+        foreach (var url in WithoutFolder(path) is { } inside ? new[] { path, inside } : [path])
+        {
+            yield return url;
+
+            if (!url.EndsWith('/') && !System.IO.Path.HasExtension(url))
+            {
+                yield return url + "/";
+            }
+        }
+    }
+
+    /// <summary>
+    /// A link without <c>site.url</c>, or null when it does not name a page of the site: another site, an anchor.
+    /// </summary>
+    private string? Local(string link)
+    {
+        if (_site is { Length: > 0 } site && link.StartsWith(site, StringComparison.OrdinalIgnoreCase) && (link.Length == site.Length || link[site.Length] is '/' or '?' or '#'))
+        {
+            return link.Length == site.Length ? "/" : link[site.Length] == '/' ? link[site.Length..] : "/" + link[site.Length..];
+        }
+
+        return link.Length == 0 || link[0] is '#' or '?' || link.StartsWith("//", StringComparison.Ordinal) || HasScheme(link) ? null : link;
+    }
+
+    /// <summary>
+    /// A path without the folder of <c>site.url</c>, or null when it is not in it.
+    /// </summary>
+    private string? WithoutFolder(string path)
+    {
+        return _folder.Length > 0 && path.StartsWith(_folder, StringComparison.Ordinal) && (path.Length == _folder.Length || path[_folder.Length] == '/')
+            ? path.Length == _folder.Length ? "/" : path[_folder.Length..]
+            : null;
     }
 
     private static bool HasScheme(string url)

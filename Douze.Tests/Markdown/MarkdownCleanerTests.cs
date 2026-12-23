@@ -150,7 +150,7 @@ public class MarkdownCleanerTests
     [InlineData("x<b>\"y\"</b>z", "x<b>\"y\"</b>z")]
     [InlineData("<a href=\"/x y/\" target=_blank>a <b>c</b></a>", "[a **c**](</x y/>)")]
     [InlineData("<a href=\"/x\">[a]</a> <a id=\"n\"></a><a name=\"m\">b</a>", "<a href=\"/x\">[a]</a> b")]
-    [InlineData("see <img src=\"a.png\" alt=\"A [b]\"> <img src=\"b.png\" alt=\"\"/>end", "see ![A \\[b]](a.png) end")]
+    [InlineData("see <img src=\"a.png\" alt=\"A [b]\"> <img src=\"b.png\" alt=\"\"/>end", "see ![A \\[b\\]](a.png) end")]
     [InlineData("<code>a.b</code> <code>a*b*</code>", "`a.b` <code>a*b*</code>")]
     [InlineData("<kbd>Ctrl</kbd> H<sub>2</sub>O a<br>b", "<kbd>Ctrl</kbd> H<sub>2</sub>O a<br>b")]
     [InlineData("a <span class=\"b\">c</span> <mark>d</mark><!-- e --> <button>f</button>g", "a c d g")]
@@ -158,6 +158,8 @@ public class MarkdownCleanerTests
     [InlineData("a <b>never closed", "a <b>never closed")]
     [InlineData("a </span> </b> b", "a  </b> b")]
     [InlineData("a <b> </b> b", "a   b")]
+    [InlineData("New!<a href=\"/x/\">More</a>", "New\\![More](/x/)")]
+    [InlineData("a <!-- b\nc --> d\n\n:::tip\nBody\n<a\nhref=\"/x/\">y</a>\n:::\nEnd", "a  d\n\n> **Tip**\n>\n> Body\n> [y](/x/)\n\nEnd")]
     [InlineData("`<b>x</b>` \\<b>x", "`<b>x</b>` \\<b>x")]
     public async Task InlineHtml(string text, string expected) => await AssertAsync(text, expected);
 
@@ -233,6 +235,14 @@ public class MarkdownCleanerTests
     }
 
     [Fact]
+    public async Task ARegionAfterATagOfItsLineIsConvertedInTheLine()
+    {
+        var region = RawRegionExtension.Encode("<ul>\n<li>one</li>\n<li>two</li>\n</ul>");
+        await AssertAsync($"<div>{region}</div>\n\nEnd", "- one\n- two\n\nEnd");
+        Assert.Equal("<div><ul>\n<li>one</li>\n<li>two</li>\n</ul></div>", RawRegionExtension.Decode($"<div>{region}</div>"));
+    }
+
+    [Fact]
     public async Task FencesKeepLanguageAndTitle()
     {
         await AssertAsync("""
@@ -271,6 +281,7 @@ public class MarkdownCleanerTests
     [InlineData("## Two\n\n```\n# no\n```\n", null)]
     [InlineData("<h1>Html <i>title</i></h1>\n", "Html title")]
     [InlineData("", null)]
+    [InlineData("# Q&amp;A of &lt;b&gt; <https://x.y>\n", "Q&A of <b> https://x.y")]
     public async Task TheTitleIsTheFirstH1(string text, string? title) => Assert.Equal(title, (await CleanAsync(text)).Title);
 
     [Fact]

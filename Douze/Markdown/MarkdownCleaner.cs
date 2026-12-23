@@ -9,6 +9,7 @@ using Douze.Twoslash;
 using Douze.Workflow;
 using Markdig;
 using Markdig.Extensions.CustomContainers;
+using Markdig.Renderers;
 using Markdig.Syntax;
 using Markdig.Syntax.Inlines;
 
@@ -87,11 +88,10 @@ internal sealed partial class MarkdownCleaner(MarkdownRenderer renderer, Markdow
         }
 
         var lines = parts.Fences.Count > 0 || parts.Asides.Count > 0 ? new Lines(text) : null;
-        var removes = false;
 
         foreach (var fence in parts.Fences)
         {
-            removes |= EditFence(fence, lines!, edits);
+            EditFence(fence, lines!, edits);
         }
 
         if (edits.Count > 0)
@@ -104,7 +104,7 @@ internal sealed partial class MarkdownCleaner(MarkdownRenderer renderer, Markdow
             text = WriteAsides(text, parts.Asides, lines!);
         }
 
-        if (removes)
+        if (text.Contains(RemovedLineMark))
         {
             text = text.Replace(RemovedLine + "\n", "").Replace(RemovedLine, "");
         }
@@ -242,6 +242,15 @@ internal sealed partial class MarkdownCleaner(MarkdownRenderer renderer, Markdow
 
             builder.Append(edit.After);
             position = edit.End;
+
+            // The lines keep their numbers.
+            var removed = text.AsSpan(edit.Start, edit.End - edit.Start).Count('\n') - edit.Before.AsSpan().Count('\n');
+
+            for (var i = 0; i < removed; i++)
+            {
+                builder.Append(RemovedLine);
+                builder.Append('\n');
+            }
         }
 
         // Already with one line end at the end: trimming it would copy it.
@@ -366,7 +375,9 @@ internal sealed partial class MarkdownCleaner(MarkdownRenderer renderer, Markdow
             }
             else if (element.Name == "a" && element["href"] is { Length: > 0 } href && !isBlank && content.IndexOfAny('[', ']') < 0)
             {
-                edits.Add(new Edit(start, contentStart, "["));
+                // After a '!', it would be an image.
+                var isImage = start > 0 && text[start - 1] == '!' && (start == 1 || text[start - 2] != '\\');
+                edits.Add(isImage ? new Edit(start - 1, contentStart, "\\![") : new Edit(start, contentStart, "["));
                 edits.Add(new Edit(contentEnd, end, "](", href, ")"));
                 return;
             }
@@ -393,7 +404,9 @@ internal sealed partial class MarkdownCleaner(MarkdownRenderer renderer, Markdow
         bool IsWord(int i) => i >= 0 && i < text.Length && (char.IsLetterOrDigit(text[i]) || text[i] == '`');
     }
 
-    // The mark of a line to remove, once the asides are written: a control character that no page has.
+    // The mark of a line to remove, or at the end of a line, of a line end to remove, once the asides are written: the lines
+    // keep their numbers until then. A control character that no page has.
+    private const char RemovedLineMark = '\u0002';
     private const string RemovedLine = "\u0002";
 
     /// <summary>
@@ -413,9 +426,9 @@ internal sealed partial class MarkdownCleaner(MarkdownRenderer renderer, Markdow
     }
 
     /// <summary>
-    /// Reduces the info string of a fence; returns whether lines of its code are marked for removal.
+    /// Reduces the info string of a fence, and marks the lines of its code that its page does not show for removal.
     /// </summary>
-    private static bool EditFence(FencedCodeBlock fence, Lines lines, List<Edit> edits)
+    private static void EditFence(FencedCodeBlock fence, Lines lines, List<Edit> edits)
     {
         var info = $"{fence.Info} {fence.Arguments}".Trim();
         var (start, end) = lines[fence.Line];
@@ -423,7 +436,7 @@ internal sealed partial class MarkdownCleaner(MarkdownRenderer renderer, Markdow
 
         if (info.Length == 0 || opening < 0 || opening >= end)
         {
-            return false;
+            return;
         }
 
         var clean = FenceInfo(fence.Info, fence.Arguments);
@@ -436,7 +449,7 @@ internal sealed partial class MarkdownCleaner(MarkdownRenderer renderer, Markdow
 
         if (fence.Arguments == null || !TwoslashWord().IsMatch(fence.Arguments))
         {
-            return false;
+            return;
         }
 
         // What twoslash hides from the page: compiler options, cut code, queries.
@@ -449,7 +462,7 @@ internal sealed partial class MarkdownCleaner(MarkdownRenderer renderer, Markdow
         }
         catch (TwoslashException)
         {
-            return false;
+            return;
         }
 
         var position = 0;
@@ -466,8 +479,6 @@ internal sealed partial class MarkdownCleaner(MarkdownRenderer renderer, Markdow
 
             position = lineEnd + 1;
         }
-
-        return removals.Count > 0;
     }
 
     /// <summary>
@@ -506,14 +517,20 @@ internal sealed partial class MarkdownCleaner(MarkdownRenderer renderer, Markdow
 
         var builder = new StringBuilder(text.Length + 256);
         var number = 0;
+        var isContinued = false;
 
         foreach (var source in text.Split('\n'))
         {
-            if (source == RemovedLine)
+            // The end of a line whose start is written.
+            if (source == RemovedLine || isContinued)
             {
+                builder.Append(source).Append('\n');
+                isContinued = isContinued && source.EndsWith(RemovedLineMark);
                 number++;
                 continue;
             }
+
+            isContinued = source.EndsWith(RemovedLineMark);
 
             // Outermost first: they start first.
             var around = asides.Where(x => x.First <= number && number <= x.Last && !(x.Closed && number == x.Last)).ToList();
@@ -596,6 +613,14 @@ internal sealed partial class MarkdownCleaner(MarkdownRenderer renderer, Markdow
 
                 separate = false;
                 builder.Append(line).Append('\n');
+                continue;
+            }
+
+            if (BlockPrefix().Match(line).Value is var prefix && line[prefix.Length..] is ['<', ..] html && HtmlToMarkdown.IsBlock(TagName().Match(html).Groups[1].Value.ToLowerInvariant()))
+            {
+                // In a line of HTML, which its converted region is part of.
+                WriteBlock(builder, prefix, Convert(html.Replace(RawRegionExtension.Marker.ToString(), "")));
+                separate = true;
                 continue;
             }
 
@@ -757,29 +782,26 @@ internal sealed partial class MarkdownCleaner(MarkdownRenderer renderer, Markdow
     /// <summary>
     /// Whether a line that starts with <paramref name="prefix"/> has nothing else: indentation, quotes, list markers.
     /// </summary>
-    public static bool IsBlockPrefix(string prefix) => BlockPrefix().IsMatch(prefix);
+    public static bool IsBlockPrefix(string prefix) => BlockPrefix().Match(prefix).Length == prefix.Length;
 
-    private static string? InlineText(ContainerInline container)
+    /// <summary>
+    /// The text of inlines without their markup, null when empty.
+    /// </summary>
+    private string? InlineText(ContainerInline container)
     {
-        var builder = new StringBuilder();
-
-        foreach (var inline in container.Descendants())
+        // Most are a text alone, not a kind of text that an extension writes otherwise.
+        if (container.FirstChild is LiteralInline literal && literal == container.LastChild && literal.GetType() == typeof(LiteralInline))
         {
-            switch (inline)
-            {
-                case LiteralInline literal:
-                    builder.Append(literal.Content.AsSpan());
-                    break;
-                case CodeInline code:
-                    builder.Append(code.Content);
-                    break;
-                case LineBreakInline:
-                    builder.Append(' ');
-                    break;
-            }
+            return literal.Content.AsSpan().Trim() is { Length: > 0 } content ? content.ToString() : null;
         }
 
-        return builder.ToString().Trim() is { Length: > 0 } text ? text : null;
+        // As a page shows it: entities, autolinks and what extensions add are text too.
+        using var writer = new StringWriter();
+        var html = new HtmlRenderer(writer) { EnableHtmlForInline = false };
+        pipeline.Setup(html);
+        html.Write(container);
+
+        return WebUtility.HtmlDecode(writer.ToString()).ReplaceLineEndings(" ").Trim() is { Length: > 0 } text ? text : null;
     }
 
     /// <summary>
@@ -812,8 +834,11 @@ internal sealed partial class MarkdownCleaner(MarkdownRenderer renderer, Markdow
         }
     }
 
+    [GeneratedRegex(@"^<([A-Za-z][A-Za-z0-9-]*)")]
+    private static partial Regex TagName();
+
     // Indentation, quotes and list markers.
-    [GeneratedRegex(@"^(?:[ \t>]|(?:[-*+]|\d{1,9}[.)])[ \t]+)*$|^(?:[ \t>]|(?:[-*+]|\d{1,9}[.)])[ \t]+)*(?=<)")]
+    [GeneratedRegex(@"^(?:[ \t>]|(?:[-*+]|\d{1,9}[.)])[ \t]+)*")]
     private static partial Regex BlockPrefix();
 
     [GeneratedRegex(@"^(?:[ \t>]|(?:[-*+]|\d{1,9}[.)])[ \t]+)*(`{3,}|~{3,})([^`]*)$")]
