@@ -50,6 +50,7 @@ rewritten.
 | `pagination.href.next`, `pagination.href.previous` | `pagination.page.next.href`, `pagination.page.previous.href` |
 | `pagination.filter`, `reverse`, `before`, `addAllPagesToCollections` | none |
 | `getNextCollectionItem`, `getPreviousCollectionItem` | a loop that compares `p.url` with `url` (below) |
+| Mermaid and KaTeX plugins | `mermaid: true` and `math: true` in `markdown` ([Diagrams and math](../guide/diagrams-and-math.md)) |
 | Syntax highlighting plugin | the [`highlight` step](../guide/syntax-highlighting.md) |
 | Image plugin | the `image` tag and the image steps ([Images](../guide/images.md)) |
 | RSS plugin | a `feed.xml.liquid` template ([Add an RSS feed](../recipes/rss.md)) |

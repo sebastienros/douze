@@ -115,6 +115,9 @@ script:
 dotnet run scripts/update-textmate.cs
 ```
 
+`scripts/update-script-libraries.cs` does the same for KaTeX and Mermaid (`Douze/Scripting/libraries.zip`). A new version is
+also set in `FormulaRenderer.cs` or `DiagramRenderer.cs`, which is in the cache keys.
+
 ## See also
 
 - [Installation](guide/install.md)

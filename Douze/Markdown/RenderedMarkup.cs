@@ -50,8 +50,6 @@ internal sealed class MarkupCache
             return value;
         }
 
-        // Each place that has the error reports it.
-        _rendered.TryRemove(key, out _);
         return null;
     }
 }
@@ -93,22 +91,14 @@ internal sealed class RenderedMarkup(MarkdownOptions options, MarkupCache cache,
         tex = tex.Trim();
         var key = Hash128.Combine(options.Hash, Hash128.OfStrings(["formula", display ? "display" : "inline", tex]));
 
-        var html = cache.GetOrAdd(key, step, () =>
-        {
-            var (html, error, offset) = FormulaRenderer.Render(tex, display, math);
-
-            if (error == null)
-            {
-                return html;
-            }
-
-            var before = tex.AsSpan(0, Math.Clamp(offset, 0, tex.Length));
-            Fail(tex, line, before.Count('\n'), before.Length - before.LastIndexOf('\n') - 1, $"formula: {error}");
-            return null;
-        });
+        var html = cache.GetOrAdd(key, step, () => FormulaRenderer.Render(tex, display, math) is { Error: null } result ? result.Html : null);
 
         if (html == null)
         {
+            // Rendered again for the error: another page may have rendered it first.
+            var (_, error, offset) = FormulaRenderer.Render(tex, display, math);
+            var before = tex.AsSpan(0, Math.Clamp(offset, 0, tex.Length));
+            Fail(tex, line, before.Count('\n'), before.Length - before.LastIndexOf('\n') - 1, $"formula: {error}");
             return;
         }
 
@@ -149,7 +139,6 @@ internal sealed class RenderedMarkup(MarkdownOptions options, MarkupCache cache,
 
             if (result.Error != null)
             {
-                Fail(source, fence.Line + 2, Math.Max(result.Line, 1) - 1, Math.Max(result.Column, 1) - 1, $"diagram: {result.Error}");
                 return null;
             }
 
@@ -163,6 +152,8 @@ internal sealed class RenderedMarkup(MarkdownOptions options, MarkupCache cache,
 
         if (svg == null)
         {
+            var result = DiagramRenderer.Render(id, source, title);
+            Fail(source, fence.Line + 2, Math.Max(result.Line, 1) - 1, Math.Max(result.Column, 1) - 1, $"diagram: {result.Error}");
             return;
         }
 

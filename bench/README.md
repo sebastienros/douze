@@ -683,6 +683,42 @@ Parsing alone (native AOT, the standard GC, one thread), from the text or the by
 - Most of the gain is the missing layer: `YamlHelper` builds the nodes from the tokens of `Utf8YamlReader`, where the
   SharpYaml version built a model (events, scalars, elements) first.
 
+### Diagrams and math (KaTeX and Mermaid in process), 2026-12-23
+
+Linux x64 container, 4 cores, 16 GB, native AOT `douze`, main (81e0881), branch, main. Median of 5 runs (4,000 pages), 2
+(32,000, clean) or 3 (32,000, warm and edit). The synthetic site uses neither feature.
+
+| Scenario | main | branch | main |
+|---|---:|---:|---:|
+| synthetic 4000, clean (s) | 1.21 | 1.19 | 1.17 |
+| synthetic 4000, warm (s) | 0.23 | 0.26 | 0.24 |
+| synthetic 4000, edit (s) | 0.28 | 0.31 | 0.26 |
+| synthetic 32000, clean (s) | 10.22 | 9.66 | 9.87 |
+| synthetic 32000, warm (s) | 1.76 | 1.84 | 1.82 |
+| synthetic 32000, edit (s) | 2.26 | 2.59 | 2.40 |
+
+The differences are noise: alternating the binaries run by run gives 247.0 and 248.5 ms for 4,000 pages warm (40 runs each),
+2.40 and 2.31 s for 32,000 pages with an edit (6 runs each). The binary grows from 35.96 to 43.99 MB, and `douze --version`
+from 23.5 to 24.6 ms.
+
+A site of formulas and diagrams, all distinct (`Douze.Bench markup --out <dir> [--formulas] [--diagrams] [--pages]`):
+
+| Scenario | Wall (s) | User (s) | Peak RSS (MB) |
+|---|---:|---:|---:|
+| 1 formula, 1 diagram, 1 page, clean | 1.06 | 1.22 | 254 |
+| 1,000 formulas, 1 diagram, 200 pages, clean | 1.88 | 5.45 | 412 |
+| 5,000 formulas, 1 diagram, 200 pages, clean | 6.20 | 21.92 | 460 |
+| 1 formula, 200 diagrams, 200 pages, clean | 1.75 | 4.62 | 532 |
+| 1 formula, 1,000 diagrams, 200 pages, clean | 4.99 | 16.38 | 529 |
+| 1,000 formulas, 200 diagrams, 200 pages, clean | 3.08 | 9.24 | 557 |
+| the same, warm | 0.08 | 0.12 | 105 |
+| the same, one page edited | 0.08 | 0.13 | 109 |
+| 1,000 formulas, 200 diagrams, 1,000 pages, clean | 2.90 | 8.17 | 580 |
+| the same, warm | 0.24 | 0.46 | 138 |
+
+Parsing both libraries takes about a second, once per process, only when a formula or a diagram is not in the cache. Then a
+formula takes 4 ms of CPU and a diagram, drawn in two themes, 16 ms.
+
 ## Findings
 
 Measured on the engine of phase 1b. None of these are fixed here (phase B owns only `bench/`); they feed phase 5.

@@ -211,10 +211,20 @@ public class DiagramsAndMathSiteTests : CacheTestBase
         })));
 
         Assert.Equal(1, count);
+    }
 
-        // An error is found again by every page that has it.
-        Assert.Null(cache.GetOrAdd(Hash128.OfText("y"), null, () => null));
-        Assert.Equal("fixed", cache.GetOrAdd(Hash128.OfText("y"), null, () => "fixed"));
+    [Fact]
+    public async Task EveryPageReportsTheErrorItShares()
+    {
+        for (var i = 0; i < 16; i++)
+        {
+            await WriteAsync($"/_content/p{i}.md", "$\\nope$\n\n```mermaid\nnonsense\n```");
+        }
+
+        Site = await SiteOptions.DetectAsync(Source, Output, null, null, null, Markdown);
+        var result = await BuildAsync(null, Options(failure: FailurePolicy.KeepGoing));
+
+        Assert.Equal(16, result.Errors.Count(x => x.Message.Contains("formula: ", StringComparison.Ordinal) && x.Message.Contains("diagram: ", StringComparison.Ordinal)));
     }
 
     [Fact]

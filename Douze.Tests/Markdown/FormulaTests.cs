@@ -140,6 +140,7 @@ public class FormulaTests
     [InlineData(@"a $\frac{{a}}{b}$ b", @"$\frac{{a}}{b}$")]
     [InlineData(@"$x^{{2}}$, ${{ price }}", "$x^{{2}}$")]
     [InlineData("$$x^{{2}}$$", "$$x^{{2}}$$")]
+    [InlineData("a ${}{{a}}$", "${}{{a}}$")]
     [InlineData("$$\n{{a}}\n$$", "$$\n{{a}}\n$$")]
     public void LiquidLeavesTheBracesOfFormulas(string text, string formula)
     {

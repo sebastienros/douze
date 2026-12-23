@@ -50,6 +50,7 @@
     - label: Add content to your site
       items:
         - /douze/guide/markdown/
+        - /douze/guide/diagrams-and-math/
         - /douze/guide/data/
         - /douze/guide/collections/
         - /douze/guide/pagination/

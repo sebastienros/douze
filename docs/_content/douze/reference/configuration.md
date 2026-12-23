@@ -189,6 +189,11 @@ markdown:
     quality: 80
     output: assets/images
     loading: lazy
+  math:
+    output: assets/katex
+    macros:
+      "\\RR": "\\mathbb{R}"
+  mermaid: true
 ```
 
 | Key | Type | Default | Meaning |
@@ -199,6 +204,17 @@ markdown:
 | `code.class-prefix` | string | `language-` | The prefix of the language class of a fence's `code` element. |
 | `code.passthrough` | string or list | `[mermaid]` | Fence languages rendered as `<pre class="mermaid">` without `code`, for a client script. |
 | `images` | mapping | see below | The defaults of the image features. |
+| `math` | `true`, `false` or mapping | `false` | Renders LaTeX formulas (`$x$`, `$$` blocks, `math` fences) with KaTeX. A mapping turns it on too. |
+| `math.output` | string | `assets/katex` | The folder of the output for the stylesheet and the fonts, in a folder named by the version of KaTeX. Written when a page has a formula. |
+| `math.macros` | mapping | none | LaTeX macros for every formula, by name (`\RR`), with `#1` to `#9` for their arguments. |
+| `mermaid` | `true` or `false` | `false` | Renders `mermaid` fences as SVG diagrams, whatever `code.passthrough` says. |
+
+See [Diagrams and math](../guide/diagrams-and-math.md) for `math` and `mermaid`.
+
+| Error | Cause |
+|---|---|
+| `the macro 'RR' must start with '\'` | A macro is named like a LaTeX command. |
+| `'mermaid' must be true or false` | `mermaid` has no options: a diagram takes Mermaid's own from its front matter. |
 
 ### extensions
 

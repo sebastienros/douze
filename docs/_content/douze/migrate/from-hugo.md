@@ -56,6 +56,8 @@ aliases); in Douze some of them are templates or command steps, and some are mis
 | Menus | a sidebar data file and the `nav_*` filters ([Navigation](../guide/navigation.md)) |
 | Image processing (`.Resize`, `.Fill`) | the `image` tag, `image_url` ([Images](../guide/images.md)) |
 | Chroma highlighting | the [`highlight` step](../guide/syntax-highlighting.md) (TextMate grammars) |
+| Mermaid (a code block render hook and a script) | `mermaid: true` in `markdown` ([Diagrams and math](../guide/diagrams-and-math.md)) |
+| Math (`passthrough` and `transform.ToMath`) | `math: true` in `markdown`: `$...$` and `$$...$$`, not `\(...\)` and `\[...\]` |
 | Goldmark (GFM extensions on) | Markdig: enable them in `markdown` |
 | Built-in RSS, sitemap, robots.txt | templates ([RSS](../recipes/rss.md), [sitemap](../recipes/sitemap.md)) |
 | Multilingual sites | `site.locales` and the `localize` step |

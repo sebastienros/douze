@@ -61,7 +61,7 @@ markdown:
 
 Without the section, Markdown is CommonMark with no extension. With it, `extensions` defaults to the list above. The
 section also configures asides, links between `.md` files, code fences and the defaults of the image features. See
-[Markdown](markdown.md).
+[Markdown](markdown.md). `mermaid: true` and `math: true` turn on [diagrams and formulas](diagrams-and-math.md).
 
 ## `steps`
 
