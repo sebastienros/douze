@@ -410,7 +410,7 @@ public class BlogTests : CacheTestBase
 
         await WriteBlogAsync();
         await Source.WriteTextFileAsync("/_content/posts/posts.yml", "collection: post\nlayout: post.html");
-        await Source.WriteTextFileAsync("/_includes/post.html", "{{ content }}{% assign r = collections | related: 3 %}{% for x in r %}{{ x.data.title }},{% endfor %}{% assign t = tags | term: 'tags' %}{% for x in t %}{{ x.label }}{% endfor %}");
+        await Source.WriteTextFileAsync("/_includes/post.html", "{{ content }}{% assign r = collections | related: 3 %}{% for x in r %}{{ x.data.title }},{% endfor %}{% assign t = tags | terms: 'tags' %}{% for x in t %}{{ x.label }}{% endfor %}");
         await Source.WriteTextFileAsync("/_content/index.html", "---\npagination: { data: collections.post, size: 3, reverse: true }\n---\n{% for p in pagination.items %}{{ p | excerpt }}{{ p | reading_time }}{% endfor %}");
         await Source.WriteTextFileAsync("/_content/archive.html", "---\npagination: { data: collections.post, by: date, format: '%Y/%m' }\n---\n{{ pagination.items.size }}");
         await Source.WriteTextFileAsync("/_content/tags.html", "{% assign tags = collections.post | group_by: 'tags' %}{% for t in tags %}{{ t.label }} {{ t.size }};{% endfor %}");

@@ -89,6 +89,7 @@ internal static class Taxonomy
 
         foreach (var group in ordered)
         {
+            group.Term["key"] = NodeValue.Create(key);
             group.Term["size"] = NodeValue.Create(group.Items.Count);
         }
 
@@ -142,7 +143,7 @@ internal static class Taxonomy
 }
 
 /// <summary>
-/// The items of a term. <paramref name="Term"/> is its node (<see cref="Taxonomy.Create"/>) with <c>size</c>, the number of
-/// items; <paramref name="Source"/> is the first page that has it, for messages.
+/// The items of a term. <paramref name="Term"/> is its node (<see cref="Taxonomy.Create"/>) with <c>key</c>, what the items
+/// are grouped by, and <c>size</c>, their number; <paramref name="Source"/> is the first page that has it, for messages.
 /// </summary>
 internal sealed record TermGroup<T>(string Name, NodeObject Term, string? Source, List<T> Items);

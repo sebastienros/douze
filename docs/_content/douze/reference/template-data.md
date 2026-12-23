@@ -29,8 +29,7 @@ A name that resolves to nothing is nil, or an error with the liquid step's `stri
 (`undefined variable 'name'`). A page depends only on the values it read: a data file change renders again the pages
 that read what changed.
 
-Front matter keys are free: `title`, `description`, `tags`, `date`, `draft` mean nothing to Douze unless a step or a
-template reads them. The keys that steps read are listed in [Keys steps read](#keys-steps-read).
+Front matter keys are free: a key means nothing to Douze unless a step, a filter or a template reads it. The keys that steps read are listed in [Keys steps read](#keys-steps-read).
 
 ## page
 
@@ -73,7 +72,7 @@ Published by the [collect step](steps/collect.md) (`collections` by default, or 
 | Name | Value |
 |---|---|
 | `collections.all` | Every page the step consumed. |
-| `collections.<tag>` | The pages whose `tags` contain the tag. |
+| `collections.<name>` | The pages whose `collection` or `tags` contain the name. |
 | `collections.urls` | Every page by its url without `index.html`: `collections.urls["/blog/post/"]`. |
 
 Each item has `data`, the page's data at the point of the workflow where `collect` runs (`item.data.title`,
@@ -100,9 +99,11 @@ Set on each page of a paginated template by the [paginate step](steps/paginate.m
 | `pagination.pages` | Every page, each `{ items, pageNumber, href }`. |
 | `pagination.page.next`, `pagination.page.previous` | The neighbor pages, each `{ items, pageNumber, href }`; nil at the ends. |
 | `pagination.page.first`, `pagination.page.last` | The first and last pages. |
+| `pagination.group` | With `by`, the group of the page: `name`, `slug`, `label`, `key`, `size` and the fields of its [term](liquid.md#term-and-terms). |
 | the `alias` | The items of the page under that name (the item itself when `size` is 1). |
 
-The front matter keys `pagination.data`, `size`, `alias` and `resolve` configure it; see the step.
+The front matter keys `pagination.data`, `size`, `alias`, `resolve`, `reverse`, `by` and `format` configure it; see the
+step.
 
 ## site
 
@@ -114,6 +115,12 @@ The front matter keys `pagination.data`, `size`, `alias` and `resolve` configure
 
 Every other file of the data folder is a top-level name: `_data/colors.json` is `colors`,
 `_data/pkgs/Contoso.Hosting.json` is `pkgs["Contoso.Hosting"]`. See the [data step](steps/data.md).
+
+## taxonomies
+
+`taxonomies.<key>.<name>`, from `_data/taxonomies.yml`, sets the `label`, the `slug` and any other field of a tag, an
+author or another value that pages are grouped by. The `term`, `terms`, `group_by` and `feed` filters and `pagination.by` read
+it: see [term](liquid.md#term-and-terms).
 
 ## vars
 
@@ -208,13 +215,15 @@ Command steps render `run` and `env` with their own values (`step`, `site`, `cwd
 | Key | Read by | Effect |
 |---|---|---|
 | `permalink` | [permalink](steps/permalink.md), [paginate](steps/paginate.md) | The output path, a template; `false` drops the file. |
-| `tags` | [collect](steps/collect.md) | The collections of the page. |
-| `date` | [collect](steps/collect.md) | The sort date; `page.date` otherwise. |
+| `draft` | [frontmatter](steps/frontmatter.md) | `true` leaves the page out, unless drafts are built. |
+| `tags`, `collection` | [collect](steps/collect.md) | The collections of the page. |
+| `date` | [collect](steps/collect.md), [frontmatter](steps/frontmatter.md) | The sort date; `page.date` otherwise. A page dated in the future is left out like a draft. |
 | `pagination` | [paginate](steps/paginate.md) | Paginates the page. |
 | `layout` | [layout](steps/layout.md) | The layout file of the includes folder. |
 | `liquid` | [liquid](steps/liquid.md) | `false` leaves the page out of Liquid. |
 | `markdown` | [markdown](steps/markdown.md) | `false` leaves the page as Markdown. |
 | `localize` | [localize](steps/localize.md) | `false` leaves the page as it is. |
+| `title`, `description`, `updated`, `guid`, `authors`, `author` | the [`feed`](liquid.md#feed) filter | The entry of the page in a feed. |
 
 Each one resolves like any name, so folder or site data can set it for many pages: a `blog/blog.yml` with
 `layout: post` and `tags: post` applies to every page of `blog/`.

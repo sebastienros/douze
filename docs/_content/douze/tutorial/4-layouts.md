@@ -186,7 +186,7 @@ line and the `author` from the three posts (the badge of the second post moves t
 title: My first post
 description: Why I started this blog.
 date: 2026-09-01
-tags: [post, douze]
+tags: [douze]
 ---
 This is the first post of my new blog. I am building it with Douze, a static site generator: I write Markdown, and
 Douze turns it into HTML.
@@ -207,7 +207,7 @@ Douze turns it into HTML.
 title: Pages and permalinks
 description: How Douze decides where each page goes.
 date: 2026-09-15
-tags: [post, douze]
+tags: [douze]
 ---
 Every file of the content folder ends up in the output folder. A page named `about.md` is written to
 `about/index.html`, so its address is `/about/`, without `.html`. {% badge "Updated" %}
@@ -215,7 +215,7 @@ Every file of the content folder ends up in the output folder. A page named `abo
 A `permalink` in the front matter picks another path.
 
 {% callout "tip" %}
-A page with `permalink: false` is not written at all. That is handy for **drafts**.
+A page with `draft: true` shows up in `douze serve`, but `douze` does not **publish** it.
 {% endcallout %}
 ```
 
@@ -228,7 +228,7 @@ A page with `permalink: false` is not written at all. That is handy for **drafts
 title: What I learned about Liquid
 description: Variables, filters and loops, the three things I use the most.
 date: 2026-10-01
-tags: [post, liquid]
+tags: [liquid]
 ---
 Liquid is the template language of Douze. Three of its features cover most of what I need.
 

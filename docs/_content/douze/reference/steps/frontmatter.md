@@ -1,9 +1,10 @@
 ---
 title: frontmatter
-description: "Moves the YAML front matter of pages into their data and sets page.date."
+description: "Moves the YAML front matter of pages into their data, sets page.date and leaves drafts out."
 ---
 The `frontmatter` step moves the YAML front matter of a page into its data and removes it from the content. It also
-sets `page.date` to the modification time of the source file, and can check that every page has some keys.
+sets `page.date` to the modification time of the source file, leaves drafts out, and can check that every page has some
+keys.
 
 | | |
 |---|---|
@@ -31,6 +32,19 @@ For each text file it consumes, the step:
 - merges the front matter values into the file's data: a nested object (`page: { ... }`) is merged into the existing
   one, lists and values replace the existing ones;
 - removes the front matter block from the content. A file without front matter keeps its content as it is.
+
+### Drafts and dates in the future
+
+A file is dropped, and none of the next steps see it, when:
+
+- its `draft` is `true`, in its front matter or in its folder data (`draft: false` in the front matter publishes a page
+  of such a folder);
+- the `date` of its front matter is after the start of the build. A date without a time zone is UTC. `page.date` does
+  not count.
+
+The step prints how many it left out. `douze --drafts` and `douze serve` build them (see
+[the command line](../cli.md#drafts)). They are read again by every build, even when nothing changed, so that a page is
+published by the first build after its date.
 
 Binary files, and the files that `match` does not select, pass through unchanged. Front matter that is not a mapping
 is an error (`the front matter must be a mapping`).

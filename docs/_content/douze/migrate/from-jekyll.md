@@ -28,22 +28,25 @@ templates.
 | `page.url` | `url`, which ends with `index.html` |
 | `page.date` | `date` (front matter); `page.date` is the file's modification time |
 | `_posts/2024-03-05-hello.md` | any folder, with `date` in the front matter |
-| `_drafts/`, `published: false` | `permalink: false` (in front matter, or in the folder's data file) |
-| `site.posts` (newest first) | `collections.posts` (oldest first) with `tags: [posts]`; loop with `reversed` |
+| `_drafts/`, `published: false`, future posts | `draft: true` (in front matter, or in the folder's data file); a `date` in the future is left out too. `--drafts` builds both |
+| `site.posts` (newest first) | `collections.posts` (oldest first) with `collection: posts` in the folder's data file; loop with `reversed` |
 | `site.pages` | `collections.all` (HTML and Markdown pages) |
 | `site.tags.x`, `page.tags` | `collections.x`, `tags` |
-| `site.categories`, `categories` | none: use `tags` |
-| Custom collections (`collections:` in `_config.yml`) | a folder whose data file sets `tags` |
+| `site.categories`, `categories` | `group_by: "categories"`, and `pagination.by: categories` for a page per category |
+| `site.related_posts` | `collections \| related` |
+| Custom collections (`collections:` in `_config.yml`) | a folder whose data file sets `collection` |
 | Front matter defaults (`defaults:`) | a data file in the folder: `blog/blog.yml` applies to every page under `blog/` |
 | `permalink: pretty`, `/:year/:month/:title/` | a `permalink` template ([Routing](../guide/routing.md)) |
 | `jekyll-paginate`, `paginator.posts` | `pagination` front matter, `pagination.items` ([Pagination](../guide/pagination.md)) |
-| `post.excerpt`, `excerpt_separator` | the `excerpt` filter on HTML (`<!-- more -->`), or a `description` in front matter |
+| `post.excerpt`, `excerpt_separator` | `{{ post \| excerpt }}`: the text before `<!-- more -->`, else the `description`, else the first paragraph |
 | `{% highlight ruby %}` | a fence and the [`highlight` step](../guide/syntax-highlighting.md) |
 | `{% link %}`, `{% post_url %}` | a relative link to the `.md` file, rewritten to the page's url ([Markdown](../guide/markdown.md)) |
 | kramdown | Markdig: enable `pipetables`, `footnotes`, `smartypants` and others in `markdown` |
 | kramdown IAL `{: .note}`, auto ids | Markdig `attributes` (`{.note}`), the `headings` step |
 | Sass (`_sass`, `assets/main.scss`) | not built in: a [command step](../guide/command-steps.md) that runs `sass` |
-| `jekyll-feed`, `jekyll-sitemap` | a template ([RSS](../recipes/rss.md), [sitemap](../recipes/sitemap.md)) |
+| `jekyll-feed` | `{{ collections.posts \| feed: "atom" }}` in `feed.xml.liquid` ([feeds](../recipes/rss.md)) |
+| `jekyll-sitemap` | a template ([sitemap](../recipes/sitemap.md)) |
+| `jekyll-archives` | [`pagination.by`](../guide/blog.md#archives) |
 | `jekyll-seo-tag` | meta tags in the layout; images from the [`social-image` step](../guide/social-images.md) |
 | Liquid only in files with front matter | every `.md`, `.html`, `.json`, `.xml`, `.txt` and `.liquid` page is Liquid; `liquid: false` turns it off |
 | Underscore and dot files are skipped | every file of the content folder is published: use a `_content` folder |
@@ -51,7 +54,7 @@ templates.
 ## Filters
 
 Douze has Fluid's standard Liquid filters (`date`, `where`, `sort`, `map`, `uniq`, `concat`, `slice`, `find`,
-`url_encode`, `truncatewords`, `to_integer`...) and its own (`where_exp`, `group_by_exp`, `sort_by`, `index_by`,
+`url_encode`, `truncatewords`, `to_integer`...) and its own (`where_exp`, `group_by`, `group_by_exp`, `sort_by`, `index_by`,
 `jsonify`, `xml_escape`, `markdownify`, `strip_html`, `absolute_url`, `relative_url`, `date_to_xmlschema`,
 `date_to_rfc822`, `slug`). Jekyll filters that Douze does not have return their input unchanged, without an error:
 
@@ -198,7 +201,7 @@ layout: default
   `{% include 'note.html', kind: "tip" %}`, and `include.kind` is `kind` in `note.html`.
 - Replace `{% highlight %}` blocks with fences and add the `highlight` step, and `{% post_url %}` with links to the
   `.md` files.
-- Write the feed and the sitemap as templates, and compile Sass with a command step.
+- Write the feed with the `feed` filter and the sitemap as a template, and compile Sass with a command step.
 
 ### 6. Build and compare
 

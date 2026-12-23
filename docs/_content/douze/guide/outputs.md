@@ -1,6 +1,6 @@
 ---
 title: Feeds, sitemaps and other outputs
-description: Generate RSS feeds, sitemaps, llms.txt, robots.txt and JSON files from templates.
+description: Generate RSS, Atom and JSON feeds, sitemaps, llms.txt, robots.txt and JSON files from templates.
 liquid: false
 ---
 
@@ -27,39 +27,17 @@ The `liquid` step encodes the output of `{{ }}` for the file it writes: XML enti
 again. See [output encoding](../reference/steps/liquid.md#output-encoding).
 :::
 
-## RSS feed
+## RSS, Atom and JSON feeds
+
+The `feed` filter writes a whole feed from a list of pages:
 
 ```liquid title="_content/feed.xml.liquid"
-<?xml version="1.0" encoding="utf-8"?>
-<rss version="2.0">
-<channel>
-  <title>My blog</title>
-  <link>{{ "/" | absolute_url }}</link>
-  <description>Posts of my blog</description>
-  {%- assign posts = collections.post | sort_by: "data.date", "desc" %}
-  {%- for post in posts limit: 20 %}
-  <item>
-    <title>{{ post.data.title }}</title>
-    <link>{{ post.data.url | replace: 'index.html', '' | absolute_url }}</link>
-    <guid>{{ post.data.url | replace: 'index.html', '' | absolute_url }}</guid>
-    <pubDate>{{ post.data.date | date_to_rfc822 }}</pubDate>
-    <description>{{ post.data.description }}</description>
-  </item>
-  {%- endfor %}
-</channel>
-</rss>
+{{ collections.post | feed: "rss" }}
 ```
 
-- `collections.post` holds the pages tagged `post`, sorted by date ascending; `sort_by: "data.date", "desc"` puts the
-  newest first.
-- `absolute_url` prepends `site.url`, set in `douze.yml`.
-- A date without a time in front matter (`date: 2026-01-02`) is midnight in the time zone of the machine that builds,
-  so the feed differs between machines. Write dates with a time zone (`date: 2026-01-02T00:00:00Z`) for the same
-  output everywhere.
-
-The items of `collections` have the data of the pages, not their content. For full content in a feed, add a second
-`collect` step with `content: true`. See [Add an RSS feed](../recipes/rss.md) and the
-[collect step](../reference/steps/collect.md).
+It has the 20 newest pages, with absolute links from `site.url`, their dates and their excerpt, or their whole content
+with `content: "full"`. `"atom"` and `"json"` are the other formats. See [Add feeds](../recipes/rss.md) for the
+options, a feed per section or per tag, and a template to write a feed by hand.
 
 ## Sitemap
 
@@ -124,19 +102,22 @@ and the [liquid step](../reference/steps/liquid.md).
 | `absolute_url` | `site.url` followed by the url |
 | `relative_url` | The url after the path of `site.url` (`/blog/x/` for `https://example.com/blog`) |
 | `xml_escape` | `&`, `<`, `>`, `"` and `'` as entities, for a step with `encode: none` |
+| `feed: "rss"` | A list of pages as an RSS, Atom or JSON feed |
+| `absolute_links` | HTML whose links and images are absolute urls |
 | `strip_html` | The text without tags, comments, scripts and styles |
 | `date_to_xmlschema` | `2020-01-02T03:04:05+00:00` |
 | `date_to_rfc822` | `Thu, 02 Jan 2020 03:04:05 +0000` |
 | `sort_by: "data.date", "desc"` | The items sorted by the value at a path, missing values last |
-| `where_exp: "item", "item.data.draft != true"` | The items for which the expression is true |
+| `where_exp: "item", "item.data.rating > 3"` | The items for which the expression is true |
 | `json`, `jsonify` | The value as JSON |
-| `excerpt` | The first paragraph of HTML, or what comes before `<!-- more -->` |
+| `excerpt` | The excerpt of a page of a collection, as HTML |
+| `page_content` | The content of a page of a collection, as HTML |
 
 See [Liquid filters and tags](../reference/liquid.md) for every filter.
 
 ## See also
 
-- [Add an RSS feed](../recipes/rss.md)
+- [Add RSS, Atom and JSON feeds](../recipes/rss.md)
 - [Add a sitemap](../recipes/sitemap.md)
 - [Routing and permalinks](routing.md)
 - [Collections](collections.md)

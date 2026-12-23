@@ -1,9 +1,9 @@
 ---
 title: collect
-description: "Builds collections.all, collections.<tag> and collections.urls from the pages."
+description: "Builds collections.all, collections.<name> and collections.urls from the pages."
 ---
 The `collect` step builds the collections of a site from the pages it consumes: `collections.all`, one
-`collections.<tag>` per tag, and `collections.urls`, the same pages by url. It emits no files: the pages it consumes
+`collections.<name>` per collection name and tag of the pages, and `collections.urls`, the same pages by url. It emits no files: the pages it consumes
 go on through the other steps that need the step before it, and the collections are site data for the steps that
 need it.
 
@@ -20,7 +20,7 @@ The step waits for every page it consumes, then publishes one site value, `colle
 | Value | Contains |
 |---|---|
 | `collections.all` | every page |
-| `collections.<tag>` | the pages whose `tags` contain the tag |
+| `collections.<name>` | the pages whose `collection` or `tags` contain the name |
 | `collections.urls` | every page by its url without a trailing `index.html`: `collections.urls["/blog/post/"]` |
 
 Each item is an object with `data`, the page's data at that point of the workflow (`item.data.title`,
@@ -33,8 +33,9 @@ values that filters taking a member name (`sort`, `where`, `map`) need, since th
 | `url` | the page's `url`, the same as `data.url` (with `index.html`) |
 | `inputPath` | the source path of the page (`/posts/first.md`), its own path for a file that a step made |
 
-- `tags` is a string or a list, read from the page's data, its folder data or the site data. Empty tags are ignored,
-  and a tag listed twice adds the page once.
+- `collection` and `tags` are each a string or a list, read from the page's data, its folder data or the site data.
+  Empty names are ignored, and a name listed twice, or in both, adds the page once. `collection` is for the kind of a
+  page, usually set for a folder, so that the `tags` of a page are its topics only.
 - Items are sorted by date, then by source path (ordinal). The date is `date` if the page defines it (a date, or a
   string that parses as one), else `page.date`, the modification time of the file set by
   [`frontmatter`](frontmatter.md). Pages without either come first.

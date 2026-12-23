@@ -57,7 +57,7 @@ Save it as `_content/sitemap.xml.liquid`. The build writes `_site/sitemap.xml`:
 ## Leave pages out
 
 The `where_exp` filter keeps the pages for which the expression is true. A page that should not be listed, such as a
-404 page or a draft, sets `sitemap: false` in its front matter:
+404 page, sets `sitemap: false` in its front matter:
 
 ```html
 ---
@@ -69,7 +69,7 @@ sitemap: false
 
 A data file of a folder can set it for every page of the folder:
 
-```yaml title="_content/drafts/drafts.yml"
+```yaml title="_content/internal/internal.yml"
 sitemap: false
 ```
 
@@ -94,6 +94,6 @@ fallback copies included, as `{ locale, lang, url, fallback, data }`. See
 
 - [Feeds, sitemaps and other outputs](../guide/outputs.md)
 - [Collections](../guide/collections.md)
-- [Add an RSS feed](rss.md)
+- [Add feeds](rss.md)
 - [Liquid filters and tags](../reference/liquid.md)
 - [Template data](../reference/template-data.md)

@@ -17,9 +17,15 @@ public class TaxonomyFiltersTests : FilterTests
         var data = Data("taxonomies:\n  tags:\n    dotnet: { label: .NET, color: blue }\n    web: The web\n    x: { slug: a/b }");
 
         Assert.Equal("dotnet .NET blue|the-web2 the web2 |web The web |a/b x ",
-            await RenderAsync("{% assign ts = names | term: 'tags' %}{% for t in ts %}{{ t.slug }} {{ t.label }} {{ t.color }}{% unless forloop.last %}|{% endunless %}{% endfor %}",
+            await RenderAsync("{% assign ts = names | terms: 'tags' %}{% for t in ts %}{{ t.slug }} {{ t.label }} {{ t.color }}{% unless forloop.last %}|{% endunless %}{% endfor %}",
                 Page("/", ("names", Yaml("[dotnet, the web2, web, x, web]"))), data));
         Assert.Equal(".NET", await RenderAsync("{% assign t = 'dotnet' | term: 'tags' %}{{ t.label }}", scopes: data));
+
+        // One name is a list of one term, no name an empty one.
+        Assert.Equal(".NET;", await RenderAsync("{% assign ts = 'dotnet' | terms: 'tags' %}{% for t in ts %}{{ t.label }};{% endfor %}{% assign ts = nope | terms: 'tags' %}{% for t in ts %}{{ t.label }};{% endfor %}", scopes: data));
+
+        var error = await Assert.ThrowsAnyAsync<Exception>(() => RenderAsync("{{ names | term: 'tags' }}", Page("/", ("names", Yaml("[a]"))), data));
+        Assert.Contains("term takes one name; for a list, use terms: {{ tags | terms: \"tags\" }}", error.ToString());
     }
 
     [Fact]

@@ -41,8 +41,33 @@ pagination:
 ```
 
 With five posts, this writes `blog/index.html`, `blog/1/index.html` and `blog/2/index.html`. The posts come in the
-order of the collection: oldest first (see [Collections](collections.md#order)). `pagination.data` takes a name, not
-a filter chain, so a page cannot sort or filter what it paginates.
+order of the collection, oldest first (see [Collections](collections.md#order)); add `reverse: true` for the newest
+first. `pagination.data` takes a name, not a filter chain, so a page cannot sort or filter what it paginates.
+
+## Paginate by tag or by date
+
+`by` groups the items first, and gives each group its own pages:
+
+```html title="_content/tag.html"
+---
+title: "Posts about {{ pagination.group.label }}"
+pagination:
+  data: collections.post
+  by: tags
+  size: 10
+  reverse: true
+permalink: /tags/{{ pagination.group.slug }}/
+---
+<h1>{{ title }}</h1>
+{%- for post in pagination.items %}
+<a href="{{ post.url | replace: 'index.html', '' }}">{{ post.data.title }}</a>
+{%- endfor %}
+```
+
+`by` is any key of the items' data whose value is a text or a list. For dates, `format` says what to group:
+`by: date` with `format: "%Y/%m"` writes a page per month. Without `size`, a group is one page. The `title` and the
+`description` of a paginated page can be Liquid, as its `permalink`. [Build a blog](blog.md) uses it for tags, authors
+and archives, and shows how to set labels and descriptions.
 
 ## What each page gets
 
@@ -53,6 +78,7 @@ a filter chain, so a page cannot sort or filter what it paginates.
 | `pagination.pages` | every page, each `{ items, pageNumber, href }` |
 | `pagination.hrefs` | the path of every page |
 | `pagination.page.next`, `previous`, `first`, `last` | those pages, `{ items, pageNumber, href }`; `next` and `previous` are nil at the ends |
+| `pagination.group` | with `by`, the group of this page: `name`, `slug`, `label`, `size` |
 | the alias | the items of this page; with `size: 1`, the item itself |
 | `url` | this page's url |
 
@@ -124,8 +150,8 @@ Without `resolve: values`, the items are the keys (`red`, `green`).
 
 - A list with no items gives no page at all: the template is not written.
 - The paginated page is in `collections.all` once, with the url of its first page.
-- `pagination` has no `reverse`, `filter` or `before` option. Sort or filter the data where it is made, or keep a
-  data file in the order you want.
+- `pagination` has no `filter` or `before` option. Filter the data where it is made, or put the pages in a collection
+  of their own with [`collection`](collections.md#collection).
 
 ## See also
 

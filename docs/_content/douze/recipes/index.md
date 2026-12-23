@@ -11,7 +11,7 @@ default folders (`_content`, `_includes`, `_data`) and, when they change the wor
 
 | Recipe | What it does |
 |---|---|
-| [Add an RSS feed](rss.md) | A `feed.xml.liquid` template over a collection, with the full content of the posts as an option |
+| [Add RSS, Atom and JSON feeds](rss.md) | The `feed` filter for a site, a section or a tag, with an excerpt or the full content of the posts |
 | [Add a sitemap](sitemap.md) | A `sitemap.xml.liquid` template over `collections.all`, and a `robots.txt` that points to it |
 | [Customize output paths](output-paths.md) | `permalink` in front matter and folder data, folders, extensions and dates in paths |
 

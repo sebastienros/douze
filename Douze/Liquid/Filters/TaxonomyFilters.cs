@@ -8,7 +8,7 @@ using Fluid.Values;
 namespace Douze.Liquid.Filters;
 
 /// <summary>
-/// Filters over the terms of the pages (<see cref="Taxonomy"/>): <c>group_by</c>, <c>term</c> and <c>related</c>.
+/// Filters over the terms of the pages (<see cref="Taxonomy"/>): <c>group_by</c>, <c>term</c>, <c>terms</c> and <c>related</c>.
 /// </summary>
 internal static class TaxonomyFilters
 {
@@ -19,6 +19,7 @@ internal static class TaxonomyFilters
         builder
             .AddFilter("group_by", GroupBy)
             .AddFilter("term", Term)
+            .AddFilter("terms", TermsOf)
             .AddFilter("related", Related);
     }
 
@@ -72,23 +73,27 @@ internal static class TaxonomyFilters
     }
 
     /// <summary>
-    /// <c>{{ tag | term: "tags" }}</c>: the term of a name, <c>{ name, slug, label }</c> and its data; a list of names
-    /// gives a list of terms, so that a page can link its tags.
+    /// <c>{{ tag | term: "tags" }}</c>: the term of a name, <c>{ name, slug, label }</c> and its data.
     /// </summary>
     public static async ValueTask<FluidValue> Term(FluidValue input, FilterArguments arguments, TemplateContext context)
     {
-        var key = FilterHelpers.AsString(arguments.At(0), context) is { Length: > 0 } text ? text : throw new DouzeException("term needs the key of the name: term: \"tags\"");
+        var key = Key("term", arguments, context);
 
-        if (input.IsNil())
+        return input.Type switch
         {
-            return NilValue.Instance;
-        }
+            FluidValues.Nil => NilValue.Instance,
+            FluidValues.Array => throw new DouzeException($"term takes one name; for a list, use terms: {{{{ {key} | terms: \"{key}\" }}}}"),
+            _ => new NodeObjectValue(await TermAsync(input.ToStringValue(context), key, context)),
+        };
+    }
 
-        if (input.Type != FluidValues.Array)
-        {
-            return new NodeObjectValue(await TermAsync(input.ToStringValue(context), key, context));
-        }
-
+    /// <summary>
+    /// <c>{{ tags | terms: "tags" }}</c>: the terms of the names of a page, always a list: a page can write one name
+    /// (<c>tags: web</c>) or several.
+    /// </summary>
+    public static async ValueTask<FluidValue> TermsOf(FluidValue input, FilterArguments arguments, TemplateContext context)
+    {
+        var key = Key("terms", arguments, context);
         var terms = new List<FluidValue>();
 
         foreach (var name in await NamesAsync(input, context))
@@ -97,6 +102,11 @@ internal static class TaxonomyFilters
         }
 
         return ArrayValue.Create(terms);
+    }
+
+    private static string Key(string filter, FilterArguments arguments, TemplateContext context)
+    {
+        return FilterHelpers.AsString(arguments.At(0), context) is { Length: > 0 } key ? key : throw new DouzeException($"{filter} needs the key of the names: {filter}: \"tags\"");
     }
 
     /// <summary>

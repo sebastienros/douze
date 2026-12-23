@@ -180,7 +180,7 @@ args: [id]
 ```
 
 Pages call it the same way, `{% youtube "dQw4w9WgXcQ" %}`. Replace the syntax highlighting plugin with the `highlight`
-step, the image plugin with the `image` tag, and the RSS plugin with a feed template.
+step, the image plugin with the `image` tag, and the RSS plugin with the [`feed` filter](../recipes/rss.md).
 
 ### 6. Compare the output
 
@@ -194,28 +194,26 @@ diff -r old _site
 
 ### Tag pages
 
-Eleventy generates one page per tag with `pagination: { data: collections, size: 1, alias: tag, filter: [all] }`.
-Douze's pagination has no `filter`, and `collections` also has `all` and `urls`, so paginating it writes
-`/tags/all/` and `/tags/urls/` too. List the tags in a data file and paginate that instead:
-
-```yaml title="src/_data/tagList.yml"
-- posts
-- notes
-```
+Eleventy generates one page per tag with `pagination: { data: collections, size: 1, alias: tag, filter: [all] }`. In
+Douze, `pagination.by` groups the pages of a collection by tag, without a list of tags to filter:
 
 ```liquid title="src/tags.html"
 ---
+title: "{{ pagination.group.label }}"
 pagination:
-  data: tagList
-  size: 1
-  alias: tag
-permalink: "/tags/{{ tag | slug }}/"
+  data: collections.all
+  by: tags
+  reverse: true
+permalink: "/tags/{{ pagination.group.slug }}/"
 ---
-<h1>{{ tag }}</h1>
-{%- for post in collections[tag] %}
-<a href="{{ post.data.url | replace: 'index.html', '' }}">{{ post.data.title }}</a>
+<h1>{{ title }}</h1>
+{%- for post in pagination.items %}
+<a href="{{ post.url | replace: 'index.html', '' }}">{{ post.data.title }}</a>
 {%- endfor %}
 ```
+
+A tag that only names a collection (`tags: posts` in a folder's data file) would get a page too: write
+`collection: posts` instead. See [Build a blog](../guide/blog.md).
 
 ## See also
 

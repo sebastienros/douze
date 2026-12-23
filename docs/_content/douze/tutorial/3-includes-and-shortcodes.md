@@ -193,7 +193,7 @@ title: Pages and permalinks
 description: How Douze decides where each page goes.
 date: 2026-09-15
 author: Ada
-tags: [post, douze]
+tags: [douze]
 ---
 # {{ title }}
 
@@ -205,14 +205,14 @@ Every file of the content folder ends up in the output folder. A page named `abo
 A `permalink` in the front matter picks another path.
 
 {% callout "tip" %}
-A page with `permalink: false` is not written at all. That is handy for **drafts**.
+A page with `draft: true` shows up in `douze serve`, but `douze` does not **publish** it.
 {% endcallout %}
 ````
 
 Open `http://localhost:8080/posts/second-post/`. The page has the badge after the date line, and the callout:
 
 ```html
-<div class="callout callout-tip"><p>A page with <code>permalink: false</code> is not written at all. That is handy for <strong>drafts</strong>.</p>
+<div class="callout callout-tip"><p>A page with <code>draft: true</code> shows up in <code>douze serve</code>, but <code>douze</code> does not <strong>publish</strong> it.</p>
 </div>
 ```
 
