@@ -35,6 +35,7 @@ templates.
 | `site.categories`, `categories` | none: use `tags` |
 | Custom collections (`collections:` in `_config.yml`) | a folder whose data file sets `tags` |
 | Front matter defaults (`defaults:`) | a data file in the folder: `blog/blog.yml` applies to every page under `blog/` |
+| `README.md` as the index of its folder (`jekyll-readme-index` on GitHub Pages) | the same, built in ([Routing](../guide/routing.md)) |
 | `permalink: pretty`, `/:year/:month/:title/` | a `permalink` template ([Routing](../guide/routing.md)) |
 | `jekyll-paginate`, `paginator.posts` | `pagination` front matter, `pagination.items` ([Pagination](../guide/pagination.md)) |
 | `post.excerpt`, `excerpt_separator` | the `excerpt` filter on HTML (`<!-- more -->`), or a `description` in front matter |
@@ -92,7 +93,8 @@ git mv _layouts/* _includes/
 git mv index.html about.md assets _content/
 ```
 
-Keep `_data` and `_includes` at the root. Leave `Gemfile`, `README.md` and the other project files out of `_content`.
+Keep `_data` and `_includes` at the root. Leave `Gemfile`, the `README.md` of the project and the other project files out of
+`_content`: a `README.md` there is the page of its folder.
 
 ### 2. Replace `_config.yml`
 

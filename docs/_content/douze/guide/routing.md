@@ -18,11 +18,15 @@ The content folder is removed from the path, and pages get a folder of their own
 | `_content/about.md` | `about/index.html` | `/about/` |
 | `_content/docs/setup.html` | `docs/setup/index.html` | `/docs/setup/` |
 | `_content/docs/index.md` | `docs/index.html` | `/docs/` |
+| `_content/api/README.md` | `api/index.html` | `/api/` |
 | `_content/sitemap.xml.liquid` | `sitemap.xml` | `/sitemap.xml` |
 | `_content/images/logo.png` | `images/logo.png` | `/images/logo.png` |
 
 - A Markdown or HTML page `name.md` or `name.html` is written to `name/index.html`; `index.md` and `index.html` stay in
   place.
+- `README.md`, in any case, is the index of its folder like `index.md`: GitHub shows it when you open the folder. A
+  folder has one of them: both are an error. The `index` option of the
+  [permalink step](../reference/steps/permalink.md#index-pages) changes the names.
 - A template `name.ext.liquid` is written to `name.ext`.
 - Any other file keeps its path.
 
@@ -126,13 +130,15 @@ Two files written to the same path are an error, which names both sources:
 error: write: /products/index.html: output '/products/index.html' is produced by both '/products/desk.json' and '/products/lamp.json'
 ```
 
-It usually means a `permalink` that does not use a value that differs per page.
+It usually means a `permalink` that does not use a value that differs per page, or a folder with both an `index.md` and
+a `README.md`. When the `README.md` is for the readers of the repository only, set `permalink: false` in it.
 
 ## See also
 
 - [Pages](pages.md)
 - [Pagination](pagination.md)
 - [Customize output paths](../recipes/output-paths.md)
+- [Publish the docs of a repository](../recipes/repository-docs.md)
 - [permalink step](../reference/steps/permalink.md)
 - [Template data](../reference/template-data.md)
 - [Liquid filters and tags](../reference/liquid.md)

@@ -23,7 +23,8 @@ These differences apply whichever generator you come from.
 
 Without a `_content` folder (or `site.content` in `douze.yml`), the content folder is the source folder itself, and
 Douze publishes every file of it that no step claims: `README.md`, `.git/`, `node_modules/`, `.env`, `package.json`
-included. Douze does not skip files that start with `_` or `.`, and does not read `.gitignore`. Move the pages and
+included. A `README.md` is the index of its folder, so the one of the repository and an `index.html` at the root are an
+error (`output '/index.html' is produced by both ...`). Douze does not skip files that start with `_` or `.`, and does not read `.gitignore`. Move the pages and
 assets into `_content/`, or point `site.content` at the folder that has them:
 
 ```yaml

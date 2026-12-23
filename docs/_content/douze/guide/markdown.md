@@ -85,8 +85,9 @@ A relative link to a `.md` file of the content folder becomes the url of its pag
 See [the setup](setup.md#install) and [the guide](../guide/index.md).
 ```
 
-From `/docs/index.md`, `setup.md#install` is `/docs/setup/#install`. Links work in your editor and on GitHub, and on
-the site. A link to a file that does not exist is left as it is, and the page renders again once the file is created.
+From `/docs/index.md`, `setup.md#install` is `/docs/setup/#install`. A link to `guide/README.md` is the url of the
+folder, `/docs/guide/`, like a link to `guide/index.md`. Links work in your editor and on GitHub, and on the site. A link
+to a file that does not exist is left as it is, and the page renders again once the file is created.
 Absolute urls, root-relative paths, `mailto:` and anchors are left alone. `links: false` in the `markdown` section
 turns the rewriting off.
 
