@@ -23,6 +23,32 @@ async function stubClipboard(page: Page) {
 
 const copied = (page: Page) => page.evaluate(() => (window as any).__copied as string[]);
 
+test.describe("assets", () => {
+  test("the browser accepts the integrity of the stylesheet and the script, and refuses another content", async ({ page }) => {
+    const errors: string[] = [];
+    page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
+    await page.goto("/douze/guide/assets/");
+
+    const link = page.locator('link[rel="stylesheet"][integrity]');
+    const script = page.locator("script[src][integrity]");
+    await expect(link).toHaveAttribute("href", /^\/douze\/assets\/site\.[0-9a-f]{8}\.css$/);
+    await expect(link).toHaveAttribute("integrity", /^sha384-.{64}$/);
+    await expect(script).toHaveAttribute("src", /^\/douze\/assets\/site\.[0-9a-f]{8}\.js$/);
+    // A refused stylesheet has no sheet.
+    expect(await link.evaluate((x: HTMLLinkElement) => x.sheet!.cssRules.length)).toBeGreaterThan(50);
+    expect(errors.filter((x) => x.includes("integrity"))).toEqual([]);
+
+    // The same names with another content.
+    await page.route(/\/assets\/site\..*\.(css|js)$/, async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, body: (await response.text()) + "/* changed */" });
+    });
+    await page.reload();
+    expect(await link.evaluate((x: HTMLLinkElement) => x.sheet)).toBeNull();
+    expect(errors.filter((x) => x.includes("integrity")).length).toBe(2);
+  });
+});
+
 test.describe("home", () => {
   test("renders the hero, the twelve features and links into the docs", async ({ page }) => {
     await page.goto("/douze/");

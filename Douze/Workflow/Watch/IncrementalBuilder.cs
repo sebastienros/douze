@@ -131,6 +131,8 @@ internal sealed class IncrementalBuilder : IDisposable
             Templates = _templates,
             PreviousWritten = _cache == null ? _previousWritten : null,
             RecordWritten = true,
+            Watch = true,
+            NpmRegistry = _options.NpmRegistry,
             Sources = _sources,
             Cancellation = ct,
         };

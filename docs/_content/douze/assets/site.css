@@ -1,6 +1,8 @@
 /* Douze documentation theme.
    Paper and ink, one vermilion accent, a twelve-tick dial. */
 
+@import "./code.css"; /* written by the highlight step */
+
 :root {
   --paper: #f6f2ea;
   --paper-2: #efe9dd;

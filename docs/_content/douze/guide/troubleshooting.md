@@ -88,7 +88,7 @@ same way.
 ### Unknown tool
 
 ```
-douze.yml(3,63): error: unknown tool 'pagefnd' on step 'search'; Douze knows 'lightningcss' or 'pagefind'
+douze.yml(3,63): error: unknown tool 'pagefnd' on step 'search'; Douze knows 'esbuild', 'lightningcss' or 'pagefind'
 ```
 
 `tool` takes the name of a tool Douze downloads, optionally with a version (`pagefind@1.5.2`). Any other program goes

@@ -134,7 +134,10 @@ internal sealed class ToolInstaller
     private string GetExecutable(NpmTool tool, string version, string platform) => Path.Combine(GetFolder(tool, version, platform), GetExecutable(tool, platform));
 
     // The paths in a package use '/': they are made native, so that the path of a tool has one separator on Windows.
-    private static string GetExecutable(NpmTool tool, string platform) => ToNative(tool.Executable) + (platform.StartsWith("win-", StringComparison.Ordinal) ? ".exe" : "");
+    private static string GetExecutable(NpmTool tool, string platform)
+    {
+        return platform.StartsWith("win-", StringComparison.Ordinal) ? ToNative(tool.WindowsExecutable ?? tool.Executable) + ".exe" : ToNative(tool.Executable);
+    }
 
     private static string GetExecutable(NuGetTool tool, string platform) => ToNative(tool.Executable.Replace("{platform}", platform, StringComparison.Ordinal));
 

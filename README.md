@@ -351,7 +351,7 @@ entering files that its `match` selects, and the others pass through it unchange
 | `needs` | none | a step name or a list: the steps whose files, and data, enter this step |
 | `inputs` | none | a glob or a list: the source files that enter this step |
 | `match` | the step's own | a glob or a list: the entering files the step consumes |
-| `uses` | | a built-in step: `data`, `frontmatter`, `parse`, `dotnet-api`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `replace`, `fork`, `liquid`, `layout`, `images`, `image-map`, `pictures`, `social-image`, `hover-typescript`, `hover-csharp`, `hover-go`, `highlight`, `check-code`, `links`, `check-links`, `minisearch`, `write` |
+| `uses` | | a built-in step: `data`, `frontmatter`, `parse`, `dotnet-api`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `replace`, `fork`, `liquid`, `layout`, `images`, `image-map`, `pictures`, `social-image`, `assets`, `hover-typescript`, `hover-csharp`, `hover-go`, `highlight`, `check-code`, `links`, `check-links`, `minisearch`, `write` |
 | `with` | none | the options of the built-in step |
 | `group-by` | none | `file`, `dir`, or a Liquid template: processes the files in groups (`liquid` with a `template`, `minisearch`) |
 | `incremental` | `true` | `false` runs the step on every build |
@@ -706,6 +706,33 @@ or `social-image` step fails before building, with the steps to get it (`douze d
 and the `image_url` and `image_size` filters fail only the pages that use them on an image other than an SVG or a
 GIF, which never need it.
 
+# assets
+
+The `assets` step publishes stylesheets, scripts, fonts and other files under names that carry a hash of their content,
+so that browsers can cache them forever, with the references between them rewritten in dependency order (`url(...)`,
+`@import`, the imports of scripts):
+
+```yaml
+  assets: { inputs: "_content/assets/**", uses: assets, with: { bundle: true } }
+  pages:  { inputs: ["_content/**", "!_content/assets/**"], uses: frontmatter }
+  layout: { needs: [markdown, assets], uses: layout }
+  write:  { needs: [layout, assets], uses: write }
+```
+
+```liquid
+<link rel="stylesheet" href="{{ "/assets/site.css" | asset_url }}" integrity="{{ "/assets/site.css" | asset_integrity }}">
+<style>{{ "/assets/critical.css" | asset_inline }}</style>
+```
+
+- `bundle: true` bundles and minifies stylesheets and scripts with esbuild. A file that no other one imports is
+  published; a module that several import is one shared file. Sass files (`.scss`, `.sass`) are compiled with Dart Sass.
+  Douze downloads both tools when a site needs them, pinned and verified: no Node.
+- An unknown name is an error with the template and the line. A page depends on the assets it names only.
+- `douze serve` neither hashes nor minifies, writes source maps, and replaces an edited stylesheet without a reload.
+- Files whose name is a convention keep it (`robots.txt`, `favicon.ico`, `CNAME`, `sw.js`; `keep` adds others).
+- Other options: `root`, `hash`, `minify`, `target`, `entries`, `inline` (small files as `data:` urls in stylesheets),
+  `sourcemap`, `manifest` (a JSON file of the names).
+
 # social images
 
 The `social-image` step renders an Open Graph image per page: an SVG Liquid template rasterized as the background,
@@ -1038,8 +1065,8 @@ Before the build, the program the line starts with is looked up on the PATH, or 
 a missing one fails the build at once (see "doctor").
 
 `tool` runs a native tool that Douze downloads, as it does the language servers of the hover steps, so that a site
-needs no package manager for it: `pagefind` (Pagefind's extended binary, 1.5.2 by default) or `lightningcss` (the
-Lightning CSS command line, 1.33.0), from their npm packages for the platform, verified against the integrity Douze
+needs no package manager for it: `pagefind` (Pagefind's extended binary, 1.5.2 by default), `lightningcss` (the
+Lightning CSS command line, 1.33.0) or `esbuild` (0.28.2), from their npm packages for the platform, verified against the integrity Douze
 pins for the default version (`pagefind@<version>` for another), installed into the tools folder on first use (or by
 `douze tools install`). `{{ tool }}` is the path of its binary:
 

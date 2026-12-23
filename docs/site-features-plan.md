@@ -83,8 +83,8 @@ The decision for each feature, with the reason, is in its subsection and summari
 
 **Native tools first.** When a feature is delegated to an executable, a fast native tool is preferred over a Node
 script when one exists with the fidelity needed and builds for macOS, Linux and Windows on x64 and arm64: the search
-indexer (a native binary), the JavaScript bundler (esbuild, a Go binary), the CSS bundler and minifier (lightningcss,
-Rust), SVG rasterization (libvips through NetVips in the tool itself, 3.8; `resvg` is the standalone alternative),
+indexer (a native binary), the JavaScript bundler (esbuild, a Go binary), the CSS bundler and minifier (esbuild
+too, 3.9), SVG rasterization (libvips through NetVips in the tool itself, 3.8; `resvg` is the standalone alternative),
 image processing (libvips). Node stays where it is the only faithful option: the highlighter of 3.7 (the Expressive
 Code engine's frames, markers and collapsible sections are the site's rendering contract, and twoslash needs the
 TypeScript compiler; a TextMate engine through a native library or tree-sitter would highlight but not reproduce that
@@ -1122,8 +1122,43 @@ changed stylesheet re-renders only the pages that referenced it; an unchanged on
 
 **Acceptance.** Shared criteria; the Sample references its stylesheet through `asset_url`.
 
-**Where it lives and why.** Built-in reduce step and filters: a few hundred lines, no tool needed, and the map
-must exist before pages render, which the engine's scopes express.
+**Where it lives and why.** Built-in reduce step and filters: the map must exist before pages render, which the
+engine's scopes express.
+
+**As implemented.** One step and three filters cover names, references, bundling, minifying and Sass. The alternatives
+were weighed:
+
+- Command steps with documentation. They bundle and minify already, but the names must be known to templates before they
+  render, `url(...)` must follow them, and a bundler and a hashing step each need the graph of references. A site would
+  wire three steps and lose the integrity, the errors and the watch behavior.
+- Options on existing steps. No step sees the assets as a set; `write` comes after the pages that need the names.
+- A step per concern (`sass`, `bundle`, `assets`). They would exchange source maps and entry points through metadata,
+  for the same work.
+
+What differs from the design above:
+
+- The options are `root`, `hash`, `bundle`, `minify`, `target`, `entries`, `keep`, `inline`, `sourcemap` and `manifest`.
+  There is no `output` (a file keeps its folder), no `rewrite` (stylesheets and scripts are always rewritten) and no
+  `with.strict` (an unknown asset is always an error).
+- An entry of `assets` is `{ url, hash, integrity }`, without `length`. `asset_url` reads `url` only, so that without a
+  hash no page is rendered again when an asset changes; `asset_inline` reads `hash`.
+- The contents are not in the scope: `asset_inline` gets them from `BuildContext.AssetTexts`, filled when the step runs
+  or is replayed (`IReplayObserver`).
+- esbuild does both the stylesheets and the scripts, in one process. The Lightning CSS command line fails on an
+  `@import` from another host, does not move relative urls to the folder of a bundle, and its output is within 0.3% of
+  esbuild's once compressed (5,734 and 5,746 bytes for the stylesheet of the documentation site). It stays a `tool:` of
+  command steps, as esbuild is now.
+- Scripts that are not modules are minified without being bundled: the names they declare are global. Modules are
+  bundled with `--splitting`, which keeps the state of a shared module shared and `import()` lazy.
+- `CacheVersion` holds what a watch session changes (no hash, no minifying, no inlining, source maps; `asset_integrity`
+  is empty, since the browser would refuse a stylesheet replaced in the page).
+- A filter does not know its position. `FilterPositions` adds it to the `asset_*` filters as a hidden argument when a
+  template that has some is parsed; other templates are not touched.
+- The Sample does not use the step: it has no stylesheet. The documentation site does.
+
+Not done: TypeScript and JSX entry points, `srcset` or other references in HTML (pages name their assets with
+`asset_url`), Sass files read from `node_modules` tracked one by one (the lock file of the installed packages is),
+the files that `minisearch` writes, which come after the pages.
 
 ### 3.10 Dates from git
 
@@ -1920,7 +1955,7 @@ exercises.
 | Locales | built-in step + filters | copies are files; `collections.urls` makes it precise |
 | Code highlighting, twoslash | command step contract (worker) | grammars, themes, TypeScript compiler, exact output parity |
 | Images, social images | built-in (NetVips) | verified under AOT, fast, covers resize, formats, SVG, text |
-| Asset fingerprinting | built-in reduce step + filters | the map must exist before pages render |
+| Asset fingerprinting, CSS and JavaScript bundling and minification, Sass | built-in reduce step + filters, running esbuild and Dart Sass | the map must exist before pages render, and bundles need the graph of references |
 | Git dates | built-in step running `git` once | a git library is native or a project |
 | Link validation | two built-in steps | all paths and anchors are known in the build |
 | Feeds, sitemap, text exports | templates + filters; `collect` content; `fork` twins | that is what templates are for |
@@ -1929,8 +1964,6 @@ exercises.
 | Diagnostics | tags and options | a few lines |
 | Fragment cache | Liquid tag | dependency sets make it correct |
 | Search | command step (batch, native binary) | indexer and client are one product |
-| CSS bundling and minification | command step (batch, lightningcss: native) | not a site generator's job |
-| JavaScript bundling | command step (batch, esbuild: native) | not a site generator's job |
 | SVG rasterization | built-in (libvips) or resvg | native either way; libvips is already in the tool |
 
 ---

@@ -100,7 +100,7 @@ minify    esbuild           missing   is not on PATH: install esbuild and add it
 | `ok` | Found, with its version or path when known. |
 | `download` | A tool Douze downloads on first use (or now, with `douze tools install`). |
 | `missing` | Not found; the details say what to install or configure. |
-| `unchecked` | Only known during the build, such as a `run` line that starts with a template or a variable. |
+| `unchecked` | Only known during the build, such as a `run` line that starts with a template or a variable, or a tool that the site does not need, such as Sass without Sass files. |
 
 Without requirements it prints `No step of the workflow has requirements.` It runs nothing to check: the executable
 of a command is looked up on `PATH` (and `PATHEXT` on Windows), or relative to the step's `cwd` when it is a path. It
@@ -114,8 +114,9 @@ douze tools install -s site --cache-dir .cache/douze
 ```
 
 Downloads every tool that a step downloads on first use (the engine of `hover-typescript`, the Roslyn language server
-of `hover-csharp`, gopls of `hover-go`, the `tool` of command steps) into `<cache>/tools/`, and prints one line per
-tool: `<tool>: installed at <path>` or `<tool>: already installed at <path>`. A CI cache of that folder, or a machine
+of `hover-csharp`, gopls of `hover-go`, esbuild and Dart Sass of `assets`, the `tool` of command steps) into `<cache>/tools/`, and prints one line per
+tool: `<tool>: installed at <path>` or `<tool>: already installed at <path>`, or that it is skipped, for
+Dart Sass on a site without Sass files. A CI cache of that folder, or a machine
 that goes offline, then has them. Without such tools it prints `No step of the workflow downloads tools.` It exits
 with 1 when a tool cannot be installed, and with 2 when the workflow file is invalid, such as a `tool` that Douze does
 not know.

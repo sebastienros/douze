@@ -6,8 +6,9 @@ liquid: false
 A Hugo site keeps its content, its data and its static files when it moves to Douze, and Hugo's default URLs
 (`content/posts/first.md` at `/posts/first/`) are Douze's too. Its templates do not carry over: Hugo uses Go
 templates, Douze uses Liquid, and Douze has no template lookup by kind, section or type, so every layout is rewritten
-and named by the pages that use it. Hugo builds more things in (taxonomy pages, feeds, sitemaps, Sass, asset bundling,
-aliases); in Douze some of them are templates or command steps, and some are missing.
+and named by the pages that use it. Hugo builds more things in (taxonomy pages, feeds, sitemaps, aliases); in
+Douze some of them are templates, and some are missing. Sass, bundling, minifying and fingerprints are the
+[`assets` step](../guide/assets.md).
 
 ## Concepts
 
@@ -21,7 +22,11 @@ aliases); in Douze some of them are templates or command steps, and some are mis
 | `layouts/shortcodes/` | `layouts/shortcodes/` when `site.includes` is `layouts` (or `site.shortcodes`) |
 | `static/` | move its files into the content folder: files no step claims are copied |
 | `data/` | `site.data: data` (JSON, YAML, XML; not TOML or CSV) |
-| `assets/`, Hugo Pipes | files in the content folder; processing with [command steps](../guide/command-steps.md), `tool: lightningcss` |
+| `assets/` | a folder of the content folder that an [`assets` step](../guide/assets.md) reads (or `assets/` itself: `inputs: "assets/**"`, `root: assets`) |
+| `css.Sass`, `js.Build`, `resources.Concat`, `minify`, `fingerprint` | the `assets` step with `bundle: true`: every file of its folder, without a call per file |
+| `$style.RelPermalink`, `$style.Data.Integrity` | `{{ "/css/site.css" \| asset_url }}`, `{{ "/css/site.css" \| asset_integrity }}` |
+| `$style.Content` in a `<style>` | `{{ "/css/critical.css" \| asset_inline }}` |
+| `css.TailwindCSS`, `css.PostCSS` | command steps ([Tailwind CSS](../recipes/tailwind.md), [PostCSS](../recipes/postcss.md)) |
 | `i18n/en.toml` | `_data/i18n/en.yml` and the `t` filter ([Internationalization](../guide/internationalization.md)) |
 | `archetypes/`, `hugo new` | none |
 | `themes/`, modules | none: copy the theme's files into the site |

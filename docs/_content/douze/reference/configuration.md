@@ -524,7 +524,7 @@ the shape is valid.
 | `'<field>' must be <type>` | A field of the wrong type, such as `'needs' must be a string or a list of strings`. |
 | `'<field>' is only valid with 'run'` | A command field on a `uses` step. |
 | `'enabled': invalid expression '<expression>': ...` | See [enabled](#enabled). |
-| `unknown tool 'pagefnd' on step 'search'; Douze knows 'lightningcss' or 'pagefind'` | A `tool` that Douze does not know. |
+| `unknown tool 'pagefnd' on step 'search'; Douze knows 'esbuild', 'lightningcss' or 'pagefind'` | A `tool` that Douze does not know. |
 | `'with' is only valid with 'uses' or with 'mode: worker'` | |
 | `'outputs' is only valid with 'mode: batch'` | |
 | `step '<name>' is defined twice` | |

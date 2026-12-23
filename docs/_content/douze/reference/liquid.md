@@ -49,6 +49,9 @@ the includes folder, with `.liquid` as the default extension.
 | [`image_url`](#image_url) | Images | The url of one variant of an image. |
 | [`image_size`](#image_size) | Images | The width and height of an image. |
 | [`social_image_url`](#social_image_url) | Images | The url of the page's social image. |
+| [`asset_url`](#asset_url) | Assets | The url a file is published at, with its hash. |
+| [`asset_integrity`](#asset_integrity) | Assets | The `integrity` of a stylesheet or a script. |
+| [`asset_inline`](#asset_inline) | Assets | The content of a stylesheet, a script or an icon. |
 
 :::note[Output encoding]
 The [liquid step](steps/liquid.md#output-encoding) encodes the values of output tags for the file it renders: HTML in
@@ -379,6 +382,47 @@ that is not an image is an error: `'<src>' is not an image format douze reads (p
 The url of the page's social image: the `output` template of its [social-image step](steps/social-image.md), passed
 as the argument and rendered with the page's data. The input is not read. Without an argument:
 `social_image_url needs the output template of the social-image step`.
+
+### asset_url
+
+```liquid
+<link rel="stylesheet" href="{{ "/assets/site.css" | asset_url }}">
+<svg><use href="{{ "/assets/icons.svg#search" | asset_url }}"></use></svg>
+```
+
+The url at which an [`assets` step](steps/assets.md) publishes a file, from its path without the hash:
+`/assets/site.a1b2c3d4.css`. The leading slash is optional, and a query or a fragment is kept. The url of another host
+is returned as it is. For a site served under a path, follow it with [`relative_url`](#relative_url).
+
+An unknown file fails the page, with the template and the line:
+
+```text
+error: layout: /index.html: /_includes/base.html(5,46): asset_url: '/assets/sit.css' is not a file of the assets step; did you mean '/assets/site.css'?
+```
+
+The step that renders the template must come after the `assets` step (`needs`). A page depends on the files it names
+only.
+
+### asset_integrity
+
+```liquid
+<script src="{{ "/assets/site.js" | asset_url }}" integrity="{{ "/assets/site.js" | asset_integrity }}" defer></script>
+```
+
+The value of the `integrity` attribute of a stylesheet or a script: `sha384-` and its hash, which the browser checks
+before it uses the file. Empty in `douze watch` and `douze serve`, unless the step has `hash: true`: files change under
+the pages there. Add `crossorigin` when another host serves the files. For a file of another kind, it is an error.
+
+### asset_inline
+
+```liquid
+<style>{{ "/assets/critical.css" | asset_inline }}</style>
+{{ "/assets/icons/search.svg" | asset_inline }}
+```
+
+The published content of a text file, not encoded. The relative urls of a stylesheet or a script are written from the
+root of the server, under the path of `site.url`, since the page is in another folder. The page is rendered again when
+the content changes.
 
 ## Tags
 

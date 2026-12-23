@@ -315,6 +315,7 @@ path of its binary.
 | Tool | Default version | Package |
 |---|---|---|
 | `pagefind` | 1.5.2 | Pagefind's extended binary, `@pagefind/<os>-<arch>` |
+| `esbuild` | 0.28.2 | The esbuild command line, `@esbuild/<os>-<arch>` |
 | `lightningcss` | 1.33.0 | The Lightning CSS command line, `lightningcss-cli-<os>-<arch>` |
 
 `pagefind@<version>` picks another version. The package of the platform is downloaded from the npm registry on first use,
@@ -324,7 +325,7 @@ unknown tool is an error of the workflow file, reported with its position when t
 `douze tools install`, `--print-workflow` and builds exit with code 2:
 
 ```text
-douze.yml(3,63): error: unknown tool 'pagefnd' on step 'search'; Douze knows 'lightningcss' or 'pagefind'
+douze.yml(3,63): error: unknown tool 'pagefnd' on step 'search'; Douze knows 'esbuild', 'lightningcss' or 'pagefind'
 ```
 
 ## Caching

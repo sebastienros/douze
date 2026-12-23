@@ -30,6 +30,7 @@ internal static class LiquidOptions
         HtmlFilters.Register(builder);
         MarkdownFilters.Register(builder);
         ImageFilters.Register(builder);
+        AssetFilters.Register(builder);
 
         return builder.Build();
     }

@@ -86,8 +86,15 @@ internal static class OutputFilters
             return StringValue.Create(url);
         }
 
-        var basePath = await SiteUrlAsync(context) is { } site && Uri.TryCreate(site, UriKind.Absolute, out var uri) ? uri.AbsolutePath.TrimEnd('/') : "";
-        return StringValue.Create(basePath + Rooted(url));
+        return StringValue.Create(await BasePathAsync(context) + Rooted(url));
+    }
+
+    /// <summary>
+    /// The path of <c>site.url</c>, without its trailing slash: <c>/blog</c> for <c>https://example.com/blog/</c>.
+    /// </summary>
+    internal static async ValueTask<string> BasePathAsync(TemplateContext context)
+    {
+        return await SiteUrlAsync(context) is { } site && Uri.TryCreate(site, UriKind.Absolute, out var uri) ? uri.AbsolutePath.TrimEnd('/') : "";
     }
 
     /// <summary>

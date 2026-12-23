@@ -25,8 +25,16 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
 
 - `Douze/Cli/`: the command line (`CommandLine`, `BuildCommand`), `WorkflowSource` (finds the site options and the workflow), `ViewSelector`.
 - `Douze/Workflow/`: the engine. `WorkflowGraph` validates a `WorkflowDefinition` and instantiates its steps; `SiteBuilder` runs it with the `Scheduling/Scheduler`, which streams files between steps by shape (`map`, `group`, `reduce`). `DefaultWorkflow` is the workflow of a site without a workflow file.
-- `Douze/Workflow/Steps/`: the built-in steps (`uses:` ids `data`, `frontmatter`, `parse`, `dotnet-api`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `replace`, `fork`, `liquid`, `layout`, `check-code`, `links`, `check-links`, `minisearch`, `write`). `links` extracts links and anchors with `Markdown/LinkScanner`; `check-links` is a metadata-only reduce that emits nothing, a branch `write` does not wait for (`docs/site-features-plan.md` 3.11).
+- `Douze/Workflow/Steps/`: the built-in steps (`uses:` ids `data`, `frontmatter`, `parse`, `dotnet-api`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `replace`, `fork`, `liquid`, `layout`, `check-code`, `links`, `check-links`, `minisearch`, `assets`, `write`). `links` extracts links and anchors with `Markdown/LinkScanner`; `check-links` is a metadata-only reduce that emits nothing, a branch `write` does not wait for (`docs/site-features-plan.md` 3.11).
 - `Douze/Search/`: the `minisearch` step's engine (`Workflow/Steps/MiniSearchStep.cs`): `HtmlSearchExtractor` extracts heading-delimited prose and code sections in one forward scan, `SearchIndexWriter` writes `index.json` with `Utf8JsonWriter`, and `SearchAssets` loads the embedded `minisearch.js` (updated by `scripts/update-minisearch.cs`), `search.js` (`DouzeSearch` / `DouzeSearchUI`) and `search.css`.
+- `Douze/Assets/`: the `assets` step's engine (`Workflow/Steps/AssetsStep.cs`, a reduce that contributes `assets`):
+  `CssScanner` and `JsScanner` find the references of a text in one forward scan, `AssetTools` runs esbuild and Dart Sass
+  once each for all their files (in a temporary folder, the output memoized by its input), `SourceMap` moves the columns
+  of a map by the references replaced. esbuild sees the urls it must not resolve as placeholders
+  (`https://douze.invalid/<n>/`), replaced once the names are known. What depends on the watch session
+  (`BuildOptions.Watch`: no hash, no minifying) is part of the step's `CacheVersion`. `asset_inline` gets the texts from
+  `BuildContext.AssetTexts`, which the step fills when it is replayed too. `Liquid/FilterPositions.cs` gives the
+  `asset_*` filters the template and line of their errors, when a template is parsed.
 - `Douze/Workflow/LocaleSet.cs`: `site.locales` (`BuildContext.Locales`, `LocaleSet.None` without the section), also exposed to templates as `site.locales` in the settings scope.
 - `Douze/Workflow/Steps/`: the built-in steps (`uses:` ids `data`, `frontmatter`, `parse`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `liquid`, `layout`, `images`, `image-map`, `pictures`, `social-image`, `write`). A step or a tag that produces a file besides what its unit returns (an image variant) adds it with `StepContext.AddOutput`: it is stored and replayed with the unit, and `write` accepts identical files (same `FileRef`) for one path, written once.
 - `Douze/Cli/`: the command line (`CommandLine`, `BuildCommand`, `WatchCommand` for `watch` and `serve`, `DoctorCommand`, `ToolsCommand` for `tools install`), `WorkflowSource` (finds the site options and the workflow), `ViewSelector`.
@@ -53,7 +61,7 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
   Markdown of the hover (`QuickInfo`), results in twoslash's shape (`TwoslashResult`). Results are memoized in the disk
   cache (`BuildCache.TryGetMemo`/`PutMemo`, kept per step).
 - `Douze/Tools/`: the language servers of the code hover steps: native tools published on npm as per-platform
-  packages (`NpmTool`: TypeScript 7, tsrs), NuGet packages (`NuGetTool`: the Roslyn language server) and Go modules
+  packages (`NpmTool`: TypeScript 7, tsrs, esbuild, Dart Sass), NuGet packages (`NuGetTool`: the Roslyn language server) and Go modules
   (`GoTool`: gopls, built with `go install`), installed once into `<cache>/tools/<name>/<version>/[<platform>/]` by
   `ToolInstaller` (integrity verified, pinned for the default version, a lock file for concurrent builds). A step that
   downloads a tool declares a `ToolRequirement` (`NpmToolRequirement`, `NuGetToolRequirement`, `GoToolRequirement`),
@@ -80,7 +88,7 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
   markup: raw regions (`RawRegionExtension`), asides (`AsideExtension`), code fences (`CodeFenceRenderer`), `.md`
   links (`LinkRewriter`). `HeadingScanner` and `Slugger` give the `headings` step the headings of rendered HTML.
 - `Douze/Liquid/`: the Fluid bridge. `TemplateLoader` parses templates once per content hash and serves includes; `MetadataValue` is the model of every render.
-- `Douze/Liquid/Filters/`: Douze's filters (`DataFilters`, `OutputFilters`, `LocaleFilters`, `NavigationFilters`), each with a static `Register` called by `LiquidOptions.Create`; `FilterHelpers` resolves names like a template does.
+- `Douze/Liquid/Filters/`: Douze's filters (`DataFilters`, `OutputFilters`, `LocaleFilters`, `NavigationFilters`, `AssetFilters`), each with a static `Register` called by `LiquidOptions.Create`; `FilterHelpers` resolves names like a template does.
   `DouzeParser` (the parser of a build, from `LiquidOptions.CreateParser`) exposes Fluid's protected argument and
   expression parsers to Douze's tags in `Tags/`: shortcodes (`ShortcodeRegistry`, scanned by `BuildContext.CreateAsync`
   before any template is parsed, `ShortcodeTag`, `ShortcodeModel`), `markdown`, `include_markdown` and `slot`

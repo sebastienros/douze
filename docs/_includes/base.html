@@ -10,7 +10,10 @@
   <meta name="description" content="{{ description | strip_html }}">
   {%- endif %}
   <meta name="theme-color" content="#ff5a1f">
-  <link rel="icon" href="{{ base }}assets/favicon.svg" type="image/svg+xml">
+  {%- assign icon = base | append: "assets/favicon.svg" %}
+  {%- assign stylesheet = base | append: "assets/site.css" %}
+  {%- assign script = base | append: "assets/site.js" %}
+  <link rel="icon" href="{{ icon | asset_url }}" type="image/svg+xml">
   <link rel="canonical" href="{{ url | replace: 'index.html', '' | absolute_url }}">
   <meta property="og:title" content="{{ title }}">
   <meta property="og:site_name" content="Douze">
@@ -20,8 +23,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=JetBrains+Mono:wght@400;600&display=swap">
-  <link rel="stylesheet" href="{{ base }}assets/code.css">
-  <link rel="stylesheet" href="{{ base }}assets/site.css">
+  <link rel="stylesheet" href="{{ stylesheet | asset_url }}" integrity="{{ stylesheet | asset_integrity }}">
   <script>
     (() => {
       try {
@@ -71,6 +73,6 @@
       <p class="search-dialog__hint"><kbd>↑</kbd><kbd>↓</kbd> to navigate <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
     </div>
   </dialog>
-  <script src="{{ base }}assets/site.js" defer></script>
+  <script src="{{ script | asset_url }}" integrity="{{ script | asset_integrity }}" defer></script>
 </body>
 </html>

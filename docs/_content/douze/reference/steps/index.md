@@ -48,6 +48,7 @@ steps:
 | [image-map](image-map.md) | reduce | every file | | Publishes `images`, the images by source url. |
 | [pictures](pictures.md) | map | `**/*.html` | | Rewrites the `<img>` of known images into responsive markup. |
 | [social-image](social-image.md) | map | `**/*.html`, `**/*.md` | | Renders an Open Graph image per page. |
+| [assets](assets.md) | reduce | every file | | Hashes, bundles and minifies stylesheets, scripts and other files, and publishes `assets`. |
 | [layout](layout.md) | map | `**/*.html` | `layout` | Applies layouts. |
 | [links](check-links.md#links) | map | `**/*.html` | | Reads the links and anchors of pages into `links` and `anchors`. |
 | [check-links](check-links.md) | reduce | every file | | Fails the build on links to missing files or anchors. |
@@ -68,7 +69,7 @@ Only `liquid` with a `template` and `minisearch` support `group-by`; on other bu
 | reduce | One unit for every file the step consumes, once all of them arrived. | `collect`, `data`, `dotnet-api`, the hover steps |
 
 A reduce step is a barrier: the steps after it wait for it. Some reduce steps (`data`, `collect`, `image-map`, `dotnet-api`)
-publish site data instead of passing files on, so a step that needs both their data and the pages needs both
+publish site data instead of passing files on, and `assets` publishes both its files and their names, so a step that needs both their data and the pages needs both
 steps: `needs: [permalink, collections]`. See [Workflow architecture](../../guide/workflow-architecture.md).
 
 ## How steps are wired

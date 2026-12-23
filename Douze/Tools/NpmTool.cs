@@ -21,6 +21,11 @@ internal sealed record NpmTool(
     IReadOnlyDictionary<string, string> KnownIntegrity)
 {
     /// <summary>
+    /// The path of the binary in the packages of Windows, without <c>.exe</c>, when it is not <see cref="Executable"/>.
+    /// </summary>
+    public string? WindowsExecutable { get; init; }
+
+    /// <summary>
     /// TypeScript 7, Microsoft's native compiler and language server (<c>tsc --lsp --stdio</c>), published as
     /// <c>@typescript/typescript-&lt;os&gt;-&lt;arch&gt;</c> for every platform Douze ships on. Its Linux binaries are
     /// static: the musl platforms use them too.
@@ -139,10 +144,82 @@ internal sealed record NpmTool(
         });
 
     /// <summary>
+    /// esbuild (https://esbuild.github.io), the bundler and minifier of scripts and stylesheets, published as
+    /// <c>@esbuild/&lt;os&gt;-&lt;arch&gt;</c>. Its Linux binaries are static: the musl platforms use them too. The
+    /// <c>assets</c> step runs it, and a command step with <c>tool: esbuild</c>.
+    /// </summary>
+    public static NpmTool Esbuild { get; } = new(
+        "esbuild",
+        "0.28.2",
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["osx-arm64"] = "@esbuild/darwin-arm64",
+            ["osx-x64"] = "@esbuild/darwin-x64",
+            ["linux-x64"] = "@esbuild/linux-x64",
+            ["linux-musl-x64"] = "@esbuild/linux-x64",
+            ["linux-arm64"] = "@esbuild/linux-arm64",
+            ["linux-musl-arm64"] = "@esbuild/linux-arm64",
+            ["linux-arm"] = "@esbuild/linux-arm",
+            ["win-x64"] = "@esbuild/win32-x64",
+            ["win-arm64"] = "@esbuild/win32-arm64",
+        },
+        "package/bin/esbuild",
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["osx-arm64"] = "sha512-n4KqkOQrraxHJcgjM1RvwbigfQKIKJVpM7xp+KsxiyUSrRdIXnt73VhrPAx0fV44hgfmIVKjxMN9J1t5jySVkw==",
+            ["osx-x64"] = "sha512-uq6suIWYP37qzGddBKPw5QEQPi6HiLGsO7UmkpfyaYNQ3D+rN6w6WfwH+nuqcGXWvawGwxOEroO4YGnFh95azw==",
+            ["linux-x64"] = "sha512-4xTZr1FUmSoQW4XIWmit3tzQrUTZM+N3P0XV8xROKYF50XfI7xeO90+1bZvNwxIufQ9hDQVRJH5YhgPVF8A/HQ==",
+            ["linux-musl-x64"] = "sha512-4xTZr1FUmSoQW4XIWmit3tzQrUTZM+N3P0XV8xROKYF50XfI7xeO90+1bZvNwxIufQ9hDQVRJH5YhgPVF8A/HQ==",
+            ["linux-arm64"] = "sha512-pW4AC0P3it8c7do9MVM4p51FzHzdM/TZrerurgRcHJ2WTa1VQ1CIq18xncfpBJw4ojkiZZrKW2yIBWBP92j6Ug==",
+            ["linux-musl-arm64"] = "sha512-pW4AC0P3it8c7do9MVM4p51FzHzdM/TZrerurgRcHJ2WTa1VQ1CIq18xncfpBJw4ojkiZZrKW2yIBWBP92j6Ug==",
+            ["linux-arm"] = "sha512-XlDnu2q5yoqems+xay6wSAcg9DDD7K9RLKZEBOMZm3ckNpJBvOX20tSfby8KfrrhINDyv9V2YVZKY/SpoGJI8w==",
+            ["win-x64"] = "sha512-5ebpxr3nWMzrL/rnUI755Jkuee0bHL/Gq0WTF9lvcpv73wAp5eu8MfBUgWK9bhWvZjj7yX8etf/8tI8Ney695g==",
+            ["win-arm64"] = "sha512-PIhhEkE9uPBleRBrQEJpUn7MBnibZzbGzYWPmY3x+YoVg/95zbjB4CxPPOQ8l5tYYM4mMaCthF8/1DIfBQQyWQ==",
+        })
+    {
+        WindowsExecutable = "package/esbuild",
+    };
+
+    /// <summary>
+    /// Dart Sass (https://sass-lang.com), the official Sass compiler, its native build, published as
+    /// <c>sass-embedded-&lt;os&gt;-&lt;arch&gt;</c>. The binary is the runtime: it takes the path of
+    /// <c>sass.snapshot</c>, next to it, before the arguments of the command line. The <c>assets</c> step runs it.
+    /// </summary>
+    public static NpmTool Sass { get; } = new(
+        "sass",
+        "2.3.0",
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["osx-arm64"] = "sass-embedded-darwin-arm64",
+            ["osx-x64"] = "sass-embedded-darwin-x64",
+            ["linux-x64"] = "sass-embedded-linux-x64",
+            ["linux-musl-x64"] = "sass-embedded-linux-musl-x64",
+            ["linux-arm64"] = "sass-embedded-linux-arm64",
+            ["linux-musl-arm64"] = "sass-embedded-linux-musl-arm64",
+            ["linux-arm"] = "sass-embedded-linux-arm",
+            ["win-x64"] = "sass-embedded-win32-x64",
+            ["win-arm64"] = "sass-embedded-win32-arm64",
+        },
+        "package/dart-sass/src/dart",
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["osx-arm64"] = "sha512-ofyK4nKQw+ZRNIUP1Z95H9c0QFC+0/L99eMlVM+vnhQCROzBwg61B8jZ+FeWdrnAwu9KxL5A4Pc+w2Xvi/weWg==",
+            ["osx-x64"] = "sha512-gfkbpNkGrGPU25NNb/YE7S/KVcHoAe6fcfcwja/znVdH92qM1/TgsPy/GJ7LEeOjPyWdax/9BkenDK6kjwdgdg==",
+            ["linux-x64"] = "sha512-mM+MxIGlwKiGPk1ggyu1lxOhMiZ1bw5AhRmq30FAu0tjMRLDy+vgIgvbkFEjftUE9OLPtprzUkKQUT1ibXCCyA==",
+            ["linux-musl-x64"] = "sha512-HDdW2MGW/Gg1J6QJdmzCEzc4KwxJq3+lu2oAKN1U7yNeqizrfaLr9gW4t6Nl9Wsv06TpYcctFJcOcaGMA3mvpw==",
+            ["linux-arm64"] = "sha512-iliabSc5bGvzdQzRpAGhN9xpgt+yfpR42c1h/ll7i8zxSjSK+slmB0pR1Z58+83q5dF2btXM6p8IqdfI49Na+g==",
+            ["linux-musl-arm64"] = "sha512-tDY8BmRJoI/TzHai2fNqtfxyncqEX19GUwbeEIHwIE05eW8B95bpNEGLk6uEDx6TPp9cEIXlPV/htJqneCJ9fg==",
+            ["linux-arm"] = "sha512-bip4uVJlb38uWYFxl3lRiFbnIBQUwNB5lrW+2CQjoyhqJRV1mjPzQmBzmPMXzcHyBucqFN3yrwkVNoEwC5q7xw==",
+            ["win-x64"] = "sha512-4/AobqreYzTw1GL9IzFbbOkyn1bPhWW+VuP8JSLl/2BWJEi2QyoI2ZXSeNhgOHRcap5kxNOuX7jmiioDfey8XQ==",
+            ["win-arm64"] = "sha512-ViXcqKD0kX6p84vOeGamjDz8DUOyESmJd53pbcHn6vlAla7CVf/EgocNUv5QHVyQ8klMzZR5ag62mApSHVBhNA==",
+        });
+
+    /// <summary>
     /// The tools a command step can run with <c>tool:</c>, by name.
     /// </summary>
     public static IReadOnlyDictionary<string, NpmTool> Known { get; } = new Dictionary<string, NpmTool>(StringComparer.Ordinal)
     {
+        ["esbuild"] = Esbuild,
         ["lightningcss"] = LightningCss,
         ["pagefind"] = Pagefind,
     };

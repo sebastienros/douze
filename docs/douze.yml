@@ -64,8 +64,16 @@ steps:
     with:
       themes: [github-light, github-dark]
       stylesheet: douze/assets/code.css
-  layout:
+  # site.css imports the stylesheet that highlight writes: bundled, minified and named after their content. In
+  # 'douze serve' the names and the texts stay readable, and an edited stylesheet is replaced without a reload.
+  assets:
     needs: highlight
+    match: "douze/assets/**"
+    uses: assets
+    with:
+      bundle: true
+  layout:
+    needs: assets
     uses: layout
   links:
     needs: layout

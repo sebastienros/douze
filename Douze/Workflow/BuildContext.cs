@@ -149,6 +149,11 @@ internal sealed class BuildContext : IAsyncDisposable
     /// <exception cref="DouzeException">libvips is missing; every unit that needs it fails with the install hint.</exception>
     public ImageProcessor Images => _images.Value;
 
+    /// <summary>
+    /// The published texts of the <c>assets</c> steps by path, for <c>asset_inline</c>.
+    /// </summary>
+    public System.Collections.Concurrent.ConcurrentDictionary<string, FileContent> AssetTexts { get; } = new(StringComparer.Ordinal);
+
     public ITraceRecorder Trace { get; }
     public IProgressView View { get; }
     public int MaxDegreeOfParallelism { get; }

@@ -29,6 +29,8 @@ default folders (`_content`, `_includes`, `_data`) and, when they change the wor
 | Recipe | What it does |
 |---|---|
 | [Add search with Pagefind](pagefind.md) | A command step with `tool: pagefind`, which Douze downloads |
+| [Use Tailwind CSS](tailwind.md) | A command step that runs the Tailwind command line, then the `assets` step |
+| [Use PostCSS](postcss.md) | PostCSS plugins in a command step, then the `assets` step |
 | [Minify HTML with a command step](minify-html.md) | A `filter` command step that runs `html-minifier-terser` on every page |
 | [Write a Node worker step](node-worker.md) | A long-running Node process that transforms pages over JSON lines, with `douze worker-helper` |
 

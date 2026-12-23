@@ -127,6 +127,7 @@ is the path of its binary:
 |---|---|---|
 | `pagefind` | Pagefind's extended binary | 1.5.2 |
 | `lightningcss` | The Lightning CSS command line | 1.33.0 |
+| `esbuild` | The esbuild command line | 0.28.2 |
 
 The packages come from npm for the platform, are verified against the integrity Douze pins for the default version,
 and are installed into the cache folder (`.douze/tools/`). `pagefind@1.4.0` picks another version, verified

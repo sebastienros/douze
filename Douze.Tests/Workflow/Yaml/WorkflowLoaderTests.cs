@@ -159,7 +159,7 @@ public class WorkflowLoaderTests
                 run: "{{ tool }} --site {{ inputs }}"
                 mode: batch
                 tool: pagefnd@1.0
-            """, "unknown tool 'pagefnd@1.0' on step 'search'; Douze knows 'lightningcss' or 'pagefind'", 6, 11);
+            """, "unknown tool 'pagefnd@1.0' on step 'search'; Douze knows 'esbuild', 'lightningcss' or 'pagefind'", 6, 11);
 
         Assert.Equal("pagefind@1.4.0", Load("""
             steps:

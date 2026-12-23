@@ -17,7 +17,7 @@ A name in a page, its layouts and the includes and shortcodes they use resolves 
 2. the data of its folder, then of each parent folder up to the root (folder data files, from a `data` step with
    `scope: folder`);
 3. the site data (the files of the data folder, from a `data` step with `scope: site`) and the values that reduce steps
-   publish (`collections`, `images`);
+   publish (`collections`, `images`, `assets`);
 4. the `site` and `vars` sections of `douze.yml` (`site.url`, `site.locales`, `vars.<name>`);
 5. in a layout, the front matter of the layouts, the innermost first.
 
@@ -169,6 +169,12 @@ The `t` filter reads the page's `locale` and the strings of `site.locales.string
 |---|---|---|
 | `image` | [images](steps/images.md), on each file it emits | `{ source, url, width, height, format, variants }`, `variants` being a list of `{ url, width, height, format }`. |
 | `images` | [image-map](steps/image-map.md), as site data | The `image` values by source url: `images["/docs/images/x.png"].width`. |
+
+## Asset data
+
+| Name | Set by | Value |
+|---|---|---|
+| `assets` | [assets](steps/assets.md#site-data), as site data | `{ url, hash, integrity }` by the path of the file before the hash: `assets["/css/site.css"].url`. The [asset filters](liquid.md#asset_url) read it, and fail on a file that is not there. |
 
 ## API data
 

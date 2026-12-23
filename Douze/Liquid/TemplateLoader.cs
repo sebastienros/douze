@@ -99,7 +99,7 @@ internal sealed class TemplateLoader : ITemplateFileProvider, ITemplateCache
 
                 try
                 {
-                    result = new ParseResult(new ParsedTemplate(parser.Parse(text), hash), null);
+                    result = new ParseResult(new ParsedTemplate(FilterPositions.Add(parser.Parse(text), text, null), hash), null);
                 }
                 catch (ParseException e)
                 {
@@ -273,6 +273,16 @@ internal sealed class TemplateLoader : ITemplateFileProvider, ITemplateCache
             throw new DouzeException($"include '{subpath}' not found in {string.Join(", ", _includesFolders.Select(x => $"'{x}'"))}");
         }
 
+        // Fluid parses the others: this one needs its path and text.
+        if (file.UsesAssets)
+        {
+            _includeTemplates.GetOrAdd(file.ContentHash.ToString(), static (_, state) =>
+            {
+                var text = state.File.Text;
+                return FilterPositions.Add(state.Parser.Parse(text), text, state.File.Path.FullName);
+            }, (File: file, Parser: _parser));
+        }
+
         var bytes = file.Bytes;
         return new TemplateSourceInfo(DateTimeOffset.MinValue, _ => new ValueTask<Stream>(new MemoryStream(bytes, writable: false)), file.ContentHash.ToString());
     }
@@ -379,11 +389,13 @@ internal sealed class TemplateLoader : ITemplateFileProvider, ITemplateCache
         public Hash128 ContentHash { get; }
         public Lazy<LoadedTemplate> Loaded { get; }
 
+        public bool UsesAssets => Bytes.AsSpan().IndexOf("asset_"u8) >= 0;
+
+        public string Text => FileContent.FromBytes(Bytes, isText: true).ReadTextAsync(CancellationToken.None).GetAwaiter().GetResult();
+
         private LoadedTemplate Load(TemplateLoader loader)
         {
-            var text = FileContent.FromBytes(Bytes, isText: true).ReadTextAsync(CancellationToken.None).GetAwaiter().GetResult();
-
-            var (values, body) = FrontMatter.Parse(text);
+            var (values, body) = FrontMatter.Parse(Text);
 
             return new LoadedTemplate(Path, loader.GetOrParse(Hash128.OfText(body), body, Path.FullName), values, ContentHash);
         }

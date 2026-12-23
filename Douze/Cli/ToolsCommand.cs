@@ -48,6 +48,13 @@ internal static class ToolsCommand
 
                     var status = await tool.CheckAsync(cancellation.Token);
 
+                    // The site does not need it.
+                    if (status.State == RequirementState.Unchecked)
+                    {
+                        output.WriteLine($"{tool.Name}: skipped, it {status.Detail}");
+                        continue;
+                    }
+
                     if (status.State == RequirementState.Missing)
                     {
                         error.WriteLine($"error: {node.Definition.Name}: {tool.Message(status)}");
