@@ -1,0 +1,946 @@
+{
+	"schemaVersion": "2.0",
+	"id": 0,
+	"name": "contoso-widgets",
+	"variant": "project",
+	"kind": 1,
+	"flags": {},
+	"children": [
+		{
+			"id": 9,
+			"name": "Color",
+			"variant": "declaration",
+			"kind": 8,
+			"flags": {},
+			"comment": {
+				"summary": [
+					{
+						"kind": "text",
+						"text": "The colors of a widget."
+					}
+				]
+			},
+			"children": [
+				{
+					"id": 11,
+					"name": "Green",
+					"variant": "declaration",
+					"kind": 16,
+					"flags": {},
+					"comment": {
+						"summary": [
+							{
+								"kind": "text",
+								"text": "Green."
+							}
+						]
+					},
+					"type": {
+						"type": "literal",
+						"value": "green"
+					}
+				},
+				{
+					"id": 10,
+					"name": "Red",
+					"variant": "declaration",
+					"kind": 16,
+					"flags": {},
+					"comment": {
+						"summary": [
+							{
+								"kind": "text",
+								"text": "Red."
+							}
+						]
+					},
+					"type": {
+						"type": "literal",
+						"value": "red"
+					}
+				}
+			],
+			"groups": [
+				{
+					"title": "Enumeration Members",
+					"children": [
+						11,
+						10
+					]
+				}
+			]
+		},
+		{
+			"id": 12,
+			"name": "Widget",
+			"variant": "declaration",
+			"kind": 128,
+			"flags": {},
+			"comment": {
+				"summary": [
+					{
+						"kind": "text",
+						"text": "A widget that can be resized, see "
+					},
+					{
+						"kind": "inline-tag",
+						"tag": "@link",
+						"text": "createWidget",
+						"target": 1
+					},
+					{
+						"kind": "text",
+						"text": "."
+					}
+				],
+				"blockTags": [
+					{
+						"tag": "@example",
+						"content": [
+							{
+								"kind": "code",
+								"text": "```ts\nconst widget = new Widget(\"a\");\nwidget.resize(1, 2);\n```"
+							}
+						]
+					}
+				]
+			},
+			"children": [
+				{
+					"id": 14,
+					"name": "constructor",
+					"variant": "declaration",
+					"kind": 512,
+					"flags": {},
+					"signatures": [
+						{
+							"id": 15,
+							"name": "Widget",
+							"variant": "signature",
+							"kind": 16384,
+							"flags": {},
+							"comment": {
+								"summary": [
+									{
+										"kind": "text",
+										"text": "Creates a widget."
+									}
+								]
+							},
+							"typeParameters": [
+								{
+									"id": 16,
+									"name": "T",
+									"variant": "typeParam",
+									"kind": 131072,
+									"flags": {},
+									"default": {
+										"type": "intrinsic",
+										"name": "string"
+									}
+								}
+							],
+							"parameters": [
+								{
+									"id": 17,
+									"name": "name",
+									"variant": "param",
+									"kind": 32768,
+									"flags": {},
+									"comment": {
+										"summary": [
+											{
+												"kind": "text",
+												"text": "The name of the widget."
+											}
+										]
+									},
+									"type": {
+										"type": "intrinsic",
+										"name": "string"
+									}
+								}
+							],
+							"type": {
+								"type": "reference",
+								"target": 12,
+								"typeArguments": [
+									{
+										"type": "reference",
+										"target": 13,
+										"name": "T",
+										"package": "contoso-widgets",
+										"qualifiedName": "Widget.T",
+										"refersToTypeParameter": true
+									}
+								],
+								"name": "Widget",
+								"package": "contoso-widgets"
+							}
+						}
+					]
+				},
+				{
+					"id": 19,
+					"name": "color",
+					"variant": "declaration",
+					"kind": 1024,
+					"flags": {},
+					"comment": {
+						"summary": [
+							{
+								"kind": "text",
+								"text": "The color."
+							}
+						]
+					},
+					"type": {
+						"type": "reference",
+						"target": 9,
+						"name": "Color",
+						"package": "contoso-widgets"
+					},
+					"defaultValue": "Color.Red"
+				},
+				{
+					"id": 20,
+					"name": "data",
+					"variant": "declaration",
+					"kind": 1024,
+					"flags": {
+						"isOptional": true
+					},
+					"comment": {
+						"summary": [
+							{
+								"kind": "text",
+								"text": "The data of the widget."
+							}
+						]
+					},
+					"type": {
+						"type": "reference",
+						"target": 13,
+						"name": "T",
+						"package": "contoso-widgets",
+						"qualifiedName": "Widget.T",
+						"refersToTypeParameter": true
+					}
+				},
+				{
+					"id": 18,
+					"name": "name",
+					"variant": "declaration",
+					"kind": 1024,
+					"flags": {
+						"isReadonly": true
+					},
+					"comment": {
+						"summary": [
+							{
+								"kind": "text",
+								"text": "The name of the widget."
+							}
+						]
+					},
+					"type": {
+						"type": "intrinsic",
+						"name": "string"
+					},
+					"implementationOf": {
+						"type": "reference",
+						"target": 6,
+						"name": "Shape.name"
+					}
+				},
+				{
+					"id": 25,
+					"name": "area",
+					"variant": "declaration",
+					"kind": 2048,
+					"flags": {},
+					"signatures": [
+						{
+							"id": 26,
+							"name": "area",
+							"variant": "signature",
+							"kind": 4096,
+							"flags": {},
+							"comment": {
+								"summary": [
+									{
+										"kind": "text",
+										"text": "Computes the area."
+									}
+								]
+							},
+							"type": {
+								"type": "intrinsic",
+								"name": "number"
+							},
+							"implementationOf": {
+								"type": "reference",
+								"target": 8,
+								"name": "Shape.area"
+							}
+						}
+					],
+					"implementationOf": {
+						"type": "reference",
+						"target": 7,
+						"name": "Shape.area"
+					}
+				},
+				{
+					"id": 27,
+					"name": "grow",
+					"variant": "declaration",
+					"kind": 2048,
+					"flags": {},
+					"signatures": [
+						{
+							"id": 28,
+							"name": "grow",
+							"variant": "signature",
+							"kind": 4096,
+							"flags": {},
+							"comment": {
+								"summary": [
+									{
+										"kind": "text",
+										"text": "Grows the widget."
+									}
+								],
+								"blockTags": [
+									{
+										"tag": "@deprecated",
+										"content": [
+											{
+												"kind": "text",
+												"text": "Use "
+											},
+											{
+												"kind": "inline-tag",
+												"tag": "@link",
+												"text": "Widget.resize",
+												"target": 21
+											},
+											{
+												"kind": "text",
+												"text": " instead."
+											}
+										]
+									}
+								]
+							},
+							"type": {
+								"type": "intrinsic",
+								"name": "void"
+							}
+						}
+					]
+				},
+				{
+					"id": 21,
+					"name": "resize",
+					"variant": "declaration",
+					"kind": 2048,
+					"flags": {},
+					"signatures": [
+						{
+							"id": 22,
+							"name": "resize",
+							"variant": "signature",
+							"kind": 4096,
+							"flags": {},
+							"comment": {
+								"summary": [
+									{
+										"kind": "text",
+										"text": "Resizes the widget."
+									}
+								],
+								"blockTags": [
+									{
+										"tag": "@returns",
+										"content": [
+											{
+												"kind": "text",
+												"text": "Whether the size changed."
+											}
+										]
+									}
+								]
+							},
+							"parameters": [
+								{
+									"id": 23,
+									"name": "width",
+									"variant": "param",
+									"kind": 32768,
+									"flags": {},
+									"comment": {
+										"summary": [
+											{
+												"kind": "text",
+												"text": "The new width."
+											}
+										]
+									},
+									"type": {
+										"type": "intrinsic",
+										"name": "number"
+									}
+								},
+								{
+									"id": 24,
+									"name": "height",
+									"variant": "param",
+									"kind": 32768,
+									"flags": {},
+									"comment": {
+										"summary": [
+											{
+												"kind": "text",
+												"text": "The new height."
+											}
+										]
+									},
+									"type": {
+										"type": "intrinsic",
+										"name": "number"
+									},
+									"defaultValue": "10"
+								}
+							],
+							"type": {
+								"type": "intrinsic",
+								"name": "boolean"
+							}
+						}
+					]
+				}
+			],
+			"groups": [
+				{
+					"title": "Constructors",
+					"children": [
+						14
+					]
+				},
+				{
+					"title": "Properties",
+					"children": [
+						19,
+						20,
+						18
+					]
+				},
+				{
+					"title": "Methods",
+					"children": [
+						25,
+						27,
+						21
+					]
+				}
+			],
+			"typeParameters": [
+				{
+					"id": 13,
+					"name": "T",
+					"variant": "typeParam",
+					"kind": 131072,
+					"flags": {},
+					"default": {
+						"type": "intrinsic",
+						"name": "string"
+					}
+				}
+			],
+			"implementedTypes": [
+				{
+					"type": "reference",
+					"target": 5,
+					"name": "Shape",
+					"package": "contoso-widgets"
+				}
+			]
+		},
+		{
+			"id": 5,
+			"name": "Shape",
+			"variant": "declaration",
+			"kind": 256,
+			"flags": {},
+			"comment": {
+				"summary": [
+					{
+						"kind": "text",
+						"text": "A shape that can be drawn."
+					}
+				]
+			},
+			"children": [
+				{
+					"id": 6,
+					"name": "name",
+					"variant": "declaration",
+					"kind": 1024,
+					"flags": {
+						"isReadonly": true
+					},
+					"comment": {
+						"summary": [
+							{
+								"kind": "text",
+								"text": "The name of the shape."
+							}
+						]
+					},
+					"type": {
+						"type": "intrinsic",
+						"name": "string"
+					}
+				},
+				{
+					"id": 7,
+					"name": "area",
+					"variant": "declaration",
+					"kind": 2048,
+					"flags": {},
+					"signatures": [
+						{
+							"id": 8,
+							"name": "area",
+							"variant": "signature",
+							"kind": 4096,
+							"flags": {},
+							"comment": {
+								"summary": [
+									{
+										"kind": "text",
+										"text": "Computes the area."
+									}
+								]
+							},
+							"type": {
+								"type": "intrinsic",
+								"name": "number"
+							}
+						}
+					]
+				}
+			],
+			"groups": [
+				{
+					"title": "Properties",
+					"children": [
+						6
+					]
+				},
+				{
+					"title": "Methods",
+					"children": [
+						7
+					]
+				}
+			],
+			"implementedBy": [
+				{
+					"type": "reference",
+					"target": 12,
+					"name": "Widget"
+				}
+			]
+		},
+		{
+			"id": 29,
+			"name": "WidgetOptions",
+			"variant": "declaration",
+			"kind": 2097152,
+			"flags": {},
+			"comment": {
+				"summary": [
+					{
+						"kind": "text",
+						"text": "The options of "
+					},
+					{
+						"kind": "inline-tag",
+						"tag": "@link",
+						"text": "createWidget",
+						"target": 1
+					},
+					{
+						"kind": "text",
+						"text": "."
+					}
+				]
+			},
+			"children": [
+				{
+					"id": 32,
+					"name": "color",
+					"variant": "declaration",
+					"kind": 1024,
+					"flags": {
+						"isOptional": true
+					},
+					"type": {
+						"type": "reference",
+						"target": 9,
+						"name": "Color",
+						"package": "contoso-widgets"
+					}
+				},
+				{
+					"id": 31,
+					"name": "name",
+					"variant": "declaration",
+					"kind": 1024,
+					"flags": {},
+					"type": {
+						"type": "intrinsic",
+						"name": "string"
+					}
+				}
+			],
+			"groups": [
+				{
+					"title": "Properties",
+					"children": [
+						32,
+						31
+					]
+				}
+			]
+		},
+		{
+			"id": 33,
+			"name": "defaultName",
+			"variant": "declaration",
+			"kind": 32,
+			"flags": {
+				"isConst": true
+			},
+			"comment": {
+				"summary": [
+					{
+						"kind": "text",
+						"text": "The name of a widget without one."
+					}
+				]
+			},
+			"type": {
+				"type": "literal",
+				"value": "widget"
+			},
+			"defaultValue": "\"widget\""
+		},
+		{
+			"id": 1,
+			"name": "createWidget",
+			"variant": "declaration",
+			"kind": 64,
+			"flags": {},
+			"signatures": [
+				{
+					"id": 2,
+					"name": "createWidget",
+					"variant": "signature",
+					"kind": 4096,
+					"flags": {},
+					"comment": {
+						"summary": [
+							{
+								"kind": "text",
+								"text": "Creates a widget."
+							}
+						],
+						"blockTags": [
+							{
+								"tag": "@returns",
+								"content": [
+									{
+										"kind": "text",
+										"text": "The widget."
+									}
+								]
+							}
+						]
+					},
+					"typeParameters": [
+						{
+							"id": 3,
+							"name": "T",
+							"variant": "typeParam",
+							"kind": 131072,
+							"flags": {},
+							"comment": {
+								"summary": [
+									{
+										"kind": "text",
+										"text": "The type of the data."
+									}
+								]
+							}
+						}
+					],
+					"parameters": [
+						{
+							"id": 4,
+							"name": "options",
+							"variant": "param",
+							"kind": 32768,
+							"flags": {},
+							"comment": {
+								"summary": [
+									{
+										"kind": "text",
+										"text": "What to create."
+									}
+								]
+							},
+							"type": {
+								"type": "reference",
+								"target": 29,
+								"name": "WidgetOptions",
+								"package": "contoso-widgets"
+							}
+						}
+					],
+					"type": {
+						"type": "reference",
+						"target": 12,
+						"typeArguments": [
+							{
+								"type": "reference",
+								"target": 3,
+								"name": "T",
+								"package": "contoso-widgets",
+								"refersToTypeParameter": true
+							}
+						],
+						"name": "Widget",
+						"package": "contoso-widgets"
+					}
+				}
+			]
+		}
+	],
+	"groups": [
+		{
+			"title": "Enumerations",
+			"children": [
+				9
+			]
+		},
+		{
+			"title": "Classes",
+			"children": [
+				12
+			]
+		},
+		{
+			"title": "Interfaces",
+			"children": [
+				5
+			]
+		},
+		{
+			"title": "Type Aliases",
+			"children": [
+				29
+			]
+		},
+		{
+			"title": "Variables",
+			"children": [
+				33
+			]
+		},
+		{
+			"title": "Functions",
+			"children": [
+				1
+			]
+		}
+	],
+	"packageName": "contoso-widgets",
+	"symbolIdMap": {
+		"0": {
+			"packageName": "contoso-widgets",
+			"packagePath": "src/index.ts",
+			"qualifiedName": ""
+		},
+		"1": {
+			"packageName": "contoso-widgets",
+			"packagePath": "src/index.ts",
+			"qualifiedName": "createWidget"
+		},
+		"2": {
+			"packageName": "contoso-widgets",
+			"packagePath": "src/index.ts",
+			"qualifiedName": "createWidget"
+		},
+		"3": {
+			"packageName": "contoso-widgets",
+			"packagePath": "src/index.ts",
+			"qualifiedName": "T"
+		},
+		"4": {
+			"packageName": "contoso-widgets",
+			"packagePath": "src/index.ts",
+			"qualifiedName": "options"
+		},
+		"5": {
+			"packageName": "contoso-widgets",
+			"packagePath": "src/index.ts",
+			"qualifiedName": "Shape"
+		},
+		"6": {
+			"packageName": "contoso-widgets",
+			"packagePath": "src/index.ts",
+			"qualifiedName": "Shape.name"
+		},
+		"7": {
+			"packageName": "contoso-widgets",
+			"packagePath": "src/index.ts",
+			"qualifiedName": "Shape.area"
+		},
+		"8": {
+			"packageName": "contoso-widgets",
+			"packagePath": "src/index.ts",
+			"qualifiedName": "Shape.area"
+		},
+		"9": {
+			"packageName": "contoso-widgets",
+			"packagePath": "src/index.ts",
+			"qualifiedName": "Color"
+		},
+		"10": {
+			"packageName": "contoso-widgets",
+			"packagePath": "src/index.ts",
+			"qualifiedName": "Color.Red"
+		},
+		"11": {
+			"packageName": "contoso-widgets",
+			"packagePath": "src/index.ts",
+			"qualifiedName": "Color.Green"
+		},
+		"12": {
+			"packageName": "contoso-widgets",
+			"packagePath": "src/index.ts",
+			"qualifiedName": "Widget"
+		},
+		"13": {
+			"packageName": "contoso-widgets",
+			"packagePath": "src/index.ts",
+			"qualifiedName": "Widget.T"
+		},
+		"14": {
+			"packageName": "contoso-widgets",
+			"packagePath": "src/index.ts",
+			"qualifiedName": "Widget.__constructor"
+		},
+		"15": {
+			"packageName": "contoso-widgets",
+			"packagePath": "src/index.ts",
+			"qualifiedName": "Widget"
+		},
+		"16": {
+			"packageName": "contoso-widgets",
+			"packagePath": "src/index.ts",
+			"qualifiedName": "Widget.T"
+		},
+		"17": {
+			"packageName": "contoso-widgets",
+			"packagePath": "src/index.ts",
+			"qualifiedName": "name"
+		},
+		"18": {
+			"packageName": "contoso-widgets",
+			"packagePath": "src/index.ts",
+			"qualifiedName": "Widget.name"
+		},
+		"19": {
+			"packageName": "contoso-widgets",
+			"packagePath": "src/index.ts",
+			"qualifiedName": "Widget.color"
+		},
+		"20": {
+			"packageName": "contoso-widgets",
+			"packagePath": "src/index.ts",
+			"qualifiedName": "Widget.data"
+		},
+		"21": {
+			"packageName": "contoso-widgets",
+			"packagePath": "src/index.ts",
+			"qualifiedName": "Widget.resize"
+		},
+		"22": {
+			"packageName": "contoso-widgets",
+			"packagePath": "src/index.ts",
+			"qualifiedName": "Widget.resize"
+		},
+		"23": {
+			"packageName": "contoso-widgets",
+			"packagePath": "src/index.ts",
+			"qualifiedName": "width"
+		},
+		"24": {
+			"packageName": "contoso-widgets",
+			"packagePath": "src/index.ts",
+			"qualifiedName": "height"
+		},
+		"25": {
+			"packageName": "contoso-widgets",
+			"packagePath": "src/index.ts",
+			"qualifiedName": "Widget.area"
+		},
+		"26": {
+			"packageName": "contoso-widgets",
+			"packagePath": "src/index.ts",
+			"qualifiedName": "Widget.area"
+		},
+		"27": {
+			"packageName": "contoso-widgets",
+			"packagePath": "src/index.ts",
+			"qualifiedName": "Widget.grow"
+		},
+		"28": {
+			"packageName": "contoso-widgets",
+			"packagePath": "src/index.ts",
+			"qualifiedName": "Widget.grow"
+		},
+		"29": {
+			"packageName": "contoso-widgets",
+			"packagePath": "src/index.ts",
+			"qualifiedName": "WidgetOptions"
+		},
+		"31": {
+			"packageName": "contoso-widgets",
+			"packagePath": "src/index.ts",
+			"qualifiedName": "__type.name"
+		},
+		"32": {
+			"packageName": "contoso-widgets",
+			"packagePath": "src/index.ts",
+			"qualifiedName": "__type.color"
+		},
+		"33": {
+			"packageName": "contoso-widgets",
+			"packagePath": "src/index.ts",
+			"qualifiedName": "defaultName"
+		}
+	},
+	"files": {
+		"entries": {
+			"1": "src/index.ts"
+		},
+		"reflections": {
+			"1": 0
+		}
+	}
+}

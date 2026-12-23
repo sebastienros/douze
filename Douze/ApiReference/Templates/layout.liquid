@@ -1,0 +1,61 @@
+<!doctype html>
+{%- assign nav = apiReference.sidebar | nav_active: url %}
+<html lang="{{ lang | default: 'en' }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title }}{% if title != apiReference.title %} | {{ apiReference.title }}{% endif %}</title>
+  {%- if description %}
+  <meta name="description" content="{{ description }}">
+  {%- endif %}
+  {%- for style in apiReference.styles %}
+  <link rel="stylesheet" href="{{ style }}">
+  {%- endfor %}
+  {%- if apiReference.stylesheet %}
+  <link rel="stylesheet" href="{{ apiReference.stylesheet }}">
+  {%- endif %}
+  {%- if apiReference.search %}
+  <link rel="stylesheet" href="{{ apiReference.search }}search.css">
+  {%- endif %}
+</head>
+<body class="api-body">
+  <a class="api-skip" href="#main">Skip to content</a>
+  <header class="api-header">
+    <button class="api-menu" type="button" popovertarget="api-nav">Menu</button>
+    <a class="api-brand" href="{{ apiReference.url }}">{{ apiReference.title }}</a>
+    {%- if apiReference.search %}
+    <div class="api-search" id="api-search" data-base="{{ apiReference.search }}"></div>
+    {%- endif %}
+  </header>
+  <div class="api-shell">
+    <nav class="api-nav" id="api-nav" popover aria-label="API">
+      <ul>
+        {%- for ns in nav %}
+        <li><a href="{{ ns.link }}"{% if ns.active %} aria-current="page"{% endif %}>{{ ns.label }}</a>
+          {%- if ns.active or ns.open %}
+          <ul>
+            {%- for type in ns.items %}
+            <li><a href="{{ type.link }}"{% if type.active %} aria-current="page"{% endif %}>{{ type.label }}</a></li>
+            {%- endfor %}
+          </ul>
+          {%- endif %}
+        </li>
+        {%- endfor %}
+      </ul>
+    </nav>
+    <main id="main">
+{{ content | raw }}
+    </main>
+    {%- if toc.size > 0 %}
+    <aside class="api-toc" aria-label="On this page">
+      <p>On this page</p>
+      {{ toc | toc: max-depth: 3 | raw }}
+    </aside>
+    {%- endif %}
+  </div>
+  {%- if apiReference.search %}
+  <script src="{{ apiReference.search }}search.js"></script>
+  <script>new DouzeSearchUI({ element: "#api-search", placeholder: "Search the API" });</script>
+  {%- endif %}
+</body>
+</html>

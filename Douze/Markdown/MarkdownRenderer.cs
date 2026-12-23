@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
+using Douze.ApiReference;
 using Douze.FileSystems;
 using Douze.Workflow;
 using Markdig;
@@ -51,13 +52,21 @@ internal sealed class MarkdownRenderer
     /// <param name="deps">Records the link targets that do not exist.</param>
     /// <param name="asideTitles">Titles of aside kinds that replace the configured ones (localized titles).</param>
     /// <param name="warn">Receives the warnings of the render: unknown aside kinds.</param>
-    public async ValueTask<string> RenderAsync(string markdown, FPath? directory, DependencyTracker? deps, IReadOnlyDictionary<string, string>? asideTitles = null, Action<MarkdownWarning>? warn = null)
+    /// <param name="api">What <c>api:</c> links are resolved against; <c>null</c> leaves them as they are.</param>
+    /// <exception cref="ApiLinkException">An <c>api:</c> link names nothing.</exception>
+    public async ValueTask<string> RenderAsync(string markdown, FPath? directory, DependencyTracker? deps, IReadOnlyDictionary<string, string>? asideTitles = null, Action<MarkdownWarning>? warn = null, ApiLinkContext? api = null)
     {
         var document = Markdig.Markdown.Parse(markdown, Pipeline);
 
         if (_links != null && directory is { } folder)
         {
             await _links.RewriteAsync(document, folder, deps);
+        }
+
+        // Looked for in the text first: most pages have none, and are not walked for them.
+        if (api != null && markdown.Contains(ApiLinks.Scheme, StringComparison.Ordinal))
+        {
+            ApiLinkRewriter.Rewrite(document, api);
         }
 
         if (!_pool.TryTake(out var renderer))

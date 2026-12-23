@@ -1,0 +1,28 @@
+<section class="api-member">
+<{{ tag }} id="{{ member.anchor }}">{{ member.displayName | default: member.name }}</{{ tag }}>
+{%- if member.sourceUrl %}
+<a class="api-source" href="{{ member.sourceUrl }}" data-search-ignore>Source</a>
+{%- endif %}
+{% include 'api/obsolete', of: member %}
+{%- if member.summary %}
+<div class="api-summary">{{ member.summary | raw }}</div>
+{%- endif %}
+{% include 'api/signature', of: member %}
+{% include 'api/parameters', of: member %}
+{%- if member.valueDescription %}
+<p class="api-label">Value</p>
+<div>{{ member.valueDescription | raw }}</div>
+{%- endif %}
+{%- if member.remarks %}
+<p class="api-label">Remarks</p>
+<div>{{ member.remarks | raw }}</div>
+{%- endif %}
+{%- if member.example %}
+<p class="api-label">Example</p>
+{{ member.example | raw }}
+{%- endif %}
+{%- if member.seeAlso.size > 0 %}
+<p class="api-label">See also</p>
+<ul>{% for link in member.seeAlso %}<li>{{ link.html | raw }}</li>{% endfor %}</ul>
+{%- endif %}
+</section>

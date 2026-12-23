@@ -1,4 +1,5 @@
 using System.Text.Encodings.Web;
+using Douze.ApiReference;
 using Douze.Progress;
 using Douze.Workflow;
 using Fluid;
@@ -79,10 +80,20 @@ internal static class TagRendering
         var file = File(context);
         var page = PageName(context);
 
-        var html = await step.Build.Markdown.RenderAsync(markdown, file?.Metadata.Directory, Dependencies(context) ?? step.Dependencies,
-            warn: warning => step.Log(LogLevel.Warning, $"{page}: {tag}: {warning.Message}"));
+        var deps = Dependencies(context) ?? step.Dependencies;
 
-        return inline ? Inline(html) : html;
+        try
+        {
+            var html = await step.Build.Markdown.RenderAsync(markdown, file?.Metadata.Directory, deps,
+                warn: warning => step.Log(LogLevel.Warning, $"{page}: {tag}: {warning.Message}"),
+                api: file == null ? null : new ApiLinkContext(file.Metadata, step.Scopes, deps));
+
+            return inline ? Inline(html) : html;
+        }
+        catch (ApiLinkException e)
+        {
+            throw await e.LocateAsync(step.Build.Source, file?.SourcePath, markdown, context.CancellationToken);
+        }
     }
 
     /// <summary>

@@ -1,0 +1,9 @@
+<h2 id="api-values">Values</h2>
+<table class="api-table">
+  <thead data-search-ignore><tr><th>Name</th><th>Value</th><th>Description</th></tr></thead>
+  <tbody>
+  {%- for value in item.fields %}
+    <tr id="{{ value.anchor }}"><td><code>{{ value.name }}</code>{% if value.obsolete %} <span class="api-badge api-badge--obsolete">Obsolete</span>{% endif %}</td><td><code>{{ value.value }}</code></td><td>{{ value.summary | raw }}</td></tr>
+  {%- endfor %}
+  </tbody>
+</table>

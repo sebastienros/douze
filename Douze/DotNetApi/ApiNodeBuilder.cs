@@ -40,6 +40,11 @@ internal sealed class ApiNodeBuilder
     private readonly Dictionary<string, string> _anchors = new(StringComparer.Ordinal);
     private readonly HashSet<string> _slugs = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Node> _typeRefs = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _unresolved = new(StringComparer.Ordinal);
+
+    // The extension methods of the assemblies by the ID of the type they extend.
+    private readonly Dictionary<string, List<ApiMember>> _extensions = new(StringComparer.Ordinal);
+    private ILookup<string, ApiType> _implementations = Enumerable.Empty<ApiType>().ToLookup(x => x.Id);
 
     public ApiNodeBuilder(string url, bool memberPages, IReadOnlyList<ExternalDocs> external, DocSet docs)
     {
@@ -51,7 +56,7 @@ internal sealed class ApiNodeBuilder
     }
 
     /// <summary>
-    /// What happened that the build should say: a type defined twice.
+    /// What happened that the build should say: a type defined twice, a reference the compiler could not resolve.
     /// </summary>
     public List<string> Warnings { get; } = [];
 
@@ -123,6 +128,13 @@ internal sealed class ApiNodeBuilder
                 _urls[GroupKey(group[0])] = groupUrl ?? _urls[group[0].Id];
             }
         }
+
+        FindExtensionMethods(types);
+
+        // The types that implement each interface, by its ID.
+        _implementations = types.Where(x => x.Kind != "interface")
+            .SelectMany(x => x.Interfaces.Select(i => i.LinkTarget?.DefinitionId).OfType<string>().Distinct(StringComparer.Ordinal).Select(id => (Id: id, Type: x)))
+            .ToLookup(x => x.Id, x => x.Type, StringComparer.Ordinal);
 
         // The types derived from each type, by its ID.
         var derived = types.Where(x => x.BaseType?.LinkTarget != null).ToLookup(x => x.BaseType!.LinkTarget!.DefinitionId, StringComparer.Ordinal);
@@ -227,11 +239,12 @@ internal sealed class ApiNodeBuilder
             ["url"] = _urls[type.Id],
             ["accessibility"] = type.Accessibility,
             ["modifiers"] = Strings(type.Modifiers),
-            ["signature"] = type.Signature,
+            ["signature"] = type.Signature.ToString(),
+            ["signatureHtml"] = type.Signature.ToHtml(x => Url(x.DefinitionId)),
             ["interfaces"] = TypeRefs(type.Interfaces),
             ["inheritance"] = TypeRefs(Inheritance(type)),
-            ["derivedTypes"] = TypeRefs(derivedTypes.Select(x => (ApiTypeRef)x.Ref)),
-            ["nestedTypes"] = TypeRefs(type.NestedTypes.OrderBy(x => x.Name, StringComparer.Ordinal).Select(x => (ApiTypeRef)x.Ref)),
+            ["derivedTypes"] = TypeRefs(derivedTypes.Select(x => DeclaredRef(x))),
+            ["nestedTypes"] = TypeRefs(type.NestedTypes.OrderBy(x => x.Name, StringComparer.Ordinal).Select(x => DeclaredRef(x))),
             ["typeParameters"] = TypeParameters(type.TypeParameters, doc),
         };
 
@@ -260,6 +273,14 @@ internal sealed class ApiNodeBuilder
             }
         }
 
+        if (type.Kind == "interface")
+        {
+            node["implementations"] = TypeRefs(_implementations[type.Id].Select(x => DeclaredRef(x)));
+        }
+
+        node["inheritedMembers"] = InheritedMembers(type);
+        node["extensionMethods"] = ExtensionMethods(type);
+        Set(node, "sourceUrl", type.SourceUrl);
         Obsolete(node, type.Obsolete);
         Documentation(node, doc);
 
@@ -320,7 +341,8 @@ internal sealed class ApiNodeBuilder
             ["anchor"] = _anchors[member.Id],
             ["accessibility"] = member.Accessibility,
             ["modifiers"] = Strings(member.Modifiers),
-            ["signature"] = member.Signature,
+            ["signature"] = member.Signature.ToString(),
+            ["signatureHtml"] = member.Signature.ToHtml(x => Url(x.DefinitionId)),
             ["declaringType"] = TypeRef(member.DeclaringType.Ref),
             ["typeParameters"] = TypeParameters(member.TypeParameters, doc),
             ["parameters"] = Parameters(member.Parameters, doc),
@@ -356,6 +378,7 @@ internal sealed class ApiNodeBuilder
             node["explicitInterface"] = TypeRef(member.ExplicitInterface);
         }
 
+        Set(node, "sourceUrl", member.SourceUrl);
         Obsolete(node, member.Obsolete);
         Documentation(node, doc);
 
@@ -469,7 +492,8 @@ internal sealed class ApiNodeBuilder
 
             if (parameter.Constraints.Count > 0)
             {
-                node["constraints"] = string.Join(", ", parameter.Constraints);
+                node["constraints"] = string.Join(", ", parameter.Constraints.Select(x => x.Text));
+                node["constraintsHtml"] = string.Join(", ", parameter.Constraints.Select(ConstraintHtml));
             }
 
             Set(node, "description", _html.Render(doc?.Elements("typeparam").FirstOrDefault(x => (string?)x.Attribute("name") == parameter.Name)));
@@ -477,6 +501,138 @@ internal sealed class ApiNodeBuilder
         }
 
         return array;
+    }
+
+    private string ConstraintHtml(ApiConstraint constraint)
+    {
+        if (constraint.Type == null)
+        {
+            return System.Net.WebUtility.HtmlEncode(constraint.Text);
+        }
+
+        var html = new CSharpWriter { Links = x => Url(x.DefinitionId) };
+        html.Write(constraint.Type);
+        return html.ToString();
+    }
+
+    /// <summary>
+    /// The members a type inherits from the types of the assemblies: of its base types, the closest first, or of the
+    /// interfaces an interface extends; without those it overrides or hides.
+    /// </summary>
+    private NodeArray InheritedMembers(ApiType type)
+    {
+        var result = new NodeArray();
+
+        if (type.Kind is "enum" or "delegate" || type.Modifiers.Contains("static"))
+        {
+            return result;
+        }
+
+        var (bases, interfaces) = Ancestors(type);
+        var seen = new HashSet<string>(type.Members.Select(Key), StringComparer.Ordinal);
+
+        // The parameters of a member of a generic base type are written with its type parameters: an override of one is
+        // known by its name and the number of its parameters.
+        var overridden = new HashSet<(string, int)>(type.Members.Where(x => x.IsOverride).Select(x => (x.InheritedName, x.Parameters.Count)));
+
+        foreach (var ancestor in type.Kind == "interface" ? interfaces : bases)
+        {
+            if (!_types.TryGetValue(ancestor.DefinitionId, out var local))
+            {
+                continue;
+            }
+
+            var members = new NodeArray();
+
+            foreach (var member in Sort(local.Members))
+            {
+                if (member.Kind is "constructor" or "operator" || member.ExplicitInterface != null || type.IsSealed && member.Accessibility != "public" || overridden.Contains((member.InheritedName, member.Parameters.Count)) || !seen.Add(Key(member)))
+                {
+                    continue;
+                }
+
+                members.Add(MemberRef(member));
+            }
+
+            overridden.UnionWith(local.Members.Where(x => x.IsOverride).Select(x => (x.InheritedName, x.Parameters.Count)));
+
+            if (members.Count > 0)
+            {
+                result.Add(new NodeObject { ["type"] = TypeRef(DeclaredRef(local)), ["members"] = members });
+            }
+        }
+
+        return result;
+
+        static string Key(ApiMember member) => member.InheritedName + member.ParametersId;
+    }
+
+    /// <summary>
+    /// The extension methods of the assemblies whose <c>this</c> parameter is the type, a base type or an interface of
+    /// it, or a type parameter constrained to one.
+    /// </summary>
+    private NodeArray ExtensionMethods(ApiType type)
+    {
+        var result = new NodeArray();
+
+        if (_extensions.Count == 0 || type.Modifiers.Contains("static"))
+        {
+            return result;
+        }
+
+        var (bases, interfaces) = Ancestors(type);
+        var ids = new List<string> { type.Id };
+        ids.AddRange(bases.Concat(interfaces).Select(x => x.DefinitionId));
+
+        foreach (var member in Sort(ids.SelectMany(x => _extensions.GetValueOrDefault(x) ?? []).Distinct()))
+        {
+            var node = MemberRef(member);
+            node["declaringType"] = TypeRef(member.DeclaringType.Ref);
+            Set(node, "summary", _html.Render(_docs.Resolve(member.Id, Inherited)?.Element("summary")));
+            result.Add(node);
+        }
+
+        return result;
+    }
+
+    private void FindExtensionMethods(IEnumerable<ApiType> types)
+    {
+        foreach (var member in types.SelectMany(x => x.Members).Where(x => x.IsExtension && x.Parameters.Count > 0))
+        {
+            var receiver = member.Parameters[0].Type is NullableTypeRef nullable ? nullable.Element : member.Parameters[0].Type;
+
+            IEnumerable<ApiTypeRef?> targets = receiver switch
+            {
+                NamedTypeRef => [receiver],
+                GenericParameterRef { IsMethod: true } parameter => member.TypeParameters.FirstOrDefault(x => x.Name == parameter.Name)?.Constraints.Select(x => x.Type) ?? [],
+                _ => [],
+            };
+
+            foreach (var id in targets.OfType<NamedTypeRef>().Select(x => x.DefinitionId).Distinct(StringComparer.Ordinal))
+            {
+                if (!_extensions.TryGetValue(id, out var members))
+                {
+                    _extensions[id] = members = [];
+                }
+
+                members.Add(member);
+            }
+        }
+    }
+
+    /// <summary>
+    /// A member on the page of another type: what a link to it needs.
+    /// </summary>
+    private NodeObject MemberRef(ApiMember member)
+    {
+        return new NodeObject
+        {
+            ["kind"] = member.Kind,
+            ["id"] = member.Id,
+            ["name"] = member.Name,
+            ["displayName"] = member.DisplayName,
+            ["url"] = _urls[member.Id],
+        };
     }
 
     private static void Obsolete(NodeObject node, string? obsolete)
@@ -614,6 +770,21 @@ internal sealed class ApiNodeBuilder
         return (bases, interfaces);
     }
 
+    /// <summary>
+    /// A type with its own type parameters: <c>Bag&lt;T&gt;.Entry&lt;TKey&gt;</c>.
+    /// </summary>
+    private static ApiTypeRef DeclaredRef(ApiType type)
+    {
+        var parameters = new List<ApiTypeRef>();
+
+        for (var current = type; current != null; current = current.DeclaringType)
+        {
+            parameters.InsertRange(0, current.TypeParameters.Select(x => new GenericParameterRef(false, 0, x.Name)));
+        }
+
+        return type.Ref with { TypeArguments = [.. parameters] };
+    }
+
     private NodeArray TypeRefs(IEnumerable<ApiTypeRef> types)
     {
         var array = new NodeArray();
@@ -700,6 +871,11 @@ internal sealed class ApiNodeBuilder
     {
         if (cref.StartsWith("!:", StringComparison.Ordinal))
         {
+            if (_unresolved.Add(cref))
+            {
+                Warnings.Add($"the documentation references '{cref[2..]}', which the compiler could not resolve: it is written without a link");
+            }
+
             return (cref[2..], null);
         }
 
