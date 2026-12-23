@@ -1,5 +1,6 @@
 using System.Net;
 using Cysharp.Text;
+using Douze.Search;
 
 namespace Douze.Markdown;
 
@@ -129,7 +130,7 @@ internal static class HeadingScanner
     {
         heading = default;
 
-        if (ReadOpenTag(html, start + 3, out var id) is not { } openTagEnd)
+        if (ReadOpenTag(html, start + 3, "id", out var id) is not { } openTagEnd)
         {
             return false;
         }
@@ -167,11 +168,12 @@ internal static class HeadingScanner
 
     /// <summary>
     /// Reads the attributes of an opening tag from <paramref name="i"/>, after its name, and returns the offset after
-    /// its <c>&gt;</c>, or <c>null</c> when it does not end.
+    /// its <c>&gt;</c>, or <c>null</c> when it does not end. <paramref name="value"/> is the value of
+    /// <paramref name="attribute"/>, or <c>null</c> without it.
     /// </summary>
-    private static int? ReadOpenTag(string html, int i, out string? id)
+    private static int? ReadOpenTag(string html, int i, string attribute, out string? value)
     {
-        id = null;
+        value = null;
 
         while (i < html.Length)
         {
@@ -215,7 +217,7 @@ internal static class HeadingScanner
                 i++;
             }
 
-            string value;
+            Range range;
 
             if (i < html.Length && html[i] is '"' or '\'')
             {
@@ -227,7 +229,7 @@ internal static class HeadingScanner
                     return null;
                 }
 
-                value = html[(i + 1)..close];
+                range = (i + 1)..close;
                 i = close + 1;
             }
             else
@@ -239,12 +241,12 @@ internal static class HeadingScanner
                     i++;
                 }
 
-                value = html[valueStart..i];
+                range = valueStart..i;
             }
 
-            if (name.Equals("id", StringComparison.OrdinalIgnoreCase))
+            if (name.Equals(attribute, StringComparison.OrdinalIgnoreCase))
             {
-                id = WebUtility.HtmlDecode(value);
+                value = WebUtility.HtmlDecode(html[range]);
             }
         }
 
@@ -314,52 +316,18 @@ internal static class HeadingScanner
             nameEnd++;
         }
 
-        var close = html.IndexOf('>', nameEnd);
-
-        if (close < 0 || html[close - 1] == '/')
+        // A void element has no closing tag, and no text to skip.
+        if (ReadOpenTag(html, nameEnd, "class", out var value) is not { } afterOpen || value == null || html[afterOpen - 2] == '/'
+            || HtmlSearchExtractor.VoidElements.Contains(html[(i + 1)..nameEnd]))
         {
             return null;
         }
 
-        var attributes = html.AsSpan(nameEnd, close - nameEnd);
-        var classAttribute = attributes.IndexOf("class=", StringComparison.OrdinalIgnoreCase);
-
-        if (classAttribute < 0)
+        foreach (var name in value.Split(AsciiWhitespace, StringSplitOptions.RemoveEmptyEntries))
         {
-            return null;
-        }
-
-        var valueStart = classAttribute + 6;
-
-        if (valueStart >= attributes.Length)
-        {
-            return null;
-        }
-
-        var quote = attributes[valueStart];
-        ReadOnlySpan<char> value;
-
-        if (quote is '"' or '\'')
-        {
-            var valueEnd = attributes[(valueStart + 1)..].IndexOf(quote);
-            value = valueEnd < 0 ? attributes[(valueStart + 1)..] : attributes.Slice(valueStart + 1, valueEnd);
-        }
-        else
-        {
-            var valueEnd = attributes[valueStart..].IndexOfAny(" \t\n\r");
-            value = valueEnd < 0 ? attributes[valueStart..] : attributes.Slice(valueStart, valueEnd);
-        }
-
-        foreach (var range in value.Split(' '))
-        {
-            var name = value[range];
-
-            foreach (var skipped in classes)
+            if (classes.Contains(name))
             {
-                if (name.Equals(skipped, StringComparison.Ordinal))
-                {
-                    return (html.Substring(i + 1, nameEnd - i - 1), close + 1);
-                }
+                return (html[(i + 1)..nameEnd], afterOpen);
             }
         }
 

@@ -69,6 +69,19 @@ public class HeadingsStepTests : StepTestBase
         Assert.Contains("<span class=\"sr-only\">Link to Setup</span>", html);
     }
 
+    [Theory]
+    [InlineData("<img class=\"badge\" src=\"/x.png\">Setup", "Setup")]
+    [InlineData("<wbr class=badge>Setup <span class='badge'>new</span>", "Setup")]
+    [InlineData("<span data-class=\"badge\">Setup</span>", "Setup")]
+    [InlineData("<span title=\"a class=badge\">Setup</span>", "Setup")]
+    [InlineData("Setup <span title=\"a > b\" class=\"new\nbadge\">new</span>", "Setup")]
+    public async Task IgnoredClassesOnlyRemoveElementsWithTheClass(string heading, string expected)
+    {
+        var file = await BuildPageAsync($"<h2>{heading}</h2>\n", With(("ignore-classes", NodeValue.Create("badge"))));
+
+        Assert.Equal($"[{expected}]", Tree((NodeArray)file.Metadata.Own["toc"]!));
+    }
+
     [Fact]
     public async Task InvalidLevels()
     {
