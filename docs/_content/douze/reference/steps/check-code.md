@@ -41,6 +41,12 @@ invalid values, unknown `uses`, unknown or invalid `with` options, unknown `tool
 does not show are not errors, since a sample shows part of a workflow. A sample of steps without the `steps:` line
 (every top-level key is a step with `uses`, `run`, `needs` or `inputs`) is checked as the content of `steps`.
 
+### extension.yml samples
+
+A YAML sample whose title or name is `extension.yml` is checked as the [manifest of an
+extension](../extensions.md#the-manifest): its keys, its options, the fields of its steps, and the options of its built-in
+steps when every option of the extension has a default.
+
 ### Leaving a sample out
 
 A sample that is wrong on purpose, or that uses a shortcode your site does not have, takes the `nocheck` word in its

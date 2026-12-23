@@ -73,11 +73,16 @@ markdown:
 Heading ids come from the [`headings` step](../reference/steps/headings.md), which needs a workflow with `steps`. See
 [Markdown](../guide/markdown.md).
 
-### There is no plugin API
+### Plugins are extensions
 
-Douze has no JavaScript, Ruby or Go API: no custom filters written in code, no plugins. What plugins do is covered by
-built-in steps (highlighting, images, social images, headings, localization), by Liquid files (shortcodes, feeds,
-sitemaps) and by [command steps](../guide/command-steps.md), which run any tool on the files of a step.
+Douze has no JavaScript, Ruby or Go API: no custom filters written in code, no functions called at a moment of the build.
+What plugins do is covered by built-in steps (highlighting, images, social images, headings, localization), by Liquid files
+(shortcodes, feeds, sitemaps) and by [command steps](../guide/command-steps.md), which run any program on the files of a
+step.
+
+An [extension](../guide/extensions.md) packages those with options, for several sites or to share. A plugin that changes
+the content or the HTML of pages becomes a [worker](../guide/write-an-extension.md), often with the same library: a worker
+is a Node, Python or C# program. The plugins of another generator do not run in Douze as they are.
 
 ### URLs keep `index.html`
 
@@ -91,7 +96,7 @@ title is `post.data.title`.
    first errors.
 2. Move pages and assets into a content folder, layouts and includes into `_includes`, data files into `_data`.
 3. Convert front matter to YAML and rename variables (`page.title` to `title`, `site.data.x` to `x`).
-4. Replace unsupported tags and filters, and plugins with steps or templates.
+4. Replace unsupported tags and filters, and plugins with steps, templates or [extensions](../guide/extensions.md).
 5. Configure `markdown`, then add the steps the site needs (`headings`, `highlight`, images) with a `steps` section,
    starting from what `douze --print-workflow` prints.
 6. Compare the output folder with the old one (`diff -r`) and fix the URLs that changed.

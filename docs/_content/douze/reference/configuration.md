@@ -48,7 +48,7 @@ steps:
     uses: write
 ```
 
-Any other top-level key is an error: `unknown key 'foo'; expected 'site', 'vars', 'markdown' or 'steps'`.
+Any other top-level key is an error: `unknown key 'foo'; expected 'site', 'vars', 'markdown', 'extensions' or 'steps'`.
 
 ## site
 
@@ -249,6 +249,17 @@ The defaults of the `image` tag, the `image_url` filter and the [images](steps/i
 | `quality` | integer, 1 to 100 | `80` | The quality of lossy formats. |
 | `output` | folder | `/assets/images/` | The folder of the variants. |
 | `loading` | `lazy` or `eager` | `lazy` | The `loading` attribute of the `<img>`. |
+
+## extensions
+
+The extensions of the site: a mapping of names to a source, or to a mapping with `from` and options. See
+[Extensions](../guide/extensions.md), and [the reference](extensions.md) for every key.
+
+```yaml title="douze.yml"
+extensions:
+  captions: ./extensions/captions
+  glossary: { from: ./extensions/glossary, with: { terms: _data/glossary.yml } }
+```
 
 ## steps
 
@@ -502,7 +513,7 @@ the shape is valid.
 
 | Message | Cause |
 |---|---|
-| `a workflow file must be a mapping with 'site', 'vars', 'markdown' and 'steps'` | The file is a list or a scalar. |
+| `a workflow file must be a mapping with 'site', 'vars', 'markdown', 'extensions' and 'steps'` | The file is a list or a scalar. |
 | `duplicate key '<key>'`, `keys must be strings` | Any mapping. |
 | `unknown key '<key>' in 'site'; expected ...` | Also for `markdown`, `markdown.aside`, `markdown.code`, `markdown.images`, `site.locales` and its languages. |
 | `'<key>' must be a folder inside the source folder` | A `site` folder with `..`. |

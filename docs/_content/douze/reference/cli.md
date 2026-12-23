@@ -9,9 +9,10 @@ description: Every command and option of the douze command line, with defaults, 
 douze [build] [options]          build once (default command)
 douze watch [options]            build, then rebuild on changes
 douze serve [options]            watch + dev server with live reload
-douze doctor [options]           check what the steps need (libvips, tools, commands) without building
+douze doctor [options]           list the extensions and what the steps need (libvips, tools, commands)
 douze tools install [options]    download the tools the steps need into the cache folder
-douze worker-helper              print douze-worker.mjs to stdout
+douze extensions install         download the extensions of the workflow file and lock their content
+douze worker-helper [language]   print the worker helper of node (default), python or csharp to stdout
 ```
 
 `douze --help` prints this text and the list of options, `douze --version` prints the version.
@@ -23,11 +24,13 @@ douze worker-helper              print douze-worker.mjs to stdout
 | `build` | Builds the site once. This is the default: `douze -s site` is `douze build -s site`. |
 | `watch` | Builds the site, then builds again after every change of its sources, until Ctrl+C. |
 | `serve` | Does what `watch` does and serves the output folder on `http://localhost:8080/` with live reload. |
-| `doctor` | Loads the workflow and checks the requirements of every step (libvips, downloaded tools, the executables of command steps) without building. |
+| `doctor` | Lists the [extensions](extensions.md) of the site, then checks the requirements of every step (libvips, downloaded tools, the executables of command steps) without building. |
 | `tools install` | Downloads every tool the steps of the workflow download on first use into the tools folder of the cache. |
-| `worker-helper` | Prints `douze-worker.mjs`, the Node helper for [worker command steps](commands.md#the-worker-helper), to stdout. |
+| `extensions install` | Downloads the extensions that come from a repository or a package, and writes `douze.lock`. |
+| `worker-helper` | Prints a [helper for worker command steps](commands.md#the-worker-helpers) to stdout, for `node` (the default), `python` or `csharp`. |
 
-The command must be the first argument. `tools` needs its subcommand: `douze tools install`.
+The command must be the first argument. `tools` and `extensions` need their subcommand: `douze tools install`,
+`douze extensions install`.
 
 ### build
 
@@ -102,6 +105,18 @@ minify    esbuild           missing   is not on PATH: install esbuild and add it
 | `missing` | Not found; the details say what to install or configure. |
 | `unchecked` | Only known during the build, such as a `run` line that starts with a template or a variable. |
 
+A site with [extensions](extensions.md) has a table before it, with the version, the source, the state and the commands of
+each one:
+
+```text
+EXTENSION  VERSION  FROM                   STATUS      DETAILS
+glossary   1.0.0    ./extensions/glossary  ok          2 steps; runs 'node link.mjs', 'node index.mjs'; assets in /extensions/glossary
+captions            npm:captions@1.0.0     not locked  is not in douze.lock: run 'douze extensions install' to download it and lock its content
+```
+
+`not locked` and `download` (locked, and not in the cache folder) are extensions to install. The command downloads
+nothing: it then stops there, with the exit code 1.
+
 Without requirements it prints `No step of the workflow has requirements.` It runs nothing to check: the executable
 of a command is looked up on `PATH` (and `PATHEXT` on Windows), or relative to the step's `cwd` when it is a path. It
 does not open the cache, so it does not wait for a build that holds it. It exits with 1 when a requirement is missing,
@@ -120,10 +135,31 @@ that goes offline, then has them. Without such tools it prints `No step of the w
 with 1 when a tool cannot be installed, and with 2 when the workflow file is invalid, such as a `tool` that Douze does
 not know.
 
+### extensions install
+
+```bash
+douze extensions install -s site
+```
+
+Downloads the extensions of `douze.yml` that come from a Git repository or the npm registry into
+`<cache>/extensions/`, and writes what each one resolved to and the hash of its content to `douze.lock`. For each one, it
+prints where it is and the commands that it runs; it runs none of them.
+
+- An extension that is locked, and whose entry in `douze.yml` did not change, is downloaded as it is locked. Its lock
+  never changes.
+- An extension whose version changed in `douze.yml` is locked again, and one that is not there anymore is removed from the
+  lock file.
+- Files of the cache folder that something changed are downloaded again.
+
+It exits with 1 when an extension cannot be installed, and with 2 when the workflow file or the lock file is invalid. See
+[Use a shared extension](../guide/extensions.md#use-a-shared-extension).
+
 ### worker-helper
 
 ```bash
 douze worker-helper > scripts/douze-worker.mjs
+douze worker-helper python > scripts/douze_worker.py
+douze worker-helper csharp > scripts/DouzeWorker.cs
 ```
 
 Writes the helper to stdout. It reads no site and ignores the options.
@@ -254,8 +290,8 @@ douze --no-cache
 douze --cache-dir .cache/douze
 ```
 
-The cache folder holds the cache of results (`cache/`), the temporary folders of batch commands (`tmp/`) and the
-downloaded tools (`tools/`). `--no-cache` builds without reading or writing results, and without the record of previous
+The cache folder holds the cache of results (`cache/`), the temporary folders of batch commands (`tmp/`), the
+downloaded tools (`tools/`) and extensions (`extensions/`). `--no-cache` builds without reading or writing results, and without the record of previous
 builds, so stale output files are not deleted. See [Cache and incremental builds](../guide/cache.md).
 
 ### Print the workflow
@@ -266,7 +302,8 @@ douze --print-workflow -s site
 
 Prints the steps a build runs, the default ones included, as `douze.yml` YAML, and exits without building. With
 `watch` or `serve` it does the same. The [`enabled`](configuration.md#enabled) expressions are evaluated, with the
-variables of `--var` and `--env`: a step that is not enabled is not printed. An invalid workflow file exits with code
+variables of `--var` and `--env`: a step that is not enabled is not printed. The steps of [extensions](extensions.md) are
+among the others, after a comment that lists them. An invalid workflow file exits with code
 2.
 
 ## Validation errors
@@ -276,8 +313,9 @@ Usage errors print the message and `Run 'douze --help' for usage.`, and exit wit
 | Message | Cause |
 |---|---|
 | `unknown command '<name>'` | The first argument is not a command or an option. |
-| `'tools' needs a subcommand: 'tools install'` | `douze tools` without `install`. |
-| `unknown tools subcommand '<name>'` | `douze tools <name>`. |
+| `'tools' needs a subcommand: 'tools install'` | `douze tools` without `install`. The same for `extensions`. |
+| `unknown tools subcommand '<name>'` | `douze tools <name>`. The same for `extensions`. |
+| `no worker helper for '<name>'; expected 'node', 'python' or 'csharp'` | `douze worker-helper <name>`. |
 | `unknown option '<option>'` | An option that does not exist. |
 | `option '<option>' needs a value` | The option is last, or followed by another option. A value can't start with `-` (except `-` alone). |
 | `option '<option>' needs a positive number, not '<value>'` | `-p` or `--port` with something else than an integer of 1 or more. |
@@ -291,8 +329,8 @@ Usage errors print the message and `Run 'douze --help' for usage.`, and exit wit
 | Code | Meaning |
 |---|---|
 | `0` | Success. Also the end of a `watch` or `serve` session with Ctrl+C. |
-| `1` | The build has errors, a requirement is missing (`doctor`, or before a build), a tool cannot be installed (`tools install`), or a trace file cannot be written. |
-| `2` | Invalid command line, missing source folder or workflow file, invalid `douze.yml` (an unknown `tool` included) or shortcode, a variable that cannot be set, or a dev server port that is taken. Also for `doctor`, `tools install` and `--print-workflow`. |
+| `1` | The build has errors, a requirement is missing (`doctor`, or before a build), a tool or an extension cannot be installed (`tools install`, `extensions install`), an extension is not installed (`doctor`), or a trace file cannot be written. |
+| `2` | Invalid command line, missing source folder or workflow file, invalid `douze.yml` (an unknown `tool` included), extension, `douze.lock` or shortcode, a variable that cannot be set, or a dev server port that is taken. Also for `doctor`, `tools install` and `--print-workflow`. |
 | `130` | The build was cancelled with Ctrl+C or SIGTERM. A second Ctrl+C ends the process. |
 
 ## Environment variables

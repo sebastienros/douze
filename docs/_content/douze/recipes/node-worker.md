@@ -36,7 +36,7 @@ serve(async (file, ctx) => {
 ```
 
 The handler receives `file` (`path`, `contentType`, `metadata`, and `content`: a string for text, a Buffer otherwise)
-and `ctx` (`step`, `options`, `site`, `source`, and `log(message, level)`). It returns:
+and `ctx` (`step`, `options`, `site`, `source`, `log(message, level)`, `warn` and `error`). It returns:
 
 - a string or a Buffer: the file's new content,
 - an object `{ content, path, contentType, metadata }`, every member optional: what it leaves out keeps the input's
@@ -54,8 +54,11 @@ throw e;
 ```
 
 ```
-error: minify: /index.html: no title (line 3, column 1)
+error: minify: /index.html(3,1): no title
 ```
+
+`ctx.error(message, { line, column })` does the same without stopping at the first error, and
+`ctx.warn(message, { line, column })` shows a warning.
 
 `concurrency` is how many files the worker takes at once; Douze sends at most the smaller of it and the build's parallelism (`-p`).
 
@@ -130,7 +133,7 @@ The helper handles the protocol; a worker written in another language follows th
 
 - The worker answers `hello` with `ready` within 30 seconds.
 - Each line is one JSON object, UTF-8, ending with `\n`. A line on stdout that is not JSON fails the step, so a
-  worker writes its logs with `ctx.log` (a `log` message), never with `console.log`.
+  worker writes its logs with `ctx.log` (a `log` message). The helper makes a message of what `console.log` prints.
 - Output on stderr fails the step, unless `stderr` is `warn` or `ignore`.
 - After the last file, Douze sends `shutdown`; the worker exits with code 0 within 10 seconds, or it is killed.
 - With `timeout`, each file has that long.
@@ -138,6 +141,7 @@ The helper handles the protocol; a worker written in another language follows th
 ## See also
 
 - [Command steps](../guide/command-steps.md)
+- [Write an extension](../guide/write-an-extension.md), to use the worker in several sites
 - [Command steps and workers](../reference/commands.md)
 - [Minify HTML with a command step](minify-html.md)
 - [douze worker-helper](../reference/cli.md)

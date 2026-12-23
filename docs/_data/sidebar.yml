@@ -32,6 +32,8 @@
         - /douze/guide/editor-setup/
         - /douze/guide/environment-variables/
         - /douze/guide/command-steps/
+        - /douze/guide/extensions/
+        - /douze/guide/write-an-extension/
         - /douze/guide/build-with-ai/
     - label: Routing and navigation
       items:
@@ -100,6 +102,7 @@
         - /douze/reference/template-data/
         - /douze/reference/liquid/
         - /douze/reference/commands/
+        - /douze/reference/extensions/
     - label: Built-in steps
       items:
         - /douze/reference/steps/

@@ -27,7 +27,9 @@ my-site/
 │   ├── post.liquid
 │   └── shortcodes/        shortcodes
 │       └── callout.liquid
+├── extensions/            optional, the extensions of the site
 ├── douze.yml              optional configuration
+├── douze.lock             written by 'douze extensions install'
 ├── _site/                 the output, written by douze
 └── .douze/                the cache, written by douze
 ```
@@ -50,6 +52,8 @@ site:
   data: data
   includes: templates
 ```
+
+An [extension](extensions.md) can be in any folder, since `douze.yml` names it. Its files are not content of the site.
 
 ### `_content`
 

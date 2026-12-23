@@ -109,6 +109,7 @@ The front matter keys `pagination.data`, `size`, `alias` and `resolve` configure
 | Name | Value |
 |---|---|
 | `site.url` | `site.url` of `douze.yml`. |
+| `site.extensions.<name>` | `options`, `data`, `assets` and `version` of an [extension](extensions.md#the-folder). |
 | `site.locales` | With `site.locales` in `douze.yml`: `default`, `fallback`, `strings` and `languages`, the list of every locale (`locale`, `label`, `lang`, `dir`, `prefix`), the default first. |
 | `site.<key>` | Any key of a `site` data file (`_data/site.json`). |
 

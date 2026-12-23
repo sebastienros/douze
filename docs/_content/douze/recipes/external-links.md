@@ -67,6 +67,19 @@ HTML with another attribute first (`<a class="x" href="https://...">`) is not ch
 more robust. A step that parses the HTML, such as a [worker step](node-worker.md) running an HTML parser,
 handles every case.
 
+## With an extension
+
+The [`external-links` extension](https://github.com/sebastienros/douze/tree/main/extensions/external-links) of the Douze
+repository does it for every link of the content, whatever its attributes, and has options for the class, `rel`,
+`target` and links that are not https. Copy its folder to your site, and add a line:
+
+```yaml title="douze.yml"
+extensions:
+  external-links: { from: ./extensions/external-links, with: { hosts: [example.com] } }
+```
+
+See [Extensions](../guide/extensions.md).
+
 ## See also
 
 - [Layouts](../guide/layouts.md)

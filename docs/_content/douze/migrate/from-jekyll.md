@@ -199,6 +199,8 @@ layout: default
 - Replace `{% highlight %}` blocks with fences and add the `highlight` step, and `{% post_url %}` with links to the
   `.md` files.
 - Write the feed and the sitemap as templates, and compile Sass with a command step.
+- A hook or a converter in `_plugins` becomes a worker, in an [extension](../guide/write-an-extension.md) of the site. Ruby
+  has no helper, but the [protocol](../reference/commands.md#protocol) is a JSON object per line.
 
 ### 6. Build and compare
 

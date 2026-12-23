@@ -1,6 +1,6 @@
 ---
 title: Command steps and workers
-description: The fields, modes, template values, environment and worker protocol of steps that run external commands.
+description: The fields, modes, template values, environment and worker protocol of steps that run external commands, and the worker helpers.
 liquid: false
 ---
 
@@ -38,7 +38,7 @@ steps:
 |---|---|---|---|
 | `filter` | One per file | map | The content goes to stdin, stdout is the new content. |
 | `batch` (default) | One for all the files, or one per group with `group-by` | reduce, or group | The files are written to a folder, the command writes its outputs to another. |
-| `worker` | One for the step | map | Each file is sent to the process as a JSON line. |
+| `worker` | One for the step | map, or group with `group-by` | Each file is sent to the process as a JSON line. |
 
 Starting Node takes about 50 ms, so a `filter` over thousands of files spends most of its time starting processes; a
 worker starts once.
@@ -59,13 +59,14 @@ worker starts once.
 | `sources` | glob or list | none | all | Files of the source folder (the scripts the command runs, data it reads) whose paths and contents are part of the cache key. |
 | `version` | string | empty | all | Part of the cache key: change it to run the command again. |
 | `outputs` | glob or list | every file | `batch` | The files read back from the outputs folder. |
-| `group-by` | `file`, `dir` or a template | none | `batch` | One process per group. |
+| `group-by` | `file`, `dir` or a template | none | `batch`, `worker` | One process, or one request, per group. A constant is one group: `group-by: all`. |
 | `with` | mapping | none | `worker` | Options sent to the worker in `hello`. |
+| `content` | `true` or `false` | `true` | `worker` | `false` sends the paths and the data of the files without their contents, which are then not part of the cache key. |
 | `incremental` | `true` or `false` | `true` | all | `false` runs the command on every build. |
 
 A command reads no site data and no other scopes: its results depend on its definition, the files it consumes, its
 `version` and its `sources`. Errors: `'with' is only valid with 'uses' or with 'mode: worker'`,
-`'outputs' is only valid with 'mode: batch'`, `'<field>' is only valid with 'run'` on a `uses` step.
+`'outputs' is only valid with 'mode: batch'`, `'content' is only valid with 'mode: worker'`, `'<field>' is only valid with 'run'` on a `uses` step.
 
 ### Exit code and stderr
 
@@ -215,20 +216,23 @@ steps:
 A worker is a long-running process that reads requests on stdin and writes answers on stdout, one JSON object per
 line (UTF-8, `\n` terminated). Without the cache, it starts with the step, while the steps before it run; with the
 cache, it starts when the first unit runs, so a build whose units all come from the cache starts no process. It stops
-when the step is done.
+when the step is done. In a `watch` or `serve` session, the worker of a step that lists its `sources` stays alive for
+the next builds, until the step, its options or one of these files change.
 
 ### Protocol
 
-The protocol version is 1.
+The protocol version is 2.
 
 1. Handshake. Douze sends `hello`; the worker answers `ready` within 30 seconds. `options` is the step's `with`,
    `concurrency` the build's parallelism. The worker answers with how many requests it takes at once (1 when omitted);
    Douze sends at most the smaller of both.
 
    ```jsonl
-   {"type":"hello","protocol":1,"step":"upper","concurrency":8,"options":{"greeting":"hi"},"site":"/abs/_site","source":"/abs/src"}
-   {"type":"ready","protocol":1,"concurrency":4,"name":"upper"}
+   {"type":"hello","protocol":2,"step":"upper","concurrency":8,"options":{"greeting":"hi"},"site":"/abs/_site","source":"/abs/src"}
+   {"type":"ready","protocol":2,"concurrency":4,"name":"upper"}
    ```
+
+   What the process writes before `ready`, such as the messages of a compiler, is shown with `--verbose`.
 
 2. Requests. One `file` per consumed file, answered in any order with a `result` or an `error` of the same `id`.
    `encoding` is `utf8` for text and `base64` for binary content.
@@ -236,21 +240,51 @@ The protocol version is 1.
    ```jsonl
    {"type":"file","id":"42","path":"/docs/a.html","contentType":"text/html","encoding":"utf8","content":"<h1>A</h1>","metadata":{"title":"A"}}
    {"type":"result","id":"42","files":[{"path":"/docs/a.html","encoding":"utf8","content":"<H1>A</H1>","metadata":{"upper":true}}]}
-   {"type":"error","id":"42","message":"TS2304: Cannot find name 'foo'","file":"/docs/a.md","line":12,"column":3}
+   {"type":"error","id":"42","message":"TS2304: Cannot find name 'foo'","line":12,"column":3}
+   {"type":"error","id":"42","errors":[{"message":"no title","line":1},{"message":"unknown key","file":"/_data/nav.yml","line":4,"column":2}]}
    ```
 
    A `result` has zero files (the file is dropped), one or many. In a file, an omitted `path` keeps the request's, an
    omitted `content` keeps its content, and an omitted `contentType` keeps its type when the path is unchanged, or
-   takes the type of the new path's extension. `metadata` is merged over the file's data (top-level keys). An `error`
-   fails that file only; `message`, `file`, `line` and `column` are shown.
+   takes the type of the new path's extension. `metadata` is merged over the file's data (top-level keys); a value that
+   comes back as it was sent keeps its type. An `error` fails that file only. `file`, `line` and `column` are shown when
+   they are there: `error: upper: /docs/a.html(12,3): TS2304: Cannot find name 'foo'`. Positions are those of the
+   content that Douze sent.
 
-3. Logs, at any time, shown with the step name. `level` is `debug`, `info`, `warn` or `error` (default `info`):
+   `metadata` is the file's own data, without `page.date` when it is the date of the source file: every checkout changes
+   it. Use a `date` in front matter.
+
+   Before a `result`, a worker can send files in any number of `output` messages, which avoids one long line:
+
+   ```jsonl
+   {"type":"output","id":"42","files":[{"path":"/docs/b.html","content":"<h1>B</h1>"}]}
+   {"type":"result","id":"42","files":[]}
+   ```
+
+3. Groups, with `group-by`. A `group` says how many files follow, each in a `file` with the same `id`:
+
+   ```jsonl
+   {"type":"group","id":"7","key":"all","count":2}
+   {"type":"file","id":"7","path":"/a.html","contentType":"text/html","encoding":"utf8","content":"<h1>A</h1>","metadata":{"title":"A"}}
+   {"type":"file","id":"7","path":"/b.html","contentType":"text/html","encoding":"utf8","content":"<h1>B</h1>","metadata":{"title":"B"}}
+   {"type":"result","id":"7","files":[{"path":"/a.html"},{"path":"/list.html","encoding":"utf8","content":"<ul></ul>"}]}
+   ```
+
+   A file of the answer whose path is one of the group is that file, with the rules of the requests above. Any other one
+   is new, and needs a `content`. A file of the group that is not in the answer is dropped: put a step that only adds
+   files on a branch, so that the others go on without it.
+
+   With `content: false`, a `file` has neither `encoding` nor `content`, and the answer can only have new files.
+
+4. Logs, at any time, shown with the step name. `level` is `debug`, `info`, `warn` or `error` (default `info`). A `warn`
+   can have a position, and the `id` of a request: it is then shown again when the result comes from the cache.
 
    ```jsonl
    {"type":"log","level":"info","message":"loaded api.d.ts in 1.2 s"}
+   {"type":"log","level":"warn","id":"42","message":"no alt text","file":"/docs/a.html","line":8,"column":4}
    ```
 
-4. Shutdown. After the last answer, Douze sends `shutdown` and closes stdin. The worker exits with code 0 within 10
+5. Shutdown. After the last answer, Douze sends `shutdown` and closes stdin. The worker exits with code 0 within 10
    seconds, or it is killed.
 
    ```jsonl
@@ -261,43 +295,110 @@ Unknown message types are ignored. A line that is not JSON, output on stderr wit
 out, or a worker that exits before `shutdown` fails every request in flight and the later ones, and kills the process
 tree: `worker exited with code 1: <end of stderr>`. Other messages: `worker wrote a line that is not JSON: ...`,
 `worker closed its input`, `worker exited with code <n> after 'shutdown'`,
-`worker returned '<path>', which is not a file path, for '<path>'`.
+`worker returned '<path>', which is not a file path, for '<path>'`,
+`worker speaks protocol 1, Douze speaks protocol 2: write its helper again with 'douze worker-helper'`.
 
-### The worker helper
+Without a `timeout`, a worker that never answers blocks the build. With one, the time of a request includes sending it.
 
-`douze worker-helper` prints `douze-worker.mjs`, a small Node module that speaks the protocol:
+### The worker helpers
+
+`douze worker-helper` prints a module that speaks the protocol, in one of three languages. Keep it next to the worker,
+in your repository:
+
+| Command | File | Needs |
+|---|---|---|
+| `douze worker-helper` (or `node`) | `douze-worker.mjs` | Node 18 or later |
+| `douze worker-helper python` | `douze_worker.py` | Python 3.9 or later |
+| `douze worker-helper csharp` | `DouzeWorker.cs` | The .NET 11 SDK, for a file-based app |
 
 ```bash
 douze worker-helper > scripts/douze-worker.mjs
 ```
 
+The same worker, which changes a file, warns with a position and reads an option:
+
 ```js title="scripts/upper.mjs"
 import { serve } from './douze-worker.mjs';
 
 serve(async (file, ctx) => {
-  ctx.log(`upper ${file.path}`, 'debug');
-  return { content: file.content.toUpperCase(), metadata: { upper: true } };
+  if (!file.metadata.title) ctx.warn('no title', { line: 1 });
+  return { content: file.content.toUpperCase() + ctx.options.greeting, metadata: { upper: true } };
 }, { concurrency: 4, name: 'upper' });
 ```
 
-`serve(handler, { concurrency = 1, name = 'worker' })` answers the handshake with `concurrency` and `name`, then calls
-the handler for each request:
+```python title="scripts/upper.py"
+from douze_worker import serve
+
+
+def handle(file, ctx):
+    if not file.metadata.get("title"):
+        ctx.warn("no title", line=1)
+    return {"content": file.content.upper() + ctx.options["greeting"], "metadata": {"upper": True}}
+
+
+serve(handle, concurrency=4, name="upper")
+```
+
+```csharp title="scripts/upper.cs"
+#!/usr/bin/env dotnet
+#:include DouzeWorker.cs
+
+await DouzeWorker.ServeAsync(async (file, ctx) =>
+{
+    if (file.Metadata?["title"] is null) ctx.Warn("no title", line: 1);
+    return [file with { Text = file.Text!.ToUpperInvariant() + ctx.Options["greeting"], Metadata = new() { ["upper"] = true } }];
+}, concurrency: 4, name: "upper");
+```
+
+Their `run` lines are `node scripts/upper.mjs`, `python3 scripts/upper.py` and `dotnet run scripts/upper.cs`. A C# worker
+is compiled the first time, which takes a few seconds. Keep its first line: without it, the compiler writes a warning.
+
+`serve(handler)` answers the handshake with `concurrency` (1 by default) and `name`, then calls the handler for each
+file. Above 1, handlers overlap: as promises in Node, in threads in Python, as tasks in C#. Even for a handler that does
+not wait for anything, a few requests at once are faster, since the worker does not wait for Douze between two files.
 
 | Parameter | Members |
 |---|---|
-| `file` | `path`, `contentType`, `metadata`, `content`: a string for text, a `Buffer` otherwise. |
-| `ctx` | `step`, `options` (the step's `with`), `site`, `source`, and `log(message, level = 'info')`. |
+| `file` | `path`, `contentType` (`content_type` in Python), `metadata`, and `content`: a string for text, a `Buffer` or `bytes` otherwise. In C#, `Text` or `Bytes`. |
+| `ctx` | `step`, `options` (the step's `with`), `site`, `source`. |
+| `ctx.log(message, level)` | Shows a message, `info` by default. What a library prints on stdout (`console.log`, `print`, `Console.WriteLine`) is one too. |
+| `ctx.warn(message, position)` | Shows a warning, with a `file`, a `line` and a `column` that are all optional. |
+| `ctx.error(message, position)` | Fails the file once the handler returns. It can be called for each error of a file. |
 
 The handler returns:
 
-- `null` or `undefined`: the file is dropped;
-- a string or a `Buffer`: the new content;
-- an object `{ content?, path?, contentType?, metadata? }`: what is omitted keeps the input's value, and `metadata` is
-  merged over the input's;
-- an array of those: several files.
+- `null` (`None`, an empty list in C#): the file is dropped;
+- a string, or a `Buffer` or `bytes`: the new content;
+- the file, or an object `{ content?, path?, contentType?, metadata? }`: what is omitted keeps the input's value, and
+  `metadata` is merged over the input's;
+- an array of those: several files, to add some.
 
-A thrown error fails that file only; an error with `line` and `column` properties gives Douze a position. See
-[Write a Node worker step](../recipes/node-worker.md).
+An error that a handler throws fails that file only. Its `line`, `column` and `file` properties give a position (a
+`DouzeWorkerException` in C#). See [Write a Node worker step](../recipes/node-worker.md).
+
+`serveGroups(handler)` (`serve_groups`, `DouzeWorker.ServeGroupsAsync`) is for a step with `group-by`. Its handler
+receives a group, with its `key` and its `files`, and returns an array of files:
+
+```js title="scripts/list.mjs"
+import { serveGroups } from './douze-worker.mjs';
+
+serveGroups((group) => {
+  const items = group.files.map((file) => `<li>${file.metadata.title ?? file.path}</li>`);
+  return [{ path: '/list.html', content: `<ul>${items.join('')}</ul>` }];
+});
+```
+
+```yaml title="douze.yml"
+steps:
+  list:
+    needs: markdown
+    match: "**/*.html"
+    run: "node scripts/list.mjs"
+    mode: worker
+    group-by: all
+    content: false
+    sources: "scripts/*.mjs"
+```
 
 ## tool
 

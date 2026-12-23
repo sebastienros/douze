@@ -66,9 +66,10 @@ Or download the archive of your platform from the [releases](https://github.com/
 douze [build] [options]          build once (default command)
 douze watch [options]            build, then rebuild on changes
 douze serve [options]            watch + dev server with live reload
-douze doctor [options]           check what the steps need (libvips, tools, commands) without building
+douze doctor [options]           list the extensions and what the steps need (libvips, tools, commands)
 douze tools install [options]    download the tools the steps need into the cache folder
-douze worker-helper              print douze-worker.mjs to stdout
+douze extensions install         download the extensions of the workflow file and lock their content
+douze worker-helper [language]   print the worker helper of node (default), python or csharp to stdout
 
 Options:
   -s, --source <dir>             source folder (default: .)
@@ -984,7 +985,7 @@ A step with `run` instead of `uses` runs an external tool, such as a Node script
 |---|---|---|---|
 | `filter` | one per file | map: content in on stdin, out on stdout | a handful of files, or tools that are not Node |
 | `batch` (default) | one for all the files, or one per group with `group-by` | reduce: the files are written to a folder | tools that want a folder (OG images, Pagefind) |
-| `worker` | one for the step, sent each file over JSON lines | map | per-file work at scale (twoslash on thousands of fences) |
+| `worker` | one for the step, sent each file over JSON lines | map, or group with `group-by` | per-file work at scale (twoslash on thousands of fences) |
 
 Starting Node costs about 50 ms, so a `filter` over thousands of files spends minutes starting processes; a worker
 starts once, while the steps before it run.
@@ -1008,8 +1009,9 @@ The fields of a command step:
 | `stderr` | `fail` | What output on stderr means: `fail`, `warn` (shown as a warning) or `ignore` |
 | `shell` | `true` | Run through `/bin/sh -c` (`cmd.exe /d /s /c` on Windows); `false` splits the line and runs the program directly |
 | `outputs` | every file | Batch: globs of the files read back from the outputs folder |
-| `group-by` | | Batch: `file`, `dir` or a Liquid template; one process per group |
+| `group-by` | | Batch and worker: `file`, `dir` or a Liquid template; one process, or one request, per group. `group-by: all` is one group |
 | `with` | | Worker: options sent to the worker in `hello` |
+| `content` | `true` | Worker: `false` sends the paths and the data of the files without their contents |
 
 A non-zero exit code fails the unit with the end of stderr:
 `error: minify: /blog/a.html: command exited with code 2 for '/blog/a.html': <last 20 lines of stderr>`. Node prints
@@ -1077,21 +1079,23 @@ The folders are under `<source>/.douze/tmp/` (`--cache-dir`), and are deleted af
 ## worker
 
 A worker is a long-running process that reads requests on stdin and writes answers on stdout, one JSON object per
-line (UTF-8, `\n` terminated, protocol 1). It starts with the step and stops when the step is done.
+line (UTF-8, `\n` terminated, protocol 2). It starts with the step and stops when the step is done; `watch` and `serve`
+keep it for the next builds when the step lists its `sources`.
 
 1. Handshake: Douze sends `hello`; the worker answers `ready` within 30 seconds. `options` is the step's `with`.
    `concurrency` is how many requests the worker takes at once (1 when omitted); Douze sends at most the smaller of
    both.
 
    ```json
-   {"type":"hello","protocol":1,"step":"twoslash","concurrency":8,"options":{},"site":"/abs/_site","source":"/abs/src"}
-   {"type":"ready","protocol":1,"concurrency":4,"name":"twoslash-worker"}
+   {"type":"hello","protocol":2,"step":"twoslash","concurrency":8,"options":{},"site":"/abs/_site","source":"/abs/src"}
+   {"type":"ready","protocol":2,"concurrency":4,"name":"twoslash-worker"}
    ```
 
 2. One request per file, answered in any order. `encoding` is `utf8` for text and `base64` for binary content. A
    `result` has zero files (the file is dropped), one or many. In a file, an omitted `path`, `content` or
    `contentType` keeps the request's (a new path without `contentType` gets the type of its extension), and
-   `metadata` is merged over the file's data. An `error` fails that file only, and `line` and `column` are shown.
+   `metadata` is merged over the file's data. An `error` fails that file only, and `line` and `column` are shown;
+   `errors` holds several. Files can also come before the `result`, in `output` messages.
 
    ```json
    {"type":"file","id":"42","path":"/docs/a.md","contentType":"text/markdown","encoding":"utf8","content":"# Title\n...","metadata":{"title":"A"}}
@@ -1099,7 +1103,11 @@ line (UTF-8, `\n` terminated, protocol 1). It starts with the step and stops whe
    {"type":"error","id":"42","message":"TS2304: Cannot find name 'foo'","file":"/docs/a.md","line":12,"column":3}
    ```
 
-3. Logs, at any time, shown with the step name (`level`: `debug`, `info`, `warn` or `error`):
+   With `group-by`, a `group` message (`id`, `key`, `count`) is followed by a `file` with its `id` for each file, and the
+   answer has the files of the group to keep, by `path`, and new ones.
+
+3. Logs, at any time, shown with the step name (`level`: `debug`, `info`, `warn` or `error`), with an optional `file`,
+   `line` and `column`. A `warn` with the `id` of a request is shown again when the result comes from the cache:
 
    ```json
    {"type":"log","level":"info","message":"loaded api.d.ts in 1.2 s"}
@@ -1115,7 +1123,8 @@ line (UTF-8, `\n` terminated, protocol 1). It starts with the step and stops whe
 Unknown message types are ignored. A line that is not JSON, output on stderr (with `stderr: fail`), or a worker that
 exits before `shutdown` fails every file in flight and the step: `worker exited with code 1: <end of stderr>`.
 
-`douze worker-helper > scripts/douze-worker.mjs` writes a small Node helper that speaks the protocol:
+`douze worker-helper > scripts/douze-worker.mjs` writes a small Node helper that speaks the protocol (`douze
+worker-helper python` and `csharp` write the same for these languages):
 
 ```js
 // scripts/twoslash-worker.mjs
@@ -1123,14 +1132,49 @@ import { serve } from './douze-worker.mjs';
 
 serve(async (file, ctx) => {
   // file: { path, contentType, metadata, content } (a string, or a Buffer for binary content)
-  // ctx: { step, options, site, source, log(message, level) }
+  // ctx: { step, options, site, source, log(message, level), warn(message, { line, column }), error(...) }
   return { content: await transform(file.content), metadata: { twoslash: true } };
 }, { concurrency: 4, name: 'twoslash-worker' });
 ```
 
 The handler returns the new content (a string or a Buffer), a file (`{ content, path, contentType, metadata }`, every
 member optional), an array of files, or `null` to drop the file. A thrown error fails that file; give it `line` and
-`column` properties to point at a position.
+`column` properties to point at a position. `serveGroups` is the same for a step with `group-by`: its handler receives
+`{ key, files }` and returns an array of files.
+
+# extensions
+
+An extension is a folder with an `extension.yml` that brings steps, shortcodes, includes, data and assets, with options.
+A site uses one in a line of `douze.yml`:
+
+```yaml
+extensions:
+  captions: ./extensions/captions
+  glossary: { from: "git:https://github.com/example/douze-extensions.git#v1.2.0", path: glossary, with: { terms: _data/glossary.yml } }
+  external-links: npm:douze-external-links@1.0.0
+```
+
+```yaml
+# extensions/shout/extension.yml
+name: shout
+version: 1.0.0
+description: Ends the pages with some emphasis.
+options:
+  suffix: { description: What to add., type: string, default: "!" }
+steps:
+  add: { after: markdown, match: "**/*.html", run: node add.mjs, mode: worker }
+```
+
+- Options are typed, and checked like those of a built-in step. `--print-workflow` shows the steps that extensions add
+  (`shout-add`), `douze doctor` what they run and need.
+- `douze extensions install` downloads those that come from a repository or a package, at the version that `douze.yml`
+  pins, and writes the hash of their content to `douze.lock`. Builds check it, and work offline.
+- An extension that runs commands runs them with your permissions: read it first.
+- `extensions/` has three of them, and an example site: `captions` (a `figure` tag), `glossary` and `external-links`.
+
+See the [guide](https://sebastienros.github.io/douze/guide/extensions/), how to
+[write one](https://sebastienros.github.io/douze/guide/write-an-extension/) and the
+[reference](https://sebastienros.github.io/douze/reference/extensions/).
 
 # progress and tracing
 

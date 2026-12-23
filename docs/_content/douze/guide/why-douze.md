@@ -77,8 +77,8 @@ only when its own [command steps](command-steps.md) run Node scripts.
   and has no component framework or JavaScript bundler. A [command step](command-steps.md) can call one, but a
   framework such as Astro, Next.js or SvelteKit is a better fit.
 - Sites that render on the server for each request. Douze only writes static files.
-- Sites that depend on a large ecosystem of plugins of another generator. Douze's extension points are its built-in
-  steps, Liquid shortcodes and command steps.
+- Sites that depend on a large ecosystem of plugins of another generator. Douze has [extensions](extensions.md),
+  which package steps, shortcodes and commands, and few exist yet.
 - Projects that need a stable release today. Douze has no stable release yet, and breaking changes happen.
 
 ## See also

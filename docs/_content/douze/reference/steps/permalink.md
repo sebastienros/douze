@@ -81,6 +81,19 @@ reads the items of each page, which the [`paginate`](paginate.md) step computes 
 | Option | Type | Default | Meaning |
 |---|---|---|---|
 | `root` | folder | the content folder | The folder removed from the start of output paths (`_content/blog/a.md` is `/blog/a/index.md`). Paths outside it are kept as they are |
+| `prefix` | folder | none | Moves every file to this folder under its path in `root`, as it is: no folder URLs, no `permalink` value. For files that are not pages |
+
+With `prefix`, a folder outside the content folder can be published as it is:
+
+```yaml title="douze.yml"
+steps:
+  fonts:
+    inputs: "node_modules/@fontsource/inter/files/**"
+    uses: permalink
+    with:
+      root: node_modules/@fontsource/inter/files
+      prefix: fonts
+```
 
 ## Caching
 

@@ -182,6 +182,10 @@ args: [id]
 Pages call it the same way, `{% youtube "dQw4w9WgXcQ" %}`. Replace the syntax highlighting plugin with the `highlight`
 step, the image plugin with the `image` tag, and the RSS plugin with a feed template.
 
+`addTransform` and `addPlugin` have [extensions](../guide/extensions.md) for a counterpart. A transform becomes a worker
+that runs after `markdown` or `layout`, and most of its JavaScript stays: see
+[Write an extension](../guide/write-an-extension.md).
+
 ### 6. Compare the output
 
 Build both and compare:

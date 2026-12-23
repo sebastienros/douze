@@ -889,3 +889,32 @@ time.
    posts in Docker (0.330 to 0.325 s), within noise on macOS. Left: opening 4000 sources still takes most of the 45 to
    130 ms before the first page renders, on macOS especially; the scan could read them with fewer threads too, which
    was not measured.
+
+18. **Extensions and the worker protocol (2).** Linux x64, 4 cores, native AOT, medians. A site without extensions does
+   not change: main, branch and main give 1.27, 1.32 and 1.45 s for a clean build of 4,000 pages, 0.26, 0.26 and 0.24 s
+   warm, 0.30, 0.29 and 0.30 s after an edit; at 32,000 pages, 10.09, 10.01 and 10.05 s, 1.84, 1.85 and 1.79 s, and 2.41,
+   2.46 and 2.46 s. Peak RSS varies from 1.70 to 1.96 GB with both.
+
+   The extensions of `extensions/`, whose workers run in Node, over the 4,000 pages:
+
+   | Site | Clean (s) | Warm (s) | Edit (s) | Rebuild in a watch session (s) |
+   |---|---:|---:|---:|---:|
+   | no extension | 1.27 | 0.22 | 0.26 | 0.16 |
+   | `external-links` (a file at a time) | 1.78 | 0.22 | 0.30 | 0.18 |
+   | `glossary` (a file at a time, then every page without contents) | 2.38 | 0.24 | 0.29 | 0.16 |
+
+   What a page costs in a worker that does nothing, the start of Node included (wall time added to a build, over 4,101
+   pages of 5 KB of HTML):
+
+   | Worker | Cost of a page |
+   |---|---:|
+   | A file at a time, changed, `concurrency` 1 | 255 µs |
+   | A file at a time, changed, `concurrency` 8 | 129 µs |
+   | One group (`group-by: all`), every file changed | 104 µs |
+   | One group, nothing returned | 93 µs |
+   | One group with `content: false`, nothing returned | 74 µs |
+
+   Reading the messages of a worker from their bytes (`Utf8JsonReader`), rather than through strings and `JsonNode`, took
+   15 to 35% of that. A worker gets no file date: an edit, or a checkout, would run a whole-site step again. Keeping a
+   worker between the builds of a session saves its start: about 10 ms for a Node script that loads nothing, the whole
+   load for one that loads a compiler.

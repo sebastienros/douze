@@ -24,7 +24,8 @@ Build succeeded: 9 steps, 4 files written in 0.02 s, 9 units executed, 20 cached
 ```
 
 The cache is in `<source>/.douze/cache/`. Add `.douze/` to your `.gitignore`. The folder also holds `tools/`, the
-tools that steps download (language servers, Pagefind), and `tmp/`, the working folders of command steps.
+tools that steps download (language servers, Pagefind), `extensions/`, the [extensions](extensions.md) that come from a
+repository or a package, and `tmp/`, the working folders of command steps.
 
 ## What a result depends on
 
@@ -35,7 +36,8 @@ A unit runs again when one of these changed:
 - the layouts, includes, shortcodes and templates it read;
 - the data it read: folder data, site data, collections, `site` settings. Only the values it read count, so editing
   one key of `_data/site.json` renders again the pages that read that key;
-- for a command step, its `version` and the files its `sources` match;
+- for a command step, its `version` and the files its `sources` match (for a command of an [extension](extensions.md),
+  the files of the extension);
 - the version of Douze: a cache written by another version is discarded.
 
 Data flows down the workflow, so a change runs the steps after it only as far as the result differs. Editing the body
@@ -51,7 +53,7 @@ such as a remote API.
 ### File dates
 
 The front matter step sets `page.date` to the file's modification time. A result depends on that date only when it read
-it: a template that shows `page.date`, a permalink built from it, a command given the page's data, or the collections,
+it: a template that shows `page.date`, a permalink built from it, a `filter` or `batch` command given the page's data (a worker does not get the date), or the collections,
 which sort a page without a front matter `date` by it. Touching a file, or a fresh `git clone` that gives every file a
 new date, runs only those units again; everything else comes from the cache.
 
