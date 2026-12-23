@@ -418,8 +418,8 @@ step's). An unknown name is an error (`unknown Markdown extension 'tabels'; did 
 - Code: a fence renders as `<pre data-lang="csharp" data-meta="{3-4}"><code class="language-csharp">`, the meta being
   the rest of the info string, for highlighters; a `passthrough` language renders as `<pre class="mermaid">`.
 - Links: a relative link to a `.md` file of the content folder becomes the url of its page with the default
-  permalinks (`other.md` is `/docs/other/`, `index.md` and `README.md` are `/docs/`, `#fragment` kept). A link to a file that does
-  not exist is left as it is, and the page renders again when the file is created or deleted.
+  permalinks (`other.md` is `/docs/other/`, `index.md` and `README.md` are `/docs/`, `#fragment` kept). A link to a
+  file that does not exist is left as it is, and the page renders again when the file is created or deleted.
 - Raw regions: a line that starts and ends with the U+001E character is HTML written as it is, its U+001D characters
   being newlines, for tags that produce block HTML (shortcodes).
 

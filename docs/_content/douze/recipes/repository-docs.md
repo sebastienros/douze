@@ -219,7 +219,7 @@ A folder has one index page, so a folder with an `index.md` and a `README.md` is
 error: write: /guides/index.html: output '/guides/index.html' is produced by both '/docs/guides/README.md' and '/docs/guides/index.md': both are the index page of their folder, set 'permalink' in one of them ('false' leaves it out)
 ```
 
-Keep one of them. When the `README.md` is for the readers of the repository only, leave it out of the site: with
+The build stops at the first one: `douze --keep-going` lists every folder that has both. Keep one of them. When the `README.md` is for the readers of the repository only, leave it out of the site: with
 `permalink: false` in its front matter, or, since GitHub shows front matter as a table, in the `inputs` of the workflow:
 
 ```yaml

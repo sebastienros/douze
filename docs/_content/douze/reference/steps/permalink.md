@@ -36,7 +36,7 @@ renames it to `.html`, so that the steps between them still match it as Markdown
 
 ### Index pages
 
-A page named `index` or `README`, in any case, is the index of its folder: `a/README.md` is `/a/`, and the `README.md`
+A page named `index` or `README`, in any case, `.md` or `.html`, is the index of its folder: `a/README.md` is `/a/`, and the `README.md`
 at the root of the content folder is the home page. The `index` option sets the names:
 
 ```yaml
@@ -54,7 +54,10 @@ permalink:
 - The order of the names does not matter: a folder with two index pages is an error of the [`write`](write.md) step,
   which names both files. Set `permalink: false` in the one that is not a page of the site, or leave it out of the
   `inputs`.
-- A page's own `permalink` wins over its name.
+- A page's own `permalink` wins over its name. The links to it still go to the folder: see
+  [Links to other pages](../../guide/markdown.md#links-to-other-pages).
+- An upgrade moves the pages named `README`: see
+  [Sites that had README pages](../../guide/routing.md#sites-that-had-readme-pages).
 
 ### The permalink value
 

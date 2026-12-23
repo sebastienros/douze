@@ -11,7 +11,7 @@ namespace Douze.Workflow;
 /// <remarks>
 /// A site has one set of names (<see cref="WorkflowGraph.IndexNames"/>, from the <c>index</c> option of its
 /// <c>permalink</c> steps), which everything that computes the url of a source file uses
-/// (<see cref="Steps.PermalinkResolver"/>).
+/// (<see cref="SourceUrls"/>, <see cref="Steps.PermalinkResolver"/>).
 /// </remarks>
 internal sealed class IndexNames
 {

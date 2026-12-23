@@ -33,7 +33,8 @@ internal sealed class LayoutStep : Step, IMapStep
     public override GlobSet DefaultMatch => HtmlFiles;
 
     /// <summary>
-    /// The options of the <c>markdown</c> section, which tags read (the image defaults, the urls of links): a page laid out with other
+    /// The options of the <c>markdown</c> section, which tags read (the image defaults, the urls of links): a page laid
+    /// out with other
     /// options is laid out again.
     /// </summary>
     public override Hash128 CacheVersion => _renderOptions;

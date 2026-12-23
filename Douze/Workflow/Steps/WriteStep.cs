@@ -34,7 +34,7 @@ internal sealed class WriteStep : Step, IMapStep, IReplayObserver
     public override ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
     {
         _written.Clear();
-        _indexNames = context.IndexNames;
+        _indexNames = context.Urls.IndexNames;
         return default;
     }
 

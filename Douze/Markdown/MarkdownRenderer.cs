@@ -20,23 +20,19 @@ internal sealed class MarkdownRenderer
     private const int MaxPooledCapacity = 1 << 20;
 
     private readonly IFileSystem _source;
-    private readonly FPath _contentFolder;
-    private readonly LocaleSet _locales;
-    private readonly IndexNames _indexNames;
+    private readonly SourceUrls _urls;
     private readonly LinkRewriter? _links;
     private readonly ConcurrentBag<PooledHtmlRenderer> _pool = [];
 
     /// <exception cref="ArgumentException">An extension name is invalid (the loader validates them first).</exception>
-    public MarkdownRenderer(MarkdownOptions options, IFileSystem source, FPath contentFolder, LocaleSet? locales = null, IndexNames? indexNames = null)
+    public MarkdownRenderer(MarkdownOptions options, IFileSystem source, SourceUrls urls)
     {
-        _locales = locales ?? LocaleSet.None;
-        _indexNames = indexNames ?? IndexNames.Default;
         Options = options;
         _source = source;
-        _contentFolder = contentFolder;
+        _urls = urls;
         Pipeline = MarkdownPipelineFactory.Create(options);
-        _links = options.RewriteLinks ? new LinkRewriter(source, contentFolder, _locales, _indexNames) : null;
-        Hash = _links == null ? options.Hash : Hash128.Combine(options.Hash, _indexNames.Hash, Hash128.OfText(_locales.IsEnabled ? _locales.Root.FullName : ""));
+        _links = options.RewriteLinks ? new LinkRewriter(source, urls) : null;
+        Hash = Hash128.Combine(options.Hash, urls.Hash);
     }
 
     public MarkdownOptions Options { get; }
@@ -54,7 +50,7 @@ internal sealed class MarkdownRenderer
     /// </summary>
     public MarkdownRenderer WithExtensions(ImmutableArray<string> extensions)
     {
-        return new MarkdownRenderer(Options with { Extensions = extensions }, _source, _contentFolder, _locales, _indexNames);
+        return new MarkdownRenderer(Options with { Extensions = extensions }, _source, _urls);
     }
 
     /// <param name="markdown">The Markdown source.</param>

@@ -30,6 +30,23 @@ The content folder is removed from the path, and pages get a folder of their own
 - A template `name.ext.liquid` is written to `name.ext`.
 - Any other file keeps its path.
 
+### Sites that had README pages
+
+Before, `README.md` was a page like another: `_content/a/README.md` was `/a/README/`. With an upgrade of Douze:
+
+| A site with | Changes |
+|---|---|
+| `a/README.md`, without `a/index.md` | The page moves from `/a/README/` to `/a/`, and so do the `.md` links to it. A link written by hand to `/a/README/` is broken |
+| `a/README.md` and `a/index.md` | The build fails and names both files |
+| `Index.md` or `INDEX.html` | The page moves from `/Index/` to `/` |
+| no `_content` folder, and the `README.md` of the project at the root | It becomes the home page, or fails the build next to an `index.md` |
+
+A site without such files does not change. To keep the old addresses of every page, set `index: [index]` on the
+`permalink` step in `douze.yml` (`douze --print-workflow` prints the workflow to start from). To keep the address of one
+page, set it in the page: `permalink: /a/README/`.
+
+### Other content folders
+
 When `site.content` names another folder (`docs`), that folder is removed instead. With `site.locales`, the locale
 root is removed and the locale folder is kept: `docs/ja/guide.md` is `/ja/guide/`. See
 [Internationalization](internationalization.md).

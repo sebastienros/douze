@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Runtime.InteropServices;
 using System.Text;
 using Douze.FileSystems;
 
@@ -54,7 +55,7 @@ internal readonly record struct SourceStat(long Length, DateTime LastWriteTimeUt
 /// </summary>
 internal sealed class CacheIndex
 {
-    public const int FormatVersion = 3;
+    public const int FormatVersion = 4;
 
     private static readonly byte[] Magic = "DOUZE-CACHE\n"u8.ToArray();
 
@@ -197,6 +198,13 @@ internal sealed class CacheIndex
                 {
                     String(path.FullName);
                     Date(date);
+                }
+
+                writer.Write7BitEncodedInt(set.Present.Length);
+
+                foreach (var path in set.Present)
+                {
+                    String(path.FullName);
                 }
             }
 
@@ -434,7 +442,15 @@ internal sealed class CacheIndex
                 dates[d] = (new FPath(RequiredString()), Date() ?? default);
             }
 
-            index.Dependencies[hash] = new DependencySet([.. templates], [.. lookups], [.. written], [.. dates]);
+            var present = new FPath[reader.Read7BitEncodedInt()];
+
+            for (var p = 0; p < present.Length; p++)
+            {
+                // Normalized when it was recorded.
+                present[p] = new FPath(RequiredString(), validate: false);
+            }
+
+            index.Dependencies[hash] = DependencySet.Restore(new DependencySet([.. templates], [.. lookups], [.. written], [.. dates], ImmutableCollectionsMarshal.AsImmutableArray(present)), hash);
         }
 
         var units = reader.Read7BitEncodedInt();

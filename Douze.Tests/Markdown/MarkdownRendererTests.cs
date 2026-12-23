@@ -10,7 +10,7 @@ public class MarkdownRendererTests
 {
     private readonly MemoryFileSystem _source = new();
 
-    private MarkdownRenderer Renderer(MarkdownOptions? options = null) => new(options ?? new MarkdownOptions(), _source, new FPath("/_content/"));
+    private MarkdownRenderer Renderer(MarkdownOptions? options = null) => new(options ?? new MarkdownOptions(), _source, new SourceUrls("/_content/", LocaleSet.None, ["/_content/"], IndexNames.Default));
 
     private Task<string> RenderAsync(string markdown, MarkdownOptions? options = null, List<MarkdownWarning>? warnings = null)
     {
@@ -250,6 +250,25 @@ public class MarkdownRendererTests
         await _source.WriteTextFileAsync("/_content/readme.md", "");
 
         Assert.Equal($"<p><a href=\"{url}\">x</a></p>\n", await RenderAsync($"[x]({link})"));
+    }
+
+    [Theory]
+    [InlineData("/a/b/", "c.md", "/a/b/c.md")]
+    [InlineData("/a/b/", "./../c//d/./e.md", "/a/c/d/e.md")]
+    [InlineData("/a/b/", "../../c.md", "/c.md")]
+    [InlineData("/a/b/", "x/../../c.md", "/a/c.md")]
+    [InlineData("/a/", "v1..v2.md", "/a/v1..v2.md")]
+    [InlineData("/", "a.md", "/a.md")]
+    [InlineData("/", "../a.md", null)]
+    [InlineData("/a/", "../../a.md", null)]
+    [InlineData("/a/", "..", null)]
+    public void RelativePathsAreResolved(string directory, string relative, string? expected)
+    {
+        Assert.Equal(expected, LinkRewriter.Resolve(new FPath(directory), relative)?.FullName);
+
+        // Longer than the buffer on the stack.
+        var name = new string('n', 300);
+        Assert.Equal($"/a/{name}/b.md", LinkRewriter.Resolve(new FPath($"/a/{name}/x/"), "../b.md")?.FullName);
     }
 
     [Fact]

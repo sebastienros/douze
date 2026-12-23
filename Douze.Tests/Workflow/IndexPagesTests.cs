@@ -238,6 +238,49 @@ public class IndexPagesTests : CacheTestBase
     }
 
     [Fact]
+    public async Task ChangingTheNamesRendersTheMarkdownOfForksAgain()
+    {
+        await WriteAsync("/_content/index.md", "{% raw %}[a](a/README.md){% endraw %}");
+        await WriteAsync("/_content/a/README.md", "a");
+
+        string Yaml(string names) => $$$"""
+            steps:
+              pages: { inputs: "_content/**", uses: frontmatter }
+              permalink: { needs: pages, uses: permalink, with: { index: {{{names}}} } }
+              twins: { needs: permalink, uses: fork, with: { permalink: "{{ url | replace: '.html', '.txt' }}", content: "{% markdown %}[a](a/README.md){% endmarkdown %}" } }
+              write: { needs: twins, uses: write }
+            """;
+
+        await BuildCachedAsync(await LoadAsync(Yaml("[index]")));
+        Assert.Contains("href=\"/a/README/\"", await ReadAsync("/index.txt"));
+
+        await BuildCachedAsync(await LoadAsync(Yaml("[index, README]")));
+        Assert.Contains("href=\"/a/\"", await ReadAsync("/index.txt"));
+    }
+
+    [Fact]
+    public async Task LinksFollowTheRootsOfThePermalinkSteps()
+    {
+        await WriteAsync("/README.md", "[guide](docs/guide/README.md) [api](api/README.md)");
+        await WriteAsync("/docs/guide/README.md", "[home](../../README.md) [setup](setup.md)");
+        await WriteAsync("/docs/guide/setup.md", "setup");
+        await WriteAsync("/api/README.md", "[guide](../docs/guide/README.md)");
+
+        await BuildSuccessfullyAsync(await LoadAsync("""
+            steps:
+              docs: { inputs: "docs/**", uses: permalink, with: { root: docs } }
+              others: { inputs: ["README.md", "api/**"], uses: permalink }
+              markdown: { needs: [docs, others], uses: markdown }
+              links: { needs: markdown, uses: links }
+              check: { needs: links, uses: check-links }
+              write: { needs: links, uses: write }
+            """));
+
+        Assert.Equal(["/api/index.html", "/guide/index.html", "/guide/setup/index.html", "/index.html"], await WrittenAsync());
+        Assert.Equal("<p><a href=\"/guide/\">guide</a> <a href=\"/api/\">api</a></p>\n", await ReadAsync("/index.html"));
+    }
+
+    [Fact]
     public async Task EditingAReadmeDoesNotRenderThePagesThatLinkToIt()
     {
         await WriteAsync("/_content/index.md", "[a](a/README.md)");

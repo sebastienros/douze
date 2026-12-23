@@ -42,7 +42,7 @@ internal sealed class PaginateStep : Step, IMapStep
 
     public override ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
     {
-        _index = context.IndexNames;
+        _index = context.Urls.IndexNames;
         return default;
     }
 

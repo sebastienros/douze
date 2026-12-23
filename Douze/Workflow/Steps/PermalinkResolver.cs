@@ -8,7 +8,7 @@ namespace Douze.Workflow.Steps;
 
 /// <summary>
 /// Computes output paths, for <c>permalink</c> and <c>paginate</c>, and the urls of links to source files
-/// (<see cref="Douze.Markdown.LinkRewriter"/>), so that all of them follow the same rules.
+/// (<see cref="SourceUrls"/>), so that all of them follow the same rules.
 /// </summary>
 internal static class PermalinkResolver
 {
@@ -41,7 +41,7 @@ internal static class PermalinkResolver
 
         if (!context.Scopes.TryResolve(metadata, Key, null, context.Dependencies, out var node, out _))
         {
-            return Default(file.Path, root, context.Build.IndexNames);
+            return Default(file.Path, root, context.Build.Urls.IndexNames);
         }
 
         string? text;
@@ -63,7 +63,7 @@ internal static class PermalinkResolver
 
         if (string.IsNullOrWhiteSpace(text))
         {
-            return Default(file.Path, root, context.Build.IndexNames);
+            return Default(file.Path, root, context.Build.Urls.IndexNames);
         }
 
         var isMarkdown = file.Path.GetExtensionWithDot() == Markdown;
@@ -92,7 +92,7 @@ internal static class PermalinkResolver
     /// The locale root when <paramref name="path"/> is under it and it is inside <paramref name="root"/>,
     /// <paramref name="root"/> otherwise.
     /// </summary>
-    private static FPath EffectiveRoot(FPath path, FPath root, LocaleSet locales)
+    public static FPath EffectiveRoot(FPath path, FPath root, LocaleSet locales)
     {
         return locales.IsEnabled
             && locales.Root.FullName.StartsWith(root.FullName, StringComparison.Ordinal)
@@ -108,15 +108,6 @@ internal static class PermalinkResolver
     public static string Url(FPath path)
     {
         return path.GetExtensionWithDot() == Markdown ? Path.ChangeExtension(path.FullName, Html) : path.FullName;
-    }
-
-    /// <summary>
-    /// The normalized URL of the page of a source file without <c>permalink</c>: <c>/a/</c> for <c>a/index.md</c> and
-    /// <c>a/README.md</c>, <c>/a/b/</c> for <c>a/b.md</c>.
-    /// </summary>
-    public static string DefaultUrl(FPath source, FPath root, LocaleSet locales, IndexNames indexNames)
-    {
-        return LocaleSet.NormalizeUrl(Url(Default(source, EffectiveRoot(source, root, locales), indexNames)));
     }
 
     /// <summary>

@@ -11,12 +11,10 @@ namespace Douze.Workflow.Steps;
 /// </summary>
 internal sealed class PermalinkStep : Step, IMapStep
 {
-    private readonly FPath? _root;
-
     public PermalinkStep(StepDefinition definition) : base(definition)
     {
         var options = new WithOptions(definition, "root", "index");
-        _root = options.GetString("root") is { } root ? StepPaths.Directory(root) : (FPath?)null;
+        Root = options.GetString("root") is { } root ? StepPaths.Directory(root) : (FPath?)null;
 
         if (!options.Has("index"))
         {
@@ -37,6 +35,11 @@ internal sealed class PermalinkStep : Step, IMapStep
     }
 
     /// <summary>
+    /// The <c>root</c> option, null for the content folder.
+    /// </summary>
+    public FPath? Root { get; }
+
+    /// <summary>
     /// The <c>index</c> option, null when it is not set. The step uses the names of the build
     /// (<see cref="WorkflowGraph.IndexNames"/>), which are these, or the ones of another <c>permalink</c> step.
     /// </summary>
@@ -50,7 +53,7 @@ internal sealed class PermalinkStep : Step, IMapStep
 
     public override ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
     {
-        _index = context.IndexNames;
+        _index = context.Urls.IndexNames;
         return default;
     }
 
@@ -58,7 +61,7 @@ internal sealed class PermalinkStep : Step, IMapStep
     {
         // A paginated file gets one path per page from the paginate step: its permalink template reads the page's
         // alias, which does not exist yet, so it is not resolved here.
-        var root = _root ?? context.Build.Site.ContentFolder;
+        var root = Root ?? context.Build.Site.ContentFolder;
 
         var path = context.Scopes.TryResolve(file.Metadata, "pagination", null, context.Dependencies, out var pagination, out _) && pagination is NodeObject
             ? PermalinkResolver.Default(file.Path, root, _index)
