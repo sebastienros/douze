@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Douze.FileSystems;
 using Douze.Markdown;
+using Douze.Workflow;
 using Xunit;
 
 namespace Douze.Tests.Markdown;
@@ -12,7 +13,7 @@ public partial class AttributesExtensionTests
     private static readonly MarkdownRenderer Renderer = Create(new MarkdownOptions());
     private static readonly MarkdownRenderer Plain = Create(new MarkdownOptions { Extensions = MarkdownOptions.DefaultExtensions.Remove("attributes") });
 
-    private static MarkdownRenderer Create(MarkdownOptions options) => new(options, new MemoryFileSystem(), new FPath("/_content/"));
+    private static MarkdownRenderer Create(MarkdownOptions options) => new(options, new MemoryFileSystem(), new SourceUrls("/_content/", LocaleSet.None, ["/_content/"], IndexNames.Default));
 
     private static Task<string> RenderAsync(string markdown) => Renderer.RenderAsync(markdown, null, null).AsTask();
 

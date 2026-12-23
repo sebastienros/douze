@@ -27,7 +27,8 @@ that change how a page renders.
 
 Other files of the content folder are handled by extension. `.txt` files are rendered as Liquid. `.json`, `.xml`,
 `.yml` and `.yaml` files are folder data, and are not published: to publish one, write it as a template
-(`api.json.liquid`). Everything else, such as images, stylesheets and fonts, is copied as it is.
+(`api.json.liquid`). Everything else, such as images, stylesheets and fonts, is copied as it is:
+keep an image next to the page that shows it ([Markdown](markdown.md#images-and-files-next-to-a-page)).
 
 ## Front matter
 

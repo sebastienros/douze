@@ -320,6 +320,66 @@ public class MarkdownRendererTests
         Assert.Equal("<p><a href=\"other.md\">x</a></p>\n", await RenderAsync("[x](other.md)", new MarkdownOptions { RewriteLinks = false }));
     }
 
+    // Relative images and files, from a page whose url is not known.
+
+    [Theory]
+    [InlineData("![x](pic.png)", "<p><img src=\"/docs/pic.png\" alt=\"x\" /></p>")]
+    [InlineData("![x](./pic.png \"T\")", "<p><img src=\"/docs/pic.png\" alt=\"x\" title=\"T\" /></p>")]
+    [InlineData("![x][p]\n\n[p]: ../a/b.pdf", "<p><img src=\"/a/b.pdf\" alt=\"x\" /></p>")]
+    [InlineData("[x](../a/b.pdf?v=1&w=2#page=2)", "<p><a href=\"/a/b.pdf?v=1&amp;w=2#page=2\">x</a></p>")]
+    [InlineData("[x][p]\n\n[p]: ../a/b.pdf", "<p><a href=\"/a/b.pdf\">x</a></p>")]
+    [InlineData("[![x](pic.png)](../a/b.pdf)", "<p><a href=\"/a/b.pdf\"><img src=\"/docs/pic.png\" alt=\"x\" /></a></p>")]
+    [InlineData("[x](my%20file.pdf)", "<p><a href=\"/docs/my%20file.pdf\">x</a></p>")]
+    [InlineData("[x](<my file.pdf>)", "<p><a href=\"/docs/my%20file.pdf\">x</a></p>")]
+    [InlineData("[x](caf%C3%A9.pdf) [y](café.pdf)", "<p><a href=\"/docs/caf%C3%A9.pdf\">x</a> <a href=\"/docs/caf%C3%A9.pdf\">y</a></p>")]
+    [InlineData("[x](50%25%23.pdf)", "<p><a href=\"/docs/50%25%23.pdf\">x</a></p>")]
+    [InlineData("[x](LICENSE)", "<p><a href=\"/docs/LICENSE\">x</a></p>")]
+    [InlineData("[x](demo.html)", "<p><a href=\"/docs/demo/\">x</a></p>")]
+    [InlineData("a <img src=pic.png alt=x> b", "<p>a <img src=\"/docs/pic.png\" alt=x> b</p>")]
+    [InlineData("a <a href='my file.pdf'>x</a> b", "<p>a <a href='/docs/my%20file.pdf'>x</a> b</p>")]
+    [InlineData("<a href=\"../a/b.pdf?v=1&amp;w=&quot;\">x</a>", "<p><a href=\"/a/b.pdf?v=1&amp;w=&quot;\">x</a></p>")]
+    [InlineData("<a href=\"other.md#s\">x</a>", "<p><a href=\"/docs/other/#s\">x</a></p>")]
+    [InlineData("<img\n  src=\"pic.png\"\n  srcset=\"pic.png 1x, my%20file.pdf 2x, none.png 3x, /b.png 4x\">", "<p><img\nsrc=\"/docs/pic.png\"\nsrcset=\"/docs/pic.png 1x, /docs/my%20file.pdf 2x, none.png 3x, /b.png 4x\"></p>")]
+    [InlineData("<video poster=\"pic.png\">\n<source src=\"pic.png\">\n</video>", "<video poster=\"/docs/pic.png\">\n<source src=\"/docs/pic.png\">\n</video>")]
+    [InlineData("<div>\n<img src=\"pic.png\">\n</div>", "<div>\n<img src=\"/docs/pic.png\">\n</div>")]
+    [InlineData("\u001E<div>\u001D<img src=\"pic.png\"></div>\u001E", "<div>\n<img src=\"/docs/pic.png\"></div>")]
+    public async Task FilesResolveFromTheSourceFolder(string markdown, string html)
+    {
+        foreach (var path in new[] { "/_content/docs/pic.png", "/_content/a/b.pdf", "/_content/docs/my file.pdf", "/_content/docs/café.pdf", "/_content/docs/50%#.pdf", "/_content/docs/LICENSE", "/_content/docs/demo.html", "/_content/docs/other.md" })
+        {
+            await _source.WriteTextFileAsync(path, "x");
+        }
+
+        Assert.Equal(html, (await RenderAsync(markdown)).TrimEnd('\n'));
+    }
+
+    [Theory]
+    [InlineData("![x](/pic.png)")]
+    [InlineData("![x](//example.com/pic.png)")]
+    [InlineData("![x](https://example.com/pic.png)")]
+    [InlineData("![x](data:image/png;base64,AA==)")]
+    [InlineData("[x](#pic.png)")]
+    [InlineData("[x](?pic.png)")]
+    [InlineData("[x](mailto:pic.png)")]
+    [InlineData("[x](../docs/)")]
+    [InlineData("[x](..)")]
+    [InlineData("![x](none.png)")]
+    [InlineData("![x](../../secret.png)")]
+    [InlineData("<img src=\"..\\docs\\pic.png\"> <a href=\"docs\\\">x</a> <img src=\"..%5Cdocs%5Cpic.png\">")]
+    [InlineData("`<img src=\"pic.png\">`")]
+    [InlineData("```html\n<img src=\"pic.png\">\n```")]
+    [InlineData("<!-- <img src=\"pic.png\"> -->")]
+    [InlineData("<script>\nvar a = '<img src=\"pic.png\">';\n</script>")]
+    [InlineData("<img src=\"/pic.png\"> <a href=\"#a\">x</a> <img src=\"data:image/png;base64,AA==\">")]
+    public async Task OtherUrlsAreUntouched(string markdown)
+    {
+        await _source.WriteTextFileAsync("/_content/docs/pic.png", "x");
+        await _source.WriteTextFileAsync("/_content/pic.png", "x");
+        await _source.WriteTextFileAsync("/secret.png", "x");
+
+        Assert.Equal(await RenderAsync(markdown, new MarkdownOptions { RewriteLinks = false }), await RenderAsync(markdown));
+    }
+
     // Pipeline.
 
     [Theory]

@@ -51,6 +51,7 @@ rewritten.
 | `pagination.filter`, `reverse`, `before`, `addAllPagesToCollections` | none |
 | `getNextCollectionItem`, `getPreviousCollectionItem` | a loop that compares `p.url` with `url` (below) |
 | Syntax highlighting plugin | the [`highlight` step](../guide/syntax-highlighting.md) |
+| Relative images and files in Markdown (`![](pic.png)` next to `post.md`) | the same path: it is rewritten to the url of the file ([Markdown](../guide/markdown.md#images-and-files-next-to-a-page)) |
 | Image plugin | the `image` tag and the image steps ([Images](../guide/images.md)) |
 | RSS plugin | a `feed.xml.liquid` template ([Add an RSS feed](../recipes/rss.md)) |
 | Navigation plugin (`eleventyNavigation`) | a sidebar data file and the `nav_*` filters ([Navigation](../guide/navigation.md)) |

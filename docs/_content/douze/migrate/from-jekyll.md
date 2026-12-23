@@ -75,8 +75,9 @@ Douze has Fluid's standard Liquid filters (`date`, `where`, `sort`, `map`, `uniq
 - **HTML encoding.** Jekyll writes Liquid values as they are. Douze encodes them as HTML in pages: a value that
   holds HTML needs the `raw` filter. See [Liquid output is encoded](index.md#liquid-output-is-encoded).
 - **Order.** `site.posts` is newest first; `collections.posts` is oldest first.
-- **Links rewritten from `.md` files** are root-relative and do not include the path of `site.url`: a site served
-  under `/blog/` writes its internal links with `relative_url` in templates.
+- **Relative links in Markdown** start from the source file, not from the url of the page, when the file exists.
+- **Links rewritten from relative links to files** are root-relative and do not include the path of `site.url`: a site
+  served under `/blog/` writes its internal links with `relative_url` in templates.
 - **Dates.** A front matter `date` without a time is midnight in the build machine's time zone, and Douze has no
   `timezone` setting: set `TZ` for the build, or write the time and offset (`2024-03-05T10:00:00+01:00`).
 - **Includes.** The Jekyll form `{% include note.html kind="tip" %}` is a syntax error (`Invalid 'include' tag`).

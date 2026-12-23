@@ -60,7 +60,7 @@ markdown:
 ```
 
 Without the section, Markdown is CommonMark with no extension. With it, `extensions` defaults to the list above. The
-section also configures asides, links between `.md` files, code fences and the defaults of the image features. See
+section also configures asides, relative links and images, code fences and the defaults of the image features. See
 [Markdown](markdown.md).
 
 ## `steps`

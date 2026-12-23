@@ -39,7 +39,7 @@ aliases); in Douze some of them are templates or command steps, and some are mis
 | `{{< figure src="x.png" >}}`, `{{% note %}}` | `{% figure src: "x.png" %}`, `{% note %}...{% endnote %}` with shortcode files |
 | Template lookup (`_default/single.html`, `posts/list.html`) | `layout` in front matter or in the folder's data file |
 | `_index.md` (a section's list page) | `index.md`; its front matter overrides the folder's data |
-| Page bundles (`posts/x/index.md` and its images) | the same: the page is `/posts/x/` and its files are copied next to it |
+| Page bundles (`posts/x/index.md` and its images) | the same: the page is `/posts/x/` and its files are copied next to it; an image next to `x.md` works too ([Markdown](../guide/markdown.md#images-and-files-next-to-a-page)) |
 | `range .Pages`, sections | `collections.<tag>`: a data file in the folder sets `tags` |
 | Taxonomies, term pages | `tags` and `collections.<tag>`; term pages with pagination over a list of tags |
 | `weight` ordering | `sort_by: "data.weight"` |

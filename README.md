@@ -422,8 +422,10 @@ step's). An unknown name is an error (`unknown Markdown extension 'tabels'; did 
   `{download}`) is text, like a group that no element can have; `\{#id}` is too, and an attribute without a value is
   `{hidden=""}`.
 - Links: a relative link to a `.md` file of the content folder becomes the url of its page with the default
-  permalinks (`other.md` is `/docs/other/`, `index.md` and `README.md` are `/docs/`, `#fragment` kept). A link to a
-  file that does not exist is left as it is, and the page renders again when the file is created or deleted.
+  permalinks (`other.md` is `/docs/other/`, `index.md` and `README.md` are `/docs/`, `#fragment` kept). Relative images
+  and links to other files, raw HTML included, lead to the file next to the page's source: `![](pic.png)` in
+  `_content/docs/a.md` is `/docs/pic.png`. A `permalink` of the target is not followed. A link to a file that does not
+  exist is left as it is, and the page renders again when the file is created or deleted. `links: false` turns this off.
 - Raw regions: a line that starts and ends with the U+001E character is HTML written as it is, its U+001D characters
   being newlines, for tags that produce block HTML (shortcodes).
 
