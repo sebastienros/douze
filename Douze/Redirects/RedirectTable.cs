@@ -49,79 +49,145 @@ internal sealed class RedirectTable
     /// </summary>
     public void Check(List<Redirect> redirects, IReadOnlyDictionary<string, VirtualFile> files)
     {
+        // A file whose extension says nothing is the address itself, not a folder of it.
         foreach (var redirect in redirects)
         {
-            if (!redirect.IsPrefix && files.TryGetValue(redirect.File, out var file))
+            if (!redirect.IsPrefix && (files.TryGetValue(redirect.File, out var file) || files.TryGetValue(redirect.Path.TrimEnd('/'), out file)))
             {
                 Errors.Add((redirect.Origin(), $"'{redirect.Display}' is redirected, but it is the address of '{file.SourcePath ?? file.Path}'"));
             }
         }
 
+        if (_prefixes.Count > 0)
+        {
+            _paths = [.. files.Keys];
+            Array.Sort(_paths, StringComparer.Ordinal);
+        }
+
         foreach (var prefix in _prefixes)
         {
-            var covered = files.Keys.Where(x => x.StartsWith(prefix.File, StringComparison.Ordinal)).Order(StringComparer.Ordinal).ToList();
+            var covered = Under(_paths, prefix.File);
 
-            if (covered.Count > 0)
+            if (covered.Length > 0)
             {
-                Errors.Add((prefix.Origin(), $"'{prefix.Display}' is redirected, but the site has {covered.Count} file{(covered.Count == 1 ? "" : "s")} there, such as '{covered[0]}'"));
+                Errors.Add((prefix.Origin(), $"'{prefix.Display}' is redirected, but the site has {covered.Length} file{(covered.Length == 1 ? "" : "s")} there, such as '{covered[0]}'"));
             }
 
-            if (prefix.TargetFile is { } folder && !files.Keys.Any(x => x.StartsWith(folder, StringComparison.Ordinal)))
+            if (prefix.TargetFile is { } folder && Under(_paths, folder).IsEmpty)
             {
                 Errors.Add((prefix.Origin(), $"'{prefix.Display}' is redirected to '{folder}*', but the site has no file there"));
             }
         }
 
-        foreach (var redirect in redirects)
+        var loops = new HashSet<string>(StringComparer.Ordinal);
+
+        for (var i = 0; i < redirects.Count; i++)
         {
-            Follow(redirect, redirects);
+            Follow(redirects[i], loops);
         }
     }
 
-    private void Follow(Redirect redirect, List<Redirect> order)
+    // The files of the site, sorted; empty without a prefix.
+    private string[] _paths = [];
+
+    /// <summary>
+    /// The paths of a sorted array that are in a folder.
+    /// </summary>
+    private static ReadOnlySpan<string> Under(string[] paths, string folder)
+    {
+        var start = Array.BinarySearch(paths, folder, StringComparer.Ordinal);
+        start = start < 0 ? ~start : start;
+        var end = start;
+
+        while (end < paths.Length && paths[end].StartsWith(folder, StringComparison.Ordinal))
+        {
+            end++;
+        }
+
+        return paths.AsSpan(start, end - start);
+    }
+
+    /// <summary>
+    /// Follows a redirect as a browser would, address by address: the same redirect of a folder can be taken twice, for two
+    /// pages, without a loop.
+    /// </summary>
+    private void Follow(Redirect redirect, HashSet<string> loops)
     {
         if (Next(redirect.TargetFile, redirect.To, redirect.IsPrefix) is not { } next)
         {
             return;
         }
 
-        var chain = new List<Redirect> { redirect };
-        var to = redirect.To;
+        // The redirect taken at each address.
+        var chain = new List<(string File, Redirect Redirect)> { (redirect.File, redirect) };
+        var visited = new Dictionary<string, int>(StringComparer.Ordinal) { [redirect.File] = 0 };
+        var file = redirect.TargetFile!;
+        string to;
 
-        for (var current = next; ;)
+        while (true)
         {
-            var index = chain.IndexOf(current.Redirect);
-
-            if (index == 0)
+            // Two folders can also make an address longer forever.
+            if (visited.TryGetValue(file, out var start) || chain.Count > MaxHops)
             {
-                // Reported once, by the first redirect of the loop.
-                if (chain.TrueForAll(x => order.IndexOf(x) >= order.IndexOf(redirect)))
-                {
-                    Errors.Add((redirect.Origin(), $"redirects form a loop: {string.Join(" -> ", chain.Append(redirect).Select(x => $"'{x.Display}'"))}"));
-                }
-
+                ReportLoop(chain, chain.Count > MaxHops ? chain.FindLastIndex(chain.Count - 2, x => x.Redirect == chain[^1].Redirect) : start, loops);
                 return;
             }
 
-            if (index > 0)
+            // Whatever the page, a folder that leads back to itself is a loop.
+            if (redirect.IsPrefix && chain.FindIndex(x => x.Redirect == next.Redirect) is >= 0 and var index)
             {
-                // Leads to a loop, reported by its first redirect.
+                ReportLoop(chain, index, loops);
                 return;
             }
 
-            chain.Add(current.Redirect);
-            to = current.To;
+            visited[file] = chain.Count;
+            chain.Add((file, next.Redirect));
+            to = next.To;
 
-            if (Next(RedirectUrl.IsExternal(to) ? null : redirect.IsPrefix ? Uri.UnescapeDataString(to) : RedirectUrl.FileOf(Uri.UnescapeDataString(RedirectUrl.PathOf(to))), to, redirect.IsPrefix) is not { } following)
+            if (RedirectUrl.IsExternal(to))
             {
                 break;
             }
 
-            current = following;
+            file = redirect.IsPrefix ? Uri.UnescapeDataString(to) : RedirectUrl.FileOf(Uri.UnescapeDataString(RedirectUrl.PathOf(to)));
+
+            if (Next(file, to, redirect.IsPrefix) is not { } following)
+            {
+                break;
+            }
+
+            next = following;
         }
 
         var star = redirect.IsPrefix ? "*" : "";
         Errors.Add((redirect.Origin(), $"'{redirect.Display}' is redirected to '{redirect.To}{star}', which is redirected too: redirect it to '{to}{star}'"));
+    }
+
+    private const int MaxHops = 100;
+
+    /// <summary>
+    /// Reports a loop once, whichever redirect led to it, at its first address.
+    /// </summary>
+    private void ReportLoop(List<(string File, Redirect Redirect)> chain, int start, HashSet<string> loops)
+    {
+        var loop = chain.GetRange(Math.Max(start, 0), chain.Count - Math.Max(start, 0));
+        var first = 0;
+
+        for (var i = 1; i < loop.Count; i++)
+        {
+            if (string.CompareOrdinal(loop[i].Redirect.Display, loop[first].Redirect.Display) < 0)
+            {
+                first = i;
+            }
+        }
+
+        loop = [.. loop[first..], .. loop[..first], loop[first]];
+        var text = string.Join(" -> ", loop.Select(x => $"'{x.Redirect.Display}'"));
+
+        if (loops.Add(text))
+        {
+            Errors.Add((loop[0].Redirect.Origin(), $"redirects form a loop: {text}"));
+        }
     }
 
     /// <summary>
@@ -140,12 +206,30 @@ internal sealed class RedirectTable
             return (exact, exact.To);
         }
 
-        foreach (var prefix in _prefixes)
+        if (PrefixOf(file) is { } prefix)
         {
-            if (file.StartsWith(prefix.File, StringComparison.Ordinal))
+            var suffix = file[prefix.File.Length..];
+            return (prefix, prefix.To + (suffix.Length == 0 ? "" : RedirectUrl.OfFile("/" + suffix)[1..]));
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The longest prefix that a file is under.
+    /// </summary>
+    private Redirect? PrefixOf(string file)
+    {
+        if (_prefixes.Count == 0)
+        {
+            return null;
+        }
+
+        for (var slash = file.LastIndexOf('/'); slash >= 0; slash = slash == 0 ? -1 : file.LastIndexOf('/', slash - 1))
+        {
+            if (_byFile.TryGetValue(file[..(slash + 1)], out var prefix))
             {
-                var suffix = file[prefix.File.Length..];
-                return (prefix, prefix.To + (suffix.Length == 0 ? "" : RedirectUrl.OfFile("/" + suffix)[1..]));
+                return prefix;
             }
         }
 
@@ -153,12 +237,12 @@ internal sealed class RedirectTable
     }
 
     /// <summary>
-    /// The pages to write: old file to target, for every address, and for every page under the target of a prefix, moved
-    /// pages included. An address wins over a prefix, a longer prefix over a shorter one.
+    /// The pages to write: old file to target, for every address, and for every page under the target of a prefix, the ones
+    /// that moved there included. An address wins over a prefix, a longer prefix over a shorter one.
     /// </summary>
-    public List<(Redirect Redirect, string File, string To)> Pages(List<Redirect> redirects, IReadOnlyDictionary<string, VirtualFile> files)
+    public List<(Redirect Redirect, string File, string To)> Pages(List<Redirect> redirects)
     {
-        var pages = new List<(Redirect, string, string)>(redirects.Count);
+        var pages = new List<(Redirect Redirect, string File, string To)>(redirects.Count);
 
         foreach (var redirect in redirects)
         {
@@ -173,9 +257,7 @@ internal sealed class RedirectTable
             return pages;
         }
 
-        var written = new HashSet<string>(_byFile.Keys, StringComparer.Ordinal);
-        var addresses = pages.ToArray();
-        var targets = files.Keys.Where(RedirectUrl.IsPage).Order(StringComparer.Ordinal).ToArray();
+        var written = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var prefix in _prefixes)
         {
@@ -186,31 +268,52 @@ internal sealed class RedirectTable
                 continue;
             }
 
-            foreach (var file in targets)
+            foreach (var file in Under(_paths, folder))
             {
-                if (file.StartsWith(folder, StringComparison.Ordinal))
+                if (RedirectUrl.IsPage(file))
                 {
                     Add(prefix, file[folder.Length..], RedirectUrl.OfFile(file));
                 }
             }
+        }
 
-            foreach (var (_, file, to) in addresses)
+        // The old addresses under the target of a prefix, those of the other prefixes included: each goes through a prefix
+        // once, or a prefix whose target holds its own folder would never end.
+        var through = new List<HashSet<Redirect>?>(pages.Count);
+
+        for (var i = 0; i < pages.Count; i++)
+        {
+            var (redirect, file, to) = pages[i];
+            var seen = i < through.Count ? through[i] : null;
+
+            foreach (var prefix in _prefixes)
             {
-                if (file.StartsWith(folder, StringComparison.Ordinal))
+                if (prefix != redirect && seen?.Contains(prefix) != true && prefix.TargetFile is { } folder && file.StartsWith(folder, StringComparison.Ordinal)
+                    && Add(prefix, file[folder.Length..], to))
                 {
-                    Add(prefix, file[folder.Length..], to);
+                    while (through.Count < pages.Count - 1)
+                    {
+                        through.Add(null);
+                    }
+
+                    through.Add([.. seen ?? [], redirect]);
                 }
             }
         }
 
         return pages;
 
-        void Add(Redirect prefix, string suffix, string to)
+        bool Add(Redirect prefix, string suffix, string to)
         {
-            if (written.Add(prefix.File + suffix))
+            var file = prefix.File + suffix;
+
+            if (_byFile.ContainsKey(file) || PrefixOf(file) != prefix || !written.Add(file))
             {
-                pages.Add((prefix, prefix.File + suffix, to));
+                return false;
             }
+
+            pages.Add((prefix, file, to));
+            return true;
         }
     }
 }

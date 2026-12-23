@@ -84,6 +84,19 @@ internal sealed class RedirectsStep : Step, IReduceStep
     // Paths and front matter: editing the body of a page does not run the step again.
     public override bool ReadsContent => false;
 
+    /// <summary>
+    /// The options of the <c>markdown</c> section, which the tags of the templates read.
+    /// </summary>
+    public override Hash128 CacheVersion => _renderOptions;
+
+    private Hash128 _renderOptions;
+
+    public override ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
+    {
+        _renderOptions = context.Site.Markdown.Hash;
+        return default;
+    }
+
     public async ValueTask<StepOutput> ProcessAllAsync(IReadOnlyList<VirtualFile> files, StepContext context, CancellationToken ct)
     {
         var root = new Metadata(new NodeObject(), FPath.Root);
@@ -95,11 +108,11 @@ internal sealed class RedirectsStep : Step, IReduceStep
 
         foreach (var file in files)
         {
-            byPath[PermalinkResolver.Url(file.Path)] = file;
+            byPath[file.Path.FullName] = file;
         }
 
         var links = await ReadDataAsync(table, root, siteUrl, context, ct);
-        ReadPages(table, files, byPath, context);
+        ReadPages(table, files, byPath, context.Build);
 
         var redirects = table.Sort();
         table.Check(redirects, byPath);
@@ -117,7 +130,7 @@ internal sealed class RedirectsStep : Step, IReduceStep
 
         if (_pages)
         {
-            await WritePagesAsync(table.Pages(redirects, byPath), siteUrl, provenance, outputs, context, ct);
+            await WritePagesAsync(table.Pages(redirects), siteUrl, provenance, outputs, context, ct);
         }
 
         // Hosts see the address with the path of site.url.
@@ -242,53 +255,62 @@ internal sealed class RedirectsStep : Step, IReduceStep
     /// fallback copies that <c>localize</c> makes of a page have its old addresses under the prefix of their locale,
     /// where they are free.
     /// </summary>
-    private void ReadPages(RedirectTable table, IReadOnlyList<VirtualFile> files, Dictionary<string, VirtualFile> byPath, StepContext context)
+    private void ReadPages(RedirectTable table, IReadOnlyList<VirtualFile> files, Dictionary<string, VirtualFile> byPath, BuildContext build)
     {
-        var copies = new List<Redirect>();
+        // Every file made from a page has its front matter: its other formats, the pages of a paginated one. The first
+        // HTML file replaces the old addresses.
+        var pages = new Dictionary<(FPath Source, string Prefix), VirtualFile>();
 
         foreach (var file in files)
         {
             // Own metadata only: the inputs of the unit cover it, and an address of a folder would be one of all its pages.
-            if (!file.Metadata.TryGetOwn(_key, out var node) || node is null)
+            if (!file.Metadata.TryGetOwn(_key, out var node) || node is null
+                || file.Metadata.Own["pagination"] is NodeObject pagination && pagination["pageNumber"] is NodeValue<int> { Value: > 0 })
             {
                 continue;
             }
 
-            var page = file.SourcePath ?? file.Path;
+            var key = (file.SourcePath ?? file.Path, LocalePrefix(file.Metadata, build.Locales));
+
+            if (!pages.TryGetValue(key, out var page) || !RedirectUrl.IsPage(page.Path.FullName) && RedirectUrl.IsPage(file.Path.FullName))
+            {
+                pages[key] = file;
+            }
+        }
+
+        // The pages before the copies: what somebody wrote wins.
+        foreach (var ((source, prefix), file) in pages.OrderBy(x => x.Key.Prefix.Length > 0).ThenBy(x => x.Key.Source).ThenBy(x => x.Key.Prefix, StringComparer.Ordinal))
+        {
+            var node = file.Metadata.Own[_key];
             Node?[] items = node is NodeArray array ? [.. array] : [node];
-
-            // Every page of a paginated file has the front matter of the file: the first one replaces the old address.
-            if (file.Metadata.Own["pagination"] is NodeObject pagination && pagination["pageNumber"] is NodeValue<int> { Value: > 0 })
-            {
-                continue;
-            }
-
-            var to = RedirectUrl.OfFile(PermalinkResolver.Url(file.Path));
-            var prefix = file.Metadata.Own["fallback"] is NodeValue<bool> { Value: true }
-                && file.Metadata.Own["url"] is NodeValue<string> { Value: var url }
-                && file.Metadata.Own["original_url"] is NodeValue<string> { Value: var original }
-                && url.EndsWith(original, StringComparison.Ordinal) ? url[..^original.Length] : null;
+            var to = RedirectUrl.OfFile(file.Path.FullName);
+            var isCopy = prefix.Length > 0;
 
             for (var i = 0; i < items.Length; i++)
             {
                 var index = i;
-                RedirectOrigin Origin() => RedirectReader.Locate(context.Build.Source, page, _key, index);
+                RedirectOrigin Origin() => RedirectReader.Locate(build.Source, source, _key, index);
 
                 if (items[i] is not NodeValue<string> { Value: { Length: > 0 } address })
                 {
-                    table.Errors.Add((Origin(), $"'{_key}' must be an address or a list of addresses"));
+                    if (!isCopy)
+                    {
+                        table.Errors.Add((Origin(), $"'{_key}' must be an address or a list of addresses"));
+                    }
+
                     continue;
                 }
 
                 if (!address.StartsWith('/'))
                 {
-                    var folder = LocaleSet.NormalizeUrl(PermalinkResolver.Url(file.Path)).TrimEnd('/');
+                    var path = file.Path.FullName;
+                    var folder = LocaleSet.NormalizeUrl(isCopy && path.StartsWith(prefix, StringComparison.Ordinal) ? path[prefix.Length..] : path).TrimEnd('/');
                     address = CheckLinksStep.Resolve(new FPath(folder.Length == 0 ? "/index.html" : folder), address) ?? "/../" + address;
                 }
 
                 if (RedirectUrl.ParsePath(prefix + address, out var from) is { } error)
                 {
-                    if (prefix == null)
+                    if (!isCopy)
                     {
                         table.Errors.Add((Origin(), $"an address of '{_key}' {error}: '{address}'"));
                     }
@@ -296,23 +318,24 @@ internal sealed class RedirectsStep : Step, IReduceStep
                     continue;
                 }
 
-                var redirect = new Redirect(RedirectUrl.EncodePath(from), from, RedirectUrl.FileOf(from), to, _status, false, Origin, page);
+                var redirect = new Redirect(RedirectUrl.EncodePath(from), from, RedirectUrl.FileOf(from), to, _status, false, Origin, source);
 
-                if (prefix == null)
+                if (!isCopy || !byPath.ContainsKey(redirect.File))
                 {
-                    table.Add(redirect);
-                }
-                else if (!byPath.ContainsKey(redirect.File))
-                {
-                    copies.Add(redirect);
+                    table.Add(redirect, derived: isCopy);
                 }
             }
         }
+    }
 
-        foreach (var copy in copies)
-        {
-            table.Add(copy, derived: true);
-        }
+    /// <summary>
+    /// The prefix of the locale of a fallback copy, empty for a page.
+    /// </summary>
+    private static string LocalePrefix(Metadata metadata, LocaleSet locales)
+    {
+        return metadata.Own["fallback"] is NodeValue<bool> { Value: true } && metadata.Own["locale"] is NodeValue<string> { Value: var key } && locales.TryGet(key, out var locale)
+            ? locale.Prefix
+            : "";
     }
 
     private async ValueTask WritePagesAsync(List<(Redirect Redirect, string File, string To)> pages, string? siteUrl, Provenance provenance, List<VirtualFile> outputs, StepContext context, CancellationToken ct)

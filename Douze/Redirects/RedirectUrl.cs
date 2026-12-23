@@ -40,7 +40,35 @@ internal static class RedirectUrl
         }
 
         path = Uri.UnescapeDataString(value);
+
+        // An escape that is not UTF-8 stays as it is: no file name has its bytes.
+        if (value.Contains('%') && !HasUtf8Escapes(value))
+        {
+            return "has an escape that is not UTF-8";
+        }
+
         return CheckPath(path);
+    }
+
+    private static bool HasUtf8Escapes(string value)
+    {
+        var bytes = new List<byte>(value.Length);
+
+        for (var i = 0; i < value.Length; i++)
+        {
+            if (value[i] == '%' && i + 2 < value.Length && char.IsAsciiHexDigit(value[i + 1]) && char.IsAsciiHexDigit(value[i + 2]))
+            {
+                bytes.Add(Convert.ToByte(value.Substring(i + 1, 2), 16));
+                i += 2;
+            }
+            else
+            {
+                // A character that is not escaped ends a sequence of bytes.
+                bytes.Add((byte)'x');
+            }
+        }
+
+        return System.Text.Unicode.Utf8.IsValid(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(bytes));
     }
 
     /// <summary>

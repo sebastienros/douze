@@ -259,6 +259,92 @@ public class RedirectsStepTests : CacheTestBase
         static int LineOf(string error) => int.Parse(error[(error.IndexOf('(', StringComparison.Ordinal) + 1)..error.IndexOf(',', StringComparison.Ordinal)], System.Globalization.CultureInfo.InvariantCulture);
     }
 
+    /// <summary>
+    /// Pages published as Markdown too, next to their HTML: a copy has the front matter of its page.
+    /// </summary>
+    private static WorkflowDefinition Twins() => StepTestBase.Workflow(
+        StepTestBase.Step("pages", "frontmatter", inputs: ["_content/**"]),
+        StepTestBase.Step("permalink", "permalink", needs: ["pages"]),
+        StepTestBase.Step("twins", "fork", needs: ["permalink"], match: ["**/*.md"], with: StepTestBase.With(("permalink", NodeValue.Create("{{ url | replace: 'index.html', 'page.md' }}")))),
+        StepTestBase.Step("markdown", "markdown", needs: ["twins"], match: ["**/*.md", "!**/page.md"]),
+        StepTestBase.Step("redirects", "redirects", needs: ["markdown"], with: DataOption()),
+        StepTestBase.Step("write", "write", needs: ["markdown", "redirects"]));
+
+    [Fact]
+    public async Task AMarkdownTwinIsAFileOfItsOwnWithoutAliases()
+    {
+        await Source.WriteTextFileAsync(Data, "/en/stable/*: /en/3.0/*\n/twin.txt: /en/3.0/a/page.md");
+        await Source.WriteTextFileAsync("/_content/en/3.0/a.md", "---\naliases: /old/\n---\nA");
+        var result = await BuildCachedAsync(Twins());
+
+        Assert.True(await ExistsAsync("/en/3.0/a/page.md"));
+        Assert.Contains(("/old/", "/en/3.0/a/", 301, false), await ManifestAsync());
+        Assert.Equal(["/en/stable/a/index.html", "/old/index.html", "/redirects.json"], StepTestBase.Outputs(result["redirects"]).Select(x => x.Path.FullName));
+
+        await Source.WriteTextFileAsync(Data, "/en/3.0/a/page.md: /old2/");
+        Assert.Contains("/_data/redirects.yml(1,1): '/en/3.0/a/page.md' is redirected, but it is the address of '/_content/en/3.0/a.md'", await ErrorsAsync(Twins()));
+    }
+
+    [Fact]
+    public async Task AFileWithAnyExtensionIsAnAddressInUse()
+    {
+        await SiteAsync("/files/app.zip: /new/");
+        await Source.WriteTextFileAsync("/_content/files/app.zip", "zip");
+
+        Assert.Equal(["/_data/redirects.yml(1,1): '/files/app.zip' is redirected, but it is the address of '/_content/files/app.zip'"], await ErrorsAsync());
+    }
+
+    [Fact]
+    public async Task LoopsThroughAFolderAreReported()
+    {
+        await SiteAsync("/new/x/: /old/y/\n/new/y/: /old/x/\n/old/*: /new/*");
+        await Source.WriteTextFileAsync("/_content/new/z.md", "z");
+
+        Assert.Equal(["/_data/redirects.yml(1,1): redirects form a loop: '/new/x/' -> '/old/*' -> '/new/y/' -> '/old/*' -> '/new/x/'"], await ErrorsAsync());
+
+        // Through the same folder twice, but to a page.
+        await Source.WriteTextFileAsync(Data, "/new/x/: /old/y/\n/new/y/: /old/z/\n/old/*: /new/*");
+        Assert.Equal(
+            [
+                "/_data/redirects.yml(1,1): '/new/x/' is redirected to '/old/y/', which is redirected too: redirect it to '/new/z/'",
+                "/_data/redirects.yml(2,1): '/new/y/' is redirected to '/old/z/', which is redirected too: redirect it to '/new/z/'",
+            ],
+            await ErrorsAsync());
+
+        // Never the same address twice.
+        await Source.WriteTextFileAsync(Data, "/a/*: /b/c/*\n/b/*: /a/*");
+        Assert.Contains(await ErrorsAsync(), x => x.StartsWith("/_data/redirects.yml(1,1): redirects form a loop: '/a/*' -> '/b/*' -> '/a/*'", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task AFolderThatMovedInsideTheTargetOfAnotherOneHasItsPages()
+    {
+        await SiteAsync("/en/stable/*: /en/3.0/*\n/en/3.0/api/*: /en/3.0/reference/*\n/en/stable/api/own/*: /new/*");
+        await Source.WriteTextFileAsync("/_content/new/n.md", "n");
+        await Source.WriteTextFileAsync("/_content/en/3.0/reference/x.md", "x");
+        await Source.WriteTextFileAsync("/_content/en/3.0/reference/own/y.md", "y");
+        await BuildCachedAsync(Docs());
+
+        Assert.Contains("data-to=\"../../../3.0/reference/x/\"", await OutputAsync("/en/stable/api/x/index.html"), StringComparison.Ordinal);
+        // The longest folder answers for its addresses, as it does on a host.
+        Assert.False(await ExistsAsync("/en/stable/api/own/y/index.html"));
+        Assert.True(await ExistsAsync("/en/stable/api/own/n/index.html"));
+    }
+
+    [Fact]
+    public async Task ATemplateFollowsTheMarkdownOptions()
+    {
+        await SiteAsync("/old/: /new/");
+        await Source.WriteTextFileAsync("/_includes/r.html", "{% markdown %}\na | b\n--|--\n1 | 2\n{% endmarkdown %}");
+        var workflow = Docs(DataOption(("template", NodeValue.Create("r.html"))));
+        await BuildCachedAsync(workflow);
+        Assert.DoesNotContain("<table", await OutputAsync("/old/index.html"), StringComparison.Ordinal);
+
+        Site = await SiteOptions.DetectAsync(Source, Output, null, null, markdown: Douze.Markdown.MarkdownOptions.None with { Extensions = ["pipetables"] });
+        await BuildCachedAsync(workflow);
+        Assert.Contains("<table", await OutputAsync("/old/index.html"), StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("/p/*: /p/3/*", "redirects form a loop: '/p/*' -> '/p/*'")]
     [InlineData("/p/*: /q/*\n/q/*: /r/*", "'/p/*' is redirected to '/q/*', which is redirected too: redirect it to '/r/*'")]
@@ -273,6 +359,7 @@ public class RedirectsStepTests : CacheTestBase
     [InlineData("/a*b/: /new/", "'from' can only have a '*' at its end")]
     [InlineData("/a/%2e%2e/%2e%2e/b/: /new/", "'from' cannot have an empty, '.' or '..' segment")]
     [InlineData("/a%0Ab/: /new/", "'from' cannot have a backslash or a control character")]
+    [InlineData("/caf%E9/: /new/", "'from' has an escape that is not UTF-8")]
     [InlineData("/a/: //evil.com/", "'to' must start with one '/', 'https://' or 'http://'")]
     [InlineData("/a/: \"javascript:alert(1)\"", "'to' must start with one '/', 'https://' or 'http://'")]
     [InlineData("/a/: https://user:pw@example.com/", "'to' is not a valid url")]
@@ -425,7 +512,7 @@ public class RedirectsStepTests : CacheTestBase
     public async Task LocaleFallbackCopiesHaveTheOldAddressesOfTheirPage()
     {
         await SiteAsync("/ja/old/: /ja/new/");
-        await Source.WriteTextFileAsync("/_content/guide.md", "---\naliases: [/start/, /used/]\n---\nguide");
+        await Source.WriteTextFileAsync("/_content/guide.md", "---\naliases: [/start/, /used/, near]\n---\nguide");
         await Source.WriteTextFileAsync("/_content/ja/used.md", "translated");
         await Source.WriteTextFileAsync("/_content/ja/other.md", "---\naliases: /ja/another/\n---\ntranslated");
         UseSite(locales: new LocaleSet(new Locale("en", "English", "en", "ltr", ""), [new Locale("ja", "Japanese", "ja", "ltr", "/ja")], null, fallback: true, LocaleSet.DefaultStrings));
@@ -433,7 +520,7 @@ public class RedirectsStepTests : CacheTestBase
 
         // '/ja/used/' is a page of its own.
         Assert.Equal(
-            [("/ja/another/", "/ja/other/", 301, false), ("/ja/old/", "/ja/new/", 301, false), ("/ja/start/", "/ja/guide/", 301, false), ("/start/", "/guide/", 301, false), ("/used/", "/guide/", 301, false)],
+            [("/ja/another/", "/ja/other/", 301, false), ("/ja/near", "/ja/guide/", 301, false), ("/ja/old/", "/ja/new/", 301, false), ("/ja/start/", "/ja/guide/", 301, false), ("/near", "/guide/", 301, false), ("/start/", "/guide/", 301, false), ("/used/", "/guide/", 301, false)],
             await ManifestAsync());
     }
 
