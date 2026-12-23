@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 using Douze.FileSystems;
 using Douze.Nodes;
@@ -8,14 +9,13 @@ namespace Douze.Workflow;
 
 /// <summary>
 /// Builds the sidebars of a site from its folders, for the <c>collect</c> step: folders are groups, pages are links, in
-/// the shape the <c>nav_*</c> filters read. When no site data defines <c>sidebar</c>, <c>generated_sidebar</c> is the
-/// tree of the content folder.
-/// In a <c>sidebar</c> of the site data or of folder data, an item with a <c>folder</c> is replaced by the pages of that
+/// the shape the <c>nav_*</c> filters read. When nothing defines <c>sidebar</c>, it is the tree of the content folder. In
+/// a <c>sidebar</c> of the site data or of folder data, an item with a <c>folder</c> is replaced by the pages of that
 /// folder, or, with a <c>label</c>, becomes a group that contains them. A sidebar without such an item is left alone.
 /// </summary>
 /// <remarks>
-/// The generated tree is not published as <c>sidebar</c>: <c>{% include 'sidebar' %}</c> renders a partial once per item
-/// of an array of the same name, so every site with such a partial would change.
+/// The tree of the content folder is built when a unit reads it (<see cref="Generate"/>): a site that shows no sidebar does
+/// not pay for it. Pages are read and the items of each folder are built in parallel.
 /// The <c>nav</c> object of a page's front matter, or of the data of a folder (that folder only: subfolders do not
 /// inherit it), sets <c>label</c>, <c>order</c>, <c>hidden</c> and any other key, copied to the item (<c>badge</c>,
 /// <c>icon</c>, <c>collapsed</c>). One tree serves every locale: links have no locale prefix, and a label is an object
@@ -24,7 +24,6 @@ namespace Douze.Workflow;
 internal sealed partial class SidebarBuilder
 {
     public const string Key = "sidebar";
-    public const string GeneratedKey = "generated_sidebar";
 
     private const string Nav = "nav";
     private const string FolderKey = "folder";
@@ -38,96 +37,233 @@ internal sealed partial class SidebarBuilder
     // The keys of 'nav' that are not copied to the item.
     private static readonly string[] Reserved = [Label, Link, Items, FolderKey, "order", "hidden"];
 
-    private readonly IReadOnlyList<VirtualFile> _files;
-    private readonly StepContext _context;
+    // Below this number of pages, building items in parallel costs more than it saves.
+    private const int ParallelThreshold = 2_000;
+
+    private readonly IReadOnlyList<Source> _sources;
+    private readonly ScopeSet _scopes;
+    private readonly DependencyTracker _dependencies;
+    private readonly BuildContext _build;
+    private readonly string _step;
     private readonly LocaleSet _locales;
     private readonly FPath _root;
 
     private readonly Folder _tree = new(FPath.Root, "");
     private readonly Dictionary<FPath, Folder> _folders = new();
 
-    // Every source folder that has pages, and its parents.
-    private readonly SortedSet<FPath> _directories = new();
-
     // Translated pages, by locale and url without the locale prefix.
     private readonly Dictionary<(string Locale, string Url), Page> _translations = new();
 
-    private SidebarBuilder(IReadOnlyList<VirtualFile> files, StepContext context)
+    private SidebarBuilder(IReadOnlyList<Source> sources, ScopeSet scopes, DependencyTracker dependencies, BuildContext build, string step)
     {
-        _files = files;
-        _context = context;
-        _locales = context.Build.Locales;
-        _root = context.Build.Site.ContentFolder;
+        _sources = sources;
+        _scopes = scopes;
+        _dependencies = dependencies;
+        _build = build;
+        _step = step;
+        _locales = build.Locales;
+        _root = build.Site.ContentFolder;
+    }
+
+    /// <summary>
+    /// The sidebars of the site data (null when there is none, or it includes no folder) and of the data of folders, with
+    /// the folders they include.
+    /// </summary>
+    public static (Node? Site, IReadOnlyList<FolderScope> Folders) Expand(IReadOnlyList<VirtualFile> files, StepContext context)
+    {
+        SidebarBuilder? builder = null;
+        var folders = new List<FolderScope>();
+
+        // Every source folder that has pages, and its parents.
+        var directories = new SortedSet<FPath>();
 
         foreach (var file in files)
         {
-            for (var d = file.Metadata.Directory; !d.IsEmpty && _directories.Add(d); d = d.GetParentDirectory())
+            for (var d = file.Metadata.Directory; !d.IsEmpty && directories.Add(d); d = d.GetParentDirectory())
             {
             }
         }
-    }
 
-    /// <summary>
-    /// Reads the pages into the tree, once, when a sidebar needs it: a site that writes its sidebar does not pay for it.
-    /// </summary>
-    private void EnsureTree()
-    {
-        if (_folders.TryAdd(FPath.Root, _tree))
-        {
-            foreach (var file in _files)
-            {
-                Add(file);
-            }
-        }
-    }
-
-    /// <summary>
-    /// The site values to publish, <see cref="GeneratedKey"/> or the expanded <see cref="Key"/> (none when the site data has
-    /// a sidebar that includes no folder), and the expanded sidebars of the data of folders.
-    /// </summary>
-    public static (NodeObject Site, IReadOnlyList<FolderScope> Folders) Build(IReadOnlyList<VirtualFile> files, StepContext context)
-    {
-        var builder = new SidebarBuilder(files, context);
-        var folders = new List<FolderScope>();
-
-        foreach (var directory in builder._directories)
+        foreach (var directory in directories)
         {
             if (context.Scopes.TryResolveFolder(directory, Key, context.Dependencies, out var node) && HasFolders(node))
             {
-                folders.Add(new FolderScope(directory, new NodeObject { [Key] = builder.Expand(node!) }));
+                folders.Add(new FolderScope(directory, new NodeObject { [Key] = Expand(node!) }));
             }
         }
 
-        var site = new NodeObject();
-
-        if (!context.Scopes.TryResolve(new Metadata(new NodeObject(), builder._root), Key, null, context.Dependencies, out var value, out var hit))
-        {
-            builder.EnsureTree();
-            site[GeneratedKey] = builder.Contents(builder._tree, Options.Default);
-        }
-        else if (hit.Kind == ScopeKind.Site && HasFolders(value))
-        {
-            site[Key] = builder.Expand(value!);
-        }
+        var site = TryResolve(context.Scopes, context.Build, context.Dependencies, out var value, out var hit) && hit.Kind == ScopeKind.Site && HasFolders(value)
+            ? Expand(value!)
+            : null;
 
         return (site, folders);
+
+        Node Expand(Node node)
+        {
+            builder ??= new SidebarBuilder(Sources(files), context.Scopes, context.Dependencies, context.Build, context.StepName);
+            return builder.ExpandItems(node);
+        }
     }
 
     /// <summary>
-    /// Adds a page to the tree, or to the translations. What a visitor does not browse to is left out: files without a
-    /// url, feeds and other outputs that are not HTML, the 404 page, the pages of a pagination after the first one and
-    /// the copies of a page in other locales.
+    /// The tree of the content folder as a scope that builds it when a unit reads it, or null when the site data, or the
+    /// data of the content folder, defines a sidebar. A build from the cache compares its hash, kept as a memo, and builds
+    /// the tree only for a unit that runs.
     /// </summary>
-    private void Add(VirtualFile file)
+    public static SiteScope? Generate(IReadOnlyList<VirtualFile> files, ScopeSet scopes, BuildContext build, string step)
     {
-        var own = file.Metadata.Own;
-        var directory = file.Metadata.Directory;
+        if (TryResolve(scopes, build, null, out _, out _))
+        {
+            return null;
+        }
+
+        // Not the files: they would keep their contents in memory.
+        var sources = Sources(files);
+
+        // Tasks: a unit that waits for one tells the thread pool, which lets the parallel loops go on.
+        var tree = new Lazy<Task<Node>>(() => Run(() =>
+        {
+            using var span = build.Trace.Begin($"{step}/{Key}", "step");
+            var builder = new SidebarBuilder(sources, scopes, DependencyTracker.Null, build, step);
+            builder.EnsureTree();
+            Node node = builder.Contents(builder._tree, Options.Default);
+            NodeHash.Of(node);
+            return node;
+        }));
+
+        var hash = new Lazy<Task<Hash128>>(() => Run(() =>
+        {
+            if (build.Cache is not { } cache)
+            {
+                return NodeHash.Of(Wait(tree));
+            }
+
+            var owner = $"{step}/{Key}";
+            var key = MemoKey(sources, scopes, build);
+
+            if (cache.TryGetMemo(owner, key, out var memo))
+            {
+                return Hash128.Parse(Encoding.ASCII.GetString(memo));
+            }
+
+            var result = NodeHash.Of(Wait(tree));
+            cache.PutMemo(owner, key, Encoding.ASCII.GetBytes(result.ToString()));
+            return result;
+        }));
+
+        return new SiteScope($"step:{step}/{Key}", Key, () => Wait(hash), () => Wait(tree));
+
+        static Task<T> Run<T>(Func<T> body) => Task.Run(() =>
+        {
+            // The tree is the build's, not the unit's that reads it first.
+            DependencyTracker.Current = null;
+            return body();
+        });
+
+        static T Wait<T>(Lazy<Task<T>> task) => task.Value.GetAwaiter().GetResult();
+    }
+
+    /// <summary>
+    /// The hash of everything the tree is made from.
+    /// </summary>
+    private static Hash128 MemoKey(Source[] sources, ScopeSet scopes, BuildContext build)
+    {
+        var hashes = new List<Hash128>(sources.Length * 2 + scopes.Folders.Count * 2 + 3)
+        {
+            Hash128.OfText("sidebar 1"),
+            Hash128.OfText(build.Site.ContentFolder.FullName),
+            build.Locales.Hash,
+        };
+
+        foreach (var (metadata, path) in sources)
+        {
+            hashes.Add(metadata.Hash);
+            hashes.Add(Hash128.OfText(path.FullName));
+        }
+
+        foreach (var folder in scopes.Folders.Values.OrderBy(x => x.Directory))
+        {
+            if (folder.Values.TryGetItem(Nav, out var nav))
+            {
+                hashes.Add(Hash128.OfText(folder.Directory.FullName));
+                hashes.Add(NodeHash.Of(nav));
+            }
+        }
+
+        return Hash128.Combine([.. hashes]);
+    }
+
+    private static Source[] Sources(IReadOnlyList<VirtualFile> files)
+    {
+        return [.. files.Select(x => new Source(x.Metadata, x.SourcePath ?? x.Path))];
+    }
+
+    /// <summary>
+    /// Resolves the sidebar of the pages of the content folder; false when it is only the default one.
+    /// </summary>
+    private static bool TryResolve(ScopeSet scopes, BuildContext build, DependencyTracker? dependencies, out Node? value, out ScopeHit hit)
+    {
+        // Not the default of another step: resolving it would build it.
+        dependencies?.RecordLookup(scopes, build.Site.ContentFolder, Key);
+        return scopes.TryResolveDefined(build.Site.ContentFolder, Key, out value, out hit);
+    }
+
+    /// <summary>
+    /// Reads the pages into the tree, once.
+    /// </summary>
+    private void EnsureTree()
+    {
+        if (!_folders.TryAdd(FPath.Root, _tree))
+        {
+            return;
+        }
+
+        // Reading the metadata of a replayed page loads it from the cache.
+        var pages = new Page?[_sources.Count];
+        ForEach(pages.Length, pages.Length, i => pages[i] = Read(_sources[i]));
+
+        foreach (var page in pages)
+        {
+            if (page != null)
+            {
+                Add(page);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Runs <paramref name="body"/> for each index, in parallel when there are enough pages.
+    /// </summary>
+    private void ForEach(int count, int pages, Action<int> body)
+    {
+        if (pages < ParallelThreshold || _build.MaxDegreeOfParallelism == 1)
+        {
+            for (var i = 0; i < count; i++)
+            {
+                body(i);
+            }
+
+            return;
+        }
+
+        Parallel.For(0, count, new ParallelOptions { MaxDegreeOfParallelism = _build.MaxDegreeOfParallelism }, body);
+    }
+
+    /// <summary>
+    /// Reads a page, or null for what a visitor does not browse to: files without a url, feeds and other outputs that are
+    /// not HTML, the 404 page, the pages of a pagination after the first one and the copies of a page in other locales.
+    /// </summary>
+    private Page? Read(Source file)
+    {
+        var (metadata, source) = file;
+        var own = metadata.Own;
+        var directory = metadata.Directory;
 
         if (own["url"] is not NodeValue<string> { Value: { Length: > 0 } raw }
             || own.ContainsKey("original_url")
             || (own["pagination"] is NodeObject pagination && pagination["pageNumber"] is NodeValue<int> { Value: > 0 }))
         {
-            return;
+            return null;
         }
 
         var url = LocaleSet.NormalizeUrl(raw);
@@ -141,18 +277,27 @@ internal sealed partial class SidebarBuilder
 
         if (!(url.EndsWith('/') || url.EndsWith(".html", StringComparison.Ordinal)) || url == "/404/" || url.EndsWith("/404.html", StringComparison.Ordinal))
         {
-            return;
+            return null;
         }
 
-        var source = file.SourcePath ?? file.Path;
         var fileName = source.FullName.EndsWith(".liquid", StringComparison.Ordinal) ? source.FullName[..^".liquid".Length] : source.FullName;
         var name = Path.GetFileNameWithoutExtension(fileName);
 
-        var page = new Page(source, name, url, own[Nav] as NodeObject, Text(own["title"]));
+        var nav = own[Nav] as NodeObject;
 
-        if (translated)
+        return new Page(source, directory, translated ? locale.Key : null, name, url, nav, Text(own["title"]), IsHidden(nav));
+    }
+
+    /// <summary>
+    /// Adds a page to the tree, or to the translations.
+    /// </summary>
+    private void Add(Page page)
+    {
+        var (directory, name, url) = (page.Directory, page.Name, page.Url);
+
+        if (page.Locale != null)
         {
-            _translations.TryAdd((locale.Key, url), page);
+            _translations.TryAdd((page.Locale, url), page);
             return;
         }
 
@@ -203,7 +348,7 @@ internal sealed partial class SidebarBuilder
         };
     }
 
-    private Node Expand(Node node)
+    private Node ExpandItems(Node node)
     {
         var result = new NodeArray();
 
@@ -216,7 +361,7 @@ internal sealed partial class SidebarBuilder
             else if (!obj.ContainsKey(FolderKey))
             {
                 var clone = obj.ShallowClone();
-                clone[Items] = Expand(obj[Items]!);
+                clone[Items] = ExpandItems(obj[Items]!);
                 result.Add(clone);
             }
             else
@@ -242,7 +387,7 @@ internal sealed partial class SidebarBuilder
 
         if (!_folders.TryGetValue(StepPaths.Directory(name), out var folder))
         {
-            _context.Build.WarnOnce(_context.StepName, $"the folder '{name}' of '{Key}' has no pages");
+            _build.WarnOnce(_step, $"the folder '{name}' of '{Key}' has no pages");
             folder = new Folder(StepPaths.Directory(name), "");
         }
 
@@ -257,6 +402,7 @@ internal sealed partial class SidebarBuilder
         }
 
         // The keys of the item win over those of the folder.
+        Prepare(folder, options);
         var group = Group(folder, options) ?? new NodeObject();
 
         foreach (var (key, value) in item)
@@ -278,6 +424,7 @@ internal sealed partial class SidebarBuilder
     /// </summary>
     private NodeArray Contents(Folder folder, Options options)
     {
+        Prepare(folder, options);
         var items = Children(folder, options);
 
         if (folder.Index is { IsHidden: false } index)
@@ -303,10 +450,42 @@ internal sealed partial class SidebarBuilder
     }
 
     /// <summary>
-    /// The pages and the subfolders of a folder, without its index page, in order: those with an order first, then by
-    /// name (or label), numbers compared as numbers.
+    /// Builds the items of the pages of a folder and its subfolders in parallel, folder by folder, for
+    /// <see cref="Children"/>. The groups are then put together in one pass, from the hashes and the order computed here.
     /// </summary>
-    private List<Entry> Children(Folder folder, Options options)
+    private void Prepare(Folder folder, Options options)
+    {
+        var folders = new List<Folder>();
+        var pages = 0;
+        Collect(folder, options.Depth);
+
+        if (pages >= ParallelThreshold)
+        {
+            ForEach(folders.Count, pages, i => folders[i].Prepared = PageEntries(folders[i], options));
+        }
+
+        void Collect(Folder parent, int depth)
+        {
+            if (parent.Pages.Count > 0)
+            {
+                folders.Add(parent);
+                pages += parent.Pages.Count;
+            }
+
+            if (depth > 1)
+            {
+                foreach (var child in parent.Folders)
+                {
+                    Collect(child, depth - 1);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// The items of the pages of a folder, without its index page, sorted.
+    /// </summary>
+    private List<Entry> PageEntries(Folder folder, Options options)
     {
         var entries = new List<Entry>(folder.Pages.Count + folder.Folders.Count);
 
@@ -316,9 +495,24 @@ internal sealed partial class SidebarBuilder
             {
                 var item = new NodeObject { [Label] = PageLabel(page, page.Name, options), [Link] = NodeValue.Create(page.Url) };
                 CopyKeys(page.Nav, item);
-                entries.Add(new Entry(GetOrder(page.Nav, page.Source), SortKey(item, page.Name), page.Source, item));
+                NodeHash.Of(item);
+                entries.Add(new Entry(GetOrder(page.Nav, page.Source), SortKey(item, page.Name, options), page.Source, item));
             }
         }
+
+        entries.Sort();
+        return entries;
+    }
+
+    /// <summary>
+    /// The pages and the subfolders of a folder, without its index page, in order: those with an order first, then by
+    /// name (or label), numbers compared as numbers.
+    /// </summary>
+    private List<Entry> Children(Folder folder, Options options)
+    {
+        var entries = folder.Prepared ?? PageEntries(folder, options);
+        folder.Prepared = null;
+        var pages = entries.Count;
 
         foreach (var child in folder.Folders)
         {
@@ -326,15 +520,19 @@ internal sealed partial class SidebarBuilder
             if (!IsHidden(FolderNav(child.Source)) && Group(child, options with { Depth = options.Depth - 1 }) is { } group)
             {
                 var order = GetOrder(FolderNav(child.Source), child.Directory) ?? GetOrder(child.Index?.Nav, child.Directory);
-                entries.Add(new Entry(order, SortKey(group, child.Name), child.Source!.Value, group));
+                entries.Add(new Entry(order, SortKey(group, child.Name, options), child.Source!.Value, group));
             }
         }
 
-        entries.Sort();
-        return entries;
+        if (entries.Count > pages)
+        {
+            entries.Sort();
+        }
 
-        string SortKey(NodeObject item, string name) => options.ByTitle ? DefaultLabel(item[Label]) : name;
+        return entries;
     }
+
+    private string SortKey(NodeObject item, string name, Options options) => options.ByTitle ? DefaultLabel(item[Label]) : name;
 
     /// <summary>
     /// The group of a folder, linked to its index page; a link without items when it only has an index page or is at the
@@ -372,7 +570,7 @@ internal sealed partial class SidebarBuilder
 
     private NodeObject? FolderNav(FPath? source)
     {
-        return source is { } directory && _context.Scopes.TryResolveFolder(directory, Nav, _context.Dependencies, out var node) ? node as NodeObject : null;
+        return source is { } directory && _scopes.TryResolveFolder(directory, Nav, _dependencies, out var node) ? node as NodeObject : null;
     }
 
     private Node PageLabel(Page page, string name, Options options)
@@ -457,7 +655,8 @@ internal sealed partial class SidebarBuilder
             return order;
         }
 
-        throw new DouzeException($"'nav.order' of '{path}' must be a number");
+        _build.WarnOnce(_step, $"'nav.order' of '{path}' is not a number");
+        return null;
     }
 
     private static string? Text(Node? node)
@@ -549,12 +748,17 @@ internal sealed partial class SidebarBuilder
         public List<Page> Pages { get; } = [];
 
         public List<Folder> Folders { get; } = [];
+
+        /// <summary>
+        /// The items of <see cref="Pages"/>, until <see cref="Children"/> takes them.
+        /// </summary>
+        public List<Entry>? Prepared { get; set; }
     }
 
-    private sealed record Page(FPath Source, string Name, string Url, NodeObject? Nav, string? Title)
-    {
-        public bool IsHidden => SidebarBuilder.IsHidden(Nav);
-    }
+    private readonly record struct Source(Metadata Metadata, FPath Path);
+
+    // Locale: null for a page of the default locale.
+    private sealed record Page(FPath Source, FPath Directory, string? Locale, string Name, string Url, NodeObject? Nav, string? Title, bool IsHidden);
 
     private readonly record struct Entry(double? Order, string Name, FPath Path, NodeObject Node) : IComparable<Entry>
     {

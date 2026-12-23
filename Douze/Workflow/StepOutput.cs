@@ -67,8 +67,4 @@ internal readonly struct FileList
 /// <summary>
 /// What a group or reduce step returns. Only reduce steps may contribute scopes.
 /// </summary>
-/// <remarks>
-/// <c>Lazy</c> has site values that few units read: a scope of their own, which a build from the cache only loads when one
-/// of them is read, whatever is read of <c>Scope</c>.
-/// </remarks>
-internal sealed record StepOutput(FileList Files, SiteScope? Scope = null, IReadOnlyList<FolderScope>? Folders = null, SiteScope? Lazy = null);
+internal sealed record StepOutput(FileList Files, SiteScope? Scope = null, IReadOnlyList<FolderScope>? Folders = null);

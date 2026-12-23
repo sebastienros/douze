@@ -107,6 +107,18 @@ internal interface IReplayObserver
     void Replayed(IReadOnlyList<VirtualFile> inputs, IReadOnlyList<VirtualFile> outputs);
 }
 
+/// <summary>
+/// A reduce step that publishes, besides its contribution, a value computed from its inputs only when a unit reads it.
+/// </summary>
+internal interface IDerivedScope
+{
+    /// <summary>
+    /// Called in every build, whether the unit of the step ran or was replayed: the scope is not stored in the cache.
+    /// It has the lowest precedence (<see cref="ScopeSet.Default"/>).
+    /// </summary>
+    SiteScope? Derive(IReadOnlyList<VirtualFile> files, ScopeSet scopes, BuildContext build);
+}
+
 internal interface IReduceStep
 {
     /// <summary>

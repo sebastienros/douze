@@ -14,6 +14,7 @@ internal sealed class SiteScope
 {
     private readonly NodeObject? _values;
     private readonly Lazy<NodeObject>? _load;
+    private readonly (string Key, Func<Hash128> Hash)? _derived;
     private readonly IReadOnlyDictionary<string, Hash128>? _keys;
     private readonly ConcurrentDictionary<string, Hash128>? _keyHashes;
     private HashSlot _hash;
@@ -40,15 +41,25 @@ internal sealed class SiteScope
         _hash.Set(Hash128.Combine(Hash128.OfText(source), valuesHash));
     }
 
+    /// <summary>
+    /// A scope of one key, whose value and hash are computed when a unit reads them (<see cref="IDerivedScope"/>).
+    /// </summary>
+    public SiteScope(string source, string key, Func<Hash128> hash, Func<Node?> value)
+    {
+        Source = source;
+        _derived = (key, hash);
+        _load = new Lazy<NodeObject>(() => new NodeObject { [key] = value() }, LazyThreadSafetyMode.PublicationOnly);
+    }
+
     public string Source { get; }
 
     public NodeObject Values => _values ?? _load!.Value;
 
-    public Hash128 Hash => _hash.Get(this, static x => Hash128.Combine(Hash128.OfText(x.Source), NodeHash.Of(x.Values)));
+    public Hash128 Hash => _hash.Get(this, static x => Hash128.Combine(Hash128.OfText(x.Source), x._derived is { } derived ? derived.Hash() : NodeHash.Of(x.Values)));
 
     public bool TryGetValue(string key, out Node? value)
     {
-        if (_keys != null && !_keys.ContainsKey(key))
+        if ((_keys != null || _derived != null) && !ContainsKey(key))
         {
             value = null;
             return false;
@@ -57,13 +68,21 @@ internal sealed class SiteScope
         return Values.TryGetItem(key, out value);
     }
 
-    public bool ContainsKey(string key) => _keys?.ContainsKey(key) ?? _values!.TryGetItem(key, out _);
+    public bool ContainsKey(string key)
+    {
+        return _derived is { } derived ? derived.Key == key : _keys?.ContainsKey(key) ?? _values!.TryGetItem(key, out _);
+    }
 
     /// <summary>
     /// The hash of the value of <paramref name="key"/>, which must be defined.
     /// </summary>
     public Hash128 KeyHash(string key)
     {
+        if (_derived is { } derived)
+        {
+            return derived.Hash();
+        }
+
         if (_keys != null)
         {
             return _keys[key];
@@ -90,7 +109,7 @@ internal sealed record FolderScope(FPath Directory, NodeObject Values)
     public Hash128 Hash => _hash.Get(this, static x => Hash128.Combine(Hash128.OfText(x.Directory.FullName), NodeHash.Of(x.Values)));
 }
 
-internal enum ScopeKind { Own, Folder, Site, Fallback, None }
+internal enum ScopeKind { Own, Folder, Site, Fallback, Default, None }
 
 // Source: The directory of a folder scope, the source of a site scope, empty otherwise.
 internal readonly record struct ScopeHit(ScopeKind Kind, string Source);
@@ -101,7 +120,7 @@ internal readonly record struct ScopeHit(ScopeKind Kind, string Source);
 /// </summary>
 internal sealed class ScopeSet
 {
-    public static readonly ScopeSet Empty = new(ImmutableDictionary<FPath, FolderScope>.Empty, [], null);
+    public static readonly ScopeSet Empty = new(ImmutableDictionary<FPath, FolderScope>.Empty, [], null, null);
 
     /// <summary>
     /// The source of the settings scope (<see cref="FromSettings"/>).
@@ -111,17 +130,19 @@ internal sealed class ScopeSet
     private readonly ImmutableDictionary<FPath, FolderScope> _folders;
     private readonly ImmutableArray<SiteScope> _site;
     private readonly SiteScope? _settings;
+    private readonly SiteScope? _default;
     private readonly Lazy<Hash128> _hash;
 
     // An object found for a key the settings also define, completed with the settings' properties. Built once per
     // object, since the same folder or site object is resolved for many files.
     private readonly ConditionalWeakTable<NodeObject, NodeObject>? _completed;
 
-    private ScopeSet(ImmutableDictionary<FPath, FolderScope> folders, ImmutableArray<SiteScope> site, SiteScope? settings)
+    private ScopeSet(ImmutableDictionary<FPath, FolderScope> folders, ImmutableArray<SiteScope> site, SiteScope? settings, SiteScope? @default)
     {
         _folders = folders;
         _site = site;
         _settings = settings;
+        _default = @default;
         _completed = settings == null ? null : new();
         _hash = new Lazy<Hash128>(ComputeHash, LazyThreadSafetyMode.ExecutionAndPublication);
     }
@@ -135,7 +156,7 @@ internal sealed class ScopeSet
     /// </summary>
     public static ScopeSet FromSettings(NodeObject values)
     {
-        return values.Count == 0 ? Empty : new ScopeSet(Empty._folders, [], new SiteScope(SettingsSource, values));
+        return values.Count == 0 ? Empty : new ScopeSet(Empty._folders, [], new SiteScope(SettingsSource, values), null);
     }
 
     public IReadOnlyDictionary<FPath, FolderScope> Folders => _folders;
@@ -150,7 +171,18 @@ internal sealed class ScopeSet
     /// </summary>
     public Hash128 Hash => _hash.Value;
 
-    public bool IsEmpty => _folders.IsEmpty && _site.IsEmpty;
+    public bool IsEmpty => _folders.IsEmpty && _site.IsEmpty && _default == null;
+
+    /// <summary>
+    /// The scope with the lowest precedence, below the fallback of <see cref="TryResolve"/>: values used when nothing
+    /// defines them.
+    /// </summary>
+    public SiteScope? Default => _default;
+
+    /// <summary>
+    /// Sets the scope with the lowest precedence.
+    /// </summary>
+    public ScopeSet WithDefault(SiteScope scope) => new(_folders, _site, _settings, scope);
 
     /// <summary>
     /// Adds a site scope with the highest precedence.
@@ -158,7 +190,7 @@ internal sealed class ScopeSet
     public ScopeSet WithSite(SiteScope scope)
     {
         ArgumentNullException.ThrowIfNull(scope);
-        return new ScopeSet(_folders, _site.Insert(0, scope), _settings);
+        return new ScopeSet(_folders, _site.Insert(0, scope), _settings, _default);
     }
 
     /// <summary>
@@ -187,7 +219,7 @@ internal sealed class ScopeSet
             }
         }
 
-        return new ScopeSet(builder.ToImmutable(), _site, _settings);
+        return new ScopeSet(builder.ToImmutable(), _site, _settings, _default);
     }
 
     /// <summary>
@@ -208,6 +240,11 @@ internal sealed class ScopeSet
 
             result = result.WithFolders(contribution._folders.Values.OrderBy(x => x.Directory));
 
+            if (contribution._default is { } @default)
+            {
+                result = result.WithDefault(@default);
+            }
+
             for (var s = contribution._site.Length - 1; s >= 0; s--)
             {
                 result = result.WithSite(contribution._site[s]);
@@ -219,8 +256,8 @@ internal sealed class ScopeSet
 
     /// <summary>
     /// Resolves a top-level key: own metadata, then folder scopes from <c>meta.Directory</c> up to the root,
-    /// then site scopes in order, then the settings, then <paramref name="fallback"/>. The first scope that contains
-    /// the key wins, except that an object hit is completed with the settings' object of the same key
+    /// then site scopes in order, then the settings, then <paramref name="fallback"/>, then <see cref="Default"/>. The
+    /// first scope that contains the key wins, except that an object hit is completed with the settings' object of the same key
     /// (<see cref="FromSettings"/>). A key the own metadata does not define is recorded in <paramref name="deps"/> with
     /// what it resolves to in the scopes (<see cref="ResolveHash"/>): a scope that does not define it could define it
     /// later and shadow the hit, a data file could change its value.
@@ -280,6 +317,13 @@ internal sealed class ScopeSet
             return true;
         }
 
+        if (_default != null && _default.TryGetValue(key, out value))
+        {
+            hit = new ScopeHit(ScopeKind.Default, _default.Source);
+            recorder = tracked;
+            return true;
+        }
+
         value = null;
         hit = new ScopeHit(ScopeKind.None, "");
         return false;
@@ -322,7 +366,9 @@ internal sealed class ScopeSet
         }
         else
         {
-            hash = _settings != null && _settings.ContainsKey(key) ? _settings.KeyHash(key) : DependencySet.Absent;
+            hash = _settings != null && _settings.ContainsKey(key) ? _settings.KeyHash(key)
+                : _default != null && _default.ContainsKey(key) ? _default.KeyHash(key)
+                : DependencySet.Absent;
         }
 
         return hash;
@@ -335,8 +381,24 @@ internal sealed class ScopeSet
     /// </summary>
     public Hash128 ProjectHash(FPath directory, string key, ValueAccess access)
     {
-        return TryResolveBeyondOwn(directory, key, out var value, out _) ? Hash128.Combine(Present, access.Project(value)) : DependencySet.Absent;
+        if (TryResolveBeyondOwn(directory, key, out var value, out _))
+        {
+            return Hash128.Combine(Present, access.Project(value));
+        }
+
+        if (_default == null || !_default.ContainsKey(key))
+        {
+            return DependencySet.Absent;
+        }
+
+        // Nothing was read of it (the fallback of a layout hides it): it is not computed for that.
+        return access.IsUntouched ? Present : Hash128.Combine(Present, access.Project(_default.Values.GetItem(key)));
     }
+
+    /// <summary>
+    /// Finds what a folder, a step or the settings define for a key, without <see cref="Default"/> and without recording it.
+    /// </summary>
+    public bool TryResolveDefined(FPath directory, string key, out Node? value, out ScopeHit hit) => TryResolveBeyondOwn(directory, key, out value, out hit);
 
     private static readonly Hash128 Present = Hash128.OfText("present");
 
@@ -438,7 +500,7 @@ internal sealed class ScopeSet
             return Hash128.Empty;
         }
 
-        var hashes = new List<Hash128>(_site.Length + _folders.Count + 1);
+        var hashes = new List<Hash128>(_site.Length + _folders.Count + 2);
 
         if (_settings != null)
         {
@@ -453,6 +515,11 @@ internal sealed class ScopeSet
         foreach (var folder in _folders.Values.OrderBy(x => x.Directory))
         {
             hashes.Add(folder.Hash);
+        }
+
+        if (_default != null)
+        {
+            hashes.Add(_default.Hash);
         }
 
         return Hash128.Combine([.. hashes]);

@@ -1,5 +1,6 @@
 using Fluid;
 using Fluid.Ast;
+using Fluid.Values;
 using Parlot.Fluent;
 
 namespace Douze.Liquid;
@@ -19,6 +20,14 @@ internal sealed class DouzeParser : FluidParser
         TagArguments = ArgumentsList
             .Else([])
             .Then(static (context, start, _, arguments) => new TagArguments(arguments ?? [], new TagPosition(context.Scanner.Buffer, start)));
+
+        // Without 'with' or 'for', Liquid's include looks up a variable named like the partial, binds it to each item of an
+        // array and renders the partial once per item, or hides the variable with nil ('header.html'). A partial is
+        // rendered once here, and sees the variable as its caller does. An alias that no template can write takes the nil.
+        RegisteredTags["include"] = RegisteredTags["include"].Then<Statement>(static statement =>
+            statement is IncludeStatement { With: null, For: null } include
+                ? new IncludeStatement(include.Parser, include.Path, new LiteralExpression(NilValue.Instance), alias: " ", assignStatements: include.AssignStatements)
+                : statement);
 
         TagExpression = FilterExpression.Then(static (context, start, _, expression) => new TagExpression(expression, new TagPosition(context.Scanner.Buffer, start)));
     }

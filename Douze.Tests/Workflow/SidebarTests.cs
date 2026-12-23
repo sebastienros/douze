@@ -17,11 +17,10 @@ namespace Douze.Tests.Workflow;
 public class SidebarTests : CacheTestBase
 {
     private const string Layout = """
-        {%- assign items = sidebar | default: generated_sidebar -%}
-        {%- assign nav = items | nav_active: url -%}
+        {%- assign nav = sidebar | nav_active: url -%}
         {%- for a in nav %}[{{ a | nav_label }}{% if a.active %}*{% endif %}{% if a.open %}+{% endif %}{% for b in a.items %} {{ b | nav_label }}{% if b.active %}*{% endif %}{% endfor %}]{% endfor %}
-        {% assign crumbs = items | nav_breadcrumbs: url %}{% for c in crumbs %}{{ c | nav_label }}/{% endfor %}
-        {% assign pn = items | nav_prev_next: url %}<{{ pn.prev | nav_label }}|{{ pn.next | nav_label }}>
+        {% assign crumbs = sidebar | nav_breadcrumbs: url %}{% for c in crumbs %}{{ c | nav_label }}/{% endfor %}
+        {% assign pn = sidebar | nav_prev_next: url %}<{{ pn.prev | nav_label }}|{{ pn.next | nav_label }}>
         """;
 
     private Task WriteAsync(string path, string content) => Source.WriteTextFileAsync("/_content/" + path, content).AsTask();
@@ -38,7 +37,7 @@ public class SidebarTests : CacheTestBase
     private static string Outline(BuildResult result, string? folder = null)
     {
         var contributions = result["collections"].Contributions;
-        var sidebar = folder == null ? contributions.Site[1].Values.Single().Value : contributions.Folders[folder].Values["sidebar"];
+        var sidebar = folder == null ? contributions.Site[0].Values["sidebar"] ?? contributions.Default!.Values["sidebar"] : contributions.Folders[folder].Values["sidebar"];
         var text = new StringBuilder();
         Write((NodeArray?)sidebar, 0);
         return text.ToString().TrimEnd();
@@ -289,17 +288,91 @@ public class SidebarTests : CacheTestBase
     }
 
     [Fact]
-    public async Task APartialNamedSidebarIsRenderedOnce()
+    public async Task APartialNamedSidebarIsRenderedOnceAndSeesTheSidebar()
     {
-        // 'include' renders a partial once per item of an array of the same name: the generated one has another name.
-        await Source.WriteTextFileAsync("/_includes/sidebar.liquid", "<aside>");
-        await Source.WriteTextFileAsync("/_includes/layout.html", "{% include 'sidebar' %}");
+        await Source.WriteTextFileAsync("/_includes/sidebar.liquid", "<aside>{{ sidebar | size }}{{ x }}");
+        await Source.WriteTextFileAsync("/_includes/layout.html", "{% include 'sidebar' %}{% include 'sidebar.liquid', x: 'x' %}{% include 'sidebar' for sidebar as i %}");
         await Source.WriteTextFileAsync("/_data/layout.yml", "layout.html");
         await PageAsync("a.md");
         await PageAsync("b.md");
 
         await BuildSuccessfullyAsync();
-        Assert.Equal("<aside>", await Output.ReadAllTextAsync("/a/index.html"));
+        Assert.Equal("<aside>2<aside>2x<aside>2<aside>2", await Output.ReadAllTextAsync("/a/index.html"));
+    }
+
+    [Fact]
+    public async Task FrontMatterTurnsTheSidebarOff()
+    {
+        await Source.WriteTextFileAsync("/_includes/layout.html", "{% if sidebar %}{{ sidebar | nav_active: url | size }}{% else %}none{% endif %}");
+        await Source.WriteTextFileAsync("/_includes/bare.html", "---\nsidebar: false\n---\n{% if sidebar %}{{ sidebar | size }}{% else %}none{% endif %}");
+        await Source.WriteTextFileAsync("/_data/layout.yml", "layout.html");
+        await PageAsync("a.md");
+        await PageAsync("b.md", "sidebar: false");
+        await PageAsync("c.md", "layout: bare.html");
+        await PageAsync("d/d.md");
+        await WriteAsync("d/data.yml", "sidebar: false");
+
+        foreach (var _ in Enumerable.Range(0, 2))
+        {
+            await BuildCachedAsync();
+            Assert.Equal("4", await Output.ReadAllTextAsync("/a/index.html"));
+            Assert.Equal("none", await Output.ReadAllTextAsync("/b/index.html"));
+            Assert.Equal("none", await Output.ReadAllTextAsync("/c/index.html"));
+            Assert.Equal("none", await Output.ReadAllTextAsync("/d/d/index.html"));
+        }
+    }
+
+    /// <summary>
+    /// Counts the times the tree is built: a <c>nav.order</c> that is not a number is a warning each time.
+    /// </summary>
+    private int TreesBuilt()
+    {
+        var count = Messages.Count(x => x.Message.Contains("nav.order"));
+        Messages.Clear();
+        return count;
+    }
+
+    [Fact]
+    public async Task TheTreeIsBuiltOnlyWhenAUnitReadsIt()
+    {
+        await WriteCachedSiteAsync();
+        await PageAsync("bad.md", "title: Bad\ndate: 2020-01-01\nnav: { order: x }");
+        await PageAsync("a/x.md", "title: X\ndate: 2020-01-01");
+
+        await BuildCachedAsync();
+        Assert.Equal(1, TreesBuilt());
+
+        // Nothing changed: its hash is known.
+        Assert.Equal(0, (await BuildCachedAsync()).UnitsExecuted);
+        Assert.Equal(0, TreesBuilt());
+
+        // A layout that shows no sidebar, and front matter that hides it.
+        await Source.WriteTextFileAsync("/_includes/layout.html", "{% for p in collections.all %}{{ p.data.title }}{% endfor %}{{ content }}");
+        await BuildCachedAsync();
+        Assert.Equal(0, TreesBuilt());
+
+        await Source.WriteTextFileAsync("/_includes/layout.html", "---\nsidebar: false\n---\n{% if sidebar %}{{ sidebar | size }}{% endif %}");
+        await BuildCachedAsync();
+        await BuildCachedAsync(cache: false);
+        Assert.Equal(0, TreesBuilt());
+    }
+
+    [Fact]
+    public async Task ALargeSiteIsTheSameWhateverTheParallelism()
+    {
+        // More pages than the threshold of the parallel loops, in folders and in one folder, with equal titles.
+        for (var i = 0; i < 2_500; i++)
+        {
+            await PageAsync(i % 2 == 0 ? $"all/p{i}.md" : $"f{i % 40}/g{i % 7}/p{i}.md", $"title: T{i % 10}\nnav: {{ order: {i % 3} }}");
+        }
+
+        var serial = Outline(await BuildCachedAsync(cache: false, parallelism: 1));
+        Assert.Equal(2_500, serial.Split('\n').Count(x => x.Contains(" /")));
+
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.Equal(serial, Outline(await BuildCachedAsync(cache: false, parallelism: 8)));
+        }
     }
 
     [Fact]
@@ -309,7 +382,9 @@ public class SidebarTests : CacheTestBase
         await SidebarDataAsync("- { label: Folder, icon: folder, link: /a/ }");
 
         var result = await BuildSuccessfullyAsync();
-        Assert.Equal("collections", result["collections"].Contributions.Site.Single().Values.Single().Key);
+        var contributions = result["collections"].Contributions;
+        Assert.Equal("collections", contributions.Site.Single().Values.Single().Key);
+        Assert.Null(contributions.Default);
     }
 
     [Theory]
@@ -327,10 +402,13 @@ public class SidebarTests : CacheTestBase
     }
 
     [Fact]
-    public async Task InvalidOrder()
+    public async Task AnOrderThatIsNotANumberIsAWarning()
     {
-        await PageAsync("a.md", "nav: { order: first }");
-        Assert.Contains("'nav.order' of '/_content/a.md' must be a number", Assert.Single((await BuildAsync()).Errors).Message);
+        await PageAsync("a.md", "title: A\nnav: { order: first }");
+        await PageAsync("b.md", "title: B\nnav: { order: 1 }");
+
+        AssertOutline("B /b/\nA /a/", Outline(await BuildCachedAsync()));
+        Assert.Contains((LogLevel.Warning, "'nav.order' of '/_content/a.md' is not a number"), Messages);
     }
 
     [Fact]
@@ -444,7 +522,7 @@ public class SidebarTests : CacheTestBase
                   permalink: { needs: pages, uses: permalink }
                   collections: { needs: permalink, uses: collect, with: { {{with}} } }
                 """, "douze.yml").Workflow);
-            return result["collections"].Contributions.Site.Any(x => x.ContainsKey("generated_sidebar"));
+            return result["collections"].Contributions.Default != null;
         }
 
         Assert.True(await HasSidebarAsync(""));

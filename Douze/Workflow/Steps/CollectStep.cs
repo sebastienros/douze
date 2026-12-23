@@ -13,11 +13,11 @@ namespace Douze.Workflow.Steps;
 /// <c>page.date</c>), then by path.
 /// <c>urls</c> maps the normalized <c>url</c> of every item (no trailing <c>index.html</c>) to the same item node as in
 /// <c>all</c>; when two items have the same url, the first one in <c>all</c> wins.
-/// With <c>with.sidebar</c> (default: true, false for a step with another <c>name</c>), it also contributes
-/// <c>generated_sidebar</c>, the tree of the folders and their pages, and the folders that a <c>sidebar</c> of the site or folder data includes are expanded
-/// (<see cref="SidebarBuilder"/>).
+/// With <c>with.sidebar</c> (default: true, false for a step with another <c>name</c>), the default <c>sidebar</c> is the
+/// tree of the folders and their pages, and the folders that a <c>sidebar</c> of the site or folder data includes are
+/// expanded (<see cref="SidebarBuilder"/>).
 /// </summary>
-internal sealed class CollectStep : Step, IReduceStep
+internal sealed class CollectStep : Step, IReduceStep, IDerivedScope
 {
     public const string Collections = "collections";
     public const string All = "all";
@@ -54,7 +54,7 @@ internal sealed class CollectStep : Step, IReduceStep
     // does not build them again.
     public override bool ReadsContent => _content;
 
-    // Version 2: the sidebar.
+    // Version 2: the folders of the sidebar.
     public override Hash128 CacheVersion => Hash128.OfText("2");
 
     public async ValueTask<StepOutput> ProcessAllAsync(IReadOnlyList<VirtualFile> files, StepContext context, CancellationToken ct)
@@ -118,17 +118,25 @@ internal sealed class CollectStep : Step, IReduceStep
 
         collections[Urls] = ByUrl(all);
 
-        var scope = new SiteScope($"step:{Name}", new NodeObject { [_name] = collections });
+        var values = new NodeObject { [_name] = collections };
+        IReadOnlyList<FolderScope>? folders = null;
 
-        if (!_sidebar)
+        if (_sidebar)
         {
-            return new StepOutput(FileList.None, scope);
+            (var sidebar, folders) = SidebarBuilder.Expand(files, context);
+
+            if (sidebar != null)
+            {
+                values[SidebarBuilder.Key] = sidebar;
+            }
         }
 
-        // Apart from the collections: a page that lists posts does not load the tree from the cache.
-        var (sidebar, folders) = SidebarBuilder.Build(files, context);
+        return new StepOutput(FileList.None, new SiteScope($"step:{Name}", values), folders);
+    }
 
-        return new StepOutput(FileList.None, scope, folders, sidebar.Count > 0 ? new SiteScope($"step:{Name}/sidebar", sidebar) : null);
+    public SiteScope? Derive(IReadOnlyList<VirtualFile> files, ScopeSet scopes, BuildContext build)
+    {
+        return _sidebar ? SidebarBuilder.Generate(files, scopes, build, Name) : null;
     }
 
     /// <summary>
