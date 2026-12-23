@@ -14,26 +14,35 @@ internal static class ThemeResources
     /// </summary>
     public static readonly ImmutableArray<string> Themes = ["docs"];
 
+    private static readonly string[] DataExtensions = [".yml", ".yaml", ".json", ".xml"];
+
+    private static readonly string[] PageExtensions = [".md", ".html"];
+
     private static readonly Assembly Assembly = typeof(ThemeResources).Assembly;
 
     /// <summary>
     /// The files of a theme where the site has its own: <c>content/</c>, <c>data/</c> and <c>includes/</c> in the
     /// folders of the site.
     /// </summary>
-    public static IEnumerable<KeyValuePair<FPath, byte[]>> Files(string theme, FPath content, FPath data, FPath includes)
+    public static IEnumerable<ThemeFile> Files(string theme, FPath content, FPath data, FPath includes)
     {
         foreach (var (path, bytes) in Read($"theme/{theme}/"))
         {
             var slash = path.IndexOf('/');
 
-            var folder = path[..slash] switch
+            var (folder, extensions) = path[..slash] switch
             {
-                "content" => content,
-                "data" => data,
-                _ => includes,
+                "content" => (content, PageExtensions),
+                "data" => (data, DataExtensions),
+                _ => (includes, []),
             };
 
-            yield return new(new FPath(folder.FullName + path[(slash + 1)..]), bytes);
+            var extension = Path.GetExtension(path);
+            var name = folder.FullName + path[(slash + 1)..^extension.Length];
+
+            yield return new(new FPath(name + extension), bytes, extensions.Contains(extension)
+                ? [.. extensions.Where(x => x != extension).Select(x => new FPath(name + x))]
+                : []);
         }
     }
 

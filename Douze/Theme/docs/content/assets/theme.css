@@ -87,7 +87,7 @@ kbd { padding: .1em .4em; border: 1px solid var(--border); border-radius: 4px; b
 .doc { min-width: 0; min-height: calc(100vh - var(--header-height)); padding: 2.25rem 3.5rem 4rem; }
 .doc > * { max-width: var(--content-width); margin-inline: auto; }
 .doc h1 { font-size: 2.25rem; font-weight: 700; letter-spacing: -.02em; }
-.lede { margin: .75rem 0 0; color: var(--muted); font-size: 1.15rem; }
+.lede, .prose .lede { margin: .75rem 0 0; color: var(--muted); font-size: 1.15rem; }
 .notice { margin: 0 0 1.25rem; padding: .6rem 1rem; border: 1px solid var(--border); border-inline-start: 4px solid var(--caution); border-radius: var(--radius); background: var(--surface); }
 
 .sidebar { position: sticky; top: var(--header-height); height: calc(100vh - var(--header-height)); padding: 1.5rem 1rem 3rem 1.25rem; overflow-y: auto; overscroll-behavior: contain; border-inline-end: 1px solid var(--border); font-size: .925rem; scrollbar-width: thin; }

@@ -1,6 +1,6 @@
 {%- assign folder = "/search/" -%}
 {%- if site.locales -%}{%- capture folder -%}/search/{{ locale | default: site.locales.default }}/{%- endcapture -%}{%- endif -%}
 <dialog class="search" aria-label="{{ text.search | default: en.search }}">
-  <div id="search" data-base="{{ folder }}" data-label="{{ text.search | default: en.search }}" data-clear="{{ text.search_clear | default: en.search_clear }}" data-results="{{ text.search_results | default: en.search_results }}" data-empty="{{ text.search_empty | default: en.search_empty }}" data-error="{{ text.search_error | default: en.search_error }}"></div>
+  <div id="theme:search" data-base="{{ folder }}" data-label="{{ text.search | default: en.search }}" data-clear="{{ text.search_clear | default: en.search_clear }}" data-results="{{ text.search_results | default: en.search_results }}" data-empty="{{ text.search_empty | default: en.search_empty }}" data-error="{{ text.search_error | default: en.search_error }}"></div>
   <p class="search__hint">{{ text.search_hint | default: en.search_hint }}</p>
 </dialog>

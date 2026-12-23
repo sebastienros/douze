@@ -92,6 +92,21 @@ public sealed class DevServerTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task TheBasePathCanBeEncoded()
+    {
+        Write("/guide/index.html", "guide");
+
+        await using var server = StartServer(_root, _reload, "/%C3%A9quipe%20a");
+        using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = new Uri(server.Url) };
+
+        Assert.StartsWith("guide", await client.GetStringAsync("/%C3%A9quipe%20a/guide/", Ct));
+        using var root = await client.GetAsync("/", Ct);
+        Assert.Equal("/%C3%A9quipe%20a/", root.Headers.Location?.OriginalString);
+        using var folder = await client.GetAsync("/%C3%A9quipe%20a/guide", Ct);
+        Assert.Equal("/%C3%A9quipe%20a/guide/", folder.Headers.Location?.OriginalString);
+    }
+
+    [Fact]
     public async Task ServesFilesWithTheirContentType()
     {
         Write("/styles.css", "body { color: red; }");

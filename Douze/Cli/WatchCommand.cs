@@ -55,6 +55,9 @@ internal static class WatchCommand
             return ExitCodes.Success;
         }
 
+        // The workflow file can change it.
+        string BasePath() => builder.Graph is { } graph && builder.Site is { } site ? BasePathStep.Of(graph, site) : "";
+
         LiveReload? reload = null;
         DevServer? server = null;
 
@@ -76,8 +79,6 @@ internal static class WatchCommand
                 }
 
                 sessionView.Message(LogLevel.Info, null, $"Serving {Relative(builder.Site?.OutputDirectory ?? "")} at {server.Url.TrimEnd('/')}{BasePath()}/");
-
-                string BasePath() => builder.Graph is { } graph && builder.Site is { } site ? BasePathStep.Of(graph, site) : "";
             }
 
             using var watcher = new FileWatcher(sourceDirectory, builder.IsIgnored, FileWatcher.DefaultDebounce);
@@ -117,7 +118,7 @@ internal static class WatchCommand
                 }
 
                 BuildCommand.WriteTraceFiles(commandLine, view, rebuilt.Build, sourceDirectory);
-                reload?.Notify(rebuilt.Changed);
+                reload?.Notify(rebuilt.Changed, BasePath());
             }
         }
         finally

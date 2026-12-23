@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using System.Collections.Immutable;
 using Douze.FileSystems;
 
 namespace Douze.Theme;
@@ -6,7 +7,8 @@ namespace Douze.Theme;
 /// <summary>
 /// The source folder of a site with a theme (<c>site.theme</c>): the files of the site, and below them the files of the
 /// theme, embedded in Douze. A file of the site hides the theme's file of the same path, which is how a site replaces a
-/// template, a stylesheet or a page of the theme. Everything that reads the source (the snapshot of a build, the
+/// template, a stylesheet or a page of the theme. So does a data file or a page whose extension only is different
+/// (<c>layout.json</c>, <c>404.html</c>), which would define the same data or write the same page. Everything that reads the source (the snapshot of a build, the
 /// template loader, the check of cached results) sees one folder.
 /// </summary>
 internal sealed class ThemeFileSystem : IFileSystem
@@ -16,24 +18,32 @@ internal sealed class ThemeFileSystem : IFileSystem
     private static readonly DateTime Date = new(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
     private readonly IFileSystem _site;
-    private readonly FrozenDictionary<FPath, byte[]> _files;
+    private readonly FrozenDictionary<FPath, ThemeFile> _files;
+    private readonly FrozenSet<FPath> _twins;
 
     /// <param name="site">The source folder of the site.</param>
-    /// <param name="files">The files of the theme, by their path in the source folder.</param>
-    public ThemeFileSystem(IFileSystem site, IEnumerable<KeyValuePair<FPath, byte[]>> files)
+    /// <param name="files">The files of the theme.</param>
+    public ThemeFileSystem(IFileSystem site, IEnumerable<ThemeFile> files)
     {
         _site = site;
-        _files = files.ToFrozenDictionary();
+        _files = files.ToFrozenDictionary(x => x.Path);
+        _twins = _files.Values.SelectMany(x => x.Twins).ToFrozenSet();
     }
+
+    /// <summary>
+    /// Whether adding or deleting <paramref name="path"/> in the site changes another path: it is the twin of a file of
+    /// the theme, which it hides.
+    /// </summary>
+    public bool IsTwin(FPath path) => _twins.Contains(path);
 
     public async ValueTask<Stream> OpenFileAsync(FPath path)
     {
-        return await FindAsync(path) is { } bytes ? new MemoryStream(bytes, writable: false) : await _site.OpenFileAsync(path);
+        return await FindAsync(path) is { } file ? new MemoryStream(file.Content, writable: false) : await _site.OpenFileAsync(path);
     }
 
     public async ValueTask<byte[]> ReadFileAsync(FPath path)
     {
-        return await FindAsync(path) ?? await _site.ReadFileAsync(path);
+        return await FindAsync(path) is { } file ? file.Content : await _site.ReadFileAsync(path);
     }
 
     public async ValueTask<FileEntry> GetFileEntryAsync(FPath path)
@@ -55,7 +65,7 @@ internal sealed class ThemeFileSystem : IFileSystem
 
         foreach (var path in _files.Keys)
         {
-            if (path.IsInDirectory(folder) && !paths.Contains(path) && (recursive || path.GetDirectory() == folder) && !IsFiltered(path, folder, filter))
+            if (path.IsInDirectory(folder) && !paths.Contains(path) && (recursive || path.GetDirectory() == folder) && !IsFiltered(path, folder, filter) && await FindAsync(path) != null)
             {
                 entries.Add(new FileEntry(path, this));
             }
@@ -66,7 +76,7 @@ internal sealed class ThemeFileSystem : IFileSystem
 
     public async ValueTask<FileMetadata> GetFileMetadataAsync(FPath path)
     {
-        return await FindAsync(path) is { } bytes ? new FileMetadata(bytes.Length, Date, Date, Date) : await _site.GetFileMetadataAsync(path);
+        return await FindAsync(path) is { } file ? new FileMetadata(file.Content.Length, Date, Date, Date) : await _site.GetFileMetadataAsync(path);
     }
 
     public ValueTask<Stream> CreateFileAsync(FPath path) => _site.CreateFileAsync(path);
@@ -78,11 +88,24 @@ internal sealed class ThemeFileSystem : IFileSystem
     public ValueTask<bool> DeleteDirectoryIfEmptyAsync(FPath path) => _site.DeleteDirectoryIfEmptyAsync(path);
 
     /// <summary>
-    /// The content of a file of the theme that the site does not replace, or null.
+    /// A file of the theme that the site does not replace, or null.
     /// </summary>
-    private async ValueTask<byte[]?> FindAsync(FPath path)
+    private async ValueTask<ThemeFile?> FindAsync(FPath path)
     {
-        return _files.TryGetValue(path.ToAbsolute(), out var bytes) && !(await _site.GetFileEntryAsync(path)).Exists ? bytes : null;
+        if (!_files.TryGetValue(path.ToAbsolute(), out var file) || (await _site.GetFileEntryAsync(path)).Exists)
+        {
+            return null;
+        }
+
+        foreach (var twin in file.Twins)
+        {
+            if ((await _site.GetFileEntryAsync(twin)).Exists)
+            {
+                return null;
+            }
+        }
+
+        return file;
     }
 
     /// <summary>
@@ -106,3 +129,11 @@ internal sealed class ThemeFileSystem : IFileSystem
         return false;
     }
 }
+
+/// <summary>
+/// A file of a theme.
+/// </summary>
+/// <param name="Path">Its path in the source folder.</param>
+/// <param name="Content">Its bytes.</param>
+/// <param name="Twins">The paths of the files that would be the same data or the same page.</param>
+internal sealed record ThemeFile(FPath Path, byte[] Content, ImmutableArray<FPath> Twins);

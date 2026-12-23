@@ -214,6 +214,12 @@ internal static partial class WorkflowLoader
             }
         }
 
+        // The data files of the source folder are the data of its folders: the theme needs site data.
+        if (site.Theme != null && site.DataFolder == FPath.Root)
+        {
+            errors.Add(new("'data' cannot be the source folder with a theme", yaml.Location(mapping.First(x => YamlSource.Scalar(x.Key) == "data").Value)));
+        }
+
         return site;
     }
 

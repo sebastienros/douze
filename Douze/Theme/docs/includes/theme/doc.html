@@ -3,56 +3,64 @@ layout: theme/base.html
 ---
 {%- comment -%}
   A documentation page: the sidebar, the article and the outline. `sidebar` is the navigation of the site
-  (_data/sidebar.yml). A page or a folder chooses another one by its name in _data/sidebars.yml (`sidebar: api`), or none
-  (`sidebar: false`).
+  (_data/sidebar.yml), or the one that a step generates when the site has none. A page or a folder can have a list of its
+  own, the name of one of _data/sidebars.yml (`sidebar: api`), or none (`sidebar: false`).
 {%- endcomment -%}
 {%- assign language = lang | default: theme.lang | default: "en" -%}
-{%- assign text = theme_text[language] | default: theme_text[locale] | default: theme_text.en -%}
-{%- assign en = theme_text.en -%}
+{%- assign text = theme_text[language] | default: theme_text[locale] -%}
+{%- assign en = theme_text.default -%}
 {%- assign page_url = url | replace: "index.html", "" -%}
 {%- assign home = "/" | nav_link -%}
 {%- assign tree = sidebar -%}
-{%- assign tree_name = "default" -%}
-{%- if sidebars -%}{%- if sidebars[sidebar] -%}{%- assign tree = sidebars[sidebar] -%}{%- assign tree_name = sidebar -%}{%- endif -%}{%- endif -%}
+{%- if tree == nil -%}{%- assign tree = generated_sidebar -%}{%- endif -%}
+{%- assign tree_id = tree | nav_id -%}
+{%- if tree_id == nil and tree -%}{%- assign tree = sidebars[sidebar] -%}{%- assign tree_id = tree | nav_id -%}{%- endif -%}
 {%- unless outline == false -%}{%- assign outline_html = toc | toc: max-depth: 3 -%}{%- endunless -%}
 {%- if fallback -%}{%- assign source_locale = site.locales.languages[0] -%}{%- endif -%}
+{%- assign own_title = false -%}
+{%- if content contains "<h1" -%}{%- assign own_title = true -%}{%- endif -%}
+{%- capture under_title -%}
+{%- if description %}
+<p class="lede">{{ description }}</p>
+{%- endif %}
+{%- if outline_html != blank %}
+<details class="outline-menu" data-search-ignore>
+  <summary{% if source_locale %} lang="{{ lang }}" dir="{{ dir }}"{% endif %}>{{ text.outline | default: en.outline }}</summary>
+  <nav aria-label="{{ text.outline | default: en.outline }}">{{ outline_html | raw }}</nav>
+</details>
+{%- endif %}
+{%- endcapture -%}
 <div class="shell">
   {% include "theme/sidebar.html" %}
-  <main class="doc" id="content" tabindex="-1">
+  <main class="doc" id="theme:content" tabindex="-1">
     <article data-search-body>
+      {% include "theme/banner.html" %}
       {% include "theme/breadcrumbs.html" %}
       {%- if fallback %}
       <p class="notice" data-search-ignore>{{ text.untranslated | default: en.untranslated }}</p>
       {%- endif %}
-      {%- if source_locale %}
-      <div lang="{{ source_locale.lang }}" dir="{{ source_locale.dir }}">
-      {%- endif %}
-      {%- unless content contains "<h1" %}
+      {%- unless own_title %}
       {%- if title == blank %}{% warn "the page has no title: add one to its front matter, or start its text with a '# Title'" %}{% endif %}
-      <h1>{{ title }}</h1>
-      {%- endunless %}
-      {%- if description %}
-      <p class="lede">{{ description }}</p>
-      {%- endif %}
-      {%- if source_locale %}
+      <div{% if source_locale %} lang="{{ source_locale.lang }}" dir="{{ source_locale.dir }}"{% endif %}>
+        <h1>{{ title }}</h1>
+        {{ under_title | raw }}
       </div>
-      {%- endif %}
-      {%- if outline_html != blank %}
-      <details class="outline-menu" data-search-ignore>
-        <summary>{{ text.outline | default: en.outline }}</summary>
-        <nav aria-label="{{ text.outline | default: en.outline }}">{{ outline_html | raw }}</nav>
-      </details>
-      {%- endif %}
+      {%- endunless %}
       <div class="prose"{% if source_locale %} lang="{{ source_locale.lang }}" dir="{{ source_locale.dir }}"{% endif %}>
+{%- if own_title %}
+{%- capture title_end %}</h1>{{ under_title | raw }}{% endcapture %}
+{{ content | replace_first: "</h1>", title_end | raw }}
+{%- else %}
 {{ content | raw }}
+{%- endif %}
       </div>
     </article>
     {% include "theme/page-info.html" %}
     {% include "theme/pager.html" %}
   </main>
   {%- if outline_html != blank %}
-  <nav class="outline" aria-labelledby="outline-title">
-    <p id="outline-title">{{ text.outline | default: en.outline }}</p>
+  <nav class="outline" aria-labelledby="theme:outline">
+    <p id="theme:outline">{{ text.outline | default: en.outline }}</p>
     {{ outline_html | raw }}
   </nav>
   {%- endif %}

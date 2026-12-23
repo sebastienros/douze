@@ -1,6 +1,7 @@
 using Douze.FileSystems;
 using Douze.Liquid;
 using Douze.Progress;
+using Douze.Theme;
 using Douze.Workflow.Cache;
 
 namespace Douze.Workflow.Watch;
@@ -93,7 +94,7 @@ internal sealed class IncrementalBuilder : IDisposable
             Invalidate(changes);
 
             // The source files that did not change keep their stats; after lost events, the build scans them all.
-            if (changes.Rescan)
+            if (changes.Rescan || site.Source is ThemeFileSystem theme && changes.Changes.Any(x => theme.IsTwin(x.Path)))
             {
                 _sources = null;
             }

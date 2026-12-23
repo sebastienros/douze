@@ -1,5 +1,5 @@
-# The text of the theme in English. A site changes it, or adds a language (theme_text/pt.yml), with a file of the same
-# name in its data folder. A string that a language does not have is shown in English.
+# The texts of the theme, in English. A site changes some of them with a file of its own, theme_text/en.yml, and adds a
+# language with a file named after it, theme_text/pt.yml: a text that is not in it is taken from here.
 skip: Skip to content
 home: Home
 main_nav: Main

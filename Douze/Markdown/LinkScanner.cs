@@ -20,6 +20,8 @@ internal readonly record struct HtmlLink(string Url, int Line);
 /// </summary>
 internal static class LinkScanner
 {
+    private static readonly string[] VoidElements = ["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"];
+
     private static readonly string[] RawTextElements = ["script", "style", "textarea"];
 
     public static void Scan(string html, List<HtmlLink> links, List<string> anchors) => Scan(html, new Scanner(html, links, anchors));
@@ -83,7 +85,7 @@ internal static class LinkScanner
 
             if (scan.TakeIgnored())
             {
-                i = EndOfElement(html, i, name);
+                i = IsVoid(name) ? i : EndOfElement(html, i, name);
                 continue;
             }
 
@@ -97,6 +99,22 @@ internal static class LinkScanner
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// Whether an element has no content and no closing tag.
+    /// </summary>
+    private static bool IsVoid(ReadOnlySpan<char> name)
+    {
+        foreach (var element in VoidElements)
+        {
+            if (name.Equals(element, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -179,15 +197,23 @@ internal static class LinkScanner
         private int _line = 1;
         private int _lineOffset;
         private bool _ignored;
+        private int _linksBefore;
+        private int _anchorsBefore;
 
         /// <summary>
-        /// Whether the last tag read has <c>data-links-ignore</c>.
+        /// Whether the last tag read has <c>data-links-ignore</c>: what its other attributes gave is removed.
         /// </summary>
         public bool TakeIgnored()
         {
-            var ignored = _ignored;
+            if (!_ignored)
+            {
+                return false;
+            }
+
+            links.RemoveRange(_linksBefore, links.Count - _linksBefore);
+            anchors.RemoveRange(_anchorsBefore, anchors.Count - _anchorsBefore);
             _ignored = false;
-            return ignored;
+            return true;
         }
 
         /// <summary>
@@ -196,6 +222,9 @@ internal static class LinkScanner
         /// </summary>
         public int ReadAttributes(int i, bool isAnchor)
         {
+            _linksBefore = links.Count;
+            _anchorsBefore = anchors.Count;
+
             while (i < html.Length)
             {
                 var c = html[i];

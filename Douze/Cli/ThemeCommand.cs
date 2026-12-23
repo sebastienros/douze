@@ -11,7 +11,7 @@ internal static class ThemeCommand
     public static int Run(string file, Stream output, TextWriter error)
     {
         var files = ThemeResources.Files("docs", SiteOptions.DefaultContentFolder, SiteOptions.DefaultDataFolder, SiteOptions.DefaultIncludesFolder)
-            .Select(x => (Path: x.Key.FullName.TrimStart('/'), Content: x.Value))
+            .Select(x => (Path: x.Path.FullName.TrimStart('/'), x.Content))
             .OrderBy(x => x.Path, StringComparer.Ordinal)
             .ToArray();
 

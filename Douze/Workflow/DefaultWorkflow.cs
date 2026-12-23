@@ -121,7 +121,7 @@ internal static class DefaultWorkflow
             Inputs = [$"{templates}/theme_nav.json"],
             Needs = ["site-data", "collections"],
             Uses = "liquid",
-            With = new NodeObject { ["encode"] = NodeValue.Create("none") },
+            With = new NodeObject { ["encode"] = NodeValue.Create("html") },
         });
         steps.Add(new StepDefinition
         {

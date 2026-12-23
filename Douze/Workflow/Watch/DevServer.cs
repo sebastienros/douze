@@ -132,12 +132,14 @@ internal sealed class DevServer : IAsyncDisposable
     {
         var head = request.HttpMethod == "HEAD";
 
-        var basePath = _basePath();
+        // As written in the links of the pages, and as the path of the request, which is unescaped.
+        var escapedBasePath = _basePath();
+        var basePath = Uri.UnescapeDataString(escapedBasePath);
 
         if (basePath.Length > 0 && (path == "/" || path == basePath))
         {
             // Not permanent: a browser would remember it for the other sites of the port.
-            response.RedirectLocation = basePath + "/" + request.Url!.Query;
+            response.RedirectLocation = escapedBasePath + "/" + request.Url!.Query;
             await SendTextAsync(response, 302, "Found", head);
             return;
         }
@@ -156,7 +158,7 @@ internal sealed class DevServer : IAsyncDisposable
         }
         else if (inSite && Directory.Exists(fullPath))
         {
-            response.RedirectLocation = path + "/" + request.Url!.Query;
+            response.RedirectLocation = request.Url!.AbsolutePath + "/" + request.Url.Query;
             await SendTextAsync(response, 301, "Moved Permanently", head);
             return;
         }

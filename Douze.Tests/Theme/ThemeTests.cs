@@ -191,6 +191,146 @@ public class ThemeTests : CacheTestBase
     }
 
     [Fact]
+    public async Task TheListOfAFolderIsTheSidebarOfItsPages()
+    {
+        await WriteSiteAsync();
+        await Source.WriteTextFileAsync("/_content/guide/guide.yml", "sidebar:\n  - label: Own\n    items: [/guide/, /guide/deep/]\n");
+        await BuildSiteAsync();
+
+        var page = await ReadAsync("/guide/index.html");
+        Assert.Contains("<summary>Own</summary>", page);
+        Assert.DoesNotContain("<summary>Reference</summary>", page);
+        Assert.Contains("<a href=\"/guide/\" aria-current=\"page\">", page);
+        Assert.Contains("<summary>Reference</summary>", await ReadAsync("/reference/index.html"));
+
+        // It is not rendered once for the site: its links are checked with the page.
+        await Source.WriteTextFileAsync("/_content/guide/guide.yml", "sidebar: [/guide/, /gone/]\n");
+        Site = await SiteOptions.DetectAsync(Source, Output, null, null, Settings());
+        var result = await BuildAsync(options: Options(cache: false));
+        Assert.Contains("/guide/index.html (/_content/guide/index.md): broken link '/gone/'", Assert.Single(result.Errors).Message);
+    }
+
+    [Fact]
+    public async Task WithoutASidebarTheGeneratedOneIsShown()
+    {
+        await WriteSiteAsync();
+        await Source.DeleteFileAsync("/_data/sidebar.yml");
+        await BuildSiteAsync();
+        Assert.Contains("sidebar--menu-only", await ReadAsync("/guide/index.html"));
+
+        // What a step publishes for a site that has none.
+        await Source.WriteTextFileAsync("/_data/generated_sidebar.yml", "- /\n- label: Guide\n  link: /guide/\n  items: [/guide/deep/]\n- /reference/\n");
+        await Source.WriteTextFileAsync("/_content/reference.md", "---\ntitle: Reference\nsidebar: false\n---\nText.");
+        await BuildSiteAsync();
+
+        var page = await ReadAsync("/guide/deep/index.html");
+        Assert.Contains("<a href=\"/guide/deep/\" aria-current=\"page\">Deep</a>", page);
+        Assert.Contains("data-links-ignore", page);
+        Assert.Contains("class=\"breadcrumbs\"", page);
+
+        // The page of a group is its first one.
+        Assert.Contains("rel=\"prev\" href=\"/guide/\"", page);
+        Assert.Contains("rel=\"next\" href=\"/guide/deep/\"", await ReadAsync("/guide/index.html"));
+        Assert.Contains("sidebar--menu-only", await ReadAsync("/reference/index.html"));
+        Assert.DoesNotContain("class=\"pager\"", await ReadAsync("/reference/index.html"));
+    }
+
+    [Fact]
+    public async Task LabelsAndUrlsAreEncoded()
+    {
+        await WriteSiteAsync();
+        await Source.WriteTextFileAsync("/_content/guide/c++.md", "---\ntitle: List<T> & \"more\"\n---\nText.");
+        await Source.WriteTextFileAsync("/_data/sidebar.yml", "- label: A <b> group\n  items:\n    - /guide/\n    - /guide/c++/\n    - { label: Deep, link: /guide/deep/index.html, badge: \"<new>\" }\n");
+        await BuildSiteAsync();
+
+        var page = await ReadAsync("/guide/c++/index.html");
+        Assert.Contains("<summary>A &lt;b&gt; group</summary>", page);
+        Assert.Contains("aria-current=\"page\">List&lt;T&gt; &amp; &quot;more&quot;</a>", page);
+        Assert.Contains("&lt;new&gt;", page);
+        Assert.DoesNotContain("<T>", page);
+
+        // A link with index.html is the page too.
+        Assert.Contains("<a href=\"/guide/deep/\" aria-current=\"page\">Deep</a>", await ReadAsync("/guide/deep/index.html"));
+    }
+
+    [Fact]
+    public async Task ADataFileOrA404PageWithAnotherExtensionReplacesTheOneOfTheTheme()
+    {
+        await WriteSiteAsync();
+        await Source.WriteTextFileAsync("/_content/404.html", "---\ntitle: Lost\npermalink: /404.html\n---\n<p>My 404.</p>");
+        await Source.WriteTextFileAsync("/_data/layout.json", "\"theme/doc.html\"");
+        await Source.WriteTextFileAsync("/_data/theme_text/fr.yaml", "next: Ensuite\n");
+        await BuildSiteAsync();
+        Assert.Contains("My 404.", await ReadAsync("/404.html"));
+    }
+
+    [Fact]
+    public async Task TheDescriptionIsUnderTheTitleOfTheText()
+    {
+        await WriteSiteAsync();
+        await Source.WriteTextFileAsync("/_content/reference.md", "---\ntitle: Reference\ndescription: What it is.\n---\n# Own title\n\n## Part\n\nText.");
+        await BuildSiteAsync();
+
+        var page = await ReadAsync("/reference/index.html");
+        var positions = new[] { "<h1", "What it is.</p>", "<details class=\"outline-menu\"", "<h2" }.Select(x => page.IndexOf(x, StringComparison.Ordinal)).ToArray();
+        Assert.DoesNotContain(-1, positions);
+        Assert.Equal(positions.Order(), positions);
+        Assert.Equal(page.IndexOf("<h1", StringComparison.Ordinal), page.LastIndexOf("<h1", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ALinkToAFileIsNotTranslated()
+    {
+        _settings = Locales;
+        await WriteSiteAsync();
+        await Source.WriteTextFileAsync("/_content/files/spec.txt", "spec");
+        await Source.WriteTextFileAsync("/_data/sidebar.yml", "- /guide/\n- { label: Spec, link: /files/spec.txt }\n");
+        await BuildSiteAsync();
+        Assert.Contains("<a href=\"/files/spec.txt\">Spec</a>", await ReadAsync("/ar/guide/index.html"));
+    }
+
+    [Fact]
+    public async Task TheDateOfTheUpdateComesFromThePageThenFromAStep()
+    {
+        await WriteSiteAsync();
+        await Source.WriteTextFileAsync("/_content/guide/deep.md", "---\ntitle: Deep\npage:\n  updated: 2026-02-03\n---\nText.");
+        await Source.WriteTextFileAsync("/_content/reference.md", "---\ntitle: Reference\nupdated: 2026-04-05\npage:\n  updated: 2026-02-03\n---\nText.");
+        await BuildSiteAsync();
+        Assert.Contains("<time datetime=\"2026-02-03\">", await ReadAsync("/guide/deep/index.html"));
+        Assert.Contains("<time datetime=\"2026-04-05\">", await ReadAsync("/reference/index.html"));
+        Assert.DoesNotContain("<time", await ReadAsync("/guide/index.html"));
+    }
+
+    [Fact]
+    public async Task ATextOfTheSiteLeavesTheOthers()
+    {
+        await WriteSiteAsync();
+        await Source.WriteTextFileAsync("/_data/theme_text/en.yml", "next: After\n");
+        await BuildSiteAsync();
+        var page = await ReadAsync("/guide/index.html");
+        Assert.Contains("<span>After</span>", page);
+        Assert.Contains("Skip to content", page);
+    }
+
+    [Fact]
+    public async Task AHeadingNeverHasTheIdOfAPartOfTheTheme()
+    {
+        await WriteSiteAsync();
+        await Source.WriteTextFileAsync("/_content/reference.md", "---\ntitle: Reference\n---\n## Search\n\n## Content\n\n## Menu\n\n## Outline title\n");
+        await BuildSiteAsync();
+        var ids = System.Text.RegularExpressions.Regex.Matches(await ReadAsync("/reference/index.html"), " id=\"([^\"]*)\"").Select(x => x.Groups[1].Value).ToArray();
+        Assert.Contains("search", ids);
+        Assert.Equal(ids.Distinct(), ids);
+    }
+
+    [Fact]
+    public void TheDataFolderCannotBeTheSourceFolder()
+    {
+        var error = Assert.Throws<WorkflowValidationException>(() => WorkflowLoader.Load("site:\n  theme: docs\n  data: .\n", "douze.yml"));
+        Assert.Contains("'data' cannot be the source folder with a theme", error.Message);
+    }
+
+    [Fact]
     public async Task WithoutTheSharedSidebarThePagesAreTheSame()
     {
         await WriteSiteAsync();
@@ -322,6 +462,12 @@ public class ThemeTests : CacheTestBase
         await EditAsync("/_content/assets/theme.css", null);
         await EditAsync("/_data/theme_text/en.yml", null);
         await EditAsync("/_data/sidebar.yml", null);
+        await EditAsync("/_data/theme_text/fr.json", "{ \"next\": \"Ensuite\" }");
+        await EditAsync("/_data/theme_text/fr.json", null);
+        await EditAsync("/_content/404.html", "---\ntitle: Lost\npermalink: /404.html\n---\nMine.");
+        await EditAsync("/_content/404.html", null);
+        await EditAsync("/_content/guide/guide.yml", "sidebar: [/guide/, /guide/deep/]\n");
+        await EditAsync("/_content/guide/guide.yml", null);
 
         async Task EditAsync(string path, string? content)
         {

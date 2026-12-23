@@ -24,6 +24,8 @@ public class LinkScannerPrefixTests
     [InlineData("<nav data-links-ignore><a href=\"/a\" id=\"a\">a</a></nav><a href=\"/b\">b</a>", "/b")]
     [InlineData("<nav class=\"x\" data-links-ignore><nav><a href=\"/a\">a</a></nav><navy></navy><a href=\"/a\">a</a></NAV><a href=\"/b\">b</a>", "/b")]
     [InlineData("<nav data-links-ignore><a href=\"/a\">a</a>", "")]
+    [InlineData("<img data-links-ignore src=\"/a.png\"><a href=\"/b\">b</a>", "/b")]
+    [InlineData("<IMG data-links-ignore src=\"/a.png\" /><a href=\"/b\">b</a>", "/b")]
     [InlineData("<nav title=\"data-links-ignore\"><a href=\"/a\">a</a></nav>", "/a")]
     public void SkipsIgnoredElements(string html, string expected)
     {

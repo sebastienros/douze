@@ -1,4 +1,5 @@
 // The scripts of the documentation theme: colors, menu, outline, copy buttons and search. Pages work without them.
+(() => {
 const root = document.documentElement;
 const $ = (selector, from = document) => from.querySelector(selector);
 const $$ = (selector, from = document) => [...from.querySelectorAll(selector)];
@@ -31,7 +32,7 @@ addEventListener("storage", (event) => {
 showTheme();
 
 // The menu of small screens: the page behind it cannot be reached while it is open.
-const menu = $("#menu");
+const menu = document.getElementById("theme:menu");
 const menuButton = $(".menu-button");
 
 function openMenu(open) {
@@ -45,7 +46,7 @@ menuButton?.addEventListener("click", () => {
   if (open) ($("[aria-current=page]", menu) ?? $("a, summary", menu))?.focus();
 });
 document.addEventListener("click", (event) => {
-  if (root.classList.contains("menu-open") && !event.target.closest("#menu, .header")) openMenu(false);
+  if (root.classList.contains("menu-open") && !event.target.closest(".sidebar, .header")) openMenu(false);
 });
 menu?.addEventListener("click", (event) => {
   if (event.target.closest("a")) openMenu(false);
@@ -125,16 +126,15 @@ if (sections.length) {
 }
 
 // Code: the copy buttons of the highlight step, and blocks and tables that scroll, which the keyboard can reach.
-const labels = $("#search")?.dataset ?? {};
-const copyLabel = root.dataset.copy;
 for (const button of $$(".code-copy")) {
-  if (copyLabel) button.textContent = button.title = copyLabel;
+  let timer;
+  button.textContent = button.title = root.dataset.copy;
   button.addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText(button.dataset.code);
-      const text = button.textContent;
       button.textContent = root.dataset.copied;
-      setTimeout(() => (button.textContent = text), 1600);
+      clearTimeout(timer);
+      timer = setTimeout(() => (button.textContent = root.dataset.copy), 1600);
     } catch {}
   });
 }
@@ -153,6 +153,8 @@ for (const box of $$(".task-list-item > input")) box.setAttribute("aria-label", 
 
 // Search: the files of the minisearch step, loaded when the dialog opens for the first time.
 const dialog = $("dialog.search");
+const searchBox = $("[data-base]", dialog ?? document);
+const labels = searchBox?.dataset;
 let search;
 
 function loadSearch() {
@@ -164,7 +166,7 @@ function loadSearch() {
   script.src = `${base}search.js`;
   script.onload = () => {
     search = new DouzeSearchUI({
-      element: "#search",
+      element: searchBox,
       base,
       urlPrefix: base.slice(0, base.lastIndexOf("/search/")),
       placeholder: labels.label,
@@ -180,7 +182,7 @@ function loadSearch() {
     script.remove();
     style.remove();
     search = undefined;
-    $("#search").textContent = labels.error;
+    searchBox.textContent = labels.error;
   };
   document.head.append(style, script);
 }
@@ -204,3 +206,4 @@ if (dialog) {
     }
   });
 }
+})();

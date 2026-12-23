@@ -29,6 +29,7 @@ const pages: Record<string, string> = {
   nested: `${site}/guide/deep/`,
   "own sidebar": `${site}/api/types/`,
   untranslated: `${site}/ar/guide/long/`,
+  names: `${site}/guide/names/`,
   "right to left": `${site}/ar/guide/`,
   "404": `${site}/nowhere/`
 };
@@ -85,17 +86,23 @@ test.describe("sidebar and links", () => {
   test("shows the page, and opens the closed groups around it", async ({ page }) => {
     await page.goto(`${site}/guide/deep/`);
     await openMenu(page);
-    const active = page.locator("#menu").getByRole("navigation", { name: "Documentation" }).locator("[aria-current=page]");
+    const active = page.locator(".sidebar").getByRole("navigation", { name: "Documentation" }).locator("[aria-current=page]");
     await expect(active).toHaveCount(1);
     await expect(active).toHaveText("Deep page");
     await expect(active).toBeInViewport();
   });
 
+  test("a long sidebar shows the page", async ({ page }) => {
+    await page.goto(`${site}/guide/names/`);
+    await openMenu(page);
+    await expect(page.locator(".sidebar [aria-current=page]").last()).toBeInViewport();
+  });
+
   test("groups close and open, with the keyboard too", async ({ page }) => {
     await page.goto(`${site}/guide/`);
     await openMenu(page);
-    const group = page.locator("#menu summary", { hasText: "Advanced" });
-    const link = page.locator("#menu a", { hasText: "Overview" });
+    const group = page.locator(".sidebar summary", { hasText: "Advanced" });
+    const link = page.locator(".sidebar a", { hasText: "Overview" });
     await expect(link).toBeHidden();
     await group.focus();
     await page.keyboard.press("Enter");
@@ -115,7 +122,7 @@ test.describe("sidebar and links", () => {
   test("a folder can have its own sidebar", async ({ page }) => {
     await page.goto(`${site}/api/types/`);
     await openMenu(page);
-    await expect(page.locator("#menu nav").last().locator("a")).toHaveText(["The API", "Types"]);
+    await expect(page.locator(".sidebar nav").last().locator("a")).toHaveText(["The API", "Types"]);
   });
 
   test("shows the edit link and the date of the update", async ({ page }) => {
@@ -141,23 +148,23 @@ test.describe("menu of small screens", () => {
   test("opens, takes the focus, closes with Escape and gives the focus back", async ({ page }) => {
     await page.goto(`${site}/guide/long/`);
     const button = page.locator(".menu-button");
-    await expect(page.locator("#menu a").first()).toBeHidden();
+    await expect(page.locator(".sidebar a").first()).toBeHidden();
     await button.focus();
     await page.keyboard.press("Enter");
     await expect(button).toHaveAttribute("aria-expanded", "true");
-    expect(await page.evaluate(() => document.getElementById("menu")!.contains(document.activeElement))).toBe(true);
+    expect(await page.evaluate(() => document.querySelector(".sidebar")!.contains(document.activeElement))).toBe(true);
     // The page behind the menu is out of reach.
     expect(await page.locator("main").evaluate((e) => (e as HTMLElement).inert)).toBe(true);
     await page.keyboard.press("Escape");
     await expect(button).toBeFocused();
-    await expect(page.locator("#menu a").first()).toBeHidden();
+    await expect(page.locator(".sidebar a").first()).toBeHidden();
     expect(await page.locator("main").evaluate((e) => (e as HTMLElement).inert)).toBe(false);
   });
 
   test("has the links of the header, on the home page too", async ({ page }) => {
     await page.goto(`${site}/`);
     await page.locator(".menu-button").click();
-    await page.locator("#menu").getByRole("link", { name: "API" }).click();
+    await page.locator(".sidebar").getByRole("link", { name: "API" }).click();
     await expect(page).toHaveURL(`${site}/api/`);
   });
 
@@ -255,6 +262,17 @@ test.describe("search", () => {
     await expect(page).toHaveURL(`${site}/guide/`);
   });
 
+  test("works in a page with headings named like its parts", async ({ page }) => {
+    await page.goto(`${site}/guide/names/`);
+    await page.keyboard.press("Control+k");
+    await page.locator(".search input").fill("herons");
+    await expect(page.locator(".douze-search__title").first()).toHaveText("Names");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("heading", { name: /^Search/ })).toBeVisible();
+    await page.goto(`${site}/guide/names/#content`);
+    await expect(currentSection(page)).toHaveAttribute("href", "#content");
+  });
+
   test("Escape closes it and gives the focus back", async ({ page }) => {
     await page.goto(`${starter}/guide/`);
     await page.locator("[data-search-open]").click();
@@ -282,11 +300,11 @@ test.describe("languages", () => {
     await expect(page.locator("html")).toHaveAttribute("lang", "ar");
     expect(await page.locator(".code").evaluate((e) => getComputedStyle(e).direction)).toBe("ltr");
     if (!isMobile(page)) {
-      const [sidebar, main] = await Promise.all([page.locator("#menu").boundingBox(), page.locator("main").boundingBox()]);
+      const [sidebar, main] = await Promise.all([page.locator(".sidebar").boundingBox(), page.locator("main").boundingBox()]);
       expect(sidebar!.x).toBeGreaterThan(main!.x);
     }
     await openMenu(page);
-    await expect(page.locator("#menu a[aria-current=page]").last()).toHaveText("الدليل");
+    await expect(page.locator(".sidebar a[aria-current=page]").last()).toHaveText("الدليل");
   });
 
   test("links stay in the language, and the switcher changes it", async ({ page }) => {
@@ -313,7 +331,7 @@ test.describe("keyboard and focus", () => {
     await expect(page.locator(".skip-link")).toBeFocused();
     await expect(page.locator(".skip-link")).toBeInViewport();
     await page.keyboard.press("Enter");
-    await expect(page.locator("#content")).toBeFocused();
+    await expect(page.locator("main")).toBeFocused();
   });
 
   test("every stop is visible, has an outline, and is not under the header", async ({ page }) => {
@@ -378,10 +396,18 @@ test.describe("without scripts", () => {
 
   test("the sidebar and the text can be read", async ({ page }) => {
     await page.goto(`${site}/guide/deep/`);
-    await expect(page.locator("#menu a", { hasText: "Deep page" })).toBeVisible();
+    await expect(page.locator(".sidebar a", { hasText: "Deep page" })).toBeVisible();
     await expect(page.locator("main h1")).toBeVisible();
     await expect(page.locator(".theme-button")).toBeHidden();
   });
+});
+
+test("the scripts of a site keep their names", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto(`${site}/guide/`);
+  expect(await page.evaluate(() => (window as any).own)).toBe("site site site");
+  expect(errors).toEqual([]);
 });
 
 test("the copy button copies the code", async ({ page }) => {
@@ -393,4 +419,9 @@ test("the copy button copies the code", async ({ page }) => {
   await page.locator(".code-copy").first().click();
   await expect(page.locator(".code-copy").first()).toHaveText("Copied");
   expect(await page.evaluate(() => (window as any).copied)).toBe("douze serve");
+
+  // A second click does not leave the message there.
+  await page.waitForTimeout(500);
+  await page.locator(".code-copy").first().click();
+  await expect(page.locator(".code-copy").first()).toHaveText("Copy", { timeout: 3000 });
 });
