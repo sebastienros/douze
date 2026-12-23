@@ -685,39 +685,43 @@ Parsing alone (native AOT, the standard GC, one thread), from the text or the by
 
 ### Diagrams and math (KaTeX and Mermaid in process), 2026-12-23
 
-Linux x64 container, 4 cores, 16 GB, native AOT `douze`, main (81e0881), branch, main. Median of 5 runs (4,000 pages), 2
-(32,000, clean) or 3 (32,000, warm and edit). The synthetic site uses neither feature.
+Linux x64 container, 4 cores, 16 GB, native AOT `douze`. Medians, the binaries alternating run by run, each with its own
+output and cache folders.
 
-| Scenario | main | branch | main |
+The synthetic site uses neither feature (main is 81e0881):
+
+| Scenario | main (s) | branch (s) | Runs |
 |---|---:|---:|---:|
-| synthetic 4000, clean (s) | 1.21 | 1.19 | 1.17 |
-| synthetic 4000, warm (s) | 0.23 | 0.26 | 0.24 |
-| synthetic 4000, edit (s) | 0.28 | 0.31 | 0.26 |
-| synthetic 32000, clean (s) | 10.22 | 9.66 | 9.87 |
-| synthetic 32000, warm (s) | 1.76 | 1.84 | 1.82 |
-| synthetic 32000, edit (s) | 2.26 | 2.59 | 2.40 |
+| 4,000 pages, clean | 1.238 | 1.242 | 9 |
+| 4,000 pages, warm | 0.247 | 0.245 | 25 |
+| 4,000 pages, edit | 0.313 | 0.312 | 25 |
+| 32,000 pages, clean | 10.34 | 9.99 | 5 |
+| 32,000 pages, warm | 2.01 | 1.99 | 6 |
+| 32,000 pages, edit | 2.52 | 2.42 | 6 |
 
-The differences are noise: alternating the binaries run by run gives 247.0 and 248.5 ms for 4,000 pages warm (40 runs each),
-2.40 and 2.31 s for 32,000 pages with an edit (6 runs each). The binary grows from 35.96 to 43.99 MB, and `douze --version`
-from 23.5 to 24.6 ms.
+The binary grows from 35.96 to 44.02 MB, `douze --version` from 23.5 to 24.6 ms.
 
-A site of formulas and diagrams, all distinct (`Douze.Bench markup --out <dir> [--formulas] [--diagrams] [--pages]`):
+1,000 formulas and 200 diagrams, all distinct, on 200 pages (`Douze.Bench markup --out <dir>`). "First version" loads the bundle
+of Mermaid and passes the files of KaTeX through the steps once per page; "now" loads Mermaid by modules and passes them once:
 
-| Scenario | Wall (s) | User (s) | Peak RSS (MB) |
-|---|---:|---:|---:|
-| 1 formula, 1 diagram, 1 page, clean | 1.06 | 1.22 | 254 |
-| 1,000 formulas, 1 diagram, 200 pages, clean | 1.88 | 5.45 | 412 |
-| 5,000 formulas, 1 diagram, 200 pages, clean | 6.20 | 21.92 | 460 |
-| 1 formula, 200 diagrams, 200 pages, clean | 1.75 | 4.62 | 532 |
-| 1 formula, 1,000 diagrams, 200 pages, clean | 4.99 | 16.38 | 529 |
-| 1,000 formulas, 200 diagrams, 200 pages, clean | 3.08 | 9.24 | 557 |
-| the same, warm | 0.08 | 0.12 | 105 |
-| the same, one page edited | 0.08 | 0.13 | 109 |
-| 1,000 formulas, 200 diagrams, 1,000 pages, clean | 2.90 | 8.17 | 580 |
-| the same, warm | 0.24 | 0.46 | 138 |
+| Scenario | First version (s) | Now (s) | First version (MB) | Now (MB) | Runs |
+|---|---:|---:|---:|---:|---:|
+| clean, `-p 1` | 9.71 | 9.57 | 386 | 244 | 5 |
+| clean, `-p 2` | 5.66 | 5.19 | 436 | 286 | 5 |
+| clean, `-p 4` | 3.61 | 3.34 | 561 | 386 | 5 |
+| warm | 0.089 | 0.045 | | | 9 |
+| one page edited | 0.086 | 0.053 | | | 9 |
+| a new formula in a warm site | 0.627 | 0.588 | | | 9 |
+| a new diagram in a warm site | 1.199 | 0.689 | | | 9 |
+| rebuild of `watch`, a new formula | 0.03 | 0.01 | 569 | 391 | 4 |
+| the same on 1,000 pages, warm | 0.278 | 0.088 | | | 9 |
+| the same on 1,000 pages, one page edited | 0.292 | 0.116 | | | 9 |
 
-Parsing both libraries takes about a second, once per process, only when a formula or a diagram is not in the cache. Then a
-formula takes 4 ms of CPU and a diagram, drawn in two themes, 16 ms.
+- 4 cores are 2.9 times faster than one. The 0.6 s of start-up are serial: 0.45 s in Jint's static constructors (the names of all
+  time zones, `docs/diagrams-and-math.md`), the rest parses the libraries. They are what a new formula in a warm site costs.
+- A formula takes 4 ms of CPU and a diagram, drawn in two themes, 16 ms. `perf` shows interpretation only, no function above 5%.
+- Tried without a gain, and not kept: starting the libraries on another thread while the first steps run (4.10 s against 4.05
+  on a mixed site of 4,000 pages), Mermaid's synchronous `renderSync` (half the time in Node, the same in Jint).
 
 ## Findings
 

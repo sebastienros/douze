@@ -73,7 +73,7 @@ Measured with the native binary: see `bench/README.md`.
   the pool empty: at most `-p` for each library. A KaTeX engine takes 8 ms and 3.6 MB, a Mermaid one 11 ms and 8 MB (23 MB once
   it has drawn several types). After a build, one of each is kept, for the next build of a watch session.
 - **Rendering**: 4 ms of CPU per formula, 16 ms per diagram (two drawings). It is all interpretation: a profile has no function
-  above 5%. It runs in the units of the pages, so in parallel: 2.8 times faster on 4 cores than on one. Only the start-up is
+  above 5%. It runs in the units of the pages, so in parallel: 2.9 times faster on 4 cores than on one. Only the start-up is
   serial.
 - **Files.** Every page with a formula has the 22 files of KaTeX in its result, so that the cache and the deletion of stale
   outputs stay correct. The scheduler publishes a file that several units add once.
