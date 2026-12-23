@@ -822,24 +822,31 @@ internal sealed class Scheduler
         }
 
         /// <summary>
-        /// Reads the whole input (the barrier of reduce and group steps), sorted by path, with every content loaded.
+        /// Reads the whole input (the barrier of reduce and group steps), sorted by path, with every content loaded, or
+        /// without the contents for a step that does not read them: a site would stay in memory for nothing.
         /// </summary>
         private async Task<List<VirtualFile>> ReadAllInputsAsync(SourceFiles sources, CancellationToken token)
         {
             var files = new List<VirtualFile>();
             var filesLock = new Lock();
 
-            await ReadInputsAsync(sources, file =>
+            await ReadInputsAsync(sources, async file =>
             {
-                // Waits for the other inputs.
-                file.Content.Compact();
+                if (Node.Step.ReadsContent)
+                {
+                    // Waits for the other inputs.
+                    file.Content.Compact();
+                }
+                else
+                {
+                    await file.Content.EnsureHashAsync(token);
+                    file = file.WithoutBytes();
+                }
 
                 lock (filesLock)
                 {
                     files.Add(file);
                 }
-
-                return ValueTask.CompletedTask;
             }, token);
 
             files.Sort(static (a, b) => a.Path.CompareTo(b.Path));

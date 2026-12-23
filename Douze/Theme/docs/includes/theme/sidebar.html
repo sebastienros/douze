@@ -3,8 +3,8 @@
   nothing else in it). `tree` is the sidebar of the page, which doc.html chooses, and `tree_id` what it is found by.
 
   The items of the site's sidebars are rendered once per build and language (theme_nav.json), then the link of the page is
-  marked here. Their links are checked once too (theme_nav.html): data-links-ignore leaves them out of the links of each
-  page. The list of a folder is rendered in each of its pages.
+  marked here. Their links are checked once too (theme_nav.html): data-links-ignore leaves them out of what the `links`
+  step does in each page. The list of a folder is rendered in each of its pages.
 {%- endcomment -%}
 {%- unless menu_only or tree_id == nil -%}
 {%- assign key = locale | default: "default" -%}
@@ -13,7 +13,9 @@
 {%- if items_html == nil -%}
 {%- capture items_html -%}{%- assign items = tree | nav_active: url -%}{%- include "theme/sidebar-items.html" -%}{%- endcapture -%}
 {%- endif -%}
-{%- capture link_html -%}<a href="{{ page_url }}"{%- endcapture -%}
+{%- assign page_link = page_url -%}
+{%- if shared -%}{%- assign page_link = page_url | relative_url -%}{%- endif -%}
+{%- capture link_html -%}<a href="{{ page_link }}"{%- endcapture -%}
 {%- capture active_html -%}{{ link_html | raw }} aria-current="page"{%- endcapture -%}
 {%- endunless -%}
 <div class="sidebar{% if menu_only or tree_id == nil %} sidebar--menu-only{% endif %}" id="theme:menu">

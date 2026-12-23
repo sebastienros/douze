@@ -5,6 +5,18 @@ namespace Douze.Tests.Markdown;
 
 public class LinkScannerPrefixTests
 {
+    private static string Prefix(string html)
+    {
+        var links = new List<HtmlLink>();
+        var plain = new List<HtmlLink>();
+        var result = LinkScanner.Scan(html, links, [], "/p");
+        LinkScanner.Scan(html, plain, []);
+
+        // The links are those of the page as it was.
+        Assert.Equal(plain, links);
+        return result;
+    }
+
     [Theory]
     [InlineData("<a href=\"/x/\">x</a>", "<a href=\"/p/x/\">x</a>")]
     [InlineData("<a href='/'>x</a>", "<a href='/p/'>x</a>")]
@@ -17,7 +29,7 @@ public class LinkScannerPrefixTests
     [InlineData("<a href=\"/p/x\">x</a>", "<a href=\"/p/p/x\">x</a>")]
     public void PrefixesRootRelativeUrls(string html, string expected)
     {
-        Assert.Equal(expected, LinkScanner.Prefix(html, "/p"));
+        Assert.Equal(expected, Prefix(html));
     }
 
     [Theory]
@@ -35,8 +47,8 @@ public class LinkScannerPrefixTests
         Assert.Equal(expected, string.Join(' ', links.Select(x => x.Url)));
         Assert.Empty(anchors);
 
-        // Their urls still get the base path.
-        Assert.DoesNotContain("href=\"/a", LinkScanner.Prefix(html, "/p"));
+        // They are not changed either.
+        Assert.Contains(expected == "/a" ? "\"/p/a" : "\"/a", Prefix(html));
     }
 
     [Theory]
@@ -50,6 +62,6 @@ public class LinkScannerPrefixTests
     [InlineData("<a href=\"/x")]
     public void LeavesTheRest(string html)
     {
-        Assert.Same(html, LinkScanner.Prefix(html, "/p"));
+        Assert.Same(html, Prefix(html));
     }
 }

@@ -11,11 +11,12 @@ const string Usage = """
       api-reference --data <dir> --out <dir> [--mode full|data]
                     generates a site that renders the pages of a real-world API reference from its JSON data
                     (bench/fetch-api-data.sh fetches the data); --mode data writes the data and a single page
-      run           --site <dir> --out <dir> [--douze <path>] [--repeat 3] [--label <text>] [--cache clean|warm|edit|tag]
+      run           --site <dir> --out <dir> [--douze <path>] [--repeat 3] [--label <text>] [--cache clean|warm|edit|tag|sidebar]
                     [-- <douze options>]
                     builds the site with the douze binary (default: tool-out/douze) and prints a Markdown table row;
                     --cache clean (default) deletes the output and the cache before each build, warm builds again without
-                    changes, edit appends a paragraph to one page before each build, tag changes the tags of one page
+                    changes, edit appends a paragraph to one page before each build, tag changes the tags of one page,
+                    sidebar adds an item to the sidebar
     """;
 
 try

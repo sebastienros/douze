@@ -1,5 +1,4 @@
 using System.Net;
-using System.Text;
 
 namespace Douze.Markdown;
 
@@ -16,7 +15,7 @@ internal readonly record struct HtmlLink(string Url, int Line);
 /// <see cref="HeadingScanner"/>. Comments and the content of <c>script</c>, <c>style</c> and <c>textarea</c> are
 /// skipped: their text is not markup. The content of <c>pre</c> and <c>code</c> is scanned, since the markup of a sample
 /// is escaped and the elements in it (a highlighted fence's) are the page's. An element with the attribute
-/// <c>data-links-ignore</c> is skipped, with everything in it.
+/// <c>data-links-ignore</c> is skipped, with everything in it: its links are neither found nor changed.
 /// </summary>
 internal static class LinkScanner
 {
@@ -24,33 +23,40 @@ internal static class LinkScanner
 
     private static readonly string[] RawTextElements = ["script", "style", "textarea"];
 
-    public static void Scan(string html, List<HtmlLink> links, List<string> anchors) => Scan(html, new Scanner(html, links, anchors));
-
-    /// <summary>
-    /// The HTML with <paramref name="prefix"/> (<c>/project</c>) before its root relative urls: those of the links, and
-    /// of <c>data-base</c>, the folder a script loads its files from. Protocol relative urls (<c>//host/</c>), and
-    /// everything that does not start with a slash, stay as they are.
-    /// </summary>
-    public static string Prefix(string html, string prefix)
+    /// <param name="html">The HTML.</param>
+    /// <param name="links">Receives the links, in the order of the text.</param>
+    /// <param name="anchors">Receives the anchors.</param>
+    /// <param name="prefix">
+    /// A path (<c>/project</c>) to write before the root relative urls: those of the links, and of <c>data-base</c>, the
+    /// folder a script loads its files from. Protocol relative urls (<c>//host/</c>), and everything that does not start
+    /// with a slash, stay as they are.
+    /// </param>
+    /// <returns>The HTML with the prefix; the same instance when there is nothing to change.</returns>
+    public static string Scan(string html, List<HtmlLink> links, List<string> anchors, string prefix = "")
     {
-        var positions = new List<int>();
-        Scan(html, new Scanner(html, [], []) { RootRelative = positions });
+        var positions = prefix.Length > 0 ? new List<int>() : null;
+        Scan(html, new Scanner(html, links, anchors, positions));
 
-        if (positions.Count == 0)
+        if (positions is not { Count: > 0 })
         {
             return html;
         }
 
-        var builder = new StringBuilder(html.Length + positions.Count * prefix.Length);
-        var copied = 0;
-
-        foreach (var position in positions)
+        return string.Create(html.Length + positions.Count * prefix.Length, (html, positions, prefix), static (span, state) =>
         {
-            builder.Append(html, copied, position - copied).Append(prefix);
-            copied = position;
-        }
+            var copied = 0;
 
-        return builder.Append(html, copied, html.Length - copied).ToString();
+            foreach (var position in state.positions)
+            {
+                state.html.AsSpan(copied, position - copied).CopyTo(span);
+                span = span[(position - copied)..];
+                state.prefix.CopyTo(span);
+                span = span[state.prefix.Length..];
+                copied = position;
+            }
+
+            state.html.AsSpan(copied).CopyTo(span);
+        });
     }
 
     private static void Scan(string html, Scanner scan)
@@ -123,27 +129,47 @@ internal static class LinkScanner
     /// </summary>
     private static int EndOfElement(string html, int start, ReadOnlySpan<char> name)
     {
+        var open = $"<{name}";
+        var close = $"</{name}";
         var depth = 1;
+        var nextOpen = Next(open, start);
+        var nextClose = Next(close, start);
 
-        for (var i = html.IndexOf('<', start); i >= 0; i = html.IndexOf('<', i + 1))
+        // The tags in between are not looked at: the element can be a large part of the page.
+        while (nextClose >= 0)
         {
-            var closes = i + 1 < html.Length && html[i + 1] == '/';
-            var tag = html.AsSpan(closes ? i + 2 : i + 1);
-
-            if (!tag.StartsWith(name, StringComparison.OrdinalIgnoreCase) || tag.Length > name.Length && (char.IsAsciiLetterOrDigit(tag[name.Length]) || tag[name.Length] == '-'))
+            if (nextOpen >= 0 && nextOpen < nextClose)
             {
+                depth++;
+                nextOpen = Next(open, nextOpen + open.Length);
                 continue;
             }
 
-            depth += closes ? -1 : 1;
-
-            if (depth == 0)
+            if (--depth == 0)
             {
-                return i;
+                return nextClose;
             }
+
+            nextClose = Next(close, nextClose + close.Length);
         }
 
         return html.Length;
+
+        // The next tag of that name, not of a longer one (<nav>, not <nav-item>).
+        int Next(string tag, int from)
+        {
+            for (var i = html.IndexOf(tag, from, StringComparison.OrdinalIgnoreCase); i >= 0; i = html.IndexOf(tag, i + 1, StringComparison.OrdinalIgnoreCase))
+            {
+                var after = i + tag.Length;
+
+                if (after >= html.Length || !char.IsAsciiLetterOrDigit(html[after]) && html[after] != '-')
+                {
+                    return i;
+                }
+            }
+
+            return -1;
+        }
     }
 
     /// <summary>
@@ -187,18 +213,14 @@ internal static class LinkScanner
         }
     }
 
-    private sealed class Scanner(string html, List<HtmlLink> links, List<string> anchors)
+    private sealed class Scanner(string html, List<HtmlLink> links, List<string> anchors, List<int>? rootRelative)
     {
-        /// <summary>
-        /// When set, the offsets of the root relative urls are added to it, in order, and nothing else is collected.
-        /// </summary>
-        public List<int>? RootRelative { get; init; }
-
         private int _line = 1;
         private int _lineOffset;
         private bool _ignored;
         private int _linksBefore;
         private int _anchorsBefore;
+        private int _positionsBefore;
 
         /// <summary>
         /// Whether the last tag read has <c>data-links-ignore</c>: what its other attributes gave is removed.
@@ -212,6 +234,7 @@ internal static class LinkScanner
 
             links.RemoveRange(_linksBefore, links.Count - _linksBefore);
             anchors.RemoveRange(_anchorsBefore, anchors.Count - _anchorsBefore);
+            rootRelative?.RemoveRange(_positionsBefore, rootRelative.Count - _positionsBefore);
             _ignored = false;
             return true;
         }
@@ -224,6 +247,7 @@ internal static class LinkScanner
         {
             _linksBefore = links.Count;
             _anchorsBefore = anchors.Count;
+            _positionsBefore = rootRelative?.Count ?? 0;
 
             while (i < html.Length)
             {
@@ -249,7 +273,7 @@ internal static class LinkScanner
 
                 var nameEnd = i;
 
-                if (RootRelative == null && html.AsSpan(nameStart, nameEnd - nameStart).Equals("data-links-ignore", StringComparison.OrdinalIgnoreCase))
+                if (html.AsSpan(nameStart, nameEnd - nameStart).Equals("data-links-ignore", StringComparison.OrdinalIgnoreCase))
                 {
                     _ignored = true;
                 }
@@ -306,10 +330,9 @@ internal static class LinkScanner
 
         private void Attribute(ReadOnlySpan<char> name, int valueStart, int valueEnd, bool isAnchor)
         {
-            if (RootRelative != null)
+            if (rootRelative != null)
             {
-                AddRootRelative(name, valueStart, valueEnd);
-                return;
+                AddRootRelative(rootRelative, name, valueStart, valueEnd);
             }
 
             if (name.Equals("id", StringComparison.OrdinalIgnoreCase) || isAnchor && name.Equals("name", StringComparison.OrdinalIgnoreCase))
@@ -354,7 +377,7 @@ internal static class LinkScanner
             || name.Equals("poster", StringComparison.OrdinalIgnoreCase)
             || name.Equals("data-src", StringComparison.OrdinalIgnoreCase);
 
-        private void AddRootRelative(ReadOnlySpan<char> name, int start, int end)
+        private void AddRootRelative(List<int> positions, ReadOnlySpan<char> name, int start, int end)
         {
             if (name.Equals("srcset", StringComparison.OrdinalIgnoreCase))
             {
@@ -383,7 +406,7 @@ internal static class LinkScanner
             {
                 if (html[position] == '/' && (position + 1 >= html.Length || html[position + 1] != '/'))
                 {
-                    RootRelative!.Add(position);
+                    positions.Add(position);
                 }
             }
         }

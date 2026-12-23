@@ -91,37 +91,17 @@ internal sealed class CheckLinksStep : Step, IReduceStep, IReplayObserver
         var errors = new List<string>();
         var external = new List<(string Page, string Url, int Line)>();
 
-        // Files are sorted by path and links by line: the errors are in a stable order.
-        foreach (var file in files)
+        // Pages are checked in parallel: reading the links of a page from the cache is most of the work. The results are
+        // put together in the order of the files, sorted by path, and of their links, sorted by line.
+        var checkedPages = new (List<string>? Errors, List<(string Page, string Url, int Line)>? External)[files.Count];
+        var parallel = new ParallelOptions { MaxDegreeOfParallelism = context.Build.MaxDegreeOfParallelism, CancellationToken = ct };
+
+        Parallel.For(0, files.Count, parallel, i => checkedPages[i] = CheckPage(files[i], targets));
+
+        foreach (var (pageErrors, pageExternal) in checkedPages)
         {
-            if (_skip?.IsMatch(file.Path) == true || !file.Metadata.TryGetOwn(LinksStep.LinksKey, out var node) || node is not NodeArray links)
-            {
-                continue;
-            }
-
-            var page = file.SourcePath is { } source && source != file.Path ? $"{file.Path.FullName} ({source.FullName})" : file.Path.FullName;
-
-            foreach (var item in links)
-            {
-                if (item is not NodeObject { } link || link["url"] is not NodeValue<string> { Value: var url })
-                {
-                    continue;
-                }
-
-                var line = link["line"] switch { NodeValue<int> { Value: var i } => i, NodeValue<long> { Value: var l } => (int)l, _ => 0 };
-
-                if (Check(file, url, targets) is { } error)
-                {
-                    if (error.Length == 0)
-                    {
-                        external.Add((page, url, line));
-                    }
-                    else
-                    {
-                        errors.Add($"{page}: {error} (line {line})");
-                    }
-                }
-            }
+            errors.AddRange(pageErrors ?? []);
+            external.AddRange(pageExternal ?? []);
         }
 
         var warnings = new List<string>();
@@ -161,6 +141,42 @@ internal sealed class CheckLinksStep : Step, IReduceStep, IReplayObserver
         }
 
         return new StepOutput(FileList.None);
+    }
+
+    /// <summary>
+    /// The errors of a page and its links to check over the network.
+    /// </summary>
+    private (List<string>? Errors, List<(string Page, string Url, int Line)>? External) CheckPage(VirtualFile file, Dictionary<string, VirtualFile> targets)
+    {
+        if (_skip?.IsMatch(file.Path) == true || !file.Metadata.TryGetOwn(LinksStep.LinksKey, out var node) || node is not NodeArray links)
+        {
+            return default;
+        }
+
+        List<string>? errors = null;
+        List<(string Page, string Url, int Line)>? external = null;
+
+        foreach (var item in links)
+        {
+            if (item is not NodeObject { } link || link["url"] is not NodeValue<string> { Value: var url } || Check(file, url, targets) is not { } error)
+            {
+                continue;
+            }
+
+            var page = file.SourcePath is { } source && source != file.Path ? $"{file.Path.FullName} ({source.FullName})" : file.Path.FullName;
+            var line = link["line"] switch { NodeValue<int> { Value: var i } => i, NodeValue<long> { Value: var l } => (int)l, _ => 0 };
+
+            if (error.Length == 0)
+            {
+                (external ??= []).Add((page, url, line));
+            }
+            else
+            {
+                (errors ??= []).Add($"{page}: {error} (line {line})");
+            }
+        }
+
+        return (errors, external);
     }
 
     /// <summary>

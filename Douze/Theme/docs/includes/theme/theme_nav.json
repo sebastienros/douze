@@ -1,10 +1,12 @@
 {%- comment -%}
   The items of every sidebar of the site in every language, as HTML: `theme_nav.<locale>.<nav_id of the sidebar>`. The
-  build renders this file once; sidebar.html uses its result in every page.
+  build renders this file once; sidebar.html uses its result in every page. The links have the path of `site.url`, which the
+  `links` step adds to the others.
 {%- endcomment -%}
 {%- assign locales = site.locales.languages -%}
 {%- if locales == nil -%}{%- assign locales = "default" | split: "," -%}{%- endif -%}
 {%- assign en = theme_text.default -%}
+{%- assign with_base_path = true -%}
 {%- assign tree = sidebar -%}
 {%- if tree == nil -%}{%- assign tree = generated_sidebar -%}{%- endif -%}
 {%- assign tree_id = tree | nav_id -%}

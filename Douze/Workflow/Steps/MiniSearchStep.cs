@@ -102,6 +102,11 @@ internal sealed class MiniSearchStep : Step, IReduceStep, IGroupStep
         var scopes = context.Scopes;
         var deps = context.Dependencies;
 
+        var parallel = new ParallelOptions { MaxDegreeOfParallelism = context.Build.MaxDegreeOfParallelism, CancellationToken = ct };
+
+        // The data of the pages that come from the cache is read in parallel, before the loop that needs all of it.
+        Parallel.ForEach(files, parallel, static file => _ = file.Metadata.Own);
+
         // Filter candidates sequentially so DependencyTracker is never touched concurrently.
         var included = new List<(VirtualFile File, string Url, string? MetaTitle, string Keywords, Dictionary<string, string>? Extra)>(files.Count);
 
@@ -130,12 +135,13 @@ internal sealed class MiniSearchStep : Step, IReduceStep, IGroupStep
 
         if (included.Count > 0)
         {
-            var parallel = new ParallelOptions { MaxDegreeOfParallelism = context.Build.MaxDegreeOfParallelism, CancellationToken = ct };
-
             await Parallel.ForEachAsync(Enumerable.Range(0, included.Count), parallel, async (i, token) =>
             {
-                var html = await included[i].File.Content.ReadTextAsync(token);
-                extracted[i] = HtmlSearchExtractor.Extract(html, _levels, _indexCode, _ignoreClasses);
+                var content = included[i].File.Content;
+                extracted[i] = HtmlSearchExtractor.Extract(await content.ReadTextAsync(token), _levels, _indexCode, _ignoreClasses);
+
+                // The site would be in memory otherwise, read from the cache for one edited page.
+                content.Compact();
             });
         }
 

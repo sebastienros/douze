@@ -56,7 +56,7 @@ internal static class WatchCommand
         }
 
         // The workflow file can change it.
-        string BasePath() => builder.Graph is { } graph && builder.Site is { } site ? BasePathStep.Of(graph, site) : "";
+        string BasePath() => builder.Graph is { } graph && builder.Site is { } site ? LinksStep.BasePathOf(graph, site) : "";
 
         LiveReload? reload = null;
         DevServer? server = null;

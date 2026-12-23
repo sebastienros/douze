@@ -22,7 +22,7 @@ internal sealed class DevServer : IAsyncDisposable
     /// <param name="port">The port to listen on.</param>
     /// <param name="reload">The live reload of the pages.</param>
     /// <param name="basePath">
-    /// The folder the site is served under, as on its host (<c>/project</c>, <see cref="Steps.BasePathStep"/>), or an
+    /// The folder the site is served under, as on its host (<c>/project</c>, <see cref="Steps.LinksStep"/>), or an
     /// empty string: read for every request too.
     /// </param>
     public DevServer(Func<string?> root, int port, LiveReload reload, Func<string>? basePath = null)

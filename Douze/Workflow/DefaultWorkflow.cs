@@ -132,7 +132,13 @@ internal static class DefaultWorkflow
         });
 
         steps.Add(new StepDefinition { Name = "layout", Needs = ["highlight", "theme-nav"], Uses = "layout" });
-        steps.Add(new StepDefinition { Name = "links", Needs = ["layout"], Uses = "links" });
+        steps.Add(new StepDefinition
+        {
+            Name = "links",
+            Needs = ["layout"],
+            Uses = "links",
+            With = LinksStep.BasePathOf(site.Url).Length > 0 ? new NodeObject { ["base-path"] = NodeValue.Create(true) } : new NodeObject(),
+        });
         steps.Add(new StepDefinition { Name = "theme-nav-check", Inputs = [$"{templates}/theme_nav.html"], Needs = ["site-data", "collections"], Uses = "liquid" });
         steps.Add(new StepDefinition { Name = "theme-nav-links", Needs = ["theme-nav-check"], Uses = "links" });
         steps.Add(new StepDefinition { Name = "check-links", Needs = ["links", "theme-nav-links"], Uses = "check-links" });
@@ -147,14 +153,7 @@ internal static class DefaultWorkflow
             With = new NodeObject { ["output"] = NodeValue.Create(site.Locales.IsEnabled ? "search/{group}" : "search") },
         });
 
-        var last = "links";
-
-        if (BasePathStep.FromUrl(site.Url).Length > 0)
-        {
-            steps.Add(new StepDefinition { Name = last = "base-path", Needs = ["links"], Uses = "base-path" });
-        }
-
-        steps.Add(new StepDefinition { Name = "write", Needs = [last, "search"], Uses = "write" });
+        steps.Add(new StepDefinition { Name = "write", Needs = ["links", "search"], Uses = "write" });
     }
 
     /// <summary>

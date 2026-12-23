@@ -210,6 +210,10 @@ public sealed class DevServerTests : IAsyncDisposable
         _reload.Notify(["/blog/a/index.html", "/index.html", "/styles.css", "/a \"b\".html"]);
 
         Assert.Equal("{\"type\":\"changed\",\"changed\":[\"/blog/a/\",\"/\",\"/styles.css\",\"/a \\u0022b\\u0022.html\"]}", await events.ReadAsync(Ct));
+
+        // The pages of a site served under a folder have it in their address.
+        _reload.Notify(["/index.html"], "/my%20project");
+        Assert.Equal("{\"type\":\"changed\",\"changed\":[\"/my project/\"]}", await events.ReadAsync(Ct));
     }
 
     [Fact]

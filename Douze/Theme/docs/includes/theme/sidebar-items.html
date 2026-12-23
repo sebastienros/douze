@@ -1,14 +1,16 @@
 {%- comment -%} The `items` of the sidebar, as nested lists. A group with items is a section that opens and closes. {%- endcomment -%}
 <ul>
 {%- for item in items %}
+{%- assign link = item | nav_link: locale -%}
+{%- if with_base_path and link -%}{%- assign link = link | relative_url -%}{%- endif %}
 <li>
 {%- if item.items -%}
 <details{% unless item.collapsed %} open{% endunless %}><summary>{{ item | nav_label: locale }}</summary>
-{%- if item.link %}<ul><li><a href="{{ item | nav_link: locale }}">{{ text.overview | default: en.overview }}</a></li></ul>{% endif -%}
+{%- if link %}<ul><li><a href="{{ link }}">{{ text.overview | default: en.overview }}</a></li></ul>{% endif -%}
 {%- include "theme/sidebar-items.html", items: item.items -%}
 </details>
 {%- else -%}
-<a href="{{ item | nav_link: locale }}">{{ item | nav_label: locale }}</a>
+<a href="{{ link }}">{{ item | nav_label: locale }}</a>
 {%- if item.badge %} <span class="badge">{{ item.badge }}</span>{% endif -%}
 {%- endif -%}
 </li>
