@@ -7,7 +7,8 @@ using Fluid;
 namespace Douze.Workflow.Steps;
 
 /// <summary>
-/// Computes output paths, for <c>permalink</c> and <c>paginate</c>, so both produce identical paths.
+/// Computes output paths, for <c>permalink</c> and <c>paginate</c>, and the urls of links to source files
+/// (<see cref="Douze.Markdown.LinkRewriter"/>), so that all of them follow the same rules.
 /// </summary>
 internal static class PermalinkResolver
 {
@@ -21,7 +22,8 @@ internal static class PermalinkResolver
     /// Returns the output path of <paramref name="file"/> with <paramref name="metadata"/>, or <c>null</c> when its
     /// <c>permalink</c> is <c>false</c>. A <c>permalink</c> is a Liquid template rendered with the metadata; a result
     /// without an extension is a folder (<c>blog/post</c> is <c>/blog/post/index.html</c>). Without a <c>permalink</c>,
-    /// a page <c>name.html</c> becomes <c>name/index.html</c> (<c>index.html</c> stays in place) and other files keep
+    /// a page <c>name.html</c> becomes <c>name/index.html</c> (<c>index.html</c> stays in place, and an index page of
+    /// another name, <see cref="IndexNames"/>, is <c>index.html</c>) and other files keep
     /// their path, but for a template <c>name.ext.liquid</c>, which is <c>name.ext</c> (then a page if <c>ext</c> is
     /// <c>html</c>). <paramref name="root"/> is removed from the start of the result, or the locale root
     /// (<see cref="LocaleSet.Root"/>) for a file under it, so that a page of <c>&lt;root&gt;/ja/</c> is under
@@ -39,7 +41,7 @@ internal static class PermalinkResolver
 
         if (!context.Scopes.TryResolve(metadata, Key, null, context.Dependencies, out var node, out _))
         {
-            return Default(file.Path, root);
+            return Default(file.Path, root, context.Build.IndexNames);
         }
 
         string? text;
@@ -61,7 +63,7 @@ internal static class PermalinkResolver
 
         if (string.IsNullOrWhiteSpace(text))
         {
-            return Default(file.Path, root);
+            return Default(file.Path, root, context.Build.IndexNames);
         }
 
         var isMarkdown = file.Path.GetExtensionWithDot() == Markdown;
@@ -109,9 +111,18 @@ internal static class PermalinkResolver
     }
 
     /// <summary>
+    /// The normalized URL of the page of a source file without <c>permalink</c>: <c>/a/</c> for <c>a/index.md</c> and
+    /// <c>a/README.md</c>, <c>/a/b/</c> for <c>a/b.md</c>.
+    /// </summary>
+    public static string DefaultUrl(FPath source, FPath root, LocaleSet locales, IndexNames indexNames)
+    {
+        return LocaleSet.NormalizeUrl(Url(Default(source, EffectiveRoot(source, root, locales), indexNames)));
+    }
+
+    /// <summary>
     /// The output path of a file without <c>permalink</c>.
     /// </summary>
-    public static FPath Default(FPath path, FPath root)
+    public static FPath Default(FPath path, FPath root, IndexNames indexNames)
     {
         // sitemap.xml.liquid is sitemap.xml; a bare name.liquid keeps its name.
         if (path.GetExtensionWithDot() == Liquid && Path.GetExtension(Path.GetFileNameWithoutExtension(path.FullName)).Length > 1)
@@ -121,13 +132,14 @@ internal static class PermalinkResolver
 
         if (path.GetExtensionWithDot() is Html or Markdown)
         {
-            // name.html -> name/index.html, so the URL is the folder; index.html stays in place. Markdown keeps .md.
+            // name.html -> name/index.html, so the URL is the folder; index.html and README.html -> index.html.
+            // Markdown keeps .md.
             var name = Path.GetFileNameWithoutExtension(path.FullName);
             var index = "index" + path.GetExtensionWithDot();
 
-            path = name != "index"
-                ? FPath.Combine(path.GetDirectory(), name, index)
-                : FPath.Combine(path.GetDirectory(), index);
+            path = indexNames.Contains(name)
+                ? FPath.Combine(path.GetDirectory(), index)
+                : FPath.Combine(path.GetDirectory(), name, index);
         }
 
         return StepPaths.StripRoot(path, root);

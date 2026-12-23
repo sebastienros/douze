@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Douze.FileSystems;
 using Douze.Workflow;
+using Douze.Workflow.Steps;
 using Markdig.Syntax;
 using Markdig.Syntax.Inlines;
 
@@ -8,10 +9,11 @@ namespace Douze.Markdown;
 
 /// <summary>
 /// Rewrites the relative links to <c>.md</c> files of a parsed document to the urls of their pages, with the default
-/// permalink rules: from a page of <c>/_content/docs/</c>, <c>other.md</c> is <c>/docs/other/</c>, <c>index.md</c> is
-/// <c>/docs/</c>, <c>../a/b.md#usage</c> is <c>/a/b/#usage</c>. Reference links are links too. A link whose target is
-/// not a file of the content folder is left as it is, and the lookup is recorded (<see cref="DependencySet.Absent"/>),
-/// so that creating the file renders the page again. Absolute urls, root relative paths, <c>mailto:</c>, anchors and
+/// permalink rules: from a page of <c>/_content/docs/</c>, <c>other.md</c> is <c>/docs/other/</c>, <c>index.md</c> and
+/// <c>README.md</c> are <c>/docs/</c>, <c>../a/b.md#usage</c> is <c>/a/b/#usage</c>
+/// (<see cref="PermalinkResolver.DefaultUrl"/>). Reference links are links too. A link whose target is not a file of the
+/// content folder is left as it is. Whether the target exists is recorded (<see cref="DependencySet.Present"/>,
+/// <see cref="DependencySet.Absent"/>), so that creating or deleting the file renders the page again. Absolute urls, root relative paths, <c>mailto:</c>, anchors and
 /// images are left as they are.
 /// </summary>
 /// <remarks>
@@ -25,18 +27,24 @@ internal sealed class LinkRewriter
     private readonly IFileSystem _source;
     private readonly FPath _contentFolder;
 
-    // Whether each target exists, read once per build (the source does not change during a build).
-    private readonly ConcurrentDictionary<FPath, bool> _exists = new();
+    private readonly LocaleSet _locales;
+    private readonly IndexNames _indexNames;
 
-    public LinkRewriter(IFileSystem source, FPath contentFolder)
+    // The url of each target, null when it does not exist, computed once per build (the source does not change during a
+    // build).
+    private readonly ConcurrentDictionary<FPath, string?> _urls = new();
+
+    public LinkRewriter(IFileSystem source, FPath contentFolder, LocaleSet locales, IndexNames indexNames)
     {
+        _locales = locales;
+        _indexNames = indexNames;
         _source = source;
         _contentFolder = contentFolder;
     }
 
     /// <param name="document">The parsed document; its links are changed.</param>
     /// <param name="directory">The source folder of the page, which relative links start from.</param>
-    /// <param name="deps">Records the targets that do not exist.</param>
+    /// <param name="deps">Records whether each target exists.</param>
     public async ValueTask RewriteAsync(MarkdownDocument document, FPath directory, DependencyTracker? deps)
     {
         foreach (var link in document.Descendants<LinkInline>())
@@ -51,43 +59,28 @@ internal sealed class LinkRewriter
                 continue;
             }
 
-            if (!await ExistsAsync(target))
-            {
-                deps?.RecordTemplate(target, DependencySet.Absent);
-                continue;
-            }
+            var targetUrl = await UrlAsync(target);
+            deps?.RecordExists(target, targetUrl != null);
 
-            link.Url = Url(target) + suffix;
+            if (targetUrl != null)
+            {
+                link.Url = targetUrl + suffix;
+            }
         }
     }
 
     /// <summary>
-    /// The url of the page of a Markdown file with the default permalink rules: the content folder removed,
-    /// <c>name.md</c> as <c>name/</c>, <c>index.md</c> as its folder.
+    /// The url of the page of a Markdown file, or null when the file does not exist.
     /// </summary>
-    private string Url(FPath target)
+    private async ValueTask<string?> UrlAsync(FPath path)
     {
-        var relative = target.FullName[_contentFolder.FullName.Length..];
-        var withoutExtension = relative[..^MarkdownExtension.Length];
-
-        if (withoutExtension == "index" || withoutExtension.EndsWith("/index", StringComparison.Ordinal))
+        if (!_urls.TryGetValue(path, out var url))
         {
-            withoutExtension = withoutExtension[..^"index".Length];
-            return "/" + withoutExtension;
+            url = (await _source.GetFileEntryAsync(path)).Exists ? PermalinkResolver.DefaultUrl(path, _contentFolder, _locales, _indexNames) : null;
+            _urls[path] = url;
         }
 
-        return "/" + withoutExtension + "/";
-    }
-
-    private async ValueTask<bool> ExistsAsync(FPath path)
-    {
-        if (!_exists.TryGetValue(path, out var exists))
-        {
-            exists = (await _source.GetFileEntryAsync(path)).Exists;
-            _exists[path] = exists;
-        }
-
-        return exists;
+        return url;
     }
 
     /// <summary>

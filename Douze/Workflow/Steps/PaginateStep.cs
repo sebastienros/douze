@@ -35,6 +35,17 @@ internal sealed class PaginateStep : Step, IMapStep
 
     public override GlobSet DefaultMatch => Pages;
 
+    // The names are read from the build, not through the scopes.
+    public override Hash128 CacheVersion => _index.Hash;
+
+    private IndexNames _index = IndexNames.Default;
+
+    public override ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
+    {
+        _index = context.IndexNames;
+        return default;
+    }
+
     public async ValueTask<FileList> ProcessAsync(VirtualFile file, StepContext context, CancellationToken ct)
     {
         var scopes = context.Scopes;

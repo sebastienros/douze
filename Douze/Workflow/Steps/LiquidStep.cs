@@ -93,7 +93,7 @@ internal sealed class LiquidStep : Step, IMapStep, IGroupStep
     public override bool RecordsOwnReads => _template == null;
 
     /// <summary>
-    /// The options of the <c>markdown</c> section, which tags read (the image defaults): a page rendered with other
+    /// The options of the <c>markdown</c> section, which tags read (the image defaults, the urls of links): a page rendered with other
     /// options is rendered again.
     /// </summary>
     public override Hash128 CacheVersion => _renderOptions;
@@ -102,7 +102,7 @@ internal sealed class LiquidStep : Step, IMapStep, IGroupStep
 
     public override ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
     {
-        _renderOptions = context.Site.Markdown.Hash;
+        _renderOptions = context.Markdown.Hash;
         return default;
     }
 

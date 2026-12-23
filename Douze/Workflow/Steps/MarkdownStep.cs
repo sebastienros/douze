@@ -60,9 +60,9 @@ internal sealed class MarkdownStep : Step, IMapStep
     public override bool RecordsOwnReads => true;
 
     /// <summary>
-    /// The Markdown options: a result rendered with other options is not reused.
+    /// The Markdown options and the settings of the urls of links: a result rendered with others is not reused.
     /// </summary>
-    public override Hash128 CacheVersion => _renderer?.Options.Hash ?? Hash128.Empty;
+    public override Hash128 CacheVersion => _renderer?.Hash ?? Hash128.Empty;
 
     public override ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
     {

@@ -236,12 +236,18 @@ public class MarkdownRendererTests
     [InlineData("../a/b.md", "/a/b/")]
     [InlineData("other.md#usage", "/docs/other/#usage")]
     [InlineData("guide/index.md?x=1", "/docs/guide/?x=1")]
+    [InlineData("README.md", "/docs/")]
+    [InlineData("../a/README.md#usage", "/a/#usage")]
+    [InlineData("../readme.md", "/")]
     public async Task LinksToPagesAreRewritten(string link, string url)
     {
         await _source.WriteTextFileAsync("/_content/docs/other.md", "");
         await _source.WriteTextFileAsync("/_content/docs/index.md", "");
         await _source.WriteTextFileAsync("/_content/docs/guide/index.md", "");
         await _source.WriteTextFileAsync("/_content/a/b.md", "");
+        await _source.WriteTextFileAsync("/_content/docs/README.md", "");
+        await _source.WriteTextFileAsync("/_content/a/README.md", "");
+        await _source.WriteTextFileAsync("/_content/readme.md", "");
 
         Assert.Equal($"<p><a href=\"{url}\">x</a></p>\n", await RenderAsync($"[x]({link})"));
     }

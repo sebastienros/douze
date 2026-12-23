@@ -21,17 +21,22 @@ internal sealed class MarkdownRenderer
 
     private readonly IFileSystem _source;
     private readonly FPath _contentFolder;
+    private readonly LocaleSet _locales;
+    private readonly IndexNames _indexNames;
     private readonly LinkRewriter? _links;
     private readonly ConcurrentBag<PooledHtmlRenderer> _pool = [];
 
     /// <exception cref="ArgumentException">An extension name is invalid (the loader validates them first).</exception>
-    public MarkdownRenderer(MarkdownOptions options, IFileSystem source, FPath contentFolder)
+    public MarkdownRenderer(MarkdownOptions options, IFileSystem source, FPath contentFolder, LocaleSet? locales = null, IndexNames? indexNames = null)
     {
+        _locales = locales ?? LocaleSet.None;
+        _indexNames = indexNames ?? IndexNames.Default;
         Options = options;
         _source = source;
         _contentFolder = contentFolder;
         Pipeline = MarkdownPipelineFactory.Create(options);
-        _links = options.RewriteLinks ? new LinkRewriter(source, contentFolder) : null;
+        _links = options.RewriteLinks ? new LinkRewriter(source, contentFolder, _locales, _indexNames) : null;
+        Hash = _links == null ? options.Hash : Hash128.Combine(options.Hash, _indexNames.Hash, Hash128.OfText(_locales.IsEnabled ? _locales.Root.FullName : ""));
     }
 
     public MarkdownOptions Options { get; }
@@ -39,16 +44,22 @@ internal sealed class MarkdownRenderer
     public MarkdownPipeline Pipeline { get; }
 
     /// <summary>
+    /// The hash of everything a render depends on besides its source and the existence of the link targets: the options,
+    /// and the settings that the urls of links depend on.
+    /// </summary>
+    public Hash128 Hash { get; }
+
+    /// <summary>
     /// A renderer with the same options but other extensions (the <c>extensions</c> option of a <c>markdown</c> step).
     /// </summary>
     public MarkdownRenderer WithExtensions(ImmutableArray<string> extensions)
     {
-        return new MarkdownRenderer(Options with { Extensions = extensions }, _source, _contentFolder);
+        return new MarkdownRenderer(Options with { Extensions = extensions }, _source, _contentFolder, _locales, _indexNames);
     }
 
     /// <param name="markdown">The Markdown source.</param>
     /// <param name="directory">The source folder of the page, which relative <c>.md</c> links start from; <c>null</c> leaves links as they are.</param>
-    /// <param name="deps">Records the link targets that do not exist.</param>
+    /// <param name="deps">Records whether the link targets exist.</param>
     /// <param name="asideTitles">Titles of aside kinds that replace the configured ones (localized titles).</param>
     /// <param name="warn">Receives the warnings of the render: unknown aside kinds.</param>
     public async ValueTask<string> RenderAsync(string markdown, FPath? directory, DependencyTracker? deps, IReadOnlyDictionary<string, string>? asideTitles = null, Action<MarkdownWarning>? warn = null)

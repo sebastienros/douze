@@ -22,7 +22,7 @@ internal sealed class BuildContext : IAsyncDisposable
     /// before creating the template loader.
     /// </summary>
     /// <exception cref="WorkflowValidationException">A shortcode is invalid: the build does not start.</exception>
-    public static async Task<BuildContext> CreateAsync(SiteOptions site, BuildOptions options, IProgressView view, ITraceRecorder trace, CancellationToken ct = default)
+    public static async Task<BuildContext> CreateAsync(SiteOptions site, BuildOptions options, IProgressView view, ITraceRecorder trace, CancellationToken ct = default, IndexNames? indexNames = null)
     {
         // Watch mode reuses a template loader across rebuilds: the shortcodes are registered on its parser, and what it
         // parsed with other shortcodes is parsed again.
@@ -30,11 +30,12 @@ internal sealed class BuildContext : IAsyncDisposable
         var shortcodes = await ShortcodeRegistry.ScanAsync(site.Source, site.ShortcodesFolder, parser, ct);
         options.Templates?.UseShortcodes(shortcodes.Hash);
 
-        return new BuildContext(site, options, view, trace, parser, shortcodes);
+        return new BuildContext(site, options, view, trace, parser, shortcodes, indexNames ?? IndexNames.Default);
     }
 
-    private BuildContext(SiteOptions site, BuildOptions options, IProgressView view, ITraceRecorder trace, DouzeParser parser, ShortcodeRegistry shortcodes)
+    private BuildContext(SiteOptions site, BuildOptions options, IProgressView view, ITraceRecorder trace, DouzeParser parser, ShortcodeRegistry shortcodes, IndexNames indexNames)
     {
+        IndexNames = indexNames;
         Site = site;
         Options = options;
         View = view;
@@ -49,7 +50,7 @@ internal sealed class BuildContext : IAsyncDisposable
         Shortcodes = shortcodes;
         Templates = options.Templates ?? new TemplateLoader(site.Source, [site.IncludesFolder], parser);
         LiquidOptions = Liquid.LiquidOptions.Create(Templates);
-        Markdown = new MarkdownRenderer(site.Markdown, site.Source, site.ContentFolder);
+        Markdown = new MarkdownRenderer(site.Markdown, site.Source, site.ContentFolder, site.Locales, indexNames);
 
         // A site that is not on disk (tests) has no cache unless a folder is given; its commands use the temp folder.
         var cacheDirectory = options.CacheDirectory ?? (site.SourceDirectory is { } source ? Path.Combine(source, DefaultCacheFolder) : null);
@@ -157,6 +158,7 @@ internal sealed class BuildContext : IAsyncDisposable
     public CancellationToken Cancellation { get; }  // user cancellation (Ctrl+C)
     public string TempRoot { get; }                 // <cache dir>/tmp/<build id>/ for batch commands, created on demand, deleted by DisposeAsync
     public ScopeSet BaseScopes { get; }             // the site settings templates see (site.url, site.locales), below every contribution
+    public IndexNames IndexNames { get; }           // the names of the index pages (the index option of permalink)
     public LocaleSet Locales => Site.Locales;       // site.locales; LocaleSet.None when absent
     public ImmutableArray<FPath> ExcludedSourceFolders { get; }  // the output, cache and .douze folders, when they are inside the source folder: never sources
     public string? CacheRoot { get; }               // --cache-dir, or <source>/.douze/; null for a site not on disk

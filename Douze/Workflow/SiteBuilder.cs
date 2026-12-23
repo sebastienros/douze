@@ -24,7 +24,7 @@ internal static class SiteBuilder
         var view = options.View ?? SilentProgressView.Discard;
         var trace = options.Trace ?? new TraceRecorder(options.TraceUnits);
 
-        await using var context = await BuildContext.CreateAsync(site, options, view, trace, options.Cancellation);
+        await using var context = await BuildContext.CreateAsync(site, options, view, trace, options.Cancellation, graph.IndexNames);
 
         foreach (var warning in graph.Warnings)
         {
