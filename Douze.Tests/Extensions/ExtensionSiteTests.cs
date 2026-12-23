@@ -258,9 +258,9 @@ public class ExtensionSiteTests : ExtensionTestBase
         using var session = Session();
         await RebuildAsync(session);
 
-        // The error of a page stops the step while the worker works on the other one.
-        Write("site/_content/plain.html", "ERROR");
-        Write("site/_content/slow.md", "---\ndelay: 4000\n---\nslow");
+        // The error of a page stops the step while the worker works on the other one: it comes late enough for both to be sent.
+        Write("site/_content/plain.html", "---\ndelay: 1500\n---\nERROR");
+        Write("site/_content/slow.md", "---\ndelay: 8000\n---\nslow");
         File.Delete(Path.Combine(Source, "_content", "plain.md"));
         var changes = new ChangeSet();
         changes.AddRescan();
