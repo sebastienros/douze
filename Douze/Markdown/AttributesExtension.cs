@@ -1,5 +1,4 @@
 using System.Buffers;
-using System.Runtime.CompilerServices;
 using Markdig;
 using Markdig.Extensions.Abbreviations;
 using Markdig.Extensions.DefinitionLists;
@@ -354,10 +353,8 @@ internal sealed class AttributesExtension : IMarkdownExtension
 
             slice.Start = next;
 
-            MarkdownObject target = (MarkdownObject?)element ?? GetBlock(processor, slice);
-            var attributes = new HtmlAttributes();
-            TryScan(text.AsSpan(start, length), attributes);
-            attributes.CopyTo(target.GetAttributes(), mergeIdAndProperties: true, shared: false);
+            var target = (MarkdownObject?)element ?? GetBlock(processor, slice);
+            TryScan(text.AsSpan(start, length), target.GetAttributes());
 
             // Attributes alone on a line take the whole line.
             if (IsLineStart(text, start))
@@ -427,68 +424,94 @@ internal sealed class AttributesExtension : IMarkdownExtension
 
         /// <summary>
         /// Whether the group of <paramref name="slice"/>, which ends at <paramref name="next"/>, is in another brace
-        /// group, which is text in full: <c>{ "a": {.b} }</c>. Every check starts from the last group that was not
-        /// nested, since what encloses this one and starts before it would enclose it too.
+        /// group, which is text in full: <c>{ "a": {.b} }</c>.
         /// </summary>
         private bool IsNested(InlineProcessor processor, StringSlice slice, int next)
         {
             var text = slice.Text;
             ref var state = ref processor.ParserStates[Index];
-            int from;
 
-            if (state is StrongBox<int> last)
-            {
-                from = last.Value;
-            }
-            else
+            if (state is not Nesting nesting)
             {
                 // The text of a block of several lines is a string of its own, a single line is a slice of the document.
                 var span = processor.Block!.Span;
-                from = slice.End == text.Length - 1 && span.End != slice.End ? 0 : Math.Clamp(span.Start, 0, slice.Start);
+                var from = slice.End == text.Length - 1 && span.End != slice.End ? 0 : Math.Clamp(span.Start, 0, slice.Start);
+                state = nesting = new Nesting { From = from };
             }
 
-            if (HasUnmatched(text.AsSpan(from, slice.Start - from), '{', '}', fromEnd: true)
-                && HasUnmatched(text.AsSpan(next, slice.End + 1 - next), '}', '{', fromEnd: false))
+            if (nesting.Contains(text, slice.Start, next, slice.End + 1))
             {
                 return true;
             }
 
-            if (state is StrongBox<int> box)
-            {
-                box.Value = next;
-            }
-            else
-            {
-                state = new StrongBox<int>(next);
-            }
-
+            nesting.From = next;
             return false;
         }
+    }
 
-        private static bool HasUnmatched(ReadOnlySpan<char> text, char brace, char opposite, bool fromEnd)
+    /// <summary>
+    /// The brace groups that hold other groups in the text of a block. The text is read once, however many groups it has.
+    /// </summary>
+    private sealed class Nesting
+    {
+        private List<(int Open, int Close)>? _outer;
+        private int _index;
+
+        /// <summary>
+        /// The end of the last group that was not in another one: a group that holds a later one starts after it.
+        /// </summary>
+        public int From { get; set; }
+
+        /// <summary>
+        /// Whether a group holds the one from <paramref name="start"/> to <paramref name="end"/>; called in the order of
+        /// the text.
+        /// </summary>
+        public bool Contains(string text, int start, int end, int textEnd)
         {
-            var depth = 0;
-
-            while (true)
+            if (_outer == null)
             {
-                var index = fromEnd ? text.LastIndexOfAny(brace, opposite) : text.IndexOfAny(brace, opposite);
-
-                if (index < 0)
+                if (!text.AsSpan(From, start - From).Contains('{'))
                 {
                     return false;
                 }
 
-                if (text[index] == opposite)
-                {
-                    depth++;
-                }
-                else if (depth-- == 0)
-                {
-                    return true;
-                }
-
-                text = fromEnd ? text[..index] : text[(index + 1)..];
+                _outer = FindOuter(text, From, textEnd);
             }
+
+            while (_index < _outer.Count && _outer[_index].Close < end)
+            {
+                _index++;
+            }
+
+            return _index < _outer.Count && _outer[_index].Open < start;
+        }
+
+        /// <summary>
+        /// The groups that are in no other one, in order.
+        /// </summary>
+        private static List<(int Open, int Close)> FindOuter(string text, int start, int end)
+        {
+            var outer = new List<(int Open, int Close)>();
+            var open = new Stack<int>();
+
+            for (var i = start; i < end; i++)
+            {
+                if (text[i] == '{')
+                {
+                    open.Push(i);
+                }
+                else if (text[i] == '}' && open.TryPop(out var first))
+                {
+                    while (outer.Count > 0 && outer[^1].Open > first)
+                    {
+                        outer.RemoveAt(outer.Count - 1);
+                    }
+
+                    outer.Add((first, i));
+                }
+            }
+
+            return outer;
         }
     }
 }

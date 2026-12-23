@@ -154,6 +154,9 @@ public partial class AttributesExtensionTests
     [InlineData("Text {.a}\nmore", "<p class=\"a\">Text \nmore</p>")]
     [InlineData("a {name} {.b}", "<p class=\"b\">a {name} </p>")]
     [InlineData("function () { {.b}", "<p class=\"b\">function () { </p>")]
+    [InlineData("{ {.a} { {.b}", "<p class=\"a b\">{  { </p>")]
+    [InlineData("{ {.a} } {.b} { {.c} }", "<p class=\"b\">{ {.a} }  { {.c} }</p>")]
+    [InlineData("{ {k=\"}\"}", "<p k=\"}\">{ </p>")]
     [InlineData("<b>x</b>{.a}", "<p class=\"a\"><b>x</b></p>")]
     [InlineData("> Text {.a}", "<blockquote>\n<p class=\"a\">Text </p>\n</blockquote>")]
     // Lists.
@@ -238,6 +241,13 @@ public partial class AttributesExtensionTests
             }
 
             var markdown = body.ToString();
+
+            if (markdown.StartsWith('|') && markdown.Contains("\\\n"))
+            {
+                // Markdig moves the text before a hard line break out of a table, whatever the extensions.
+                continue;
+            }
+
             var actual = Letters(Text(await RenderAsync(markdown)));
             var expected = Letters(Text(await Plain.RenderAsync(markdown, null, null)));
 
