@@ -50,6 +50,19 @@ internal sealed class ForkStep : Step, IMapStep
 
     public override StepShape NativeShape => StepShape.Map;
 
+    /// <summary>
+    /// What the Markdown that the templates render depends on (the options, the urls of links).
+    /// </summary>
+    public override Hash128 CacheVersion => _renderOptions;
+
+    private Hash128 _renderOptions;
+
+    public override ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
+    {
+        _renderOptions = context.Markdown.Hash;
+        return default;
+    }
+
     public async ValueTask<FileList> ProcessAsync(VirtualFile file, StepContext context, CancellationToken ct)
     {
         var model = new MetadataValue(file.Metadata);

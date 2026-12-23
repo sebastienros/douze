@@ -75,6 +75,7 @@
         - /douze/recipes/minify-html/
         - /douze/recipes/node-worker/
         - /douze/recipes/output-paths/
+        - /douze/recipes/repository-docs/
         - /douze/recipes/reading-time/
         - /douze/recipes/modified-time/
         - /douze/recipes/external-links/

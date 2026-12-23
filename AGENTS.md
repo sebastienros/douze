@@ -124,6 +124,10 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
   paths keeping its folders calls `RecordPath`), and the scheduler gives a copy the result of its page when the unit
   read none of the keys they differ by (`Scheduling/VariantSharing`). A step that cannot record what it reads (a
   command) keeps the default, and runs every copy.
+- The url of a source file is computed by `PermalinkResolver` only, through `BuildContext.Urls` (`SourceUrls.Of`) for links
+  to files: the roots of the `permalink` steps, the locale root and the `IndexNames` (the pages named `index` or `README` are
+  the index of their folder). A step that renders Markdown or templates that can has `MarkdownRenderer.Hash` in its
+  `CacheVersion`.
 - `permalink` removes the locale root (`site.locales.root`) from the paths under it, so that locale folders are url prefixes (`/ja/x/`).
 - Pagination pages (`pagination.pages`, `page.next`, ...) only link pages generated from the same template.
 - Tags reach the build through the ambient values of the render (`AmbientKeys`: the step context, the page's model,

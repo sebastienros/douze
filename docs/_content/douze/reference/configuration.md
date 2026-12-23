@@ -195,7 +195,7 @@ markdown:
 |---|---|---|---|
 | `extensions` | string or list | `[pipetables, footnotes, tasklists, definitionlists, attributes, autolinks, alerts, customcontainers]` | Markdig extensions, applied in order but `attributes` last. |
 | `aside` | mapping | see below | How `:::note` containers and `> [!NOTE]` alerts render. |
-| `links` | `true` or `false` | `true` | Relative links to `.md` files of the content folder become the urls of their pages. |
+| `links` | `true` or `false` | `true` | Relative links to `.md` files of the content folder become the urls of their pages (`a/README.md` is `/a/`, with the `index` names of the [`permalink` step](steps/permalink.md#index-pages)). |
 | `code.class-prefix` | string | `language-` | The prefix of the language class of a fence's `code` element. |
 | `code.passthrough` | string or list | `[mermaid]` | Fence languages rendered as `<pre class="mermaid">` without `code`, for a client script. |
 | `images` | mapping | see below | The defaults of the image features. |

@@ -557,9 +557,9 @@ highlighter contract of 3.7 is this markup.
 **Links.** `LinkRewriter` is a pass over the parsed document's `LinkInline`s (reference links included), between
 parsing and rendering, since the source file system is asynchronous: a relative url ending in `.md` (with optional
 `?query` and `#fragment`) is resolved against the page's source directory and becomes the root relative url of that
-page with the default permalink rules, without `index.html` (`other.md` -> `/docs/other/`, `index.md` -> `/docs/`,
-`../a/b.md` -> `/a/b/`), and is left as is when the target is not a file of the content folder (the lookup records
-`RecordTemplate(path, DependencySet.Absent)`, so creating the file later re-renders the page). A target's own
+page with the default permalink rules, without `index.html` (`other.md` -> `/docs/other/`, `index.md` and `README.md` ->
+`/docs/`, `../a/b.md` -> `/a/b/`), and is left as is when the target is not a file of the content folder (whether the
+target exists is recorded, `DependencyTracker.RecordExistence`, so creating or deleting the file re-renders the page). A target's own
 `permalink` is not followed. Absolute and root relative urls, mailto, anchors and images are untouched.
 
 `Douze/Markdown/MarkdownRenderer.cs`

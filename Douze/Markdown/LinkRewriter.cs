@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections.Concurrent;
 using Douze.FileSystems;
 using Douze.Workflow;
@@ -8,10 +9,11 @@ namespace Douze.Markdown;
 
 /// <summary>
 /// Rewrites the relative links to <c>.md</c> files of a parsed document to the urls of their pages, with the default
-/// permalink rules: from a page of <c>/_content/docs/</c>, <c>other.md</c> is <c>/docs/other/</c>, <c>index.md</c> is
-/// <c>/docs/</c>, <c>../a/b.md#usage</c> is <c>/a/b/#usage</c>. Reference links are links too. A link whose target is
-/// not a file of the content folder is left as it is, and the lookup is recorded (<see cref="DependencySet.Absent"/>),
-/// so that creating the file renders the page again. Absolute urls, root relative paths, <c>mailto:</c>, anchors and
+/// permalink rules: from a page of <c>/_content/docs/</c>, <c>other.md</c> is <c>/docs/other/</c>, <c>index.md</c> and
+/// <c>README.md</c> are <c>/docs/</c>, <c>../a/b.md#usage</c> is <c>/a/b/#usage</c>
+/// (<see cref="SourceUrls"/>). Reference links are links too. A link whose target is not a file of the
+/// content folder is left as it is. Whether the target exists is recorded (<see cref="DependencySet.Present"/>,
+/// <see cref="DependencySet.Absent"/>), so that creating or deleting the file renders the page again. Absolute urls, root relative paths, <c>mailto:</c>, anchors and
 /// images are left as they are.
 /// </summary>
 /// <remarks>
@@ -23,20 +25,22 @@ internal sealed class LinkRewriter
     private const string MarkdownExtension = ".md";
 
     private readonly IFileSystem _source;
-    private readonly FPath _contentFolder;
+    private readonly SourceUrls _urls;
 
-    // Whether each target exists, read once per build (the source does not change during a build).
-    private readonly ConcurrentDictionary<FPath, bool> _exists = new();
 
-    public LinkRewriter(IFileSystem source, FPath contentFolder)
+    // The url of each target, null when it does not exist, computed once per build (the source does not change during a
+    // build), with the path that the dependencies of every page that links to it share.
+    private readonly ConcurrentDictionary<FPath, (FPath Path, string? Url)> _targets = new();
+
+    public LinkRewriter(IFileSystem source, SourceUrls urls)
     {
         _source = source;
-        _contentFolder = contentFolder;
+        _urls = urls;
     }
 
     /// <param name="document">The parsed document; its links are changed.</param>
     /// <param name="directory">The source folder of the page, which relative links start from.</param>
-    /// <param name="deps">Records the targets that do not exist.</param>
+    /// <param name="deps">Records whether each target exists.</param>
     public async ValueTask RewriteAsync(MarkdownDocument document, FPath directory, DependencyTracker? deps)
     {
         foreach (var link in document.Descendants<LinkInline>())
@@ -46,48 +50,32 @@ internal sealed class LinkRewriter
                 continue;
             }
 
-            if (Resolve(directory, path) is not { } target || !target.FullName.StartsWith(_contentFolder.FullName, StringComparison.Ordinal))
+            if (Resolve(directory, path) is not { } resolved || !_urls.IsContent(resolved))
             {
                 continue;
             }
 
-            if (!await ExistsAsync(target))
-            {
-                deps?.RecordTemplate(target, DependencySet.Absent);
-                continue;
-            }
+            var (target, targetUrl) = await FindAsync(resolved);
+            deps?.RecordExistence(target, targetUrl != null);
 
-            link.Url = Url(target) + suffix;
+            if (targetUrl != null)
+            {
+                link.Url = targetUrl + suffix;
+            }
         }
     }
 
     /// <summary>
-    /// The url of the page of a Markdown file with the default permalink rules: the content folder removed,
-    /// <c>name.md</c> as <c>name/</c>, <c>index.md</c> as its folder.
+    /// The url of the page of a Markdown file, null when the file does not exist, and the shared instance of its path.
     /// </summary>
-    private string Url(FPath target)
+    private async ValueTask<(FPath Path, string? Url)> FindAsync(FPath path)
     {
-        var relative = target.FullName[_contentFolder.FullName.Length..];
-        var withoutExtension = relative[..^MarkdownExtension.Length];
-
-        if (withoutExtension == "index" || withoutExtension.EndsWith("/index", StringComparison.Ordinal))
+        if (!_targets.TryGetValue(path, out var target))
         {
-            withoutExtension = withoutExtension[..^"index".Length];
-            return "/" + withoutExtension;
+            target = _targets.GetOrAdd(path, (path, (await _source.GetFileEntryAsync(path)).Exists ? _urls.Of(path) : null));
         }
 
-        return "/" + withoutExtension + "/";
-    }
-
-    private async ValueTask<bool> ExistsAsync(FPath path)
-    {
-        if (!_exists.TryGetValue(path, out var exists))
-        {
-            exists = (await _source.GetFileEntryAsync(path)).Exists;
-            _exists[path] = exists;
-        }
-
-        return exists;
+        return target;
     }
 
     /// <summary>
@@ -135,29 +123,55 @@ internal sealed class LinkRewriter
     /// </summary>
     internal static FPath? Resolve(FPath directory, string relative)
     {
-        var segments = new List<string>(directory.FullName.Split('/', StringSplitOptions.RemoveEmptyEntries));
+        var folder = directory.FullName.AsSpan().Trim('/');
+        var capacity = folder.Length + relative.Length + 2;
+        var rented = capacity > 256 ? ArrayPool<char>.Shared.Rent(capacity) : null;
+        var path = rented ?? stackalloc char[256];
+        var length = 0;
 
-        foreach (var segment in relative.Split('/'))
+        try
         {
-            switch (segment)
+            // Every segment is written after its slash: '/a/b', nothing for the root.
+            if (folder.Length > 0)
             {
-                case "" or ".":
-                    break;
-                case "..":
-                    if (segments.Count == 0)
-                    {
-                        return null;
-                    }
+                path[length++] = '/';
+                folder.CopyTo(path[length..]);
+                length += folder.Length;
+            }
 
-                    segments.RemoveAt(segments.Count - 1);
-                    break;
-                default:
-                    // Only a '..' segment climbs: a name can contain two dots ('v1..v2.md').
-                    segments.Add(segment);
-                    break;
+            foreach (var range in relative.AsSpan().Split('/'))
+            {
+                var segment = relative.AsSpan(range);
+
+                switch (segment)
+                {
+                    case "" or ".":
+                        break;
+                    case "..":
+                        if (length == 0)
+                        {
+                            return null;
+                        }
+
+                        length = path[..length].LastIndexOf('/');
+                        break;
+                    default:
+                        // Only a '..' segment climbs: a name can contain two dots ('v1..v2.md').
+                        path[length++] = '/';
+                        segment.CopyTo(path[length..]);
+                        length += segment.Length;
+                        break;
+                }
+            }
+
+            return length == 0 ? (FPath?)null : new FPath(new string(path[..length]));
+        }
+        finally
+        {
+            if (rented != null)
+            {
+                ArrayPool<char>.Shared.Return(rented);
             }
         }
-
-        return segments.Count == 0 ? (FPath?)null : new FPath("/" + string.Join('/', segments));
     }
 }

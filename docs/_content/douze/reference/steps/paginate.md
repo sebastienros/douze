@@ -66,7 +66,7 @@ before pagination.
 
 | Option | Type | Default | Meaning |
 |---|---|---|---|
-| `root` | folder | the content folder | The folder removed from the start of the paths, as for [`permalink`](permalink.md) |
+| `root` | folder | the content folder | The folder removed from the start of the paths, as for [`permalink`](permalink.md), whose `index` names it follows |
 
 ## Errors
 

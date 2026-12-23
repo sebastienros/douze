@@ -209,7 +209,8 @@ workflow:
 2. Moves the YAML front matter of `.md`, `.html` and `.liquid` files into their data, and sets `page.date` to the
    file's modification time.
 3. Computes output paths: `blog/post.html` and `blog/post.md` are written to `blog/post/index.html`, `index.html`
-   and `index.md` stay in place, `sitemap.xml.liquid` is written to `sitemap.xml`, `permalink` overrides the path,
+   and `index.md` stay in place, `README.md` is the index of its folder like `index.md` (the `index` option of
+   `permalink`; a folder with both is an error), `sitemap.xml.liquid` is written to `sitemap.xml`, `permalink` overrides the path,
    and `permalink: false` skips the file. The content folder is removed from the path, and `url` holds the result
    (`/blog/post/index.html`).
 4. Builds `collections.all` and `collections.<tag>` from the `tags` of every page, and `collections.urls`, the
@@ -421,8 +422,8 @@ step's). An unknown name is an error (`unknown Markdown extension 'tabels'; did 
   `{download}`) is text, like a group that no element can have; `\{#id}` is too, and an attribute without a value is
   `{hidden=""}`.
 - Links: a relative link to a `.md` file of the content folder becomes the url of its page with the default
-  permalinks (`other.md` is `/docs/other/`, `index.md` is `/docs/`, `#fragment` kept). A link to a file that does
-  not exist is left as it is, and the page renders again when the file is created.
+  permalinks (`other.md` is `/docs/other/`, `index.md` and `README.md` are `/docs/`, `#fragment` kept). A link to a
+  file that does not exist is left as it is, and the page renders again when the file is created or deleted.
 - Raw regions: a line that starts and ends with the U+001E character is HTML written as it is, its U+001D characters
   being newlines, for tags that produce block HTML (shortcodes).
 

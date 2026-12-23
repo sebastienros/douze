@@ -39,9 +39,10 @@ The names are those of the `markdown.extensions` key: see [`markdown` in douze.y
 
 ## Caching
 
-The step's version includes the hash of the Markdown options (the section, or the step's `extensions`), so changing
-them renders every page again. A page also depends on the `.md` files its relative links point to: a link to a file
-that does not exist is left as written, and the page renders again when the file is created.
+The step's version includes the hash of the Markdown options (the section, or the step's `extensions`) and the index
+names of the [`permalink`](permalink.md#index-pages) step, so changing them renders every page again. A page also
+depends on the existence of the `.md` files its relative links point to: a link to a file that does not exist is left as
+written, and the page renders again when the file is created, renamed or deleted, not when it is edited.
 
 ## Errors
 

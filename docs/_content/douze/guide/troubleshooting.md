@@ -179,11 +179,11 @@ indented more than its key, the closing bracket included.
 ### Two files have the same output
 
 ```
-error: write: /index.html: output '/index.html' is produced by both '/_content/index.html' and '/_content/index.md'
+error: write: /a/index.html: output '/a/index.html' is produced by both '/_content/a/README.md' and '/_content/a/index.md': both are the index page of their folder, set 'permalink' in one of them ('false' leaves it out)
 ```
 
-Two sources resolve to the same path: `index.md` and `index.html` in one folder, or two `permalink`s that collide.
-Rename one, or set its `permalink`.
+Two sources resolve to the same path: `index.md` and `README.md` (or `index.html`) in one folder, or two `permalink`s
+that collide. Rename one, or set its `permalink`: `permalink: false` keeps a `README.md` out of the site.
 
 ### A JSON or YAML file is not published
 
