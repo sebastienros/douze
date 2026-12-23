@@ -79,7 +79,8 @@ Douze has Fluid's standard Liquid filters (`date`, `where`, `sort`, `map`, `uniq
   `timezone` setting: set `TZ` for the build, or write the time and offset (`2024-03-05T10:00:00+01:00`).
 - **Includes.** The Jekyll form `{% include note.html kind="tip" %}` is a syntax error (`Invalid 'include' tag`).
 - **Sidebars.** `sidebar` is a list of the site's pages when nothing defines it: a layout with `{% if page.sidebar %}`
-  becomes `{% if sidebar %}`, true on every page but those with `sidebar: false`
+  becomes `{% if sidebar %}`, true on every page but those with `sidebar: false`.
+  To keep `sidebar: true` as your own switch, write `false` in `_data/sidebar.yml`
   ([Navigation](../guide/navigation.md)).
 
 ## Port a site, step by step

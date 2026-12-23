@@ -301,6 +301,33 @@ public class SidebarTests : CacheTestBase
     }
 
     [Fact]
+    public async Task IncludeStillBindsWhatWithAndForName()
+    {
+        await Source.WriteTextFileAsync("/_data/cards.yml", "[a, b]");
+        await Source.WriteTextFileAsync("/_data/card.yml", "[x, y]");
+        await Source.WriteTextFileAsync("/_includes/card.html", "({{ card | join: '-' }}{{ c }}{{ n }})");
+        await WriteAsync("a.html", "{% include 'card.html' %}{% include 'card.html', n: 1 %}{% include 'card.html' with 'w' %}{% include 'card.html' with 'w' as c %}{% include 'card.html' for cards %}{% include 'card.html' for cards as c, n: 2 %}");
+
+        await BuildSuccessfullyAsync();
+        Assert.Equal("(x-y)(x-y1)(w)(x-yw)(a)(b)(x-ya2)(x-yb2)", await Output.ReadAllTextAsync("/a/index.html"));
+    }
+
+    [Fact]
+    public async Task ADataFileTurnsTheSidebarOffForTheSite()
+    {
+        await Source.WriteTextFileAsync("/_includes/layout.html", "{% if sidebar %}on{% else %}off{% endif %}");
+        await Source.WriteTextFileAsync("/_data/layout.yml", "layout.html");
+        await PageAsync("a.md");
+
+        await BuildCachedAsync();
+        Assert.Equal("on", await Output.ReadAllTextAsync("/a/index.html"));
+
+        await SidebarDataAsync("false");
+        await BuildCachedAsync();
+        Assert.Equal("off", await Output.ReadAllTextAsync("/a/index.html"));
+    }
+
+    [Fact]
     public async Task FrontMatterTurnsTheSidebarOff()
     {
         await Source.WriteTextFileAsync("/_includes/layout.html", "{% if sidebar %}{{ sidebar | nav_active: url | size }}{% else %}none{% endif %}");

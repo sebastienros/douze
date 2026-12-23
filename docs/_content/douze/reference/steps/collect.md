@@ -49,7 +49,8 @@ both: `needs: [permalink, collections]`.
 
 When nothing defines `sidebar`, it is the pages by folder: a list of items in the shape the
 [navigation filters](../liquid.md#nav_active) read. Site data, folder data, front matter and the front matter of a layout
-all win over it, so `sidebar: false` turns it off for a page or a folder. A page is `{ label, link }`. A folder is a group, `{ label, items }`, with the url of its index page as `link`; a folder with
+all win over it, so `sidebar: false` turns it off for a page or a folder,
+and a `_data/sidebar.yml` that contains `false`, or the option `sidebar: false` of the step, for the site. A page is `{ label, link }`. A folder is a group, `{ label, items }`, with the url of its index page as `link`; a folder with
 nothing but an index page is a plain link, and an empty one is left out. The index page of the content folder is the
 first item.
 

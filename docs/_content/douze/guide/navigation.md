@@ -69,6 +69,13 @@ that asks first:
 {% endif %}
 ```
 
+For a whole site, such as one whose layouts already use `{% if sidebar %}` for something else, write `false` in the data
+file. `sidebar: true` in the front matter of a page still wins over it:
+
+```yaml title="_data/sidebar.yml"
+false
+```
+
 The next three sections show the same small site. Its pages are:
 
 ```text
