@@ -37,9 +37,21 @@ internal sealed class ImageProcessor
     private readonly ConcurrentDictionary<(Hash128 Svg, int Width, int Height), Lazy<Raster>> _rasters = new();
     private long _rasterBytes;
 
+    private readonly bool _encode = true;
+
     private ImageProcessor()
     {
     }
+
+    private ImageProcessor(bool encode)
+    {
+        _encode = encode;
+    }
+
+    /// <summary>
+    /// A processor for a render whose images are thrown away (<see cref="LinkTrace"/>): its variants are empty.
+    /// </summary>
+    public ImageProcessor WithoutEncoding() => new(encode: false);
 
     /// <summary>
     /// The version of libvips, part of what the image steps' results depend on.
@@ -148,6 +160,12 @@ internal sealed class ImageProcessor
     public Task<ProcessedImage> VariantAsync(ReadOnlyMemory<byte> source, ImageVariant variant)
     {
         var format = ImageFormats.Encodable(variant.Format) ?? throw new DouzeException($"cannot encode images as '{variant.Format}'; expected {ImageFormats.EncodableNames}");
+
+        if (!_encode)
+        {
+            return Task.FromResult(new ProcessedImage(default, variant.Width ?? 0, variant.Width ?? 0));
+        }
+
         var key = (Hash128.Of(source.Span), variant);
 
         return _variants.GetOrAdd(

@@ -76,7 +76,28 @@ internal sealed class BuildContext : IAsyncDisposable
         _images = new Lazy<ImageProcessor>(() => options.Images(message => view.Message(LogLevel.Warning, null, $"libvips: {message}")), LazyThreadSafetyMode.ExecutionAndPublication);
     }
 
-    private readonly Lazy<ImageProcessor> _images;
+    private Lazy<ImageProcessor> _images;
+
+    /// <summary>
+    /// This build with its templates and shortcodes read from <paramref name="source"/>, for another render of some of its
+    /// pages in memory (<see cref="LinkTrace"/>): no cache, no messages, no image encoded. Everything else is the
+    /// build's: its options, its Markdown pipeline, its work slots. Not disposed.
+    /// </summary>
+    public async Task<BuildContext> WithSourceAsync(IFileSystem source, CancellationToken ct)
+    {
+        var parser = Liquid.LiquidOptions.CreateParser();
+        await ShortcodeRegistry.ScanAsync(source, Site.ShortcodesFolder, parser, ct);
+
+        var context = (BuildContext)MemberwiseClone();
+        context.Site = Site with { Source = source };
+        context.Templates = new TemplateLoader(source, [Site.IncludesFolder], parser);
+        context.LiquidOptions = Liquid.LiquidOptions.Create(context.Templates);
+        context.View = SilentProgressView.Discard;
+        context.Cache = null;
+        context._images = new Lazy<ImageProcessor>(() => Images.WithoutEncoding(), LazyThreadSafetyMode.ExecutionAndPublication);
+        context._warned = new(StringComparer.Ordinal);
+        return context;
+    }
 
     /// <summary>
     /// The virtual path of a folder of the disk when it is inside the source folder.
@@ -133,12 +154,12 @@ internal sealed class BuildContext : IAsyncDisposable
     /// </summary>
     public const string DefaultCacheFolder = ".douze";
 
-    public SiteOptions Site { get; }
+    public SiteOptions Site { get; private set; }
     public BuildOptions Options { get; }
     public IFileSystem Source => Site.Source;
     public IFileSystem Output => Site.Output;
-    public TemplateLoader Templates { get; }        // shared parsed template cache + include file provider
-    public TemplateOptions LiquidOptions { get; }   // built once by LiquidOptions.Create
+    public TemplateLoader Templates { get; private set; }        // shared parsed template cache + include file provider
+    public TemplateOptions LiquidOptions { get; private set; }   // built once by LiquidOptions.Create
     public MarkdownRenderer Markdown { get; }       // the site's Markdown pipeline (the markdown section of douze.yml), built once
     public ShortcodeRegistry Shortcodes { get; }    // the shortcodes of site.shortcodes, registered on the parser of Templates
 
@@ -150,7 +171,7 @@ internal sealed class BuildContext : IAsyncDisposable
     public ImageProcessor Images => _images.Value;
 
     public ITraceRecorder Trace { get; }
-    public IProgressView View { get; }
+    public IProgressView View { get; private set; }
     public int MaxDegreeOfParallelism { get; }
     public SemaphoreSlim Parallelism { get; }       // CPU work slots for built-in steps
     public SemaphoreSlim ProcessSlots { get; }      // slots for external processes (command steps)
@@ -161,7 +182,7 @@ internal sealed class BuildContext : IAsyncDisposable
     public ImmutableArray<FPath> ExcludedSourceFolders { get; }  // the output, cache and .douze folders, when they are inside the source folder: never sources
     public string? CacheRoot { get; }               // --cache-dir, or <source>/.douze/; null for a site not on disk
     public string ToolsRoot => Path.Combine(CacheRoot ?? Path.Combine(Path.GetTempPath(), DefaultCacheFolder), "tools");  // the tools Douze downloads (ToolInstaller)
-    public BuildCache? Cache { get; }               // the disk cache in <cache root>/cache/; null with --no-cache or when another build holds it
+    public BuildCache? Cache { get; private set; }               // the disk cache in <cache root>/cache/; null with --no-cache or when another build holds it
     public bool OwnsCache { get; }                  // opened by this build, which saves it; false for BuildOptions.Cache, which the build commits
 
     /// <summary>
@@ -169,7 +190,7 @@ internal sealed class BuildContext : IAsyncDisposable
     /// </summary>
     public Scheduling.Scheduler? Scheduler { get; internal set; }
 
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _warned = new(StringComparer.Ordinal);
+    private System.Collections.Concurrent.ConcurrentDictionary<string, bool> _warned = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Reports a warning of <paramref name="step"/> the first time the build sees <paramref name="message"/>, such as a

@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using Douze.FileSystems;
 using Douze.Liquid;
 
@@ -32,14 +33,50 @@ internal sealed record LinkOrigin(FPath File, int Line, int Column, string Targe
 /// a mark has no known origin. Front matter, Liquid tags, code spans and the fenced code of Markdown files are left as
 /// they are. Safe for concurrent use.
 /// </remarks>
-internal sealed class LinkMarker
+internal sealed partial class LinkMarker
 {
-    private const string Prefix = "?dzl";
-    private const char End = 'z';
+    // Liquid is matched as a whole wherever it is (atomic groups: never again as text), so that a quote, a space or a
+    // parenthesis in an expression does not end a target.
+    private const string Liquid = @"\{\{.*?\}\}|\{%.*?%\}";
 
-    private static readonly SearchValues<char> Html = SearchValues.Create("{[]=\\\n");
-    private static readonly SearchValues<char> Markdown = SearchValues.Create("{[]=\\\n<`:w");
-    private static readonly string[] Attributes = ["href", "src", "srcset", "poster", "data-src"];
+    // The target of a Markdown link, with a level of parentheses in it, and the one of a definition.
+    private const string Angle = "<(?<t>(?>" + Liquid + @"|[^>\n])+)>";
+    private const string Inline = @"\(\s*(?:" + Angle + "|(?<t>(?>" + Liquid + @"|\\.|\((?>" + Liquid + @"|\\.|[^()\s\\])*\)|[^()\s\\])+)(?=[\s)]))";
+    private const string Definition = @"(?<def>:)\s*(?:" + Angle + "|(?<t>(?>" + Liquid + @"|\S)+))";
+
+    // Matched at the characters of HtmlStops only: a scan of the whole text with the expression is several times slower. An
+    // attribute is found at its '=', a url at its "://".
+    private const string Html = @"\G(?:(?:" + Liquid + @")|\\."
+        + @"|(?<blank>\n[ \t\r]*(?=\n))|(?<open>\[)|(?<close>\])(?:" + Inline + "|" + Definition + ")?"
+        + @"|(?<=(?<![\w.:-])(?i:href|src|poster|data-src)\s*)=\s*(?:""\s*(?<t>(?>" + Liquid + @"|[^""])*?)\s*""|'\s*(?<t>(?>" + Liquid + @"|[^'])*?)\s*'|(?<t>(?>" + Liquid + @"|[^\s>""'])+))"
+        + @"|(?<=(?<![\w.:-])(?i:srcset)\s*)=\s*(?:""(?<set>(?>" + Liquid + @"|[^""])*)""|'(?<set>(?>" + Liquid + "|[^'])*)')";
+
+    // Code spans, which end before a blank line, <https://...>, and urls in the text, without the punctuation after them.
+    private const string Markdown = Html
+        + @"|(?<ticks>`+)(?:(?!\n[ \t\r]*\n).)*?(?<!`)\k<ticks>(?!`)|`+"
+        + @"|<(?<t>(?i:https?)://[^\s>]+)>"
+        + @"|(?<=(?<![\w/.-])(?<scheme>(?i:https?)))(?<t>:/" + BareUrl + @")|(?<![\w/.-])(?<t>www\." + BareUrl + ")";
+
+    private const string BareUrl = "(?>" + Liquid + @"|[^\s<>)\]""`|])+(?<![?!.,:;*_~'])";
+
+    private static readonly SearchValues<char> HtmlStops = SearchValues.Create("{\\\n[]=");
+    private static readonly SearchValues<char> MarkdownStops = SearchValues.Create("{\\\n[]=`<:w");
+
+    private const string Prefix = "?dzl";
+
+    // No IgnoreCase option: with the backreference of the code spans, the expression would be interpreted.
+    [GeneratedRegex(Html + ")", RegexOptions.Singleline)]
+    private static partial Regex HtmlLinks { get; }
+
+    [GeneratedRegex(Markdown + ")", RegexOptions.Singleline)]
+    private static partial Regex MarkdownLinks { get; }
+
+    // The candidates of a srcset: a url, then a descriptor unless it ends with a comma (LinkScanner.SrcsetUrls).
+    [GeneratedRegex(@"[\s,]*(?<t>(?>" + Liquid + @"|\S)+?)(?:,+(?=\s|$)|(?=\s|$)[^,]*)", RegexOptions.Singleline)]
+    private static partial Regex Candidates { get; }
+
+    [GeneratedRegex(@"\?dzl(\d+)z")]
+    private static partial Regex Marks { get; }
 
     private readonly Lock _lock = new();
     private readonly List<LinkOrigin> _origins = [];
@@ -61,55 +98,57 @@ internal sealed class LinkMarker
     public string Mark(FPath file, string text)
     {
         var body = FrontMatter.Split(text).Content;
-        var frontMatter = text.AsSpan(0, text.Length - body.Length);
+        var start = text.Length - body.Length;
         var markdown = file.GetExtensionWithDot() is ".md" or ".markdown";
         FenceTable? fences = null;
 
         if (markdown)
         {
+            // Placeholders keep the lines.
             body = FenceTable.Protect(body, out fences);
         }
 
-        var found = new Scanner(body, markdown).Scan();
+        var links = Find(body, markdown);
 
-        if (found.Count == 0)
+        if (links.Count == 0)
         {
             return text;
         }
 
-        var builder = new StringBuilder(text.Length + found.Count * 10);
-        builder.Append(frontMatter);
-        var line = frontMatter.Count('\n') + 1;
-        var lineStart = 0;
-        var copied = 0;
+        // The offset of each line: the links of a text start before the ones of the links in it.
+        var lines = new List<int> { 0 };
+
+        for (var i = body.IndexOf('\n'); i >= 0; i = body.IndexOf('\n', i + 1))
+        {
+            lines.Add(i + 1);
+        }
+
+        var firstLine = text.AsSpan(0, start).Count('\n') + 1;
+        var origins = links.ConvertAll(x =>
+        {
+            var line = lines.BinarySearch(x.Position) is var index && index < 0 ? ~index - 1 : index;
+            return new LinkOrigin(file, firstLine + line, x.Position - lines[line] + 1, x.Target);
+        });
+
+        int mark;
 
         lock (_lock)
         {
-            foreach (var (position, start, end) in found)
-            {
-                // The links come in the order of the text, but a link starts before the ones in its text.
-                var (linkLine, linkStart) = (line, lineStart);
-
-                if (position >= lineStart)
-                {
-                    linkLine += body.AsSpan(lineStart, position - lineStart).Count('\n');
-                    linkStart = position == 0 ? 0 : body.LastIndexOf('\n', position - 1) + 1;
-                    (line, lineStart) = (linkLine, linkStart);
-                }
-                else
-                {
-                    linkLine -= body.AsSpan(position, lineStart - position).Count('\n');
-                    linkStart = position == 0 ? 0 : body.LastIndexOf('\n', position - 1) + 1;
-                }
-
-                builder.Append(body, copied, end - copied).Append(Prefix).Append(CultureInfo.InvariantCulture, $"{_origins.Count}").Append(End);
-                copied = end;
-                _origins.Add(new LinkOrigin(file, linkLine, position - linkStart + 1, body[start..end]));
-            }
+            mark = _origins.Count;
+            _origins.AddRange(origins);
         }
 
-        builder.Append(body, copied, body.Length - copied);
-        var marked = builder.ToString();
+        var builder = new StringBuilder(text.Length + links.Count * 12).Append(text, 0, start);
+        var copied = 0;
+
+        foreach (var link in links)
+        {
+            var end = link.Start + link.Target.Length;
+            builder.Append(body, copied, end - copied).Append(Prefix).Append(mark++).Append('z');
+            copied = end;
+        }
+
+        var marked = builder.Append(body, copied, body.Length - copied).ToString();
         return fences?.Restore(marked) ?? marked;
     }
 
@@ -118,429 +157,98 @@ internal sealed class LinkMarker
     /// </summary>
     public static int? Read(string url, out string unmarked)
     {
-        int? mark = null;
-        unmarked = url;
-
-        while (true)
-        {
-            var start = unmarked.IndexOf(Prefix, StringComparison.Ordinal);
-            var end = start < 0 ? -1 : unmarked.IndexOf(End, start + Prefix.Length);
-
-            if (end < 0 || !int.TryParse(unmarked.AsSpan(start + Prefix.Length, end - start - Prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var number))
-            {
-                return mark;
-            }
-
-            // A target captured by a template can be marked again where it is used: the first mark is the inner one.
-            mark ??= number;
-            unmarked = unmarked.Remove(start, end + 1 - start);
-        }
+        // A target captured by a template can be marked again where it is used: the first mark is the inner one.
+        var mark = url.Contains(Prefix, StringComparison.Ordinal) && Marks.Match(url) is { Success: true } match
+            ? int.Parse(match.Groups[1].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture)
+            : (int?)null;
+        unmarked = mark == null ? url : Marks.Replace(url, "");
+        return mark;
     }
 
     /// <summary>
-    /// Finds the targets of a text: where each link starts, and the range of its target.
+    /// The targets of a text, in order, each with where its link starts.
     /// </summary>
-    private sealed class Scanner(string text, bool markdown)
+    private static List<(int Position, int Start, string Target)> Find(string text, bool markdown)
     {
-        private readonly List<(int Position, int Start, int End)> _found = [];
-        private readonly List<int> _brackets = [];
+        var (regex, stops) = markdown ? (MarkdownLinks, MarkdownStops) : (HtmlLinks, HtmlStops);
+        var links = new List<(int, int, string)>();
+        var brackets = new Stack<int>();
 
-        public List<(int Position, int Start, int End)> Scan()
+        for (int next, i = 0; (next = text.AsSpan(i).IndexOfAny(stops)) >= 0;)
         {
-            var stops = markdown ? Markdown : Html;
-            var i = 0;
+            i += next;
 
-            while (i < text.Length)
+            // Most stops of a text are its line breaks, colons and words with a w.
+            if (text[i] switch
             {
-                var next = text.AsSpan(i).IndexOfAny(stops);
-
-                if (next < 0)
-                {
-                    break;
-                }
-
-                i += next;
-
-                i = text[i] switch
-                {
-                    '{' => SkipLiquid(i) ?? i + 1,
-                    '\\' => i + 2,
-                    '\n' => NewLine(i),
-                    '[' => Open(i),
-                    ']' => Close(i),
-                    '=' => Attribute(i),
-                    '`' => SkipCode(i),
-                    '<' => Autolink(i),
-                    _ => BareUrl(i),
-                };
-            }
-
-            return _found;
-        }
-
-        private int Add(int position, int start, int end)
-        {
-            if (end > start)
-            {
-                _found.Add((position, start, end));
-            }
-
-            return end;
-        }
-
-        /// <summary>
-        /// The offset after the Liquid tag or output at <paramref name="i"/>, or null when there is none.
-        /// </summary>
-        private int? SkipLiquid(int i)
-        {
-            if (i + 1 >= text.Length || text[i] != '{' || text[i + 1] is not ('{' or '%'))
-            {
-                return null;
-            }
-
-            var close = text.IndexOf(text[i + 1] == '{' ? "}}" : "%}", i + 2, StringComparison.Ordinal);
-            return close < 0 ? null : close + 2;
-        }
-
-        private int NewLine(int i)
-        {
-            // A blank line ends the paragraph, and the brackets left open in it.
-            var next = i + 1;
-
-            while (next < text.Length && text[next] is ' ' or '\t' or '\r')
-            {
-                next++;
-            }
-
-            if (next < text.Length && text[next] == '\n')
-            {
-                _brackets.Clear();
-            }
-
-            return i + 1;
-        }
-
-        private int Open(int i)
-        {
-            _brackets.Add(i);
-            return i + 1;
-        }
-
-        private int Close(int i)
-        {
-            int? open = null;
-
-            if (_brackets.Count > 0)
-            {
-                open = _brackets[^1];
-                _brackets.RemoveAt(_brackets.Count - 1);
-            }
-
-            if (i + 1 >= text.Length)
-            {
-                return i + 1;
-            }
-
-            if (text[i + 1] == '(')
-            {
-                var start = SkipWhiteSpace(i + 2);
-                var position = open is { } o ? o > 0 && text[o - 1] == '!' ? o - 1 : o : start;
-                return Target(position, start, inline: true);
-            }
-
-            // A reference definition, not a footnote: only the indentation and quotes before it.
-            if (text[i + 1] == ':' && open is { } label && text[label + 1] is not ('^' or ']') && StartsLine(label))
-            {
-                return Target(label, SkipWhiteSpace(i + 2), inline: false);
-            }
-
-            return i + 1;
-        }
-
-        private bool StartsLine(int i)
-        {
-            var start = i == 0 ? 0 : text.LastIndexOf('\n', i - 1) + 1;
-            return text.AsSpan(start, i - start).TrimStart(" \t>").IsEmpty;
-        }
-
-        /// <summary>
-        /// The target of a Markdown link: between angle brackets, or up to a space or, <paramref name="inline"/>, to the
-        /// parenthesis that closes the link.
-        /// </summary>
-        private int Target(int position, int start, bool inline)
-        {
-            var depth = 0;
-
-            if (start < text.Length && text[start] == '<')
-            {
-                var close = Find(start + 1, static c => c is '>' or '\n');
-                return close is { } end && text[end] == '>' ? Add(position, start + 1, end) : start;
-            }
-
-            var i = start;
-
-            while (i < text.Length)
-            {
-                if (SkipLiquid(i) is { } after)
-                {
-                    i = after;
-                    continue;
-                }
-
-                var c = text[i];
-
-                if (char.IsWhiteSpace(c) || inline && c == ')' && depth-- == 0)
-                {
-                    return Add(position, start, i);
-                }
-
-                if (c == '(')
-                {
-                    depth++;
-                }
-
-                i += c == '\\' ? 2 : 1;
-            }
-
-            // A definition can end the text, an inline link cannot.
-            return inline ? start : Add(position, start, text.Length);
-        }
-
-        private int Attribute(int equals)
-        {
-            var nameEnd = equals;
-
-            while (nameEnd > 0 && char.IsWhiteSpace(text[nameEnd - 1]))
-            {
-                nameEnd--;
-            }
-
-            var name = Attributes.FirstOrDefault(x => text.AsSpan(0, nameEnd).EndsWith(x, StringComparison.OrdinalIgnoreCase)
-                && (nameEnd == x.Length || text[nameEnd - x.Length - 1] is var c && !char.IsLetterOrDigit(c) && c is not ('-' or '_' or '.' or ':')));
-
-            if (name == null)
-            {
-                return equals + 1;
-            }
-
-            var start = SkipWhiteSpace(equals + 1);
-
-            if (start >= text.Length)
-            {
-                return start;
-            }
-
-            int end;
-
-            if (text[start] is '"' or '\'')
-            {
-                var quote = text[start++];
-
-                if (Find(start, c => c == quote) is not { } close)
-                {
-                    return start;
-                }
-
-                end = close;
-            }
-            else
-            {
-                end = Find(start, static c => char.IsWhiteSpace(c) || c == '>') ?? text.Length;
-            }
-
-            if (name == "srcset")
-            {
-                Srcset(start, end);
-                return end;
-            }
-
-            while (start < end && char.IsWhiteSpace(text[start]))
-            {
-                start++;
-            }
-
-            var trimmed = end;
-
-            while (trimmed > start && char.IsWhiteSpace(text[trimmed - 1]))
-            {
-                trimmed--;
-            }
-
-            Add(start, start, trimmed);
-            return end;
-        }
-
-        /// <summary>
-        /// The candidates of a <c>srcset</c>, like <see cref="LinkScanner.SrcsetUrls"/>.
-        /// </summary>
-        private void Srcset(int start, int end)
-        {
-            var i = start;
-
-            while (i < end)
-            {
-                while (i < end && (char.IsWhiteSpace(text[i]) || text[i] == ','))
-                {
-                    i++;
-                }
-
-                var url = i;
-                i = Math.Min(Find(i, char.IsWhiteSpace) ?? end, end);
-                var urlEnd = i;
-
-                while (urlEnd > url && text[urlEnd - 1] == ',')
-                {
-                    urlEnd--;
-                }
-
-                Add(url, url, urlEnd);
-
-                if (urlEnd == i)
-                {
-                    i = Math.Min(Find(i, static c => c == ',') ?? end, end);
-                }
-            }
-        }
-
-        /// <summary>
-        /// The offset after the code span at <paramref name="i"/>: its content is no link.
-        /// </summary>
-        private int SkipCode(int i)
-        {
-            var length = Run(i);
-
-            for (var scan = i + length; scan < text.Length;)
-            {
-                var next = text.AsSpan(scan).IndexOfAny('`', '\n');
-
-                if (next < 0)
-                {
-                    break;
-                }
-
-                scan += next;
-
-                if (text[scan] == '\n')
-                {
-                    // A blank line: the backticks are not a span.
-                    if (text.AsSpan(scan + 1).TrimStart(" \t\r") is [] or ['\n', ..])
-                    {
-                        break;
-                    }
-
-                    scan++;
-                    continue;
-                }
-
-                var close = Run(scan);
-
-                if (close == length)
-                {
-                    return scan + close;
-                }
-
-                scan += close;
-            }
-
-            return i + length;
-
-            int Run(int start)
-            {
-                var end = start;
-
-                while (end < text.Length && text[end] == '`')
-                {
-                    end++;
-                }
-
-                return end - start;
-            }
-        }
-
-        /// <summary>
-        /// <c>&lt;https://...&gt;</c>.
-        /// </summary>
-        private int Autolink(int i)
-        {
-            var rest = text.AsSpan(i + 1);
-
-            if (!rest.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && !rest.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-            {
-                return i + 1;
-            }
-
-            return Find(i + 1, static c => c == '>' || char.IsWhiteSpace(c)) is { } end && text[end] == '>' ? Add(i, i + 1, end) : i + 1;
-        }
-
-        /// <summary>
-        /// A url in the text of a Markdown file, <c>https://...</c> or <c>www.</c>, at its <c>:</c> or its first <c>w</c>.
-        /// </summary>
-        private int BareUrl(int i)
-        {
-            var start = i;
-
-            if (text[i] == ':')
-            {
-                if (!text.AsSpan(i).StartsWith("://"))
-                {
-                    return i + 1;
-                }
-
-                var before = text.AsSpan(0, i);
-                start = before.EndsWith("https", StringComparison.OrdinalIgnoreCase) ? i - 5 : before.EndsWith("http", StringComparison.OrdinalIgnoreCase) ? i - 4 : -1;
-            }
-            else if (!text.AsSpan(i).StartsWith("www."))
-            {
-                return i + 1;
-            }
-
-            if (start < 0 || start > 0 && (char.IsLetterOrDigit(text[start - 1]) || text[start - 1] is '/' or '.' or '-'))
-            {
-                return i + 1;
-            }
-
-            var end = Find(start, static c => char.IsWhiteSpace(c) || c is '<' or '>' or ')' or ']' or '"' or '`' or '|') ?? text.Length;
-
-            while (end > i && text[end - 1] is '?' or '!' or '.' or ',' or ':' or ';' or '*' or '_' or '~' or '\'')
-            {
-                end--;
-            }
-
-            return end > i + 1 ? Add(start, start, end) : i + 1;
-        }
-
-        /// <summary>
-        /// The first character from <paramref name="i"/> that <paramref name="match"/> accepts, outside Liquid.
-        /// </summary>
-        private int? Find(int i, Func<char, bool> match)
-        {
-            while (i < text.Length)
-            {
-                if (SkipLiquid(i) is { } after)
-                {
-                    i = after;
-                }
-                else if (match(text[i]))
-                {
-                    return i;
-                }
-                else
-                {
-                    i++;
-                }
-            }
-
-            return null;
-        }
-
-        private int SkipWhiteSpace(int i)
-        {
-            while (i < text.Length && char.IsWhiteSpace(text[i]))
+                '\n' => text.AsSpan(i + 1).IndexOfAnyExcept(" \t\r") is var rest && (rest < 0 || text[i + 1 + rest] != '\n'),
+                ':' => string.CompareOrdinal(text, i, "://", 0, 3) != 0,
+                'w' => string.CompareOrdinal(text, i, "www.", 0, 4) != 0,
+                _ => false,
+            })
             {
                 i++;
+                continue;
             }
 
-            return i;
+            var match = regex.Match(text, i);
+
+            if (!match.Success)
+            {
+                i++;
+                continue;
+            }
+
+            var target = match.Groups["t"];
+            i += match.Length;
+
+            if (match.Groups["open"].Success)
+            {
+                brackets.Push(match.Index);
+            }
+            else if (match.Groups["blank"].Success)
+            {
+                // The end of a paragraph, and of the brackets left open in it.
+                brackets.Clear();
+            }
+            else if (match.Groups["set"] is { Success: true } set)
+            {
+                foreach (Match candidate in Candidates.Matches(set.Value))
+                {
+                    var url = candidate.Groups["t"];
+                    links.Add((set.Index + url.Index, set.Index + url.Index, url.Value));
+                }
+            }
+            else if (match.Groups["close"].Success)
+            {
+                var open = brackets.TryPop(out var bracket) ? bracket : (int?)null;
+
+                if (match.Groups["def"].Success && !(open is { } label && IsDefinition(text, label, match.Index)))
+                {
+                    i = match.Index + 1;
+                }
+                else if (target.Success)
+                {
+                    links.Add((open is { } o ? o > 0 && text[o - 1] == '!' ? o - 1 : o : target.Index, target.Index, target.Value));
+                }
+            }
+            else if (target.Length > 0)
+            {
+                // <https://...>, or a url found after its scheme.
+                var start = match.Groups["scheme"] is { Success: true } scheme ? scheme.Index : target.Index;
+                links.Add((text[match.Index] == '<' ? match.Index : start, start, text[start..(target.Index + target.Length)]));
+            }
         }
+
+        return links;
+    }
+
+    /// <summary>
+    /// Whether <c>[label]:</c> is a reference definition: nothing but quotes before it on its line, and no footnote.
+    /// </summary>
+    private static bool IsDefinition(string text, int open, int close)
+    {
+        var lineStart = open == 0 ? 0 : text.LastIndexOf('\n', open - 1) + 1;
+        return close > open + 1 && text[open + 1] != '^' && text.AsSpan(lineStart, open - lineStart).TrimStart(" \t>").IsEmpty;
     }
 }

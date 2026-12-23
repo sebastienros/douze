@@ -4,7 +4,7 @@ using Douze.FileSystems;
 using Douze.Markdown;
 using Douze.Nodes;
 using Douze.Progress;
-using Douze.Tracing;
+using Douze.Workflow.Scheduling;
 using Douze.Workflow.Steps;
 
 namespace Douze.Workflow;
@@ -23,26 +23,32 @@ namespace Douze.Workflow;
 /// </remarks>
 internal sealed class LinkTrace
 {
+    private readonly BuildContext _build;
     private readonly BuildContext _context;
     private readonly MarkedFileSystem _source;
     private readonly SourceDates _dates;
+    private readonly string _check;
 
-    // The view of the build: the messages of the steps that run again go nowhere.
-    private readonly IProgressView _view;
+    // The steps before the one that asks, in topological order.
+    private readonly List<TracedStep> _steps = [];
 
-    // The steps before the one that asks, in topological order, with an instance of the ones the pages go through.
-    private readonly List<(Scheduling.StepRun Run, Step? Step)> _steps = [];
+    /// <param name="Run">What the step did in the build.</param>
+    /// <param name="Step">The instance that renders the pages again, null when they pass through.</param>
+    /// <param name="Emitted">When they pass through, the paths of the files the step gave to the next ones.</param>
+    private sealed record TracedStep(StepRun Run, IMapStep? Step, HashSet<FPath> Emitted);
 
-    private LinkTrace(BuildContext context, MarkedFileSystem source, SourceDates dates, IProgressView view)
+    private LinkTrace(BuildContext build, BuildContext context, MarkedFileSystem source, Scheduler scheduler, string check)
     {
-        _view = view;
+        _build = build;
         _context = context;
         _source = source;
-        _dates = dates;
+        _dates = scheduler.SourceDates;
+        _check = check;
     }
 
     /// <summary>
-    /// The origins of <paramref name="links"/>, links of pages that <paramref name="step"/> received.
+    /// The origins of <paramref name="links"/>, links of pages that the unit of <paramref name="step"/> received. The
+    /// renders use the work slots of the build, and the unit's while it waits for them.
     /// </summary>
     public static async Task<LinkOrigins> RunAsync(BuildContext build, string step, IReadOnlyCollection<BrokenLink> links, CancellationToken ct)
     {
@@ -51,22 +57,14 @@ internal sealed class LinkTrace
             return LinkOrigins.None;
         }
 
-        var source = new MarkedFileSystem(build.Source);
+        build.Parallelism.Release();
 
         try
         {
-            var options = new BuildOptions
-            {
-                MaxDegreeOfParallelism = build.MaxDegreeOfParallelism,
-                CacheDirectory = build.CacheRoot,
-                UseCache = false,
-                Images = build.Options.Images,
-                Cancellation = ct,
-            };
-
-            await using var context = await BuildContext.CreateAsync(build.Site.WithFileSystems(source, NullFileSystem.Instance), options, SilentProgressView.Discard, NullTraceRecorder.Instance, ct);
-            var trace = new LinkTrace(context, source, scheduler.SourceDates, build.View);
-            return await trace.RenderAsync(scheduler.Runs, step, links, ct);
+            using var span = build.Trace.Begin("locate broken links", "locate");
+            var source = new MarkedFileSystem(build.Source);
+            var context = await build.WithSourceAsync(source, ct);
+            return await new LinkTrace(build, context, source, scheduler, step).RenderAsync(scheduler.Runs, links, ct);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
@@ -74,47 +72,44 @@ internal sealed class LinkTrace
             build.View.Message(LogLevel.Debug, step, $"the places of the broken links are not known: {e.Message}");
             return LinkOrigins.None;
         }
+        finally
+        {
+            await build.Parallelism.WaitAsync(CancellationToken.None);
+        }
     }
 
-    private async Task<LinkOrigins> RenderAsync(IReadOnlyList<Scheduling.StepRun> runs, string name, IReadOnlyCollection<BrokenLink> links, CancellationToken ct)
+    private async Task<LinkOrigins> RenderAsync(IReadOnlyList<StepRun> runs, IReadOnlyCollection<BrokenLink> links, CancellationToken ct)
     {
-        var target = runs.First(x => x.Node.Definition.Name == name).Node;
-        var needed = new HashSet<GraphNode>();
-        Need(target);
+        var target = runs.First(x => x.Node.Definition.Name == _check).Node;
+        var needed = new HashSet<GraphNode>(target.Needs);
+
+        // The needs of a node come before it.
+        foreach (var run in runs.Reverse())
+        {
+            if (needed.Contains(run.Node))
+            {
+                needed.UnionWith(run.Node.Needs);
+            }
+        }
 
         var origins = new LinkOrigins(_source, links);
-        var sources = links.Select(x => x.Page.SourcePath).OfType<FPath>().Distinct();
 
         try
         {
-            foreach (var run in runs)
+            foreach (var run in runs.Where(x => needed.Contains(x.Node)))
             {
-                if (run.Node == target || !needed.Contains(run.Node))
-                {
-                    continue;
-                }
-
-                // The other reduce steps emit no page, and a page rendered from a group has no single source.
-                Step? step = null;
-
-                if (!PassesThrough(run.Node) && run.Node.Step.EffectiveShape == StepShape.Map)
-                {
-                    step = StepFactory.Create(run.Node.Definition);
-                    await step.InitializeAsync(_context, ct);
-                }
-
-                _steps.Add((run, step));
+                _steps.Add(await CreateAsync(run, ct));
             }
 
             // Each source goes through every step on its own: a broken link of a layout is in every page of the site,
             // which must not be in memory at once.
-            await Parallel.ForEachAsync(sources, Parallelism(ct), async (source, ct) =>
+            await Parallel.ForEachAsync(links.Select(x => x.Page.SourcePath).OfType<FPath>().Distinct(), Parallelism(ct), async (source, ct) =>
             {
                 var outputs = new Dictionary<GraphNode, IReadOnlyCollection<VirtualFile>>();
 
-                foreach (var (run, step) in _steps)
+                foreach (var step in _steps)
                 {
-                    outputs[run.Node] = await RunAsync(run, step, Inputs(run.Node, source, outputs), ct);
+                    outputs[step.Run.Node] = await RunAsync(step, Inputs(step.Run.Node, source, outputs), ct);
                 }
 
                 foreach (var page in Inputs(target, source, outputs))
@@ -125,36 +120,35 @@ internal sealed class LinkTrace
         }
         finally
         {
-            foreach (var (_, step) in _steps)
+            foreach (var step in _steps)
             {
-                if (step != null)
-                {
-                    await step.DisposeAsync();
-                }
+                await ((step.Step as Step)?.DisposeAsync() ?? default);
             }
         }
 
         return origins;
+    }
 
-        void Need(GraphNode node)
+    /// <summary>
+    /// A command or a language server must not run again, nor <c>write</c>; <c>check-code</c> and <c>social-image</c> do not
+    /// change the pages. The other reduce steps emit no page, and a page rendered from a group has no single source.
+    /// </summary>
+    private async ValueTask<TracedStep> CreateAsync(StepRun run, CancellationToken ct)
+    {
+        var node = run.Node;
+
+        if (node.Definition.IsCommand || node.Step is ICodeFenceStep or CheckCodeStep or SocialImageStep or WriteStep || node.Step.EffectiveShape != StepShape.Map)
         {
-            if (needed.Add(node))
-            {
-                foreach (var need in node.Needs)
-                {
-                    Need(need);
-                }
-            }
+            // Not the inputs a command keeps for itself, which another step gives in their final state.
+            return new TracedStep(run, null, [.. run.Results.SelectMany(x => x.Outputs).Select(x => x.Path)]);
         }
+
+        var step = StepFactory.Create(node.Definition);
+        await step.InitializeAsync(_context, ct);
+        return new TracedStep(run, (IMapStep)step, []);
     }
 
     private ParallelOptions Parallelism(CancellationToken ct) => new() { MaxDegreeOfParallelism = _context.MaxDegreeOfParallelism, CancellationToken = ct };
-
-    /// <summary>
-    /// Whether the files go through <paramref name="node"/> as they are: a command or a language server must not run
-    /// again, nor <c>write</c>, and <c>check-code</c> changes nothing.
-    /// </summary>
-    private static bool PassesThrough(GraphNode node) => node.Definition.IsCommand || node.Step is ICodeFenceStep or CheckCodeStep or WriteStep;
 
     private IReadOnlyCollection<VirtualFile> Inputs(GraphNode node, FPath source, Dictionary<GraphNode, IReadOnlyCollection<VirtualFile>> outputs)
     {
@@ -165,87 +159,101 @@ internal sealed class LinkTrace
             files[source] = VirtualFile.FromSource(source, FileContent.FromFile(_source, source), _dates.TryGet(source, out var date) ? date : default);
         }
 
-        foreach (var need in node.Needs)
+        foreach (var file in node.Needs.SelectMany(x => outputs[x]))
         {
-            foreach (var file in outputs[need])
-            {
-                files.TryAdd(file.Path, file);
-            }
+            files.TryAdd(file.Path, file);
         }
 
         return files.Values;
     }
 
-    private async Task<IReadOnlyCollection<VirtualFile>> RunAsync(Scheduling.StepRun run, Step? step, IReadOnlyCollection<VirtualFile> files, CancellationToken ct)
+    private async Task<IReadOnlyCollection<VirtualFile>> RunAsync(TracedStep step, IReadOnlyCollection<VirtualFile> files, CancellationToken ct)
     {
-        var node = run.Node;
+        var outputs = new List<VirtualFile>(files.Count);
+        var consumed = new List<VirtualFile>(files.Count);
 
-        if (PassesThrough(node))
+        foreach (var file in files)
         {
-            return files;
-        }
+            var matches = step.Run.Node.Match.IsMatch(file.Path);
 
-        var outputs = new ConcurrentBag<VirtualFile>(files.Where(x => !node.Match.IsMatch(x.Path)));
-
-        if (step is not IMapStep map)
-        {
-            return outputs;
+            if (step.Step != null && matches)
+            {
+                consumed.Add(file);
+            }
+            else if (!matches || step.Emitted.Contains(file.Path))
+            {
+                outputs.Add(file);
+            }
         }
 
         // Several files: the pages of a paginated source, the copies of a page in other locales.
-        await Parallel.ForEachAsync(files.Where(x => node.Match.IsMatch(x.Path)), Parallelism(ct), async (file, ct) =>
+        var results = new FileList[consumed.Count];
+
+        if (consumed.Count == 1)
         {
-            var dependencies = new DependencyTracker { SourceDates = _dates };
-            DependencyTracker.Current = dependencies;
+            results[0] = await RenderAsync(step, consumed[0], ct);
+        }
+        else if (consumed.Count > 1)
+        {
+            await Parallel.ForAsync(0, consumed.Count, Parallelism(ct), async (i, ct) => results[i] = await RenderAsync(step, consumed[i], ct));
+        }
 
-            try
-            {
-                var result = await map.ProcessAsync(file, new StepContext(node.Definition, run.Scopes, _context, dependencies, default), ct);
-
-                for (var i = 0; i < result.Count; i++)
-                {
-                    outputs.Add(result[i]);
-                }
-            }
-            catch (Exception e) when (e is not OperationCanceledException)
-            {
-                // The mark broke the page: its links have no known origin.
-                _view.Message(LogLevel.Debug, node.Definition.Name, $"{file.Path}: the places of its broken links are not known: {e.Message}");
-            }
-        });
-
+        outputs.AddRange(results.SelectMany(x => x.AsEnumerable()));
         return outputs;
     }
 
+    private async ValueTask<FileList> RenderAsync(TracedStep step, VirtualFile file, CancellationToken ct)
+    {
+        var node = step.Run.Node;
+        await _context.Parallelism.WaitAsync(ct);
+
+        try
+        {
+            using var span = _context.Trace.Begin(node.Definition.Name, "unit", file.Path.FullName);
+            span.AddArg("locate", "true");
+            var dependencies = new DependencyTracker { SourceDates = _dates };
+            DependencyTracker.Current = dependencies;
+            return await step.Step!.ProcessAsync(file, new StepContext(node.Definition, step.Run.Scopes, _context, dependencies, span), ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            // The mark broke the page: its links have no known origin.
+            _build.View.Message(LogLevel.Debug, node.Definition.Name, $"{file.Path}: the places of its broken links are not known: {e.Message}");
+            return FileList.None;
+        }
+        finally
+        {
+            _context.Parallelism.Release();
+        }
+    }
+
     /// <summary>
-    /// The source folder with the links of its pages and templates marked, each file once.
+    /// The source folder with the links of its pages and templates marked.
     /// </summary>
     internal sealed class MarkedFileSystem(IFileSystem source) : IFileSystem
     {
-        private readonly ConcurrentDictionary<FPath, Lazy<Task<(byte[] Bytes, Hash128 Hash)>>> _files = new();
+        // The hashes of the files as they are on disk. Their marked texts are not kept: a page is read once, and the
+        // template loader keeps the templates.
+        private readonly ConcurrentDictionary<FPath, Hash128> _hashes = new();
 
         public LinkMarker Marker { get; } = new();
 
         /// <summary>
-        /// The hash of a file that was read, as it is on disk.
+        /// The hash of a file whose links were marked, without the marks.
         /// </summary>
-        public async ValueTask<Hash128> HashAsync(FPath path) => (await ReadAsync(path)).Hash;
+        public Hash128 Hash(FPath path) => _hashes[path];
 
         public async ValueTask<Stream> OpenFileAsync(FPath path)
         {
-            return path.GetExtensionWithDot() is ".md" or ".markdown" or ".html" or ".htm" or ".liquid"
-                ? new MemoryStream((await ReadAsync(path)).Bytes, writable: false)
-                : await source.OpenFileAsync(path);
-        }
-
-        private Task<(byte[] Bytes, Hash128 Hash)> ReadAsync(FPath path)
-        {
-            return _files.GetOrAdd(path, path => new(async () =>
+            if (path.GetExtensionWithDot() is not (".md" or ".markdown" or ".html" or ".htm" or ".liquid"))
             {
-                var bytes = await source.ReadFileAsync(path);
-                var text = await FileContent.FromBytes(bytes, isText: true).ReadTextAsync(CancellationToken.None);
-                return (Encoding.UTF8.GetBytes(Marker.Mark(path, text)), Hash128.Of(bytes));
-            })).Value;
+                return await source.OpenFileAsync(path);
+            }
+
+            var bytes = await source.ReadFileAsync(path);
+            _hashes[path] = Hash128.Of(bytes);
+            var text = await FileContent.FromBytes(bytes, isText: true).ReadTextAsync(CancellationToken.None);
+            return new MemoryStream(Encoding.UTF8.GetBytes(Marker.Mark(path, text)), writable: false);
         }
 
         public ValueTask<FileEntry> GetFileEntryAsync(FPath path) => source.GetFileEntryAsync(path);
@@ -334,5 +342,5 @@ internal sealed class LinkOrigins
     /// <summary>
     /// The hash of the source file of an origin.
     /// </summary>
-    public ValueTask<Hash128> HashAsync(FPath file) => _source!.HashAsync(file);
+    public Hash128 Hash(FPath file) => _source!.Hash(file);
 }

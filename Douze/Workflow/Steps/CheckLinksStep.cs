@@ -132,6 +132,12 @@ internal sealed class CheckLinksStep : Step, IReduceStep, IReplayObserver
 
         if (errors.Count + warnings.Count == 0)
         {
+            // The warnings of the same pages before their external links were repaired: a replay would report them.
+            if (_external && context.Build.Cache is { } cache && cache.TryGetMemo(Name, WarningsKey(files), out _))
+            {
+                cache.PutMemo(Name, WarningsKey(files), []);
+            }
+
             return new StepOutput(FileList.None);
         }
 
@@ -152,7 +158,7 @@ internal sealed class CheckLinksStep : Step, IReduceStep, IReplayObserver
         // An edit can move a link in its source without changing the page: the positions depend on the files they name.
         foreach (var file in warningReports.Select(x => x.File).OfType<FPath>().Distinct())
         {
-            context.Dependencies.RecordTemplate(file, await origins.HashAsync(file));
+            context.Dependencies.RecordTemplate(file, origins.Hash(file));
         }
 
         context.Build.Cache?.PutMemo(Name, WarningsKey(files), LinkReport.Serialize(warningReports));
@@ -165,7 +171,7 @@ internal sealed class CheckLinksStep : Step, IReduceStep, IReplayObserver
     /// </summary>
     public void Replayed(IReadOnlyList<VirtualFile> inputs, IReadOnlyList<VirtualFile> outputs)
     {
-        if (_build?.Cache is { } cache && cache.TryGetMemo(Name, WarningsKey(inputs), out var memo))
+        if (_build?.Cache is { } cache && cache.TryGetMemo(Name, WarningsKey(inputs), out var memo) && memo.Length > 0)
         {
             _build.View.Message(LogLevel.Warning, Name, LinkReport.Text(LinkReport.Deserialize(memo), "warning", _build.Site));
         }

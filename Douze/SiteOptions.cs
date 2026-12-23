@@ -9,7 +9,7 @@ namespace Douze;
 /// <summary>
 /// The folders and file systems of a site.
 /// </summary>
-internal sealed class SiteOptions
+internal sealed record SiteOptions
 {
     public static readonly FPath DefaultContentFolder = "/_content/";
     public static readonly FPath DefaultDataFolder = "/_data/";
@@ -28,26 +28,6 @@ internal sealed class SiteOptions
     public MarkdownOptions Markdown { get; init; } = MarkdownOptions.None;   // the markdown section of douze.yml
     public LocaleSet Locales { get; init; } = LocaleSet.None;  // site.locales, its root resolved in the content folder
     public NodeObject Vars { get; init; } = new();      // the vars section of douze.yml, with the values of the environment and the command line
-
-    /// <summary>
-    /// The same site with other file systems.
-    /// </summary>
-    public SiteOptions WithFileSystems(IFileSystem source, IFileSystem output) => new()
-    {
-        Source = source,
-        Output = output,
-        OutputDirectory = OutputDirectory,
-        SourceDirectory = SourceDirectory,
-        ContentFolder = ContentFolder,
-        DataFolder = DataFolder,
-        IncludesFolder = IncludesFolder,
-        ShortcodesFolder = ShortcodesFolder,
-        Url = Url,
-        Parallelism = Parallelism,
-        Markdown = Markdown,
-        Locales = Locales,
-        Vars = Vars,
-    };
 
     /// <summary>
     /// The path of a source file for messages that editors and CI open: relative to the current folder, like the paths of

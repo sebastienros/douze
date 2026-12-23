@@ -342,6 +342,123 @@ public class CheckLinksPositionTests : CacheTestBase
     }
 
     [Fact]
+    public async Task ACommandBesideTheLayoutDoesNotHideIt()
+    {
+        await WriteAsync("/_includes/base.html", "{{ content }}\n<a href=\"/legal/\">x</a>");
+        await WriteAsync("/_content/index.md", "---\nlayout: base.html\n---\nText\n");
+        var workflow = await WorkflowAsync();
+
+        // Reads the pages and emits another file only, like a tool that extracts styles from the HTML.
+        var styles = new StepDefinition
+        {
+            Name = "a-styles",
+            Needs = ["markdown"],
+            Match = ["**/*.html"],
+            Run = $"dotnet \"{CommandTestBase.FakeToolPath}\" batch-manifest \"{{{{ inputs }}}}\" \"{{{{ outputs }}}}\"",
+            Mode = CommandMode.Batch,
+        };
+        workflow = new WorkflowDefinition([.. workflow.Steps.Select(x => x.Name == "links" ? x with { Needs = ["a-styles", "layout"] } : x), styles], SourceFile: null);
+
+        var error = Assert.Single((await BuildAsync(workflow, Options(cache: false))).Errors);
+        Assert.Equal(["_includes/base.html(2,10): error: broken link '/legal/' (in /index.html)"], Lines(error.Message));
+    }
+
+    [Fact]
+    public async Task ImagesAreNotEncodedAgain()
+    {
+        var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==");
+        await Source.WriteBinaryFileAsync("/_content/a.png", png);
+        await WriteAsync("/_content/index.html", "---\ntitle: A\n---\n{% image \"a.png\", alt: \"\" %}\n<a href=\"/gone/\">x</a>");
+        var processors = new List<Douze.Images.ImageProcessor>();
+        var options = Options(cache: false);
+
+        var result = await BuildAsync(await WorkflowAsync(), new BuildOptions
+        {
+            MaxDegreeOfParallelism = 4,
+            UseCache = false,
+            Trace = options.Trace,
+            View = options.View,
+            Cancellation = options.Cancellation,
+            Images = warn =>
+            {
+                var processor = Douze.Images.ImageProcessor.Create(warn);
+                processors.Add(processor);
+                return processor;
+            },
+        });
+
+        Assert.Equal(["_content/index.html(5,10): error: broken link '/gone/'"], Lines(Assert.Single(result.Errors).Message));
+        Assert.Single(processors);
+    }
+
+    [Fact]
+    public async Task TheSecondRenderStaysWithinTheParallelism()
+    {
+        await WriteAsync("/_data/items.json", $"[{string.Join(',', Enumerable.Range(0, 40))}]");
+
+        foreach (var name in new[] { "a", "b", "c", "d" })
+        {
+            await WriteAsync($"/_content/{name}.html", "---\npagination: { data: items, size: 1 }\n---\n<a href=\"/gone/\">x</a>");
+        }
+
+        var trace = new Douze.Tracing.TraceRecorder(traceUnits: true);
+        var options = Options(cache: false);
+        var result = await BuildAsync(await WorkflowAsync(), new BuildOptions { MaxDegreeOfParallelism = 2, UseCache = false, Trace = trace, View = options.View, Cancellation = options.Cancellation });
+
+        Assert.Equal(4, Lines(Assert.Single(result.Errors).Message).Length);
+        var units = trace.Session.Events.Where(x => x.Args.Any(y => y.Key == "locate")).ToArray();
+        Assert.NotEmpty(units);
+        Assert.All(units, x => Assert.InRange(units.Count(y => y.Start <= x.Start && x.Start < y.Start + y.Duration), 1, 2));
+    }
+
+    [Fact]
+    public async Task AWarningThatIsGoneIsNotReplayed()
+    {
+        var port = 0;
+        System.Net.HttpListener? server = null;
+
+        try
+        {
+            using (var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0))
+            {
+                probe.Start();
+                port = ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
+            }
+
+            await WriteAsync("/_includes/base.html", $"{{{{ content }}}}<a href=\"http://localhost:{port}/\">x</a>");
+            await WriteAsync("/_content/index.md", "---\nlayout: base.html\n---\nText\n");
+            var workflow = await WorkflowAsync(StepTestBase.With(("external", NodeValue.Create(true))));
+            await BuildCachedAsync(workflow);
+            Assert.Single(Warnings());
+
+            // The url works again, and an edit of the layout that leaves the page as it is runs the check.
+            server = new System.Net.HttpListener();
+            server.Prefixes.Add($"http://localhost:{port}/");
+            server.Start();
+            _ = Task.Run(async () =>
+            {
+                while (server.IsListening)
+                {
+                    (await server.GetContextAsync()).Response.Close();
+                }
+            }, TestContext.Current.CancellationToken);
+
+            await WriteAsync("/_includes/base.html", $"{{% comment %}}x{{% endcomment %}}{{{{ content }}}}<a href=\"http://localhost:{port}/\">x</a>");
+            var fixedUrl = await BuildCachedAsync(workflow);
+            Assert.NotEmpty(Executed(fixedUrl, "check"));
+            Assert.Empty(Messages);
+
+            var replayed = await BuildCachedAsync(workflow);
+            Assert.Empty(Executed(replayed, "check"));
+            Assert.Empty(Messages);
+        }
+        finally
+        {
+            server?.Close();
+        }
+    }
+
+    [Fact]
     public async Task ReplayedWarningsFollowTheSources()
     {
         var warn = StepTestBase.With(("errors", NodeValue.Create("warn")));
