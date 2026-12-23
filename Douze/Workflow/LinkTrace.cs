@@ -27,11 +27,15 @@ internal sealed class LinkTrace
     private readonly MarkedFileSystem _source;
     private readonly SourceDates _dates;
 
+    // The view of the build: the messages of the steps that run again go nowhere.
+    private readonly IProgressView _view;
+
     // The steps before the one that asks, in topological order, with an instance of the ones the pages go through.
     private readonly List<(Scheduling.StepRun Run, Step? Step)> _steps = [];
 
-    private LinkTrace(BuildContext context, MarkedFileSystem source, SourceDates dates)
+    private LinkTrace(BuildContext context, MarkedFileSystem source, SourceDates dates, IProgressView view)
     {
+        _view = view;
         _context = context;
         _source = source;
         _dates = dates;
@@ -61,12 +65,13 @@ internal sealed class LinkTrace
             };
 
             await using var context = await BuildContext.CreateAsync(build.Site.WithFileSystems(source, NullFileSystem.Instance), options, SilentProgressView.Discard, NullTraceRecorder.Instance, ct);
-            var trace = new LinkTrace(context, source, scheduler.SourceDates);
+            var trace = new LinkTrace(context, source, scheduler.SourceDates, build.View);
             return await trace.RenderAsync(scheduler.Runs, step, links, ct);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
             // The positions are a help: the broken links are reported without them.
+            build.View.Message(LogLevel.Debug, step, $"the places of the broken links are not known: {e.Message}");
             return LinkOrigins.None;
         }
     }
@@ -205,6 +210,7 @@ internal sealed class LinkTrace
             catch (Exception e) when (e is not OperationCanceledException)
             {
                 // The mark broke the page: its links have no known origin.
+                _view.Message(LogLevel.Debug, node.Definition.Name, $"{file.Path}: the places of its broken links are not known: {e.Message}");
             }
         });
 

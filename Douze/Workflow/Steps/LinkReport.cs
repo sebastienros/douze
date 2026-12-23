@@ -78,14 +78,15 @@ internal sealed partial record LinkReport(FPath? File, int Line, int Column, str
 
         if (origin is { IsComputed: true })
         {
-            text += $", computed by '{WhiteSpace().Replace(origin.Target, " ")}'";
+            text += $", computed by '{origin.Target}'";
         }
         else if (Normalize(target) != Normalize(url))
         {
             text += $" (resolved as '{url}')";
         }
 
-        return link.Detail == null ? text : $"{text}: {link.Detail}";
+        // A report is one line, whatever the lines of an attribute or of the message of the network.
+        return NewLines().Replace(link.Detail == null ? text : $"{text}: {link.Detail}", " ");
 
         static (string Target, string Fragment) Split(string url) => url.IndexOf('#') is var hash and >= 0 ? (url[..hash], url[hash..]) : (url, "");
 
@@ -143,8 +144,8 @@ internal sealed partial record LinkReport(FPath? File, int Line, int Column, str
         return [.. Encoding.UTF8.GetString(bytes).Split('\n').Select(x => x.Split('\t', 4)).Select(x => new LinkReport(x[0].Length == 0 ? (FPath?)null : new FPath(x[0]), int.Parse(x[1]), int.Parse(x[2]), x[3]))];
     }
 
-    [GeneratedRegex(@"\s+")]
-    private static partial Regex WhiteSpace();
+    [GeneratedRegex(@"\s*[\r\n]\s*")]
+    private static partial Regex NewLines();
 
     [GeneratedRegex(@"\\([!-/:-@\[-`{-~])")]
     private static partial Regex Escape();

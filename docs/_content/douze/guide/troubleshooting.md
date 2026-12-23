@@ -162,6 +162,19 @@ The YAML of the front matter does not parse; the position is in the file. Quote 
 `&`, or that contain a colon followed by a space. The lines of a `[...]` or `{...}` that spans several lines must be
 indented more than its key, the closing bracket included.
 
+### A broken link
+
+```
+error: check-links: 2 broken links
+_content/docs/guide.md(8,12): error: broken link 'themes.md'
+_includes/base.html(8,20): error: broken link '/legal/' (in 3 pages, such as /docs/guide/index.html)
+```
+
+A site that uses the `check-links` step fails when a link leads to no file of the site, or to an anchor that its page
+does not have. Each line gives the place of the link in the source: the page, or the layout, include or shortcode that
+holds it. A line that says `computed by '{{ item.url }}'` has the position of the expression: fix the url in the data
+it reads. See [check-links](../reference/steps/check-links.md#errors).
+
 ### Two files have the same output
 
 ```

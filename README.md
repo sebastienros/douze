@@ -924,10 +924,18 @@ Two steps check the links of the built site. `links` (HTML pages after `layout`)
 ````
 
 ```
-/docs/a/index.html (/_content/docs/a.md): broken link '/docs/b/' (line 42)
-/docs/a/index.html (/_content/docs/a.md): missing anchor '#setup' in '/docs/c/' (line 57)
+error: check-links: 6 broken links
+_content/docs/guide.md(7,16): error: missing anchor '#install' in 'setup.md' (resolved as '/docs/setup/')
+_content/docs/guide.md(8,12): error: broken link 'themes.md'
+_content/docs/guide.md(12,13): error: broken link 'plugins.md'
+_includes/base.html(5,36): error: broken link '/blog/', computed by '{{ item.url }}' (in 3 pages, such as /docs/guide/index.html, line 5 of the generated HTML)
+_includes/base.html(8,20): error: broken link '/legal/' (in 3 pages, such as /docs/guide/index.html)
+error: /index.html (/_content/index.md): broken link '/team/' (line 9 of the generated HTML; its place in the sources is not known, the link comes from data or from a step)
 ```
 
+- Errors are at the line and column of the source file, whatever Liquid, layouts and link rewriting did to the link: the
+  page, or the layout, include or shortcode that holds it. The target is quoted as written. A computed target is
+  reported where its expression is, and a link that has no known place in the sources says so.
 - Urls resolve like a static server: relative to the page, `/a/b/` to `/a/b/index.html`; with `extensionless: true`,
   `/a/b` to `/a/b/index.html` or `/a/b.html` too. Queries are ignored. Fragments are checked against the target's
   anchors when the target is a page `links` scanned (`anchors: false` turns this off; `#` and `#top` are always valid).

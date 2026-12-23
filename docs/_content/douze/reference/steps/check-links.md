@@ -5,7 +5,7 @@ liquid: false
 ---
 Two steps check the links of your site. `links` reads the links and the anchors of every HTML page into its data, and
 `check-links` checks them against the files of the build: a link to a page, an image or a stylesheet that the build
-does not write, or to a heading that the page does not have, fails the build with the page and the line.
+does not write, or to a heading that the page does not have, fails the build with the file and the line to fix.
 
 | | `links` | `check-links` |
 |---|---|---|
@@ -91,24 +91,50 @@ data of a file changes, or a file is added or removed. Editing a layout or an in
 from the cache. Editing a page usually runs it again: the page's date (`page.date`, from the file) changes, and so do
 the lines of the links below the edit. The check reads no content, so running it again takes milliseconds.
 
-With `errors: warn`, and for external links, the warnings of a replayed check are reported again. External links are
+With `errors: warn`, and for external links, the warnings of a replayed check are reported again; an edit of a file they
+name runs the check again, since a link can move in its source and stay on the same line of the page. External links are
 not requested again until the check runs again: to check them on every build, add `incremental: false` to the step.
 
 ## Errors
 
-Each error names the page by its output path and its source file, the link as written, and its line in the output
-page:
+The step reports every broken link of the site at once, each one where it is written: the source file, the line and
+the column, front matter included, in the format that editors and CI open.
 
 ```txt
-error: check-links: /docs/guide/index.html (/_content/docs/guide.md): broken link '/docs/setup/' (line 42)
-/docs/guide/index.html (/_content/docs/guide.md): missing anchor '#install' in '/docs/setup/' (line 57)
-/docs/guide/index.html (/_content/docs/guide.md): missing anchor '#options' (line 80)
+error: check-links: 6 broken links
+_content/docs/guide.md(7,16): error: missing anchor '#install' in 'setup.md' (resolved as '/docs/setup/')
+_content/docs/guide.md(8,12): error: broken link 'themes.md'
+_content/docs/guide.md(12,13): error: broken link 'plugins.md'
+_includes/base.html(5,36): error: broken link '/blog/', computed by '{{ item.url }}' (in 3 pages, such as /docs/guide/index.html, line 5 of the generated HTML)
+_includes/base.html(8,20): error: broken link '/legal/' (in 3 pages, such as /docs/guide/index.html)
+error: /index.html (/_content/index.md): broken link '/team/' (line 9 of the generated HTML; its place in the sources is not known, the link comes from data or from a step)
 ```
 
-Every broken link of the site is reported, sorted by page and line. External links are warnings:
+| The link is | Reported at |
+|---|---|
+| in Markdown | the start of the link: its `[`, `![` or `<`, or the first character of a bare url |
+| a reference link (`[text][ref]`) | the definition, `[ref]: target`, once |
+| in an HTML attribute | the url. Each candidate of a `srcset` has its own position |
+| in a layout, an include, a shortcode or a file of `include_markdown` | that file, with a page that shows it |
+| computed (`{{ item.url }}`) | the expression, with the url it gave, a page and the line of its HTML: the url itself comes from data |
+| in HTML that comes from data, or written by a command | not known: the message says so, and names the page and the line of its HTML |
+
+- The target is quoted as written in the source. When Douze changed it, `(resolved as '...')` is the url that was
+  checked.
+- A link written several times is reported at each place. A place that breaks several pages (a layout), or several
+  times the same page (a loop), is reported once, with the number of pages.
+- Paths are relative to the current folder, or absolute when the site is outside it.
+- The errors are sorted by file, line and column. The ones without a position come last, by page.
+
+Finding the positions costs nothing until a link is broken. Then Douze renders the pages with broken links a second
+time, in memory: it writes no file, runs no command and starts no language server again. A link inside a page that a
+command writes, or that a [liquid](liquid.md) step renders from a group of files, has no position.
+
+With `errors: warn`, and for external links, the lines are warnings:
 
 ```txt
-warn: check-links: /docs/guide/index.html (/_content/docs/guide.md): external link 'https://example.com/old' (line 12): 404 Not Found
+warning: check-links: 1 broken link
+_content/guide.md(3,5): warning: external link 'http://127.0.0.1:1/old': Connection refused (127.0.0.1:1)
 ```
 
 Invalid options are errors of `douze.yml`:

@@ -683,6 +683,35 @@ Parsing alone (native AOT, the standard GC, one thread), from the text or the by
 - Most of the gain is the missing layer: `YamlHelper` builds the nodes from the tokens of `Utf8YamlReader`, where the
   SharpYaml version built a model (events, scalars, elements) first.
 
+### Link positions, 2026-12-23
+
+What it costs `check-links` to report broken links where they are in the sources. Linux x64 container, 4 cores, 15 GB,
+native AOT. The synthetic site with `links` after `layout`, and `check-links`. **main**: the line of the HTML.
+**branch**: the pages with broken links are rendered again, in memory, from marked sources, once a link is broken.
+**marks in every build**: a prototype that marks the sources of every build and removes the marks in `write`. Runs of
+the variants are alternated one by one; medians.
+
+| Scenario | Variant | Wall (s) | User (s) | Peak RSS (MB) | Runs |
+|---|---|---:|---:|---:|---:|
+| 4000, clean | main | 1.69 | 4.12 | 519 | 16 |
+| 4000, clean | branch | 1.70 | 4.12 | 516 | 16 |
+| 32000, edit | main | 2.54 | 4.80 | 1014 | 9 |
+| 32000, edit | branch | 2.38 | 4.47 | 1035 | 9 |
+| 4000, `--no-cache` | main | 1.16 | 2.95 | 477 | 6 |
+| 4000, `--no-cache` | branch | 1.18 | 2.88 | 450 | 6 |
+| 4000, `--no-cache` | marks in every build | 1.19 | 3.06 | 528 | 6 |
+| 4000, `--no-cache`, 1,000 broken links in 1,000 pages | main | 1.21 | 2.93 | 445 | 7 |
+| 4000, `--no-cache`, 1,000 broken links in 1,000 pages | branch | 1.38 | 3.64 | 512 | 7 |
+| 32000, `--no-cache`, 1,000 broken links in 1,000 pages | main | 8.79 | 23.73 | 2612 | 3 |
+| 32000, `--no-cache`, 1,000 broken links in 1,000 pages | branch | 9.29 | 24.78 | 2853 | 3 |
+| 32000, `--no-cache`, a broken link in the layout of 32,101 pages | main | 9.46 | 25.76 | 2884 | 3 |
+| 32000, `--no-cache`, a broken link in the layout of 32,101 pages | branch | 13.17 | 38.55 | 3990 | 3 |
+
+Marks in every build cost little time without the cache, but more memory, on every build, for positions that a build
+without broken links never reads. They also defeat the cache: a mark says where a link is, so a line added at the top of
+a page or an include would change every link after it, and run again the steps that an unchanged output stops today.
+The prototype numbers its marks in the order the files are read, so its cached builds were not measured.
+
 ## Findings
 
 Measured on the engine of phase 1b. None of these are fixed here (phase B owns only `bench/`); they feed phase 5.

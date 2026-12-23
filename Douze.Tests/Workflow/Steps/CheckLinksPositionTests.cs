@@ -5,6 +5,7 @@ using Douze.Progress;
 using Douze.Tests.Workflow.Cache;
 using Douze.Tests.Workflow.Commands;
 using Douze.Workflow;
+using Douze.Workflow.Yaml;
 using Xunit;
 
 namespace Douze.Tests.Workflow.Steps;
@@ -285,6 +286,41 @@ public class CheckLinksPositionTests : CacheTestBase
     }
 
     [Fact]
+    public async Task CopiesOfAPageInOtherLocalesShareItsSource()
+    {
+        var file = WorkflowLoader.Load("""
+            site:
+              locales:
+                default: en
+                fallback: true
+                languages: { en: { label: English }, fr: { label: Francais } }
+            steps:
+              pages:       { inputs: "_content/**", uses: frontmatter }
+              permalink:   { needs: pages, uses: permalink, with: { root: _content } }
+              collections: { needs: permalink, uses: collect }
+              localize:    { needs: [permalink, collections], uses: localize }
+              render:      { needs: localize, uses: liquid }
+              markdown:    { needs: render, uses: markdown }
+              links:       { needs: markdown, uses: links }
+              check:       { needs: links, uses: check-links }
+              write:       { needs: links, uses: write }
+            """, "douze.yml");
+        await WriteAsync("/_content/fr/a.md", "[fr](/fr/gone/)\n");
+        await WriteAsync("/_content/b.md", "{% if locale == 'fr' %}\n[fr](/only-fr/)\n{% endif %}\n\n[both](/gone/)\n");
+        Site = await SiteOptions.DetectAsync(Source, Output, null, null, file.Site);
+
+        var result = await BuildAsync(file.Workflow, Options(cache: false));
+
+        Assert.Equal(
+            [
+                "_content/b.md(2,1): error: broken link '/only-fr/'",
+                "_content/b.md(5,1): error: broken link '/gone/' (in 2 pages, such as /b/index.html)",
+                "_content/fr/a.md(1,1): error: broken link '/fr/gone/'",
+            ],
+            Lines(Assert.Single(result.Errors).Message));
+    }
+
+    [Fact]
     public async Task CommandsDoNotRunAgain()
     {
         // The command writes a file each time it runs, and its input in upper case.
@@ -349,6 +385,25 @@ public class CheckLinksPositionTests : CacheTestBase
 
         await WriteAsync("/_content/index.md", "---\nlayout: base.html\n---\nFixed\n");
         Assert.Equal(["_includes/base.html(1,23): error: broken link '/legal/' (in 2 pages, such as /index.html)"], await ErrorsAsync(cache: true));
+    }
+
+    [Fact]
+    public async Task AReportIsOneLine()
+    {
+        var warn = StepTestBase.With(("errors", NodeValue.Create("warn")));
+        await WriteAsync("/_content/index.html", "---\nu: /x/\n---\n<a href=\"/a\n  /b\">x</a> <a href=\"{{ u\n  | append: 'y' }}\">x</a>");
+        string[] expected =
+        [
+            "_content/index.html(4,10): warning: broken link '/a /b'",
+            "_content/index.html(5,22): warning: broken link '/x/y', computed by '{{ u | append: 'y' }}' (in /index.html, line 2 of the generated HTML)",
+        ];
+
+        await BuildCachedAsync(await WorkflowAsync(warn));
+        Assert.Equal(expected, Warnings());
+
+        var replayed = await BuildCachedAsync(await WorkflowAsync(warn));
+        Assert.Empty(Executed(replayed, "check"));
+        Assert.Equal(expected, Warnings());
     }
 
     [Fact]

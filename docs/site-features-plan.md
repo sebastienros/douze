@@ -1192,10 +1192,8 @@ whether or not the files were written): resolves each internal
 url (relative to the page's url, query and fragment split, trailing slash and `index.html` normalized) against the
 set of output paths of its inputs (`/a/b/` matches `/a/b/index.html`; `/a/b` matches `/a/b/index.html` and `/a/b.html`
 when `with.extensionless: true`), then the fragment against the target's `anchors` when `anchors: true`. Reports
-`error: check-links: /docs/a/index.html: broken link '/docs/b/' (line 42)` and `... missing anchor '#setup' in
-'/docs/b/'`; `errors: warn` reports warnings instead (named like `check-code` and the hover steps: `errors: fail`
-is the default). The page is named by its output path and, when it differs, its source (`/docs/a/index.html
-(/_content/docs/a.md)`); the line is the output's. Queries are ignored, `#` and `#top` are always valid, text
+`_content/docs/a.md(12,5): error: broken link 'b.md'` and `... missing anchor '#setup' in 'b.md'`; `errors: warn`
+reports warnings instead (named like `check-code` and the hover steps: `errors: fail` is the default). Queries are ignored, `#` and `#top` are always valid, text
 fragments (`#:~:text=`) are not checked, and a fragment is checked only when the target is a page `links` scanned (a
 PDF's `#page=2` is not). Non-http schemes (`mailto:`, `tel:`, `data:`, `javascript:`) are not checked. `ignore` globs
 match the resolved link target (`/reference/api/x/`); an `ignore` entry that starts with `http://` or `https://` is a
@@ -1208,6 +1206,15 @@ results are not checked again until a link changes, and `incremental: false` che
 of its inputs, and logged again when the check is replayed (`IReplayObserver`). Pages with `fallback: true` are checked like the others (their links are the
 root page's and resolve in the fallback locale through the same alternates logic: a link to `/docs/x/` from
 `/ja/docs/y/` is valid when `/docs/x/` exists).
+
+**Positions.** `links` only knows the line of the HTML. The place of a link in the sources is looked for once the link
+is broken (`Workflow/LinkTrace.cs`): the pages with broken links go through the steps again, in memory, from sources
+whose link targets carry a mark (`Markdown/LinkMarker.cs`: `b.md?dzl12z`), with the scopes the build computed. A query
+survives Liquid, includes, layouts, Markdown and the rewriting of urls, so the mark of a link of the result names its
+file, line, column and target as written. Commands and language servers do not run again: the pages pass through them.
+Marking the sources of every build instead (marks removed before `write`) was measured and rejected
+(`bench/README.md`, Link positions). Replayed warnings depend on the files they name
+(`DependencySet.Templates`), since a link can move in its source without changing the page.
 
 **What replays.** The result key of a metadata-only reduce leaves contents out but keeps the metadata and the dates of
 its inputs, so the check runs again when a page's links or anchors change, when lines move (a paragraph added above a
