@@ -213,8 +213,8 @@ workflow:
    and `permalink: false` skips the file. The content folder is removed from the path, and `url` holds the result
    (`/blog/post/index.html`).
 4. Builds `collections.all` and `collections.<tag>` from the `tags` of every page, and `collections.urls`, the
-   same pages by url (`collections.urls["/blog/post/"]`, without `index.html`), and `generated_sidebar`, the tree of
-   their folders ([navigation](#navigation)).
+   same pages by url (`collections.urls["/blog/post/"]`, without `index.html`), and the tree of their folders,
+   the default `sidebar` ([navigation](#navigation)).
 5. Expands paginated pages, which can paginate a collection (`pagination.data: collections.post`).
 6. Renders every Markdown, HTML, JSON, XML and text file, and every `.liquid` file, as a Liquid template, unless
    its `liquid` is `false`.
@@ -485,7 +485,7 @@ The `collect` step options:
 |---|---|---|
 | `name` | `collections` | the name of the collections, so that a second `collect` step does not hide the first |
 | `content` | `false` | items also have `content`, the text of the page at that point of the workflow; the step then runs again when a body changes, and holds every body in memory |
-| `sidebar` | `true` (`false` with another `name`) | builds `generated_sidebar` and completes the `folder` items of `sidebar` ([navigation](#navigation)) |
+| `sidebar` | `true` (`false` with another `name`) | generates the default `sidebar` and completes the `folder` items of `sidebar` ([navigation](#navigation)) |
 
 ```yaml
 collect-docs: { needs: markdown, uses: collect, match: "docs/**/*.html", with: { name: docs, content: true } }
@@ -539,9 +539,8 @@ string, or an object of labels by locale.
 | `sidebar \| nav_section: url` | the top-level item that contains the url |
 | `item \| nav_label` | the label in the page's `locale` (or the one given), else the default locale's |
 
-Without a `sidebar` in the site data, `generated_sidebar` is the tree of the folders of the pages: folders are
-groups, linked to their index page, and pages are links labeled with their title. A layout for both cases starts with
-`{% assign nav = sidebar | default: generated_sidebar | nav_active: url %}`. A `nav` object in the front matter of a
+When nothing defines `sidebar`, it is the tree of the folders of the pages: folders are groups, linked to their index
+page, and pages are links labeled with their title. `sidebar: false` in front matter or folder data turns it off. A `nav` object in the front matter of a
 page, or in the data file of a folder, describes its item: `label`, `order` (a number, first), `hidden`, and anything the
 layout reads (`badge`, `icon`, `collapsed`). Other items are sorted by file name, `2-` before `10-`. A written sidebar can
 include the pages of a folder at any point:

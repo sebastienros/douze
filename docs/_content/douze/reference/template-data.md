@@ -19,7 +19,8 @@ A name in a page, its layouts and the includes and shortcodes they use resolves 
 3. the site data (the files of the data folder, from a `data` step with `scope: site`) and the values that reduce steps
    publish (`collections`, `images`);
 4. the `site` and `vars` sections of `douze.yml` (`site.url`, `site.locales`, `vars.<name>`);
-5. in a layout, the front matter of the layouts, the innermost first.
+5. in a layout, the front matter of the layouts, the innermost first;
+6. the `sidebar` that `collect` [generates from the folders](#sidebar).
 
 The first scope that defines a name wins, with one exception: when site data defines `site` as an object
 (`_data/site.json`), its keys are layered over the `site` values of `douze.yml`, so `site.title` comes from the data
@@ -88,13 +89,13 @@ or `page.date`), then by source path. A paginated page is in the collections onc
 {% endfor %}
 ```
 
-## generated_sidebar
+## sidebar
 
-The pages by folder, a sidebar for the [navigation filters](liquid.md#nav_active), published by the
-[collect step](steps/collect.md#sidebar) when no site data defines `sidebar`:
+The sidebar of the site data or of the folder of the page, else the pages by folder, which the
+[collect step](steps/collect.md#sidebar) generates. The [navigation filters](liquid.md#nav_active) read it:
 
 ```liquid
-{% assign nav = sidebar | default: generated_sidebar | nav_active: url %}
+{% assign nav = sidebar | nav_active: url %}
 ```
 
 ## pagination

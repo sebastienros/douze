@@ -10,7 +10,7 @@ filters find the current page in it, its previous and next pages, and the path t
 
 ## Render a sidebar
 
-A layout reads the written sidebar when there is one, and the generated one otherwise:
+A layout reads `sidebar`, whether it is generated or written:
 
 ```liquid title="_includes/doc.html"
 <!doctype html>
@@ -22,8 +22,8 @@ A layout reads the written sidebar when there is one, and the generated one othe
   <link rel="stylesheet" href="/site.css">
 </head>
 <body>
-  {%- assign items = sidebar | default: generated_sidebar | nav_active: url %}
-  <nav aria-label="Pages">{% include 'nav-items', items: items %}</nav>
+  {%- assign nav = sidebar | nav_active: url %}
+  <nav aria-label="Pages">{% include 'sidebar', items: nav %}</nav>
   <main>
     <h1>{{ title }}</h1>
     {{ content }}
@@ -35,7 +35,7 @@ A layout reads the written sidebar when there is one, and the generated one othe
 An item has a `label`, a `link`, and `items` when it is a group. A partial that includes itself renders any number of
 levels:
 
-```liquid title="_includes/nav-items.liquid"
+```liquid title="_includes/sidebar.liquid"
 <ul>
 {%- for item in items %}
   <li>
@@ -45,7 +45,7 @@ levels:
         {%- if item.link %}<a href="{{ item.link }}"{% if item.active %} aria-current="page"{% endif %}>{{ item | nav_label }}</a>
         {%- else %}{{ item | nav_label }}{% endif -%}
       </summary>
-      {% include 'nav-items', items: item.items %}
+      {% include 'sidebar', items: item.items %}
     </details>
   {%- else %}
     <a href="{{ item.link }}"{% if item.active %} aria-current="page"{% endif %}>{{ item | nav_label }}</a>
@@ -59,10 +59,15 @@ levels:
 `nav_active: url` returns the sidebar with `active: true` on the item of the page and `open: true` on the groups that
 contain it, so a layout can expand the current group. `nav_label` returns the label of an item in the page's locale.
 
-:::caution
-Don't name the partial `sidebar`. `include` renders a partial once per item when a variable of the same name is a list,
-and `sidebar` is one as soon as you write it.
-:::
+`sidebar: false` in the front matter of a page, or in the data file of a folder, turns the sidebar off there, for a layout
+that asks first:
+
+```liquid
+{% if sidebar %}
+  {%- assign nav = sidebar | nav_active: url %}
+  <nav aria-label="Pages">{% include 'sidebar', items: nav %}</nav>
+{% endif %}
+```
 
 The next three sections show the same small site. Its pages are:
 
@@ -90,7 +95,7 @@ _content/
 
 ## Generated from the folders
 
-Without a `_data/sidebar.yml`, `generated_sidebar` is the tree of the content folder:
+Without a `_data/sidebar.yml`, `sidebar` is the tree of the content folder:
 
 <figure class="shot">
 <img src="/douze/assets/sidebar-generated-light.png" class="shot__light" width="720" height="400" loading="lazy" alt="A page of the sample site. Its sidebar lists Welcome, then the groups Getting started, with Install, Your first site and Next steps, How-to guides, with a Deploy group, Layouts and Search, which has a New badge and is the current page, and Reference, which is collapsed.">
@@ -187,8 +192,7 @@ can also be an object of labels by locale (`{ en: Guides, fr: Guides pratiques }
 ## Previous and next
 
 ```liquid
-{%- assign tree = sidebar | default: generated_sidebar %}
-{%- assign pn = tree | nav_prev_next: url %}
+{%- assign pn = sidebar | nav_prev_next: url %}
 <footer>
   {% if pn.prev %}<a href="{{ pn.prev.link }}">{{ pn.prev | nav_label }}</a>{% endif %}
   {% if pn.next %}<a href="{{ pn.next.link }}">{{ pn.next | nav_label }}</a>{% endif %}
@@ -208,8 +212,7 @@ Front matter `prev: false` or `next: false` has no effect by itself; the layout 
 ## Breadcrumbs
 
 ```liquid
-{%- assign tree = sidebar | default: generated_sidebar %}
-{%- assign crumbs = tree | nav_breadcrumbs: url %}
+{%- assign crumbs = sidebar | nav_breadcrumbs: url %}
 <p class="breadcrumbs">
   {%- for item in crumbs %}{{ item | nav_label }}{% unless forloop.last %} / {% endunless %}{% endfor -%}
 </p>
@@ -256,7 +259,7 @@ A layout can also show one part of a single sidebar: `nav_section: url` returns 
 page.
 
 ```liquid
-{% assign section = generated_sidebar | nav_section: url %}
+{% assign section = sidebar | nav_section: url %}
 {% assign nav = section.items | nav_active: url %}
 ```
 

@@ -1,12 +1,11 @@
 ---
 title: collect
-description: "Builds collections.all, collections.<tag>, collections.urls and generated_sidebar from the pages."
+description: "Builds collections.all, collections.<tag>, collections.urls and the default sidebar from the pages."
 ---
 The `collect` step builds the collections of a site from the pages it consumes: `collections.all`, one
-`collections.<tag>` per tag, `collections.urls`, the same pages by url, and `generated_sidebar`, the tree of their
-folders. It emits no files: the pages it consumes
-go on through the other steps that need the step before it, and the collections are site data for the steps that
-need it.
+`collections.<tag>` per tag, `collections.urls`, the same pages by url, and `sidebar`, the tree of their folders. It
+emits no files: the pages it consumes go on through the other steps that need the step before it, and the collections
+are site data for the steps that need it.
 
 | | |
 |---|---|
@@ -16,8 +15,8 @@ need it.
 
 ## What it does
 
-The step waits for every page it consumes, then publishes the site value `collections` (or `name`), and a [sidebar](#sidebar).
-`collections` has:
+The step waits for every page it consumes, then publishes the site value `collections` (or `name`), and a
+[sidebar](#sidebar). `collections` has:
 
 | Value | Contains |
 |---|---|
@@ -48,9 +47,9 @@ both: `needs: [permalink, collections]`.
 
 ## Sidebar
 
-When no site data defines `sidebar`, the step publishes the site value `generated_sidebar`: the pages by folder, as a list
-of items in the shape the [navigation filters](../liquid.md#nav_active) read. A page is
-`{ label, link }`. A folder is a group, `{ label, items }`, with the url of its index page as `link`; a folder with
+When nothing defines `sidebar`, it is the pages by folder: a list of items in the shape the
+[navigation filters](../liquid.md#nav_active) read. Site data, folder data, front matter and the front matter of a layout
+all win over it, so `sidebar: false` turns it off for a page or a folder. A page is `{ label, link }`. A folder is a group, `{ label, items }`, with the url of its index page as `link`; a folder with
 nothing but an index page is a plain link, and an empty one is left out. The index page of the content folder is the
 first item.
 
@@ -69,7 +68,7 @@ The `nav` object of a page's front matter describes its item:
 | Key | Value |
 |---|---|
 | `label` | The label: a string, or an object of labels by locale. Default: the page's own `title`, else the name of its file (`first-app` is `First app`) |
-| `order` | A number, which can be negative or have decimals. Items with an order come first, the lowest one first |
+| `order` | A number, which can be negative or have decimals. Items with an order come first, the lowest one first. Anything else is a warning, and no order |
 | `hidden` | `true` leaves the page out |
 | any other key | Copied to the item, for the layout to read: `badge`, `icon`, `external` |
 
@@ -81,8 +80,8 @@ What the folder's data does not set comes from the index page: its `nav`, then i
 either, the label is the name of the folder.
 
 Items without an `order` are sorted by the name of their file or folder, ignoring case, and numbers are compared as
-numbers: `2-install` is before `10-deploy`. Items with the same order
-are sorted by name too, and items with the same name by source path.
+numbers: `2-install` is before `10-deploy`. Items with the same order are sorted by name too, and items with the same name
+by source path.
 
 ### Include folders in a written sidebar
 
@@ -98,7 +97,7 @@ In the site value `sidebar` (`_data/sidebar.yml`), at any level, and in the `sid
 | `folder` | | The folder, relative to the content folder: `/guides/`, `guides`, or `/` for all of it |
 | `depth` | no limit | The levels of items, at least 1. A folder at the limit is a link to its index page, and is left out without one |
 | `sort` | `name` | `title` sorts items without an `order` by label |
-| `strip-numbers` | `false` | `true` removes a number prefix from titles and names in labels: `2-install`, `2. Install`, but not `3D` nor `2024-01-02-post`. A `nav.label` is kept as it is |
+| `strip-numbers` | `false` | `true` removes a number prefix from titles and names in labels: `2-install`, `2. Install`, `2024-review`, but not `3D` nor `2024-01-02-post`. A `nav.label` is kept as it is |
 
 ```yaml title="_data/sidebar.yml"
 - /
@@ -129,7 +128,7 @@ locale is not in the tree, since its link would lead nowhere in the others.
 |---|---|---|---|
 | `name` | string | `collections` | The name of the site value, so that a second `collect` step does not hide the first. Must not be empty |
 | `content` | boolean | `false` | Items also have `content`, the text of the page at that point of the workflow (`null` for a binary file) |
-| `sidebar` | boolean | `true`; `false` with another `name` | Publishes `generated_sidebar` and completes the `folder` items of `sidebar` ([Sidebar](#sidebar)) |
+| `sidebar` | boolean | `true`; `false` with another `name` | Generates the default `sidebar` and completes the `folder` items of `sidebar` ([Sidebar](#sidebar)) |
 
 ## Caching
 
@@ -140,16 +139,17 @@ holds every body in memory.
 A page that reads the collections depends on what it read of them: editing the title of a post renders again the
 pages that list the title.
 
-The sidebar is built once per run of the step, and is a value of its own: a page that shows it is rendered again when
-the sidebar changes (a page added, moved or renamed, another title), not when the text or other front matter of a page
-does.
+The generated sidebar is built once per build, when a page reads it, and not at all when none does or when no page is
+rendered. A page that shows it is rendered again when the sidebar changes (a page added, moved or renamed, another
+title), not when the text or other front matter of a page does.
 
 ## Errors
 
 ```
 douze.yml(5,3): error: option 'name' of step 'docs-index' must not be empty
 error: collections: 'depth' of the 'sidebar' folder '/guides/' must be a positive integer
-error: collections: 'nav.order' of '/_content/guides/search.md' must be a number
+warning: collections: 'nav.order' of '/_content/guides/search.md' is not a number
+warning: collections: the folder '/guidez/' of 'sidebar' has no pages
 ```
 
 ## Example
