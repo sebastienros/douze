@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -230,6 +231,7 @@ internal sealed class Scheduler
         private readonly CancellationTokenSource _stepCts;
         private readonly Lock _pathsLock = new();
         private readonly Dictionary<FPath, (string Producer, FileRef Ref)>? _producers;
+        private readonly ConcurrentDictionary<FileRef, bool> _added = new();   // see EmitAsync
         private readonly Lock _startLock = new();
         private int _started;
         private TraceSpan _span;
@@ -917,7 +919,15 @@ internal sealed class Scheduler
             // Without the slot: a full channel waits for its consumer, whose units need slots to empty it.
             for (var i = 0; i < files.Count; i++)
             {
-                await Output.WriteAsync(files[i], ct);
+                var file = files[i];
+
+                // A file that units add besides their page (the script of its tabs, an image variant) goes on once.
+                if (i > 0 && file.SourcePath == null && !_added.TryAdd(file.Ref, true))
+                {
+                    continue;
+                }
+
+                await Output.WriteAsync(file, ct);
             }
 
             Run.AddUnitDone();

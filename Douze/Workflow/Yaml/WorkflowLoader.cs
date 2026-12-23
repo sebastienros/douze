@@ -282,10 +282,25 @@ internal static partial class WorkflowLoader
                     break;
 
                 case "tabs":
-                    foreach (var (_, _, output) in Section(yaml, value, "markdown.tabs", WorkflowSchema.TabsKeys, errors))
+                    foreach (var (tabsKey, _, tabsValue) in Section(yaml, value, "markdown.tabs", WorkflowSchema.TabsKeys, errors))
                     {
-                        if (ReadString(yaml, output, "output", errors) is { } folder)
+                        if (ReadString(yaml, tabsValue, tabsKey, errors) is not { } folder)
                         {
+                            continue;
+                        }
+
+                        if (tabsKey == "url")
+                        {
+                            options = options with { TabsUrl = folder.TrimEnd('/') + "/" };
+                        }
+                        else
+                        {
+                            if (folder.Split('/', '\\').Contains(".."))
+                            {
+                                errors.Add(new("'output' must be a folder inside the output folder", yaml.Location(tabsValue)));
+                                continue;
+                            }
+
                             options = options with { TabsFolder = StepPaths.Directory(folder).FullName };
                         }
                     }

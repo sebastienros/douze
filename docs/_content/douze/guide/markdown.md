@@ -174,7 +174,8 @@ The tabs take the color of the text around them. CSS variables change them:
 }
 ```
 
-A site served under a path, such as a GitHub Pages project site, says where the script and the stylesheet go:
+A site that keeps its pages in a folder, as GitHub Pages project sites do, puts the script and the stylesheet there
+too:
 
 ```yaml title="douze.yml"
 markdown:

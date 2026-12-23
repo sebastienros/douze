@@ -46,6 +46,8 @@ internal static class TabsMarkup
         var group = Name(block, info);
         var tabs = new List<(CustomContainer Block, string Label)>();
         var colons = new string(':', block.OpeningFencedCharCount);
+        var state = (renderer as PooledHtmlRenderer)?.State;
+        var truncated = state is { Truncated: true };
 
         foreach (var child in block)
         {
@@ -64,7 +66,7 @@ internal static class TabsMarkup
                 throw Error(tab, "a tab needs a label: ':::tab[Label]'");
             }
 
-            if (tab.ClosingFencedCharCount == 0)
+            if (tab.ClosingFencedCharCount == 0 && !truncated)
             {
                 throw Error(tab, block.OpeningFencedCharCount <= tab.OpeningFencedCharCount
                     ? $"'{colons}{info}' needs more colons than the ':::{tabInfo}' inside it, or the first ':::' closes both"
@@ -79,19 +81,24 @@ internal static class TabsMarkup
             tabs.Add((tab, label));
         }
 
-        if (block.ClosingFencedCharCount == 0)
+        if (block.ClosingFencedCharCount == 0 && !truncated)
         {
             throw Error(block, $"'{colons}{info}' is not closed; add '{colons}' after its last tab");
         }
 
         if (tabs.Count == 0)
         {
+            if (truncated)
+            {
+                return;   // cut before the first tab
+            }
+
             throw Error(block, $"'{colons}{info}' has no ':::tab[Label]' block");
         }
 
         renderer.EnsureLine();
 
-        if ((renderer as PooledHtmlRenderer)?.State is { HasTabs: false } state)
+        if (state is { HasTabs: false })
         {
             state.HasTabs = true;
             renderer.Write("<link rel=\"stylesheet\" href=\"").WriteEscape(assetsUrl).WriteLine("tabs.css\">");

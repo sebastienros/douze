@@ -60,6 +60,50 @@ public class TabsStepTests : CacheTestBase
         Assert.StartsWith("<div class=\"box\"><link rel=\"stylesheet\"", await Output.ReadAllTextAsync("/a/index.html"));
     }
 
+    [Fact]
+    public async Task TheUrlCanDifferFromTheFolder()
+    {
+        await Source.WriteTextFileAsync("/_content/a.md", Tabs.Replace("{{ PowerShell }}", "it"));
+        Site = await SiteOptions.DetectAsync(Source, Output, null, null, markdown: new MarkdownOptions { TabsUrl = "/docs/assets/tabs/" });
+
+        await BuildCachedAsync();
+
+        Assert.Contains("<script src=\"/docs/assets/tabs/tabs.js\">", await Output.ReadAllTextAsync("/a/index.html"));
+        Assert.Contains("/assets/tabs/tabs.js", await OutputPathsAsync());
+    }
+
+    [Theory]
+    [InlineData("::::tabs\n:::tab[A]\nIntro\n<!-- more -->\nRest\n:::\n::::", "<p>Intro</p>")]
+    [InlineData("First\n\n::::tabs\n<!-- more -->\n:::tab[A]\nRest\n:::\n::::", "<p>First</p>")]
+    public async Task AnExcerptCanEndInsideATab(string page, string expected)
+    {
+        await Source.WriteTextFileAsync("/_content/a.md", page);
+        await Source.WriteTextFileAsync("/_content/b.html", "{{ text | excerpt }}");
+        await Source.WriteTextFileAsync("/_data/text.json", System.Text.Json.JsonSerializer.Serialize(page));
+        await UseMarkdownAsync();
+
+        await BuildCachedAsync();
+
+        var html = await Output.ReadAllTextAsync("/b/index.html");
+        Assert.Contains(expected, html);
+        Assert.DoesNotContain("Rest", html);
+    }
+
+    [Fact]
+    public async Task TheFilesGoOnOnceForManyPages()
+    {
+        for (var i = 0; i < 20; i++)
+        {
+            await Source.WriteTextFileAsync($"/_content/p{i}.md", $"Page {i}\n\n" + Tabs.Replace("{{ PowerShell }}", "it"));
+        }
+
+        await UseMarkdownAsync();
+
+        // 20 pages, the script and the stylesheet: from the pages, then from the cache.
+        Assert.Equal(22, (await BuildCachedAsync())["write"].Results.Count());
+        Assert.Equal(22, (await BuildCachedAsync())["write"].Results.Count());
+    }
+
     [Theory]
     [InlineData("---\ntitle: A\nliquid: false\n---\nText\n\n:::tab[A]\n:::\n", 7)]   // after the front matter
     [InlineData("---\ntitle: A\n---\n{{ title }}\n\n:::tab[A]\n:::\n", 6)]          // Liquid keeps the lines

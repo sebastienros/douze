@@ -52,8 +52,9 @@ internal sealed class MarkdownRenderer
     /// <param name="asideTitles">Titles of aside kinds that replace the configured ones (localized titles).</param>
     /// <param name="warn">Receives the warnings of the render: unknown aside kinds.</param>
     /// <param name="addOutput">Receives the files that the HTML loads: the script and the styles of tabs.</param>
+    /// <param name="truncated">The source is the start of a page: its last blocks may not be closed.</param>
     /// <exception cref="MarkdownException">Tabs are malformed.</exception>
-    public async ValueTask<string> RenderAsync(string markdown, FPath? directory, DependencyTracker? deps, IReadOnlyDictionary<string, string>? asideTitles = null, Action<MarkdownWarning>? warn = null, Action<VirtualFile>? addOutput = null)
+    public async ValueTask<string> RenderAsync(string markdown, FPath? directory, DependencyTracker? deps, IReadOnlyDictionary<string, string>? asideTitles = null, Action<MarkdownWarning>? warn = null, Action<VirtualFile>? addOutput = null, bool truncated = false)
     {
         var document = Markdig.Markdown.Parse(markdown, Pipeline);
 
@@ -68,7 +69,7 @@ internal sealed class MarkdownRenderer
             Pipeline.Setup(renderer);
         }
 
-        var state = new MarkdownRenderState(asideTitles, warn);
+        var state = new MarkdownRenderState(asideTitles, warn, truncated);
         renderer.State = state;
         renderer.Render(document);
 
@@ -98,7 +99,7 @@ internal readonly record struct MarkdownWarning(int Line, int Column, string Mes
 /// <summary>
 /// What the Douze renderers read and record during one render.
 /// </summary>
-internal sealed record MarkdownRenderState(IReadOnlyDictionary<string, string>? AsideTitles, Action<MarkdownWarning>? Warn)
+internal sealed record MarkdownRenderState(IReadOnlyDictionary<string, string>? AsideTitles, Action<MarkdownWarning>? Warn, bool Truncated)
 {
     /// <summary>
     /// Whether tabs were written: the first ones load the script and the styles.

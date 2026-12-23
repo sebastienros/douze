@@ -71,7 +71,7 @@ internal static class MarkdownFilters
 
         if (more >= 0)
         {
-            return StringValue.Create(await TagRendering.RenderMarkdownAsync(markdown[..more], context, inline: false, "excerpt"), encode: false);
+            return StringValue.Create(await TagRendering.RenderMarkdownAsync(markdown[..more], context, inline: false, "excerpt", truncated: true), encode: false);
         }
 
         var html = await TagRendering.RenderMarkdownAsync(markdown, context, inline: false, "excerpt");

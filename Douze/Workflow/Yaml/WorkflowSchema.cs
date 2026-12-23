@@ -25,7 +25,7 @@ internal static partial class WorkflowSchema
 
     public static readonly ImmutableArray<string> CodeKeys = ["class-prefix", "passthrough"];
 
-    public static readonly ImmutableArray<string> TabsKeys = ["output"];
+    public static readonly ImmutableArray<string> TabsKeys = ["output", "url"];
 
     public static readonly ImmutableArray<string> ImageKeys = ["widths", "formats", "quality", "output", "loading"];
 

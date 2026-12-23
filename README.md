@@ -402,7 +402,7 @@ markdown:
   links: true                                   # .md links to page urls
   code: { class-prefix: language-, passthrough: [mermaid] }
   images: { widths: [640, 1280], formats: [webp], quality: 80, output: assets/images, loading: lazy }   # defaults of the image features
-  tabs: { output: assets/tabs }                 # the folder of the script and styles of tabs
+  tabs: { output: assets/tabs }                 # the folder of the script and styles of tabs; url: when it is served elsewhere
 ```
 
 Without the section, Markdown is CommonMark with no extension. With it, `extensions` defaults to the list above; it
@@ -600,29 +600,29 @@ is:
 
 ```liquid
 ---
-block: true       # paired: {% tabs %}...{% endtabs %}; default false: {% badge "New" %}
+block: true       # paired: {% cards %}...{% endcards %}; default false: {% badge "New" %}
 display: block    # block or inline; default block when paired, inline otherwise
 args: [label]     # optional: names of the positional arguments
 ---
-<div class="tabs" data-sync="{{ sync }}">{{ body }}</div>
+<div class="cards" data-columns="{{ columns }}">{{ body }}</div>
 ```
 
 ```liquid
-{% tabs sync: "lang" %}
-{% tab "C#" %}
+{% cards columns: 2 %}
+{% card "C#" %}
 Some **Markdown**, and a fence:
 
 ```csharp
 var x = 1;
 ```
-{% endtab %}
-{% endtabs %}
+{% endcard %}
+{% endcards %}
 
 Install it with {% badge "v2", variant: "note" %}.
 ```
 
 - Arguments are positional values and `name: value` pairs separated by commas, and any value or variable
-  (`{% tab page.title %}`). In the template, a named argument is a variable, the positional ones are `args` and, when
+  (`{% card page.title %}`). In the template, a named argument is a variable, the positional ones are `args` and, when
   `args` names them, variables too. The page's names (`title`, `page`, data, `collections`, `site`) resolve as in an
   include. A shortcode can use another one.
 - The body of a paired shortcode is rendered with the page's variables, then, in a Markdown page, as Markdown to HTML
@@ -634,8 +634,8 @@ Install it with {% badge "v2", variant: "note" %}.
 - `{% slot "title" %}...{% endslot %}` in a body renders as `<div data-slot="title">...</div>`, its content rendered
   like a body, for a shortcode template that places the parts of its body.
 - A page renders again when a shortcode it uses changes. An error in a shortcode names it and the page
-  (`error: render: /docs/a.md: shortcode 'tabs' (/_includes/shortcodes/tabs.liquid(3,12)): ...`), an unknown tag
-  suggests a shortcode (`Unknown tag 'tabss'; did you mean 'tabs'?`), and an invalid shortcode file stops the build
+  (`error: render: /docs/a.md: shortcode 'cards' (/_includes/shortcodes/cards.liquid(3,12)): ...`), an unknown tag
+  suggests a shortcode (`Unknown tag 'cardss'; did you mean 'cards'?`), and an invalid shortcode file stops the build
   before it starts, with its position.
 
 # markdown includes

@@ -5,7 +5,8 @@
   if (root.classList.contains("has-douze-tabs")) return; // loaded by another part of the page
   root.classList.add("has-douze-tabs");
 
-  const groups = new Map(); // group element -> { name, labels, tabs, panels }
+  const groups = new WeakMap(); // group element -> { name, labels, tabs, panels }
+  const all = () => [...document.querySelectorAll(".douze-tabs[data-ready]")].flatMap((x) => groups.get(x) ?? []);
   let count = 0;
 
   // The labels chosen in the groups of a name, the last one first: a group shows the first one it has.
@@ -51,7 +52,7 @@
   const choose = (group, index) => {
     const tab = group.tabs[index];
     const top = tab.getBoundingClientRect().top;
-    for (const other of groups.values()) {
+    for (const other of all()) {
       if (other.name === group.name) show(other, other.labels.indexOf(group.labels[index]));
     }
     open(tab); // a group around this one may have the same label
@@ -116,12 +117,10 @@
     if (found) open(target(location.hash)); // the browser scrolls to it when the page is loaded
   };
 
-  const observer = new MutationObserver(update);
-  observer.observe(root, { childList: true, subtree: true });
-  document.addEventListener("DOMContentLoaded", () => {
-    observer.disconnect();
-    update();
-  });
+  // It goes on after the load: a script may add groups to the page.
+  new MutationObserver(update).observe(root, { childList: true, subtree: true });
+  document.addEventListener("DOMContentLoaded", update);
+  update(); // the script may come after the groups
 
   // A link to an anchor in a hidden panel: open it before the browser scrolls. The address bar only has hashchange.
   document.addEventListener("click", (event) => {
@@ -134,6 +133,8 @@
   });
   // Back to a page that the browser kept: the choice may have changed on another page.
   addEventListener("pageshow", (event) => {
-    if (event.persisted) for (const group of groups.values()) show(group, remembered(group));
+    if (!event.persisted) return;
+    for (const group of all()) show(group, remembered(group));
+    open(target(location.hash));
   });
 })();

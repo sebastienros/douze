@@ -34,6 +34,7 @@ internal sealed record MarkdownOptions
         PassthroughLanguages = original.PassthroughLanguages;
         Images = original.Images;
         TabsFolder = original.TabsFolder;
+        TabsUrl = original.TabsUrl;
     }
 
     public MarkdownOptions()
@@ -69,9 +70,15 @@ internal sealed record MarkdownOptions
     public ImageOptions Images { get; init; } = ImageOptions.Default;
 
     /// <summary>
-    /// The folder, and the url, of the script and the styles of the tabs (<see cref="TabsAssets"/>), between slashes.
+    /// The output folder of the script and the styles of the tabs (<see cref="TabsAssets"/>), between slashes.
     /// </summary>
     public string TabsFolder { get; init; } = "/assets/tabs/";
+
+    /// <summary>
+    /// The url of <see cref="TabsFolder"/> in the pages, with its last slash (<c>markdown.tabs.url</c>), when it is not
+    /// the folder itself: a site served under a path.
+    /// </summary>
+    public string? TabsUrl { get; init; }
 
     /// <summary>
     /// A hash of every option: a result rendered with other options is not reused.
@@ -116,6 +123,7 @@ internal sealed record MarkdownOptions
         builder.Append("images.output=").Append(Images.Output).Append('\n');
         builder.Append("images.loading=").Append(Images.Loading).Append('\n');
         builder.Append("tabs.output=").Append(TabsFolder).Append('\n');
+        builder.Append("tabs.url=").Append(TabsUrl).Append('\n');
         return builder.ToString();
     }
 }

@@ -179,6 +179,37 @@ test("a page loads the script once, and one kept by the browser follows the last
   await expect(page.getByRole("tab", { selected: true })).toHaveText(["B", "B"]);
 });
 
+test("back on a page opened by a link to a tab, that tab is still open", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("douze-tabs:", '["A"]'));
+  await open(page, tabs([["A", "a"], ["B", '<p id="there">b</p>']]), { hash: "#there" });
+  await expect(selected(group(page))).toHaveText("B");
+  await page.evaluate(() => dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+  await expect(selected(group(page))).toHaveText("B");
+});
+
+test("groups added to the page by a script become tabs", async ({ page }) => {
+  const pair: Tab[] = [["A", "a"], ["B", "b"]];
+  await open(page, tabs(pair) + "<main></main>");
+  await page.waitForLoadState("load");
+  await page.evaluate((html) => { document.querySelector("main")!.innerHTML = html; }, tabs(pair));
+  await tab(group(page, 1), "B").click();
+  await expect(page.getByRole("tab", { selected: true })).toHaveText(["B", "B"]);
+});
+
+test("fifty groups are ready with the page, without a shift of its layout", async ({ page }) => {
+  const three: Tab[] = [["A", "<p>a</p>"], ["B", "<p>b</p>".repeat(3)], ["C", "<p>c</p>"]];
+  await page.addInitScript(() => {
+    localStorage.setItem("douze-tabs:", '["B"]');
+    (window as any).shift = 0;
+    new PerformanceObserver((list) => { for (const entry of list.getEntries()) (window as any).shift += (entry as any).value; })
+      .observe({ type: "layout-shift", buffered: true });
+  });
+  await open(page, `${tabs(three)}<p>Text</p>`.repeat(50));
+  await expect(page.getByRole("tab", { selected: true })).toHaveText(Array(50).fill("B"));
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => (window as any).shift)).toBe(0);
+});
+
 test("never paints another tab while the page loads", async ({ page, baseURL }) => {
   const pair: Tab[] = [["A", "<p>a</p>"], ["B", "<p>b</p>"]];
   const html = document(tabs(pair) + "<p>between</p>" + tabs(pair));

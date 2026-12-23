@@ -244,7 +244,14 @@ A `:::note` container renders as:
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `output` | folder | `/assets/tabs/` | The folder of `tabs.js` and `tabs.css` in the output, and their url. A site served under a path names it: `my-repo/assets/tabs`. |
+| `output` | folder | `/assets/tabs/` | The folder of `tabs.js` and `tabs.css` in the output. A site with its pages in a folder (`_content/my-repo/`) puts them there: `my-repo/assets/tabs`. |
+| `url` | string | `output` | Their url in the pages, when it is not the folder: see below. |
+
+A site whose output folder is served under a path (`site.url: https://example.com/docs`, links written with
+`relative_url`) sets `url` to the path and the folder, `/docs/assets/tabs`: like the links that Douze rewrites from
+`.md` files, the default does not include the path of `site.url`.
+The [check-links](steps/check-links.md) step reads urls in the output folder: leave these out with
+`ignore: "docs/assets/tabs/**"`.
 
 With `customcontainers`, `::::tabs[Group]` around `:::tab[Label]` blocks renders every panel under its label:
 
@@ -262,8 +269,9 @@ With `customcontainers`, `::::tabs[Group]` around `:::tab[Label]` blocks renders
 - The `<link>` and the `<script>` are before the first tabs of a page. A page without tabs loads nothing, and a site
   without tabs has neither file. Tabs in the body of a shortcode, in `markdownify` or in the `markdown` tag load them
   too: they are rendered apart from the page, and the script runs once.
-- The script adds the tab list (`douze-tabs__list`, `douze-tabs__tab`), the ARIA roles and `data-ready` to each group.
-  It keeps the chosen labels in the browser's `localStorage`, under `douze-tabs:<group>`.
+- The script adds the tab list (`douze-tabs__list`, `douze-tabs__tab`), the ARIA roles and `data-ready` to each group,
+  also to the groups that another script adds to the page later. It keeps the chosen labels in the browser's
+  `localStorage`, under `douze-tabs:<group>`.
 - `{#some-id .some-class}` after a name sets the attributes of the group or of the panel (`attributes`). Give an id at
   least two characters.
 - `tabs` and `tab` cannot be kinds of asides.

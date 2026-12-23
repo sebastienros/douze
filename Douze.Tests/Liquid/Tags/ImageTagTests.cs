@@ -169,7 +169,7 @@ public partial class ImageTagTests : CacheTestBase
         var result = await BuildCachedAsync(cache: false);
 
         var variant = Assert.Single(Output.EnumerateFiles("/assets/images/"));
-        Assert.Equal(2, result["write"].Results.Count(x => x.Key.Unit == variant));
+        Assert.Equal(1, result["write"].Results.Count(x => x.Key.Unit == variant));
         Assert.Equal(await Output.ReadAllTextAsync("/one/index.html"), await Output.ReadAllTextAsync("/blog/two/index.html"));
     }
 
