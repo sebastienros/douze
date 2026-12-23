@@ -36,16 +36,18 @@ internal sealed class ApiPagesStep : Step, IReduceStep
     private readonly string? _stylesheet;
     private readonly bool _hasStylesheet;
     private readonly IReadOnlyList<string> _styles;
+    private readonly string? _codeStylesheet;
     private readonly string? _search;
 
     public ApiPagesStep(StepDefinition definition) : base(definition)
     {
-        var options = new WithOptions(definition, "data", "title", "layout", "index", "stylesheet", "styles", "search");
+        var options = new WithOptions(definition, "data", "title", "layout", "index", "stylesheet", "styles", "code-stylesheet", "search");
         _data = options.Has("data") ? options.GetStrings("data") : ["api"];
         _title = options.GetString("title", "API reference")!;
         _layout = options.GetString("layout", "api/layout")!;
         _index = options.GetBool("index", defaultValue: true);
         _styles = options.GetStrings("styles");
+        _codeStylesheet = options.GetString("code-stylesheet") is { } code ? "/" + code.TrimStart('/') : null;
         _search = options.GetString("search") is { } search ? "/" + search.Trim('/') + "/" : null;
 
         if (definition.With["stylesheet"] is NodeValue<bool> stylesheet)
@@ -141,6 +143,11 @@ internal sealed class ApiPagesStep : Step, IReduceStep
             }
 
             reference["styles"] = styles;
+        }
+
+        if (_codeStylesheet != null)
+        {
+            reference["codeStylesheet"] = _codeStylesheet;
         }
 
         if (_search != null)

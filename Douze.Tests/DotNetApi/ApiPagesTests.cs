@@ -445,6 +445,52 @@ public sealed partial class ApiPagesTests : DotNetApiTestBase
         }
     }
 
+    [Fact]
+    public async Task TheCodeStylesheetIsLinkedByThePagesWithCode()
+    {
+        await CopySampleAsync();
+        await BuildSuccessfullyAsync(StepTestBase.Workflow([.. DotNetSite(pages: StepTestBase.With(("code-stylesheet", "/code.css"))).Steps
+            .Select(x => x.Name == "highlight" ? StepTestBase.Step("highlight", "highlight", needs: ["headings"], with: StepTestBase.With(("stylesheet", "code.css"))) : x)]));
+
+        Assert.Contains("href=\"/code.css\"", await PageAsync("/api/contoso.widgets.widget/index.html"));
+        Assert.DoesNotContain("/code.css", await PageAsync("/api/contoso.widgets.color/index.html"));
+    }
+
+    [Theory]
+    [InlineData("Widget", "Widget class")]
+    [InlineData("IShape", "IShape interface")]
+    [InlineData("Contoso.Widgets.Size", "Size record struct")]
+    [InlineData("TextHolder.Reset", "TextHolder class")]
+    [InlineData("Draw", "Canvas class")]
+    public async Task TheSearchRanksASymbolFirst(string query, string title)
+    {
+        await CopySampleAsync();
+        await BuildSuccessfullyAsync(DotNetSite());
+        var folder = Directory.CreateTempSubdirectory("douze-search").FullName;
+
+        try
+        {
+            foreach (var name in new[] { "index.json", "minisearch.js", "search.js" })
+            {
+                await File.WriteAllTextAsync(Path.Combine(folder, name), await PageAsync("/search/" + name), TestContext.Current.CancellationToken);
+            }
+
+            const string script = "const d = process.argv[1], q = process.argv[2]; const engine = require(d + '/search.js').createEngine(require(d + '/minisearch.js'), require(d + '/index.json')); console.log(engine.search(q)[0].title)";
+            using var node = Process.Start(new ProcessStartInfo("node", ["-e", script, folder, query]) { RedirectStandardOutput = true })!;
+            var output = await node.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
+            await node.WaitForExitAsync(TestContext.Current.CancellationToken);
+            Assert.Equal(title, output.Trim());
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            Assert.Skip("node is not installed");
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData("{}", "'api.url' is missing")]
     [InlineData("""{"url": "/api/", "namespaces": {}}""", "'api.namespaces' must be a list")]
@@ -461,12 +507,12 @@ public sealed partial class ApiPagesTests : DotNetApiTestBase
     public async Task StepOptions()
     {
         await CopySampleAsync();
-        await Source.WriteTextFileAsync("/_includes/mine.html", "{{ apiReference.title }}|{{ apiReference.stylesheet }}|{{ apiReference.search }}|{{ apiReference.styles | join: ',' }}");
+        await Source.WriteTextFileAsync("/_includes/mine.html", "{{ apiReference.title }}|{{ apiReference.stylesheet }}|{{ apiReference.search }}|{{ apiReference.codeStylesheet }}|{{ apiReference.styles | join: ',' }}");
         var workflow = StepTestBase.Workflow([.. DotNetSite(api: StepTestBase.With(("as", "sdk")), pages: StepTestBase.With(
-            ("data", "sdk"), ("title", "SDK"), ("layout", "mine"), ("index", false), ("stylesheet", false), ("search", "find"), ("styles", new NodeArray { "/a.css", "/b.css" }))).Steps]);
+            ("data", "sdk"), ("title", "SDK"), ("layout", "mine"), ("index", false), ("stylesheet", false), ("search", "find"), ("code-stylesheet", "code.css"), ("styles", new NodeArray { "/a.css", "/b.css" }))).Steps]);
         var result = await BuildSuccessfullyAsync(workflow);
 
-        Assert.Equal("SDK||/find/|/a.css,/b.css", await PageAsync("/api/contoso.widgets.widget/index.html"));
+        Assert.Equal("SDK||/find/|/code.css|/a.css,/b.css", await PageAsync("/api/contoso.widgets.widget/index.html"));
         Assert.DoesNotContain(StepTestBase.Outputs(result["layout"]), x => x.Path.FullName is "/api/index.html" or "/api/api.css");
     }
 

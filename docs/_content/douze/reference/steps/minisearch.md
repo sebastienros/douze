@@ -61,6 +61,10 @@ large sites where downloading a single index is too heavy, use [Pagefind](../../
 | `data-search-body` | Restricts indexing on that page to the marked element(s). |
 | `data-search-ignore` | Excludes an element and its descendants from the index. |
 
+A query of one word is also taken as the name of a symbol: the page or the section that has exactly this name comes
+first, before those that have its parts. `HttpClient` finds the page `HttpClient class` before `HttpClientHandler class`,
+and `Widget.Resize` the section `Resize(int, int)` of `Widget class`.
+
 ## Client API and UI
 
 Load `search.css` and `search.js` in a layout, or inject them lazily when opening a search modal. `search.js` fetches

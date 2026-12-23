@@ -25,7 +25,7 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
 
 - `Douze/Cli/`: the command line (`CommandLine`, `BuildCommand`), `WorkflowSource` (finds the site options and the workflow), `ViewSelector`.
 - `Douze/Workflow/`: the engine. `WorkflowGraph` validates a `WorkflowDefinition` and instantiates its steps; `SiteBuilder` runs it with the `Scheduling/Scheduler`, which streams files between steps by shape (`map`, `group`, `reduce`). `DefaultWorkflow` is the workflow of a site without a workflow file.
-- `Douze/Workflow/Steps/`: the built-in steps (`uses:` ids `data`, `frontmatter`, `parse`, `dotnet-api`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `replace`, `fork`, `liquid`, `layout`, `check-code`, `links`, `check-links`, `minisearch`, `write`). `links` extracts links and anchors with `Markdown/LinkScanner`; `check-links` is a metadata-only reduce that emits nothing, a branch `write` does not wait for (`docs/site-features-plan.md` 3.11).
+- `Douze/Workflow/Steps/`: the built-in steps (`uses:` ids `data`, `frontmatter`, `parse`, `dotnet-api`, `api-pages`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `replace`, `fork`, `liquid`, `layout`, `check-code`, `links`, `check-links`, `minisearch`, `write`). `links` extracts links and anchors with `Markdown/LinkScanner`; `check-links` is a metadata-only reduce that emits nothing, a branch `write` does not wait for (`docs/site-features-plan.md` 3.11).
 - `Douze/Search/`: the `minisearch` step's engine (`Workflow/Steps/MiniSearchStep.cs`): `HtmlSearchExtractor` extracts heading-delimited prose and code sections in one forward scan, `SearchIndexWriter` writes `index.json` with `Utf8JsonWriter`, and `SearchAssets` loads the embedded `minisearch.js` (updated by `scripts/update-minisearch.cs`), `search.js` (`DouzeSearch` / `DouzeSearchUI`) and `search.css`.
 - `Douze/Workflow/LocaleSet.cs`: `site.locales` (`BuildContext.Locales`, `LocaleSet.None` without the section), also exposed to templates as `site.locales` in the settings scope.
 - `Douze/Workflow/Steps/`: the built-in steps (`uses:` ids `data`, `frontmatter`, `parse`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `liquid`, `layout`, `images`, `image-map`, `pictures`, `social-image`, `write`). A step or a tag that produces a file besides what its unit returns (an image variant) adds it with `StepContext.AddOutput`: it is stored and replayed with the unit, and `write` accepts identical files (same `FileRef`) for one path, written once.
@@ -74,6 +74,12 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
   decoded by `AssemblyReader.Annotate`. `DocSet` holds the XML documentation and resolves `<inheritdoc/>`, `DocHtml`
   turns comments into HTML, `ApiNodeBuilder` assigns urls and builds the `api` site value. `Douze.Tests.ApiSample` is
   the library its tests read, from its output folder.
+- `Douze/ApiReference/`: the pages of an API reference, whatever its language (`Workflow/Steps/ApiPagesStep.cs`). The
+  step reads the data of `dotnet-api`, or a data file with its shape, and emits a page per item that carries only what
+  it shows, so that a change renders few pages again. `Templates/` has the default templates and stylesheet
+  (`ApiAssets`), which `TemplateLoader` falls back to when no includes folder has `api/<name>`. An include sets a
+  variable of its own name: a template's parameter must not be named like its file. `ApiLinks` is the table of names
+  of the `api:` links that `ApiLinkRewriter` resolves in Markdown.
 - `Douze/Markdown/`: Markdown rendering. `MarkdownOptions` is the `markdown:` section of `douze.yml`;
   `MarkdownPipelineFactory` builds the one Markdig pipeline of a build, which `MarkdownRenderer` (`BuildContext.Markdown`)
   renders with pooled renderers: anything that renders Markdown uses it, never a second configuration. Douze's own

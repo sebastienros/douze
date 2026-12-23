@@ -96,6 +96,12 @@ it does not add the path of `site.url`. A site served under a path, such as a Gi
 pages under a folder of that name in the content folder (`_content/my-repo/`).
 :::
 
+### Links to an API reference
+
+In a site with an [API reference](../recipes/dotnet-api-reference.md), `[](api:Contoso.Widgets.Widget)` links to a type
+or a member by its name, and is an error when it does not exist.
+[api-pages](../reference/steps/api-pages.md#links-from-markdown) has the details.
+
 ## Code fences
 
 A fence renders as `<pre data-lang="..." data-meta="..."><code class="language-...">`. `data-meta` is the rest of the

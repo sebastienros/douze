@@ -72,6 +72,25 @@
     return tokens;
   }
 
+  // The name a title or a heading starts with, without what qualifies it: "string.join" and "Methods › Join<T>(string)"
+  // are "join".
+  function symbolName(text) {
+    const leaf = (text || "").split(" › ").pop();
+    const match = /^[\p{L}\p{N}_.]+/u.exec(leaf);
+    return match ? normalize(match[0].split(".").filter(Boolean).pop() || "") : "";
+  }
+
+  // A query without a space may be a symbol, whose parts in camel case are searched one by one: what has exactly its
+  // name comes before what has all of its parts.
+  function symbolBoost(query) {
+    const name = /\s/.test(query) ? "" : symbolName(query);
+    if (!name) return undefined;
+    return (id, term, doc) => {
+      if (doc && doc.heading) return symbolName(doc.heading) === name ? 3 : 1;
+      return doc && symbolName(doc.title) === name ? 4 : 1;
+    };
+  }
+
   function processTerm(term) {
     return term.length > 0 ? term : null;
   }
@@ -259,6 +278,7 @@
         boost: defaultBoost,
         weights: { fuzzy: 0.45, prefix: 0.75 },
         combineWith: "AND",
+        boostDocument: symbolBoost(trimmed),
         ...userOpts,
       };
 

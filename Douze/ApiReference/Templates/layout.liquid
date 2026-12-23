@@ -8,6 +8,10 @@
   {%- if description %}
   <meta name="description" content="{{ description }}">
   {%- endif %}
+  {%- comment %} The highlight step writes its stylesheet when a page has code: the others do not link to it. {% endcomment %}
+  {%- if apiReference.codeStylesheet and content contains 'class="code' %}
+  <link rel="stylesheet" href="{{ apiReference.codeStylesheet }}">
+  {%- endif %}
   {%- for style in apiReference.styles %}
   <link rel="stylesheet" href="{{ style }}">
   {%- endfor %}

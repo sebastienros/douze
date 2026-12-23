@@ -79,6 +79,8 @@
         - /douze/recipes/modified-time/
         - /douze/recipes/external-links/
         - /douze/recipes/dotnet-api-reference/
+        - /douze/recipes/api-reference-templates/
+        - /douze/recipes/typescript-api-reference/
         - /douze/recipes/github-pages/
         - /douze/recipes/docker/
     - label: Migrate to Douze
@@ -107,6 +109,7 @@
         - { label: frontmatter, link: /douze/reference/steps/frontmatter/ }
         - { label: parse, link: /douze/reference/steps/parse/ }
         - { label: dotnet-api, link: /douze/reference/steps/dotnet-api/ }
+        - { label: api-pages, link: /douze/reference/steps/api-pages/ }
         - { label: replace, link: /douze/reference/steps/replace/ }
         - { label: permalink, link: /douze/reference/steps/permalink/ }
         - { label: collect, link: /douze/reference/steps/collect/ }
