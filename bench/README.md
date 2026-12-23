@@ -687,32 +687,33 @@ Parsing alone (native AOT, the standard GC, one thread), from the text or the by
 
 `Douze.Bench blog` generates 10,000 posts of 3 KB with 3 tags out of 1,000, a post list with excerpts (1,000 pages), a
 paginated page per tag, the list of tags, a page per month, related, previous and next posts in the layout, a full
-content feed, and a feed of 20 excerpts per tag. Linux container, 4 cores, `dotnet build -c Release` (CoreCLR, not the
-native binary: compare the rows with each other only), median.
+content feed, and a feed of 20 excerpts per tag. Linux container, 4 cores, native binary with Satori GC, median of 3.
 
-| Site | Cache | HTML pages | Wall (s) | User (s) | Peak RSS (MB) | Runs |
-|---|---|---:|---:|---:|---:|---:|
-| the posts alone (`--features off`) | clean | 10,000 | 6.35 | 12.48 | 536 | 2 |
-| the blog | clean | 14,474 | 11.76 | 25.89 | 626 | 2 |
-| the blog, tag feeds with the full content of 50 posts (108 MB of feeds) | clean | 14,474 | 13.61 | 31.61 | 588 | 2 |
-| the blog | warm | 14,474 | 3.46 | 6.01 | 422 | 3 |
-| the blog | edit | 14,474 | 4.36 | 6.98 | 512 | 3 |
+| Site | Cache | HTML pages | Wall (s) | User (s) | Peak RSS (MB) |
+|---|---|---:|---:|---:|---:|
+| the posts alone (`--features off`), before | clean | 10,000 | 2.08 | 4.37 | 587 |
+| the posts alone (`--features off`) | clean | 10,000 | 2.23 | 4.52 | 537 |
+| the blog | clean | 14,474 | 4.80 | 11.82 | 624 |
+| the blog, tag feeds with the full content of 50 posts (108 MB of feeds) | clean | 14,474 | 5.38 | 13.54 | 613 |
+| the blog | warm | 14,474 | 1.22 | 2.64 | 411 |
+| the blog | edit | 14,474 | 1.28 | 2.52 | 561 |
 
 - Editing the text of a post runs 14 units of 85,445: the post, and the list, tag pages and feeds that show it. Editing
   its title runs 3,146, since every page of the post list has the items of the others in `pagination.pages`.
 - The content of the posts is read from their source files by the pages that show it, one at a time, so full content
-  feeds add no memory. An excerpt costs about 0.12 ms of CPU, and each post is in 6 lists here.
+  feeds add no memory. Each post is in 6 lists here.
 
 A site that does not use these features builds in the same time as before. The synthetic site, before, after and
 before again:
 
 | Pages | Cache | Before: wall / user (s) | After: wall / user (s) | Before: wall / user (s) | Runs |
 |---:|---|---:|---:|---:|---:|
-| 4,000 | clean | 5.42 / 12.21 | 5.55 / 12.35 | 5.01 / 11.15 | 3 |
-| 4,000 | warm | 1.12 / 1.48 | 1.24 / 1.61 | 1.22 / 1.55 | 3 |
-| 4,000 | edit | 1.65 / 1.99 | 1.77 / 2.25 | 1.64 / 1.92 | 3 |
-| 32,000 | clean | 19.93 / 38.44 | 20.87 / 39.94 | 21.16 / 40.76 | 1 |
-| 32,000 | edit | 8.24 / 12.98 | 7.67 / 12.11 | 7.89 / 12.80 | 1 |
+| 4,000 | clean | 1.48 / 3.51 | 1.42 / 3.44 | 1.39 / 3.32 | 5 |
+| 4,000 | warm | 0.30 / 0.58 | 0.32 / 0.58 | 0.28 / 0.57 | 5 |
+| 4,000 | edit | 0.36 / 0.63 | 0.35 / 0.62 | 0.34 / 0.60 | 5 |
+| 32,000 | clean | 13.87 / 32.41 | 11.54 / 30.36 | 11.56 / 30.23 | 2 |
+| 32,000 | warm | 2.31 / 4.69 | 2.25 / 4.77 | 2.25 / 4.56 | 2 |
+| 32,000 | edit | 3.43 / 6.08 | 3.04 / 5.43 | 2.73 / 4.97 | 2 |
 
 ## Findings
 
