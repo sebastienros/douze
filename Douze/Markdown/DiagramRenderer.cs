@@ -115,7 +115,8 @@ internal static partial class DiagramRenderer
         var css = new StringBuilder();
         // :where: any rule of the site wins over the margins of the figure.
         css.Append(":where(.diagram){margin:1.5rem 0}:where(.diagram figcaption){text-align:center}");
-        css.Append(CultureInfo.InvariantCulture, $"#{id}{{display:block;height:auto;margin:0 auto;min-width:{Math.Floor(width * Scale)}px;{lightRule}}}");
+        // The initial values of what the drawing inherits: sites style their icons with rules such as svg { stroke: ... }.
+        css.Append(CultureInfo.InvariantCulture, $"#{id}{{fill:#000;stroke:none;stroke-width:1;display:block;height:auto;margin:0 auto;min-width:{Math.Floor(width * Scale)}px;{lightRule}}}");
         css.Append(CultureInfo.InvariantCulture, $"@media(max-width:640px){{#{id}{{min-width:{Math.Floor(width * PhoneScale)}px}}}}");
 
         if (darkRule.Length > 0)

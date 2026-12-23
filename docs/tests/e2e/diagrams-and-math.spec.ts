@@ -96,6 +96,11 @@ test.describe("diagrams and math", () => {
     await expect(page.locator("main")).toContainText("So $5 and $10 are prices");
   });
 
+  test("the icon styles of the site do not reach diagrams", async ({ page }) => {
+    await page.goto(url);
+    expect(await page.locator(".diagram svg .node text").first().evaluate((e) => getComputedStyle(e).stroke)).toBe("none");
+  });
+
   test("the search finds the label of a diagram", async ({ request }) => {
     const index = await (await request.get("/douze/search/index.json")).json();
     expect(JSON.stringify(index)).toContain("B -->|pass| C[Release]");
