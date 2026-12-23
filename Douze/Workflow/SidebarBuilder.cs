@@ -51,6 +51,13 @@ internal sealed partial class SidebarBuilder
     private readonly Folder _tree = new(FPath.Root, "");
     private readonly Dictionary<FPath, Folder> _folders = new();
 
+    private readonly List<Folder> _prepared = [];
+
+    // The folder of the last page added, and the url of its index page.
+    private FPath _lastDirectory = FPath.Empty;
+    private Folder? _lastFolder;
+    private string _lastUrl = "";
+
     // Translated pages, by locale and url without the locale prefix.
     private readonly Dictionary<(string Locale, string Url), Page> _translations = new();
 
@@ -75,16 +82,23 @@ internal sealed partial class SidebarBuilder
         var folders = new List<FolderScope>();
 
         // Every source folder that has pages, and its parents.
-        var directories = new SortedSet<FPath>();
+        var directories = new HashSet<FPath>();
+        var previous = FPath.Empty;
 
         foreach (var file in files)
         {
-            for (var d = file.Metadata.Directory; !d.IsEmpty && directories.Add(d); d = d.GetParentDirectory())
+            // Files come sorted: those of a folder follow each other.
+            if (file.Metadata.Directory == previous)
+            {
+                continue;
+            }
+
+            for (var d = previous = file.Metadata.Directory; !d.IsEmpty && directories.Add(d); d = d.GetParentDirectory())
             {
             }
         }
 
-        foreach (var directory in directories)
+        foreach (var directory in directories.Order())
         {
             if (context.Scopes.TryResolveFolder(directory, Key, context.Dependencies, out var node) && HasFolders(node))
             {
@@ -301,13 +315,20 @@ internal sealed partial class SidebarBuilder
             return;
         }
 
-        var folder = GetFolder(StepPaths.StripRoot(directory, _root), directory);
+        // Pages come sorted: those of a folder follow each other.
+        if (directory != _lastDirectory)
+        {
+            _lastFolder = GetFolder(StepPaths.StripRoot(directory, _root), directory);
+            _lastDirectory = directory;
+            _lastUrl = StepPaths.StripRoot(directory, _locales.Contains(directory) ? _locales.Root : _root).FullName;
+        }
+
+        var folder = _lastFolder!;
 
         // A page written where the index of its folder would be is its index, whatever the name of its file.
         var isIndex = name == "index";
-        var folderUrl = StepPaths.StripRoot(directory, _locales.Contains(directory) ? _locales.Root : _root).FullName;
 
-        if (folder.Index == null ? isIndex || url == folderUrl : isIndex && folder.Index.Name != "index")
+        if (folder.Index == null ? isIndex || url == _lastUrl : isIndex && folder.Index.Name != "index")
         {
             if (folder.Index is { } other)
             {
@@ -446,22 +467,59 @@ internal sealed partial class SidebarBuilder
             items.Insert(at, new Entry(null, "", index.Source, link));
         }
 
-        return new NodeArray([.. items.Select(x => (Node?)x.Node)]);
+        return ToArray(items);
+    }
+
+    private static NodeArray ToArray(List<Entry> entries)
+    {
+        var nodes = new Node?[entries.Count];
+
+        for (var i = 0; i < nodes.Length; i++)
+        {
+            nodes[i] = entries[i].Node;
+        }
+
+        return new NodeArray(nodes);
     }
 
     /// <summary>
     /// Builds the items of the pages of a folder and its subfolders in parallel, folder by folder, for
-    /// <see cref="Children"/>. The groups are then put together in one pass, from the hashes and the order computed here.
+    /// <see cref="Children"/>. The groups are then put together in one pass, a few operations for each folder.
     /// </summary>
-    private void Prepare(Folder folder, Options options)
+    private void Prepare(Folder top, Options options)
     {
         var folders = new List<Folder>();
         var pages = 0;
-        Collect(folder, options.Depth);
+        Collect(top, options.Depth);
+
+        // What the previous call left was built with other options (a hidden folder is prepared, not taken).
+        foreach (var left in _prepared)
+        {
+            left.Prepared = null;
+            left.PreparedItems = null;
+        }
+
+        _prepared.Clear();
 
         if (pages >= ParallelThreshold)
         {
-            ForEach(folders.Count, pages, i => folders[i].Prepared = PageEntries(folders[i], options));
+            _prepared.AddRange(folders);
+
+            ForEach(folders.Count, pages, i =>
+            {
+                var folder = folders[i];
+                var entries = PageEntries(folder, options);
+
+                if (folder == top || folder.Folders.Count > 0)
+                {
+                    folder.Prepared = entries;
+                    return;
+                }
+
+                // Nothing to merge with the pages: the items are final.
+                folder.PreparedItems = ToArray(entries);
+                NodeHash.Of(folder.PreparedItems);
+            });
         }
 
         void Collect(Folder parent, int depth)
@@ -542,7 +600,22 @@ internal sealed partial class SidebarBuilder
     {
         var nav = FolderNav(folder.Source);
 
-        var items = options.Depth > 0 ? Children(folder, options) : [];
+        NodeArray items;
+
+        if (options.Depth < 1)
+        {
+            items = new NodeArray();
+        }
+        else if (folder.PreparedItems is { } prepared)
+        {
+            items = prepared;
+            folder.PreparedItems = null;
+        }
+        else
+        {
+            items = ToArray(Children(folder, options));
+        }
+
         var index = folder.Index is { IsHidden: false } page ? page : null;
 
         if (items.Count == 0 && index == null)
@@ -562,7 +635,7 @@ internal sealed partial class SidebarBuilder
 
         if (items.Count > 0)
         {
-            group[Items] = new NodeArray([.. items.Select(x => (Node?)x.Node)]);
+            group[Items] = items;
         }
 
         return group;
@@ -753,6 +826,11 @@ internal sealed partial class SidebarBuilder
         /// The items of <see cref="Pages"/>, until <see cref="Children"/> takes them.
         /// </summary>
         public List<Entry>? Prepared { get; set; }
+
+        /// <summary>
+        /// The items of a folder without subfolders, until <see cref="Group"/> takes them.
+        /// </summary>
+        public NodeArray? PreparedItems { get; set; }
     }
 
     private readonly record struct Source(Metadata Metadata, FPath Path);

@@ -376,6 +376,22 @@ public class SidebarTests : CacheTestBase
     }
 
     [Fact]
+    public async Task ItemsBuiltInParallelAreNotUsedForOtherOptions()
+    {
+        for (var i = 0; i < 2_000; i++)
+        {
+            await PageAsync($"many/p{i}.md", "title: P");
+        }
+
+        await PageAsync("hidden/a.md", "title: Z");
+        await PageAsync("hidden/b.md", "title: Y");
+        await WriteAsync("hidden/data.yml", "nav: { hidden: true }");
+        await SidebarDataAsync("- { folder: / }\n- { label: Named, folder: hidden, sort: title }");
+
+        Assert.EndsWith("Named\n  Y /hidden/b/\n  Z /hidden/a/", await OutlineAsync());
+    }
+
+    [Fact]
     public async Task AWrittenSidebarIsLeftAlone()
     {
         await PageAsync("a.md");
