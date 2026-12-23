@@ -83,6 +83,12 @@ internal abstract class Step : IAsyncDisposable
     public virtual ValueTask InitializeAsync(BuildContext context, CancellationToken ct) => default;
 
     /// <summary>
+    /// Files outside the source folder, or ignored in it (<c>.git</c>), whose change starts a build of a watch session, by
+    /// full path. Read after each build.
+    /// </summary>
+    public virtual IEnumerable<string> WatchedFiles => [];
+
+    /// <summary>
     /// Called once when the step is done: stop workers, delete temporary folders.
     /// </summary>
     public virtual ValueTask DisposeAsync() => default;
@@ -91,6 +97,18 @@ internal abstract class Step : IAsyncDisposable
 internal interface IMapStep
 {
     ValueTask<FileList> ProcessAsync(VirtualFile file, StepContext context, CancellationToken ct);
+}
+
+/// <summary>
+/// A map step whose units depend on something of their own that is neither their input nor in the scopes (the commits of
+/// a file): only the units whose version changed run again, where <see cref="Step.CacheVersion"/> would run them all.
+/// </summary>
+internal interface IVersionedMapStep : IMapStep
+{
+    /// <summary>
+    /// The version of the unit of <paramref name="file"/>, part of its result key.
+    /// </summary>
+    ValueTask<Hash128> GetVersionAsync(VirtualFile file, CancellationToken ct);
 }
 
 internal interface IGroupStep

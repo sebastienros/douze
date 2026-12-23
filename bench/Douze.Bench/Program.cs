@@ -4,8 +4,10 @@ const string Usage = """
     usage: dotnet run -c Release --project bench/Douze.Bench -- <command> [options]
 
     Commands:
-      synthetic     --out <dir> [--pages 32000] [--nav limit|index|none]
-                    generates a site of N Markdown pages with tags, layouts, includes, data, a paginated page and assets
+      synthetic     --out <dir> [--pages 32000] [--nav limit|index|none] [--commits <n>]
+                    generates a site of N Markdown pages with tags, layouts, includes, data, a paginated page and assets;
+                    --commits makes it a Git repository with that many commits, and writes douze-git.yml: the default
+                    workflow with the git step (run it with '-- --workflow <dir>/douze-git.yml')
       api-reference --data <dir> --out <dir> [--mode full|data]
                     generates a site that renders the pages of a real-world API reference from its JSON data
                     (bench/fetch-api-data.sh fetches the data); --mode data writes the data and a single page
@@ -29,7 +31,7 @@ try
     switch (args[0])
     {
         case "synthetic":
-            SyntheticSite.Generate(options.Required("out"), options.Int("pages", 32_000), options.Get("nav") ?? "limit");
+            SyntheticSite.Generate(options.Required("out"), options.Int("pages", 32_000), options.Get("nav") ?? "limit", options.Get("commits") == null ? 0 : options.Int("commits", 0));
             return 0;
         case "api-reference":
             ApiReferenceSite.Generate(options.Required("data"), options.Required("out"), (options.Get("mode") ?? "full") switch

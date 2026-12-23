@@ -875,7 +875,7 @@ internal sealed class Scheduler
         private async Task<UnitOutcome?> ExecuteUnitAsync(UnitKey key, IReadOnlyList<VirtualFile> inputFiles, ImmutableArray<FileRef> inputs, Func<StepContext, CancellationToken, ValueTask<StepOutput>> body, FPath? file, Metadata? subject, CancellationToken ct)
         {
             var replay = _replay;
-            var resultKey = replay == null ? default : ComputeResultKey(inputFiles, inputs);
+            var resultKey = replay == null ? default : await ComputeResultKeyAsync(inputFiles, inputs, ct);
 
             // A replay takes no slot: it checks dependencies and restores outputs, which is short, and a rebuild replays
             // nearly every unit.
@@ -897,9 +897,11 @@ internal sealed class Scheduler
             }
         }
 
-        private Hash128 ComputeResultKey(IReadOnlyList<VirtualFile> inputFiles, ImmutableArray<FileRef> inputs)
+        private async ValueTask<Hash128> ComputeResultKeyAsync(IReadOnlyList<VirtualFile> inputFiles, ImmutableArray<FileRef> inputs, CancellationToken ct)
         {
-            return ResultKey.Compute(Node.Definition, inputs, _version, Node.Step.ReadsContent, [.. inputFiles.Select(x => x.SourcePath)]);
+            var version = Node.Step is IVersionedMapStep versioned ? Hash128.Combine(_version, await versioned.GetVersionAsync(inputFiles[0], ct)) : _version;
+
+            return ResultKey.Compute(Node.Definition, inputs, version, Node.Step.ReadsContent, [.. inputFiles.Select(x => x.SourcePath)]);
         }
 
         /// <summary>
@@ -1060,7 +1062,7 @@ internal sealed class Scheduler
 
                 if (_replay is { } replay)
                 {
-                    await StoreAsync(replay, ComputeResultKey([file], [file.Ref]), key, [file], shared, outcome.Dependencies, null, ct);
+                    await StoreAsync(replay, await ComputeResultKeyAsync([file], [file.Ref], ct), key, [file], shared, outcome.Dependencies, null, ct);
                 }
 
                 await EmitAsync(shared, ct);

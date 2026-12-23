@@ -13,6 +13,7 @@ internal static class BuiltInSteps
         {
             ["data"] = static d => new DataStep(d),
             ["frontmatter"] = static d => new FrontMatterStep(d),
+            ["git"] = static d => new GitStep(d),
             ["parse"] = static d => new ParseStep(d),
             ["markdown"] = static d => new MarkdownStep(d),
             ["headings"] = static d => new HeadingsStep(d),
