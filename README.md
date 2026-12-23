@@ -351,7 +351,7 @@ entering files that its `match` selects, and the others pass through it unchange
 | `needs` | none | a step name or a list: the steps whose files, and data, enter this step |
 | `inputs` | none | a glob or a list: the source files that enter this step |
 | `match` | the step's own | a glob or a list: the entering files the step consumes |
-| `uses` | | a built-in step: `data`, `frontmatter`, `parse`, `dotnet-api`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `replace`, `fork`, `liquid`, `layout`, `images`, `image-map`, `pictures`, `social-image`, `hover-typescript`, `hover-csharp`, `hover-go`, `highlight`, `check-code`, `links`, `check-links`, `minisearch`, `write` |
+| `uses` | | a built-in step: `data`, `frontmatter`, `parse`, `dotnet-api`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `replace`, `fork`, `liquid`, `layout`, `images`, `image-map`, `pictures`, `social-image`, `hover-typescript`, `hover-csharp`, `hover-go`, `highlight`, `check-code`, `links`, `check-links`, `minisearch`, `book`, `pdf`, `write` |
 | `with` | none | the options of the built-in step |
 | `group-by` | none | `file`, `dir`, or a Liquid template: processes the files in groups (`liquid` with a `template`, `minisearch`) |
 | `incremental` | `true` | `false` runs the step on every build |
@@ -975,6 +975,30 @@ permalink: "{{ type.url }}"
   `external` maps other namespaces to url patterns.
 - Type references (parameter types, base types) have `name`, `fullName`, `url` and `html`, which links each type of
   `Dictionary<string, Widget>`. `api.ids` has every item by documentation comment ID.
+
+# printable page, PDF and EPUB
+
+`uses: book` makes one document of the pages of a sidebar, or of one of its sections: a page ready to print (cover,
+contents, page numbers, links between pages turned into links inside the document) and an EPUB 3. `uses: pdf` prints that
+page with the Chrome, Edge or Chromium of the machine, which Douze finds (or `browser`, or `DOUZE_BROWSER`) and never
+downloads; `douze doctor` says when it is missing. The same sources give the same bytes.
+
+```yaml
+  book:
+    needs: headings
+    uses: book
+    with: { page: /print/index.html, epub: /manual.epub, title: The manual, version: "1.2", date: 2026-12-23 }
+  pdf:
+    needs: book
+    uses: pdf
+    with: { output: /manual.pdf }
+  write:
+    needs: [layout, book, pdf]
+    uses: write
+```
+
+`book: false` in the front matter leaves a page out; `before` and `after` add pages that are only in the book. See
+[Offer the site as a PDF and an EPUB](https://sebastienros.github.io/douze/recipes/pdf-epub/).
 
 # commands
 

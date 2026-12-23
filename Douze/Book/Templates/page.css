@@ -19,7 +19,7 @@ body.book { margin: 0 auto; padding: 2rem 1.25rem; max-width: 50rem; background:
 
 .book-cover { min-height: 60vh; display: flex; flex-direction: column; justify-content: center; }
 .book-cover p { margin: 0 0 0.75rem; color: var(--book-muted); }
-.book-cover-image { max-width: 100%; max-height: 40vh; object-fit: contain; object-position: left; margin-bottom: 2.5rem; align-self: flex-start; }
+.book .book-cover-image { max-width: 100%; max-height: 40vh; object-fit: contain; object-position: left; margin-bottom: 2.5rem; align-self: flex-start; }
 .book-cover .book-cover-title { font-size: 3rem; font-weight: 700; line-height: 1.1; color: var(--book-ink); }
 .book-cover .book-cover-subtitle { font-size: 1.35rem; }
 .book-cover-version span + time::before { content: "\00b7\00a0"; }
@@ -68,5 +68,5 @@ body.book { margin: 0 auto; padding: 2rem 1.25rem; max-width: 50rem; background:
   .book-cover { page: cover; min-height: 0; height: 240mm; }
   .book-contents, .book-chapter { break-before: page; margin-top: 0; }
   .book img { max-height: 225mm; }
-  .book-cover-image { max-height: 110mm; }
+  .book .book-cover-image { max-height: 110mm; }
 }

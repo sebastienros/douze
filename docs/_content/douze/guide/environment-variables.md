@@ -20,6 +20,7 @@ plus variables that describe the step and the file.
 | `PATHEXT` | On Windows, the extensions tried for that program (default `.COM;.EXE;.BAT;.CMD`). |
 | `ComSpec` | On Windows, the shell of command steps (default `cmd.exe`). |
 | `DOTNET_HOST_PATH` | The `dotnet` executable of the `hover-csharp` step, when its `dotnet` option is not set; else the one on the `PATH`. |
+| `DOUZE_BROWSER` | The browser of the [`pdf`](../reference/steps/pdf.md#the-browser) step, a path or a command, when its `browser` option is not set. |
 | `DOUZE_VARS__<name>` | Sets the variable `<name>` of the `vars` section of `douze.yml`, see [Workflow variables](#workflow-variables). |
 
 The view is also plain when the output is redirected, and `--quiet` prints errors only whatever the variables say.

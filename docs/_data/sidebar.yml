@@ -71,6 +71,7 @@
         - /douze/recipes/
         - /douze/recipes/rss/
         - /douze/recipes/sitemap/
+        - /douze/recipes/pdf-epub/
         - /douze/recipes/pagefind/
         - /douze/recipes/minify-html/
         - /douze/recipes/node-worker/
@@ -128,5 +129,7 @@
         - { label: layout, link: /douze/reference/steps/layout/ }
         - { label: check-links, link: /douze/reference/steps/check-links/ }
         - { label: minisearch, link: /douze/reference/steps/minisearch/ }
+        - { label: book, link: /douze/reference/steps/book/ }
+        - { label: pdf, link: /douze/reference/steps/pdf/ }
         - { label: write, link: /douze/reference/steps/write/ }
         - { label: "run: (your own command)", link: /douze/reference/commands/ }

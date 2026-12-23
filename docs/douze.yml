@@ -2,6 +2,8 @@
 #
 #   douze serve -s docs        http://localhost:8080/douze/
 #   douze -s docs              writes docs/_site; the site is docs/_site/douze
+#   douze -s docs --var pdf=true --var date=$(git log -1 --format=%cs)
+#                              the same with the PDF, which needs Chrome, Edge or Chromium
 #
 # GitHub Pages serves the project at /douze/, so the pages live in _content/douze/: their urls, and the urls of the
 # .md links between them, start with /douze/ without any rewriting. The deploy uploads _site/douze.
@@ -9,6 +11,10 @@
 site:
   url: https://sebastienros.github.io
   output: _site # relative to this folder, whatever the current folder is
+
+vars:
+  pdf: false
+  date: "" # of the PDF and the EPUB
 
 markdown:
   extensions: [pipetables, footnotes, tasklists, definitionlists, attributes, autolinks, alerts, customcontainers]
@@ -71,7 +77,7 @@ steps:
     needs: layout
     uses: links
   check-links:
-    needs: links
+    needs: [links, book, pdf]
     uses: check-links
   search:
     needs: links
@@ -79,6 +85,24 @@ steps:
     with:
       output: douze/search
       skip: ["douze/index.html", "douze/404.html"]
+  # The documentation as one page, an EPUB and, with the variable pdf, a PDF.
+  book:
+    needs: highlight
+    uses: book
+    with:
+      page: /douze/print/index.html
+      epub: /douze/douze.epub
+      title: Douze
+      subtitle: Documentation
+      date: "{{ vars.date }}"
+      cover: /douze/assets/book-cover.svg
+      stylesheets: /douze/assets/code.css
+  pdf:
+    needs: book
+    uses: pdf
+    enabled: vars.pdf
+    with:
+      output: /douze/douze.pdf
   write:
-    needs: [links, search]
+    needs: [links, search, book, pdf]
     uses: write

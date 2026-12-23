@@ -889,3 +889,30 @@ time.
    posts in Docker (0.330 to 0.325 s), within noise on macOS. Left: opening 4000 sources still takes most of the 45 to
    130 ms before the first page renders, on macOS especially; the scan could read them with fewer threads too, which
    was not measured.
+
+### Book and PDF steps, 2026-12-23
+
+Linux x64 VM, 4 cores, 16 GB, native AOT, medians (5 runs at 1,000 and 4,000 pages; 2 clean and 3 cached runs at 32,000),
+in the order main, branch, main. Sites that do not use the steps:
+
+| Label | main: wall (s), RSS (MB) | with the steps | main again |
+|---|---:|---:|---:|
+| synthetic 4000, clean | 1.36, 346 | 1.29, 356 | 1.34, 340 |
+| synthetic 4000, warm | 0.28, 167 | 0.26, 175 | 0.27, 167 |
+| synthetic 4000, edit | 0.32, 188 | 0.32, 194 | 0.30, 192 |
+| synthetic 32000, clean | 10.44, 1797 | 10.54, 1870 | 10.87, 1890 |
+| synthetic 32000, warm | 1.89, 696 | 2.09, 653 | 1.84, 695 |
+| synthetic 32000, edit | 2.74, 862 | 2.46, 823 | 2.92, 873 |
+
+Eight more warm runs at 32,000 pages, alternating the two binaries: median 1.77 s before, 1.74 s after.
+
+A book of the 1,100 pages of `synthetic 1000` (page of 5.5 MB, EPUB of 2 MB), sorted by url:
+
+| Workflow | clean | warm | edit |
+|---|---:|---:|---:|
+| no book | 0.41 to 0.46, 164 | 0.10, 115 | 0.11 to 0.12, 123 |
+| `book`, the page | 0.48, 175 | 0.11, 113 | 0.18, 154 |
+| `book`, the EPUB | 0.53, 167 | 0.10, 119 | 0.25, 148 |
+| `book` and `pdf` (one run) | 27.9, 856 | | |
+
+The PDF is the time and memory of Chromium 159, which writes 34 MB.

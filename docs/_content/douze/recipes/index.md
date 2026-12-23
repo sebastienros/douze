@@ -13,6 +13,7 @@ default folders (`_content`, `_includes`, `_data`) and, when they change the wor
 |---|---|
 | [Add an RSS feed](rss.md) | A `feed.xml.liquid` template over a collection, with the full content of the posts as an option |
 | [Add a sitemap](sitemap.md) | A `sitemap.xml.liquid` template over `collections.all`, and a `robots.txt` that points to it |
+| [Offer the site as a PDF and an EPUB](pdf-epub.md) | One page with the whole site, printed by the browser of the machine, and an EPUB, with the `book` and `pdf` steps |
 | [Customize output paths](output-paths.md) | `permalink` in front matter and folder data, folders, extensions and dates in paths |
 
 ## Content

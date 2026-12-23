@@ -35,6 +35,15 @@ jobs:
     - name: Version
       run: dotnet --version
 
+    # Checks the EPUBs of the tests, with the Java of the runner.
+    - name: Get epubcheck
+      if: matrix.os == 'ubuntu-latest'
+      run: |
+        curl -fsSL -o "$RUNNER_TEMP/epubcheck.zip" https://github.com/w3c/epubcheck/releases/download/v5.2.1/epubcheck-5.2.1.zip
+        echo "0532f6291faa2bb729dd253f958868a2a57dbd2c32f881a97c7c980c5940309e  $RUNNER_TEMP/epubcheck.zip" | sha256sum -c
+        unzip -q "$RUNNER_TEMP/epubcheck.zip" -d "$RUNNER_TEMP"
+        echo "EPUBCHECK_JAR=$RUNNER_TEMP/epubcheck-5.2.1/epubcheck.jar" >> "$GITHUB_ENV"
+
     - name: Test
       run: dotnet test -c Release
 

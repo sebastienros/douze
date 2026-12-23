@@ -10,7 +10,7 @@ then the errors that come up most, with their fixes.
 ## Check the requirements
 
 Some steps need something outside Douze: libvips for the image steps, the .NET SDK for `hover-csharp`, Go for
-`hover-go`, the program a command step runs. Every build checks them before any unit runs, and fails at once when one
+`hover-go`, a browser for `pdf`, the program a command step runs. Every build checks them before any unit runs, and fails at once when one
 is missing. `douze doctor` checks them all without building:
 
 ```sh

@@ -52,6 +52,8 @@ steps:
 | [links](check-links.md#links) | map | `**/*.html` | | Reads the links and anchors of pages into `links` and `anchors`. |
 | [check-links](check-links.md) | reduce | every file | | Fails the build on links to missing files or anchors. |
 | [minisearch](minisearch.md) | reduce, or group with `group-by` | `**/*.html` | | Builds a client-side MiniSearch index and browser search UI. |
+| [book](book.md) | reduce | pages, images, stylesheets, scripts, fonts | | Makes one page ready to print and an EPUB of the pages of a sidebar. |
+| [pdf](pdf.md) | reduce | every file but archives and videos | | Prints a page to a PDF with the browser of the machine. |
 | [write](write.md) | map | every file | `write` | Writes files to the output folder. |
 | [`run:` command steps](../commands.md) | map (`filter`, `worker`) or reduce (`batch`) | every file | | Runs an executable or script of your own on the files. |
 
