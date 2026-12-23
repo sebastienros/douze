@@ -1,0 +1,442 @@
+using System.Buffers;
+using System.Collections.Immutable;
+using System.Globalization;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using Douze.FileSystems;
+using Douze.Liquid;
+using Douze.Nodes;
+using Douze.Redirects;
+using Fluid;
+
+namespace Douze.Workflow.Steps;
+
+/// <summary>
+/// <c>uses: redirects</c>. Redirects old addresses, listed in a data file (<c>data</c>) and in the front matter of the
+/// pages that replace them (<c>key</c>): writes a page at each one, the list of them for a host (<c>manifest</c>), and
+/// the files of <c>lists</c>, for the hosts that send real redirects. A reduce over the files of the site, whose paths
+/// tell the addresses in use; it emits its own files only, so that the steps that do not need it (<c>minisearch</c>) never
+/// see them.
+/// </summary>
+/// <remarks>
+/// The targets are the <c>links</c> of the manifest, whose source is the data file: <c>check-links</c> reports the ones
+/// that do not exist with their lines. They are not in the metadata of the pages, which a line added at the top of the
+/// data file would otherwise all change.
+/// </remarks>
+internal sealed class RedirectsStep : Step, IReduceStep
+{
+    public const string DefaultKey = "aliases";
+    private const string NetlifyFile = "_redirects";
+
+    private readonly FPath? _data;
+    private readonly string _key;
+    private readonly int _status;
+    private readonly bool _pages;
+    private readonly string? _template;
+    private readonly FPath _manifest;
+
+    // Output path and template; a null template is the built-in format of _redirects.
+    private readonly ImmutableArray<(FPath Path, string? Template)> _lists;
+
+    public RedirectsStep(StepDefinition definition) : base(definition)
+    {
+        var options = new WithOptions(definition, "data", "key", "status", "stubs", "template", "manifest", "lists");
+
+        _data = options.GetString("data") is { } data ? OutputPath("data", data) : (FPath?)null;
+        _key = options.GetString("key", DefaultKey)!;
+        _pages = options.GetBool("stubs", true);
+        _template = options.GetString("template");
+        _manifest = OutputPath("manifest", options.GetString("manifest", "/redirects.json")!);
+        _status = options.GetInt("status", 301);
+
+        if (!IsStatus(_status))
+        {
+            throw Error($"option 'status' of step '{Name}' must be 301, 302, 307 or 308, not '{_status}'");
+        }
+
+        var lists = ImmutableArray.CreateBuilder<(FPath, string?)>();
+
+        if (options.Has("lists"))
+        {
+            if (definition.With["lists"] is not NodeObject map)
+            {
+                throw Error($"option 'lists' of step '{Name}' must be a mapping of output files to templates");
+            }
+
+            foreach (var (path, value) in map)
+            {
+                var file = OutputPath("lists", path);
+
+                lists.Add(value switch
+                {
+                    NodeValue<string> { Value: { Length: > 0 } template } => (file, template),
+                    NodeValue<bool> { Value: true } when Path.GetFileName(file.FullName) == NetlifyFile => (file, null),
+                    _ => throw Error($"option 'lists' of step '{Name}': '{path}' must name a template{(Path.GetFileName(file.FullName) == NetlifyFile ? ", or be true" : "")}"),
+                });
+            }
+        }
+
+        _lists = lists.ToImmutable();
+    }
+
+    public override StepShape NativeShape => StepShape.Reduce;
+
+    // Paths and front matter: editing the body of a page does not run the step again.
+    public override bool ReadsContent => false;
+
+    public async ValueTask<StepOutput> ProcessAllAsync(IReadOnlyList<VirtualFile> files, StepContext context, CancellationToken ct)
+    {
+        var root = new Metadata(new NodeObject(), FPath.Root);
+        var siteUrl = context.Scopes.TryResolve(root, "site", null, context.Dependencies, out var site, out _)
+            && site is NodeObject { } settings && settings["url"] is NodeValue<string> { Value: { Length: > 0 } value } ? value.TrimEnd('/') : null;
+
+        var table = new RedirectTable();
+        var byPath = new Dictionary<string, VirtualFile>(files.Count, StringComparer.Ordinal);
+
+        foreach (var file in files)
+        {
+            byPath[PermalinkResolver.Url(file.Path)] = file;
+        }
+
+        var links = await ReadDataAsync(table, root, siteUrl, context, ct);
+        ReadPages(table, files, byPath, context);
+
+        var redirects = table.Sort();
+        table.Check(redirects, byPath);
+
+        if (table.Errors.Count > 0)
+        {
+            throw new DouzeException(string.Join(Environment.NewLine, table.Errors
+                .OrderBy(x => x.Origin.File, StringComparer.Ordinal).ThenBy(x => x.Origin.Line).ThenBy(x => x.Origin.Column).ThenBy(x => x.Message, StringComparer.Ordinal)
+                .Select(x => $"{x.Origin}: {x.Message}")));
+        }
+
+        // Shared by every page: one hash, and no list of the inputs in each.
+        var provenance = new Provenance(Name, []);
+        var outputs = new List<VirtualFile>(redirects.Count + _lists.Length + 1);
+
+        if (_pages)
+        {
+            await WritePagesAsync(table.Pages(redirects, byPath), siteUrl, provenance, outputs, context, ct);
+        }
+
+        // Hosts see the address with the path of site.url.
+        var basePath = siteUrl != null && Uri.TryCreate(siteUrl, UriKind.Absolute, out var uri) ? uri.AbsolutePath.TrimEnd('/') : "";
+        var manifest = new Metadata(links.Count == 0 ? new NodeObject() : new NodeObject { [LinksStep.LinksKey] = links }, FPath.Root);
+        outputs.Add(new VirtualFile(_manifest, FileContent.FromBytes(Manifest(redirects, basePath), isText: true), manifest, null, provenance, sourcePath: _data));
+
+        if (_lists.Length > 0)
+        {
+            Metadata? model = null;
+
+            foreach (var (path, template) in _lists)
+            {
+                var text = template == null
+                    ? Netlify(redirects, basePath)
+                    : await RenderAsync(await LoadAsync(template, context, ct), model ??= Model(redirects, basePath), path, context, ct);
+
+                outputs.Add(new VirtualFile(path, FileContent.FromText(text), root, null, provenance));
+            }
+        }
+
+        return new StepOutput(FileList.Of(outputs));
+    }
+
+    /// <summary>
+    /// Reads the data file into <paramref name="table"/>; returns the links to check.
+    /// </summary>
+    private async ValueTask<NodeArray> ReadDataAsync(RedirectTable table, Metadata root, string? siteUrl, StepContext context, CancellationToken ct)
+    {
+        var links = new NodeArray();
+
+        if (_data is not { } path)
+        {
+            return links;
+        }
+
+        if (!(await context.Build.Source.GetFileEntryAsync(path)).Exists)
+        {
+            context.Dependencies.RecordTemplate(path, DependencySet.Absent);
+            throw new DouzeException($"the file '{path}' of option 'data' does not exist");
+        }
+
+        byte[] bytes;
+
+        await using (var stream = await context.Build.Source.OpenFileAsync(path))
+        using (var memory = new MemoryStream())
+        {
+            await stream.CopyToAsync(memory, ct);
+            bytes = memory.ToArray();
+        }
+
+        context.Dependencies.RecordTemplate(path, Hash128.Of(bytes));
+        var text = await FileContent.FromBytes(bytes, isText: true).ReadTextAsync(ct);
+
+        foreach (var entry in RedirectReader.Read(path, text, table.Errors))
+        {
+            var status = _status;
+
+            if (entry.Status != null && (!int.TryParse(entry.Status, NumberStyles.None, CultureInfo.InvariantCulture, out status) || !IsStatus(status)))
+            {
+                table.Errors.Add((entry.Origin, $"the status of a redirect must be 301, 302, 307 or 308, not '{entry.Status}'"));
+                continue;
+            }
+
+            var target = entry.To;
+
+            if (target.Contains("{{", StringComparison.Ordinal) || target.Contains("{%", StringComparison.Ordinal))
+            {
+                try
+                {
+                    var template = context.Build.Templates.GetOrParse(Hash128.OfText(target), target, path.FullName);
+                    target = (await template.Template.RenderAsync(context.CreateTemplateContext(new MetadataValue(root), null, ct), NullEncoder.Default)).Trim();
+                }
+                catch (TemplateParseException e)
+                {
+                    table.Errors.Add((entry.Origin, $"'to' is not a valid template: {e.Reason}"));
+                    continue;
+                }
+            }
+
+            var isPrefix = entry.From.EndsWith("/*", StringComparison.Ordinal);
+
+            if (isPrefix != target.EndsWith("/*", StringComparison.Ordinal))
+            {
+                table.Errors.Add((entry.Origin, $"'{entry.From}: {target}': 'from' and 'to' must both end with '/*', or neither"));
+                continue;
+            }
+
+            if (RedirectUrl.ParsePath(isPrefix ? entry.From[..^1] : entry.From, out var from) is { } fromError)
+            {
+                table.Errors.Add((entry.Origin, $"'from' {fromError}: '{entry.From}'"));
+                continue;
+            }
+
+            if (RedirectUrl.ParseTarget(isPrefix ? target[..^1] : target, siteUrl, out var to) is { } toError)
+            {
+                table.Errors.Add((entry.Origin, $"'to' {toError}: '{target}'"));
+                continue;
+            }
+
+            if (isPrefix && RedirectUrl.PathOf(to) != to)
+            {
+                table.Errors.Add((entry.Origin, $"'to' cannot have a query or a fragment before '*': '{target}'"));
+                continue;
+            }
+
+            var origin = entry.Origin;
+            table.Add(new Redirect(RedirectUrl.EncodePath(from), from, isPrefix ? from : RedirectUrl.FileOf(from), to, status, isPrefix, () => origin, path));
+
+            // The table checks that the folder of a prefix has files.
+            if (!isPrefix && !RedirectUrl.IsExternal(to))
+            {
+                links.Add(new NodeObject { ["url"] = NodeValue.Create(to), ["line"] = NodeValue.Create(origin.Line) });
+            }
+        }
+
+        return links;
+    }
+
+    /// <summary>
+    /// Reads the old addresses that pages list in their front matter. A relative one is a sibling of the page. The
+    /// fallback copies that <c>localize</c> makes of a page have its old addresses under the prefix of their locale,
+    /// where they are free.
+    /// </summary>
+    private void ReadPages(RedirectTable table, IReadOnlyList<VirtualFile> files, Dictionary<string, VirtualFile> byPath, StepContext context)
+    {
+        var copies = new List<Redirect>();
+
+        foreach (var file in files)
+        {
+            // Own metadata only: the inputs of the unit cover it, and an address of a folder would be one of all its pages.
+            if (!file.Metadata.TryGetOwn(_key, out var node) || node is null)
+            {
+                continue;
+            }
+
+            var page = file.SourcePath ?? file.Path;
+            Node?[] items = node is NodeArray array ? [.. array] : [node];
+
+            // Every page of a paginated file has the front matter of the file: the first one replaces the old address.
+            if (file.Metadata.Own["pagination"] is NodeObject pagination && pagination["pageNumber"] is NodeValue<int> { Value: > 0 })
+            {
+                continue;
+            }
+
+            var to = RedirectUrl.OfFile(PermalinkResolver.Url(file.Path));
+            var prefix = file.Metadata.Own["fallback"] is NodeValue<bool> { Value: true }
+                && file.Metadata.Own["url"] is NodeValue<string> { Value: var url }
+                && file.Metadata.Own["original_url"] is NodeValue<string> { Value: var original }
+                && url.EndsWith(original, StringComparison.Ordinal) ? url[..^original.Length] : null;
+
+            for (var i = 0; i < items.Length; i++)
+            {
+                var index = i;
+                RedirectOrigin Origin() => RedirectReader.Locate(context.Build.Source, page, _key, index);
+
+                if (items[i] is not NodeValue<string> { Value: { Length: > 0 } address })
+                {
+                    table.Errors.Add((Origin(), $"'{_key}' must be an address or a list of addresses"));
+                    continue;
+                }
+
+                if (!address.StartsWith('/'))
+                {
+                    var folder = LocaleSet.NormalizeUrl(PermalinkResolver.Url(file.Path)).TrimEnd('/');
+                    address = CheckLinksStep.Resolve(new FPath(folder.Length == 0 ? "/index.html" : folder), address) ?? "/../" + address;
+                }
+
+                if (RedirectUrl.ParsePath(prefix + address, out var from) is { } error)
+                {
+                    if (prefix == null)
+                    {
+                        table.Errors.Add((Origin(), $"an address of '{_key}' {error}: '{address}'"));
+                    }
+
+                    continue;
+                }
+
+                var redirect = new Redirect(RedirectUrl.EncodePath(from), from, RedirectUrl.FileOf(from), to, _status, false, Origin, page);
+
+                if (prefix == null)
+                {
+                    table.Add(redirect);
+                }
+                else if (!byPath.ContainsKey(redirect.File))
+                {
+                    copies.Add(redirect);
+                }
+            }
+        }
+
+        foreach (var copy in copies)
+        {
+            table.Add(copy, derived: true);
+        }
+    }
+
+    private async ValueTask WritePagesAsync(List<(Redirect Redirect, string File, string To)> pages, string? siteUrl, Provenance provenance, List<VirtualFile> outputs, StepContext context, CancellationToken ct)
+    {
+        // For a workflow that sends them through 'minisearch' or a sitemap all the same.
+        var metadata = new Metadata(new NodeObject { ["search"] = NodeValue.Create(false), ["sitemap"] = NodeValue.Create(false) }, FPath.Root);
+        var template = _template == null ? null : await LoadAsync(_template, context, ct);
+
+        foreach (var (redirect, file, to) in pages)
+        {
+            var path = new FPath(file, validate: false);
+            var url = RedirectUrl.Relative(file, to);
+            var canonical = RedirectUrl.WithoutFragment(RedirectUrl.IsExternal(to) ? to : siteUrl != null ? siteUrl + to : url);
+
+            var content = template == null
+                ? FileContent.FromBytes(RedirectStub.Write(to, url, canonical), isText: true)
+                : FileContent.FromText(await RenderAsync(template, new Metadata(new NodeObject
+                {
+                    ["from"] = NodeValue.Create(RedirectUrl.OfFile(file)),
+                    ["to"] = NodeValue.Create(to),
+                    ["url"] = NodeValue.Create(url),
+                    ["canonical"] = NodeValue.Create(canonical),
+                    ["status"] = NodeValue.Create(redirect.Status),
+                }, FPath.Root), path, context, ct));
+
+            outputs.Add(new VirtualFile(path, content, metadata, null, provenance, sourcePath: redirect.Source));
+        }
+    }
+
+    private static async ValueTask<LoadedTemplate> LoadAsync(string name, StepContext context, CancellationToken ct)
+    {
+        return await context.Build.Templates.LoadAsync(new FPath(name), context.Dependencies, ct)
+            ?? throw new DouzeException($"template '{name}' not found in '{context.Build.Site.IncludesFolder}'");
+    }
+
+    private static async ValueTask<string> RenderAsync(LoadedTemplate template, Metadata model, FPath path, StepContext context, CancellationToken ct)
+    {
+        var templateContext = context.CreateTemplateContext(new MetadataValue(model), null, ct);
+        templateContext.AmbientValues[AmbientKeys.TemplatePath] = template.Path.FullName;
+        return await template.Template.Template.RenderAsync(templateContext, OutputEncoders.ForContentType(ContentTypes.FromPath(path)));
+    }
+
+    /// <summary>
+    /// What the templates of <c>lists</c> see: <c>redirects</c>, in the order a host must try them.
+    /// </summary>
+    private static Metadata Model(List<Redirect> redirects, string basePath)
+    {
+        var items = new NodeArray();
+
+        foreach (var redirect in redirects)
+        {
+            items.Add(new NodeObject
+            {
+                ["from"] = NodeValue.Create(basePath + redirect.From),
+                ["path"] = NodeValue.Create(Uri.UnescapeDataString(basePath) + redirect.Path),
+                ["pattern"] = NodeValue.Create(RedirectUrl.Pattern(Uri.UnescapeDataString(basePath) + redirect.Path)),
+                ["to"] = NodeValue.Create(Target(redirect, basePath)),
+                ["status"] = NodeValue.Create(redirect.Status),
+                ["prefix"] = NodeValue.Create(redirect.IsPrefix),
+            });
+        }
+
+        return new Metadata(new NodeObject { ["redirects"] = items }, FPath.Root);
+    }
+
+    private static string Target(Redirect redirect, string basePath) => redirect.TargetFile == null ? redirect.To : basePath + redirect.To;
+
+    /// <summary>
+    /// The format of <c>_redirects</c>: <c>/old/ /new/ 301</c>, <c>/a/* /b/:splat 301</c>.
+    /// </summary>
+    private static string Netlify(List<Redirect> redirects, string basePath)
+    {
+        var builder = new System.Text.StringBuilder();
+
+        foreach (var redirect in redirects)
+        {
+            builder.Append(basePath).Append(redirect.From).Append(redirect.IsPrefix ? "* " : " ")
+                .Append(Target(redirect, basePath)).Append(redirect.IsPrefix ? ":splat " : " ")
+                .Append(CultureInfo.InvariantCulture, $"{redirect.Status}\n");
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>
+    /// <c>[{ from, to, status, prefix }]</c>, a redirect per line.
+    /// </summary>
+    private static ReadOnlyMemory<byte> Manifest(List<Redirect> redirects, string basePath)
+    {
+        var buffer = new ArrayBufferWriter<byte>(64 + redirects.Count * 128);
+        using var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+        buffer.Write("["u8);
+
+        for (var i = 0; i < redirects.Count; i++)
+        {
+            buffer.Write(i == 0 ? "\n"u8 : ",\n"u8);
+            writer.Reset(buffer);
+            writer.WriteStartObject();
+            writer.WriteString("from", basePath + redirects[i].From);
+            writer.WriteString("to", Target(redirects[i], basePath));
+            writer.WriteNumber("status", redirects[i].Status);
+            writer.WriteBoolean("prefix", redirects[i].IsPrefix);
+            writer.WriteEndObject();
+            writer.Flush();
+        }
+
+        buffer.Write("\n]\n"u8);
+        return buffer.WrittenMemory;
+    }
+
+    private static bool IsStatus(int status) => status is 301 or 302 or 307 or 308;
+
+    private FPath OutputPath(string option, string value)
+    {
+        try
+        {
+            var path = FPath.Combine(FPath.Root, new FPath(value));
+            return path.IsFile ? path : throw Error($"option '{option}' of step '{Name}' must be a file, not '{value}'");
+        }
+        catch (ArgumentException)
+        {
+            throw Error($"option '{option}' of step '{Name}' is not a valid path: '{value}'");
+        }
+    }
+
+    private WorkflowValidationException Error(string message) => new(message, Definition.Location);
+}
