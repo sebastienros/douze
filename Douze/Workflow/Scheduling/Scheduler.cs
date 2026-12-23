@@ -52,11 +52,14 @@ internal sealed class Scheduler
             runners[node.Index] = new NodeRunner(this, node, runners, buildCts);
         }
 
+        Runs = [.. runners.Select(x => x.Run)];
+        _context.Scheduler = this;
+
         var sources = await EnumerateSourcesAsync();
 
         await Task.WhenAll(runners.Select(x => x.RunAsync(sources)));
 
-        var runs = runners.Select(x => x.Run).ToArray();
+        var runs = Runs;
         var errors = runs.SelectMany(x => x.Errors).ToArray();
 
         // Nearest contributions first: descending topological index.
@@ -142,6 +145,11 @@ internal sealed class Scheduler
 
         return new SourceFiles(roots, byRoot);
     }
+
+    /// <summary>
+    /// The runs of the steps, in topological order.
+    /// </summary>
+    public IReadOnlyList<StepRun> Runs { get; private set; } = [];
 
     /// <summary>
     /// The modification times of the source files, once they are enumerated, which <c>page.date</c> reads.

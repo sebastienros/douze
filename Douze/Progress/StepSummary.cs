@@ -79,7 +79,9 @@ internal static class StepSummary
             return "failed";
         }
 
+        // An error can list several (the broken links of a site): the whole of it follows the headline.
         var first = run.Errors[0].ToString();
+        first = first.AsSpan().IndexOfAny('\r', '\n') is var end and >= 0 ? first[..end] : first;
         return run.Errors.Count == 1 ? first : $"{first} (and {Plural(run.Errors.Count - 1, "more error")})";
     }
 }

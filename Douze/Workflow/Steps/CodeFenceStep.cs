@@ -37,7 +37,7 @@ internal sealed record CodeFence(int File, int Index, int TagEnd, string Languag
 /// </remarks>
 /// <typeparam name="TState">What a build's check needs besides the fences, from <see cref="PrepareAsync"/> (such as the
 /// shared files it read).</typeparam>
-internal abstract class CodeFenceStep<TState> : Step, IReduceStep
+internal abstract class CodeFenceStep<TState> : Step, IReduceStep, ICodeFenceStep
 {
     private static readonly GlobSet Pages = GlobSet.Parse(["**/*.html"]);
 
@@ -418,3 +418,8 @@ internal abstract class CodeFenceStep<TState> : Step, IReduceStep
         }
     }
 }
+
+/// <summary>
+/// A <see cref="CodeFenceStep{TState}"/>, whatever its state.
+/// </summary>
+internal interface ICodeFenceStep;

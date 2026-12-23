@@ -1,6 +1,6 @@
 using System.Net;
-using System.Text;
 using Douze.FileSystems;
+using Douze.Markdown;
 using Douze.Nodes;
 using Douze.Progress;
 
@@ -19,7 +19,8 @@ namespace Douze.Workflow.Steps;
 /// external ones), <c>skip</c> (globs of the pages whose links are not checked), <c>anchors</c> (<c>true</c>),
 /// <c>extensionless</c> (<c>false</c>), <c>external</c> (<c>false</c>: <c>http(s)</c> links are checked over the
 /// network, and reported as warnings only, since the network is not deterministic) and <c>errors</c> (<c>fail</c>, or
-/// <c>warn</c>). Warnings are kept in a memo and logged again when the check is replayed.
+/// <c>warn</c>). Warnings are kept in a memo and logged again when the check is replayed. A broken link is reported where
+/// it is in the sources (<see cref="LinkTrace"/>, <see cref="LinkReport"/>), which is only looked for once it is broken.
 /// </remarks>
 internal sealed class CheckLinksStep : Step, IReduceStep, IReplayObserver
 {
@@ -88,53 +89,37 @@ internal sealed class CheckLinksStep : Step, IReduceStep, IReplayObserver
             targets[file.Path.FullName] = file;
         }
 
-        var errors = new List<string>();
-        var external = new List<(string Page, string Url, int Line)>();
+        var errors = new List<BrokenLink>();
+        var external = new List<BrokenLink>();
 
         // Files are sorted by path and links by line: the errors are in a stable order.
         foreach (var file in files)
         {
-            if (_skip?.IsMatch(file.Path) == true || !file.Metadata.TryGetOwn(LinksStep.LinksKey, out var node) || node is not NodeArray links)
+            if (_skip?.IsMatch(file.Path) == true)
             {
                 continue;
             }
 
-            var page = file.SourcePath is { } source && source != file.Path ? $"{file.Path.FullName} ({source.FullName})" : file.Path.FullName;
-
-            foreach (var item in links)
+            foreach (var link in LinksStep.LinksOf(file))
             {
-                if (item is not NodeObject { } link || link["url"] is not NodeValue<string> { Value: var url })
+                if (Check(file, link, targets) is { } broken)
                 {
-                    continue;
-                }
-
-                var line = link["line"] switch { NodeValue<int> { Value: var i } => i, NodeValue<long> { Value: var l } => (int)l, _ => 0 };
-
-                if (Check(file, url, targets) is { } error)
-                {
-                    if (error.Length == 0)
-                    {
-                        external.Add((page, url, line));
-                    }
-                    else
-                    {
-                        errors.Add($"{page}: {error} (line {line})");
-                    }
+                    (broken.Problem == Problem.External ? external : errors).Add(broken);
                 }
             }
         }
 
-        var warnings = new List<string>();
+        var warnings = new List<BrokenLink>();
 
         if (_external && external.Count > 0)
         {
             var results = await CheckExternalAsync(external.Select(x => WithoutFragment(x.Url)).Distinct(StringComparer.Ordinal), ct);
 
-            foreach (var (page, url, line) in external)
+            foreach (var link in external)
             {
-                if (results[WithoutFragment(url)] is { } failure)
+                if (results[WithoutFragment(link.Url)] is { } failure)
                 {
-                    warnings.Add($"{page}: external link '{url}' (line {line}): {failure}");
+                    warnings.Add(link with { Detail = failure });
                 }
             }
         }
@@ -145,20 +130,32 @@ internal sealed class CheckLinksStep : Step, IReduceStep, IReplayObserver
             errors.Clear();
         }
 
-        foreach (var warning in warnings)
+        if (errors.Count + warnings.Count == 0)
         {
-            context.Log(LogLevel.Warning, warning);
+            return new StepOutput(FileList.None);
+        }
+
+        // The place of the broken links in the sources: another render of their pages, only when there are some.
+        var origins = await LinkTrace.RunAsync(context.Build, Name, [.. errors, .. warnings], ct);
+        var warningReports = LinkReport.Create(warnings, origins);
+
+        if (warningReports.Count > 0)
+        {
+            context.Log(LogLevel.Warning, LinkReport.Text(warningReports, "warning", context.Build.Site));
         }
 
         if (errors.Count > 0)
         {
-            throw new DouzeException(string.Join(Environment.NewLine, errors));
+            throw new DouzeException(LinkReport.Text(LinkReport.Create(errors, origins), "error", context.Build.Site));
         }
 
-        if (warnings.Count > 0)
+        // An edit can move a link in its source without changing the page: the positions depend on the files they name.
+        foreach (var file in warningReports.Select(x => x.File).OfType<FPath>().Distinct())
         {
-            context.Build.Cache?.PutMemo(Name, WarningsKey(files), Encoding.UTF8.GetBytes(string.Join('\n', warnings)));
+            context.Dependencies.RecordTemplate(file, await origins.HashAsync(file));
         }
+
+        context.Build.Cache?.PutMemo(Name, WarningsKey(files), LinkReport.Serialize(warningReports));
 
         return new StepOutput(FileList.None);
     }
@@ -170,19 +167,18 @@ internal sealed class CheckLinksStep : Step, IReduceStep, IReplayObserver
     {
         if (_build?.Cache is { } cache && cache.TryGetMemo(Name, WarningsKey(inputs), out var memo))
         {
-            foreach (var warning in Encoding.UTF8.GetString(memo).Split('\n'))
-            {
-                _build.View.Message(LogLevel.Warning, Name, warning);
-            }
+            _build.View.Message(LogLevel.Warning, Name, LinkReport.Text(LinkReport.Deserialize(memo), "warning", _build.Site));
         }
     }
 
     /// <summary>
-    /// Checks one link of <paramref name="page"/>: returns <c>null</c> when it is valid or not checked, the empty string
-    /// when it is an external link to check over the network, an error otherwise.
+    /// Checks one link of <paramref name="page"/>: returns <c>null</c> when it is valid or not checked, and
+    /// <see cref="Problem.External"/> when it is an external link to check over the network.
     /// </summary>
-    private string? Check(VirtualFile page, string url, Dictionary<string, VirtualFile> targets)
+    private BrokenLink? Check(VirtualFile page, HtmlLink link, Dictionary<string, VirtualFile> targets)
     {
+        var url = link.Url;
+
         if (url.StartsWith("//", StringComparison.Ordinal))
         {
             url = "https:" + url;
@@ -190,7 +186,7 @@ internal sealed class CheckLinksStep : Step, IReduceStep, IReplayObserver
 
         if (Scheme(url) is { } scheme)
         {
-            return (scheme is "http" or "https") && _external && !_ignorePrefixes.Any(x => url.StartsWith(x, StringComparison.Ordinal)) ? "" : null;
+            return (scheme is "http" or "https") && _external && !_ignorePrefixes.Any(x => url.StartsWith(x, StringComparison.Ordinal)) ? new BrokenLink(page, link.Url, link.Line, Problem.External) : null;
         }
 
         var hash = url.IndexOf('#');
@@ -200,7 +196,6 @@ internal sealed class CheckLinksStep : Step, IReduceStep, IReplayObserver
         var path = query < 0 ? rest : rest[..query];
 
         VirtualFile? target;
-        string? display = null;
 
         if (path.Length == 0)
         {
@@ -219,10 +214,8 @@ internal sealed class CheckLinksStep : Step, IReduceStep, IReplayObserver
 
             if (target == null)
             {
-                return $"broken link '{url}'";
+                return new BrokenLink(page, link.Url, link.Line, Problem.Target);
             }
-
-            display = rest;
         }
 
         if (!_anchors || string.IsNullOrEmpty(fragment) || fragment == "top" || fragment.StartsWith(":~:", StringComparison.Ordinal)
@@ -238,7 +231,7 @@ internal sealed class CheckLinksStep : Step, IReduceStep, IReplayObserver
             return null;
         }
 
-        return display == null ? $"missing anchor '#{fragment}'" : $"missing anchor '#{fragment}' in '{display}'";
+        return new BrokenLink(page, link.Url, link.Line, Problem.Anchor);
     }
 
     /// <summary>

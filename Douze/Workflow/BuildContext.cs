@@ -164,6 +164,11 @@ internal sealed class BuildContext : IAsyncDisposable
     public BuildCache? Cache { get; }               // the disk cache in <cache root>/cache/; null with --no-cache or when another build holds it
     public bool OwnsCache { get; }                  // opened by this build, which saves it; false for BuildOptions.Cache, which the build commits
 
+    /// <summary>
+    /// The scheduler of the build, once it runs: the steps and the scopes they saw, for <see cref="LinkTrace"/>.
+    /// </summary>
+    public Scheduling.Scheduler? Scheduler { get; internal set; }
+
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _warned = new(StringComparer.Ordinal);
 
     /// <summary>

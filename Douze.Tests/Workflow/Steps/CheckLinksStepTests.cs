@@ -25,7 +25,7 @@ public class CheckLinksStepTests : CacheTestBase
         return [.. result.Errors.SelectMany(x => x.Message.Split(Environment.NewLine))];
     }
 
-    private string[] Warnings() => [.. Messages.Where(x => x.Level == LogLevel.Warning).Select(x => x.Message)];
+    private string[] Warnings() => [.. Messages.Where(x => x.Level == LogLevel.Warning).SelectMany(x => x.Message.Split(Environment.NewLine))];
 
     private async Task SiteAsync()
     {
@@ -67,13 +67,14 @@ public class CheckLinksStepTests : CacheTestBase
 
         Assert.Equal(
             [
-                "/docs/a.html: broken link '../../../x' (line 3)",
-                "/docs/a.html: broken link '/docs' (line 3)",
-                "/docs/a.html: broken link '/docs/page' (line 3)",
-                "/docs/a.html: broken link '/img/b.png' (line 3)",
-                "/docs/b.html: missing anchor '#nope' in '/docs/guide/' (line 1)",
-                "/docs/b.html: broken link '/missing/' (line 2)",
-                "/docs/b.html: missing anchor '#gone' (line 3)",
+                "7 broken links",
+                "docs/a.html(3,11): error: broken link '/img/b.png'",
+                "docs/a.html(3,32): error: broken link '/docs'",
+                "docs/a.html(3,54): error: broken link '../../../x'",
+                "docs/a.html(3,81): error: broken link '/docs/page'",
+                "docs/b.html(1,10): error: missing anchor '#nope' in '/docs/guide/'",
+                "docs/b.html(2,10): error: broken link '/missing/'",
+                "docs/b.html(3,10): error: missing anchor '#gone'",
             ],
             errors);
     }
@@ -86,7 +87,7 @@ public class CheckLinksStepTests : CacheTestBase
 
         var errors = await ErrorsAsync(Check(StepTestBase.With(("extensionless", NodeValue.Create(true)))));
 
-        Assert.Equal(["/docs/a.html: broken link '/docs/none' (line 1)"], errors);
+        Assert.Equal(["1 broken link", "docs/a.html(1,64): error: broken link '/docs/none'"], errors);
     }
 
     [Fact]
@@ -109,7 +110,7 @@ public class CheckLinksStepTests : CacheTestBase
             ("ignore", new NodeArray(NodeValue.Create("/reference/api/**"), NodeValue.Create("i18n/**"))),
             ("skip", NodeValue.Create("legacy/**")))));
 
-        Assert.Equal(["/docs/a.html: broken link '/other' (line 1)"], errors);
+        Assert.Equal(["1 broken link", "docs/a.html(1,68): error: broken link '/other'"], errors);
     }
 
     [Fact]
@@ -120,13 +121,13 @@ public class CheckLinksStepTests : CacheTestBase
         var workflow = Check(StepTestBase.With(("errors", NodeValue.Create("warn"))));
 
         await BuildCachedAsync(workflow);
-        Assert.Equal(["/docs/a.html: broken link '/missing/' (line 1)"], Warnings());
+        Assert.Equal(["1 broken link", "docs/a.html(1,10): warning: broken link '/missing/'"], Warnings());
 
         Messages.Clear();
         var result = await BuildCachedAsync(workflow);
 
         Assert.Empty(Executed(result, "check"));
-        Assert.Equal(["/docs/a.html: broken link '/missing/' (line 1)"], Warnings());
+        Assert.Equal(["1 broken link", "docs/a.html(1,10): warning: broken link '/missing/'"], Warnings());
     }
 
     [Fact]
@@ -147,7 +148,7 @@ public class CheckLinksStepTests : CacheTestBase
 
         // A link that changes runs it again.
         await Source.WriteTextFileAsync("/docs/a.html", "<p>Hello, world</p> <a href=\"/docs/#nope\">x</a>");
-        Assert.Equal(["/docs/a.html: missing anchor '#nope' in '/docs/' (line 1)"], await ErrorsAsync(Check()));
+        Assert.Equal(["1 broken link", "docs/a.html(1,30): error: missing anchor '#nope' in '/docs/'"], await ErrorsAsync(Check()));
     }
 
     [Fact]
@@ -168,7 +169,7 @@ public class CheckLinksStepTests : CacheTestBase
         await BuildCachedAsync(Check(StepTestBase.With(("external", NodeValue.Create(true)), ("ignore", NodeValue.Create($"{server.Url}ignored/")))));
 
         Assert.Equal(
-            [$"/docs/a.html: external link '{server.Url}missing#frag' (line 1): 404 Not Found", $"/docs/a.html: external link '{server.Url}missing' (line 2): 404 Not Found"],
+            ["2 broken links", $"docs/a.html(1,{29 + server.Url.Length}): warning: external link '{server.Url}missing#frag': 404 Not Found", $"docs/a.html(2,10): warning: external link '{server.Url}missing': 404 Not Found"],
             Warnings());
 
         // HEAD then GET for the missing url, once for both links; HEAD for the other.

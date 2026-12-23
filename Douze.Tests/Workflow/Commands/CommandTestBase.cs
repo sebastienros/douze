@@ -36,7 +36,7 @@ public abstract class CommandTestBase : StepTestBase, IDisposable
     /// <summary>
     /// The path of the fake tool, built next to the tests: <c>Douze.Tests.FakeTool/bin/&lt;Configuration&gt;/&lt;TargetFramework&gt;/</c>.
     /// </summary>
-    protected static string FakeToolPath { get; } = Path.GetFullPath(Path.Combine(
+    protected internal static string FakeToolPath { get; } = Path.GetFullPath(Path.Combine(
         AppContext.BaseDirectory, "..", "..", "..", "..", "Douze.Tests.FakeTool", "bin",
         typeof(CommandTestBase).Assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()!.Configuration,
         Path.GetFileName(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory)), "Douze.Tests.FakeTool.dll"));

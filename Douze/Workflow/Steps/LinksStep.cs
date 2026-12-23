@@ -63,6 +63,25 @@ internal sealed class LinksStep : Step, IMapStep
         })));
     }
 
+    /// <summary>
+    /// The links the step found in <paramref name="page"/>, sorted by line; none when the file did not go through it.
+    /// </summary>
+    public static IEnumerable<HtmlLink> LinksOf(VirtualFile page)
+    {
+        if (!page.Metadata.TryGetOwn(LinksKey, out var node) || node is not NodeArray links)
+        {
+            yield break;
+        }
+
+        foreach (var item in links)
+        {
+            if (item is NodeObject link && link["url"] is NodeValue<string> { Value: var url })
+            {
+                yield return new HtmlLink(url, link["line"] switch { NodeValue<int> { Value: var i } => i, NodeValue<long> { Value: var l } => (int)l, _ => 0 });
+            }
+        }
+    }
+
     private sealed class LinkOrder : IComparer<HtmlLink>
     {
         public static readonly LinkOrder Instance = new();
