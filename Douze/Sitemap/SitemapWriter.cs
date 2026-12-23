@@ -1,11 +1,13 @@
 using System.Buffers;
 using System.Text;
+using Douze.Workflow;
 
 namespace Douze.Sitemap;
 
 /// <summary>
-/// Writes sitemaps and sitemap indexes (<see href="https://www.sitemaps.org/protocol.html"/>) as UTF-8 to a stream,
-/// through one buffer: the document is never in memory.
+/// Writes sitemaps and sitemap indexes (<see href="https://www.sitemaps.org/protocol.html"/>). The entries are encoded
+/// once, in parallel, straight to UTF-8 blocks of <see cref="ChunkSize"/> entries: a sitemap is a slice of the blocks
+/// between a start and an end.
 /// </summary>
 internal static class SitemapWriter
 {
@@ -18,65 +20,78 @@ internal static class SitemapWriter
     /// <summary>The characters a url can have.</summary>
     public const int MaxLocationLength = 2048;
 
+    /// <summary>The entries of a block: about 50 KB, less than a large object.</summary>
+    public const int ChunkSize = 512;
+
     /// <summary>
-    /// The ranges of <paramref name="entries"/> that each fit in a sitemap.
+    /// The sitemaps of <paramref name="entries"/>, in order, as many as the limits need. <paramref name="parallelism"/>:
+    /// the number of blocks encoded at once.
     /// </summary>
-    public static List<Range> Split(IReadOnlyList<SitemapEntry> entries, bool alternates, int maxUrls = MaxUrls, long maxBytes = MaxBytes)
+    public static List<FileContent> Write(IReadOnlyList<SitemapEntry> entries, int parallelism, CancellationToken ct, int maxUrls = MaxUrls, long maxBytes = MaxBytes)
     {
-        var ranges = new List<Range>();
-        using var output = new Output(Stream.Null);
-        WriteStart(output, alternates);
-        WriteEnd(output);
-        var frame = output.Length;
+        var chunks = new byte[(entries.Count + ChunkSize - 1) / ChunkSize][];
 
-        var start = 0;
-        var size = frame;
+        // Where each entry ends in its block.
+        var ends = new int[entries.Count];
 
-        for (var i = 0; i < entries.Count; i++)
+        Parallel.For(0, chunks.Length, new ParallelOptions { MaxDegreeOfParallelism = parallelism, CancellationToken = ct }, c =>
         {
-            var before = output.Length;
-            WriteEntry(output, entries[i]);
-            var length = output.Length - before;
+            using var output = new Output();
 
-            if (i > start && (i - start == maxUrls || size + length > maxBytes))
+            for (var i = c * ChunkSize; i < Math.Min((c + 1) * ChunkSize, entries.Count); i++)
             {
-                ranges.Add(start..i);
-                start = i;
-                size = frame;
+                WriteEntry(output, entries[i]);
+                ends[i] = output.Length;
+            }
+
+            chunks[c] = output.ToArray();
+        });
+
+        var start = Start(entries.Any(x => x.Alternates != null));
+        var contents = new List<FileContent>();
+        var first = 0;
+        long size = start.Length + End.Length;
+
+        for (var i = 0; i < ends.Length; i++)
+        {
+            var length = ends[i] - (i % ChunkSize == 0 ? 0 : ends[i - 1]);
+
+            if (i > first && (i - first == maxUrls || size + length > maxBytes))
+            {
+                contents.Add(Slice(first, i));
+                first = i;
+                size = start.Length + End.Length;
             }
 
             size += length;
         }
 
-        ranges.Add(start..entries.Count);
-        return ranges;
-    }
+        contents.Add(Slice(first, ends.Length));
+        return contents;
 
-    /// <summary>
-    /// Writes the sitemap of a range of <paramref name="entries"/>. <paramref name="alternates"/> declares the namespace
-    /// of the links between translations.
-    /// </summary>
-    public static void WriteSitemap(Stream stream, IReadOnlyList<SitemapEntry> entries, Range range, bool alternates)
-    {
-        using var output = new Output(stream);
-        WriteStart(output, alternates);
-
-        var (offset, length) = range.GetOffsetAndLength(entries.Count);
-
-        for (var i = offset; i < offset + length; i++)
+        FileContent Slice(int from, int to)
         {
-            WriteEntry(output, entries[i]);
-        }
+            var blocks = new List<ReadOnlyMemory<byte>> { start };
 
-        WriteEnd(output);
+            for (var i = from; i < to;)
+            {
+                var next = Math.Min((i / ChunkSize + 1) * ChunkSize, to);
+                var offset = i % ChunkSize == 0 ? 0 : ends[i - 1];
+                blocks.Add(chunks[i / ChunkSize].AsMemory(offset, ends[next - 1] - offset));
+                i = next;
+            }
+
+            blocks.Add(End);
+            return FileContent.FromUtf8([.. blocks]);
+        }
     }
 
     /// <summary>
-    /// Writes the index of the sitemaps at <paramref name="locations"/>.
+    /// The index of the sitemaps at <paramref name="locations"/>.
     /// </summary>
-    public static void WriteIndex(Stream stream, IReadOnlyList<string> locations)
+    public static FileContent WriteIndex(IReadOnlyList<string> locations)
     {
-        using var output = new Output(stream);
+        using var output = new Output();
         output.Write("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<sitemapindex xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n"u8);
 
         foreach (var location in locations)
@@ -87,21 +102,18 @@ internal static class SitemapWriter
         }
 
         output.Write("</sitemapindex>\n"u8);
+        return FileContent.FromUtf8([output.ToArray()]);
     }
 
-    private static void WriteStart(Output output, bool alternates)
-    {
-        output.Write("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\""u8);
+    private static readonly byte[] End = "</urlset>\n"u8.ToArray();
 
-        if (alternates)
-        {
-            output.Write(" xmlns:xhtml=\"http://www.w3.org/1999/xhtml\""u8);
-        }
-
-        output.Write(">\n"u8);
-    }
-
-    private static void WriteEnd(Output output) => output.Write("</urlset>\n"u8);
+    /// <param name="alternates">Whether to declare the namespace of the links between translations.</param>
+    private static byte[] Start(bool alternates) =>
+    [
+        .. "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\""u8,
+        .. alternates ? " xmlns:xhtml=\"http://www.w3.org/1999/xhtml\""u8 : [],
+        .. ">\n"u8,
+    ];
 
     private static void WriteEntry(Output output, SitemapEntry entry)
     {
@@ -143,30 +155,22 @@ internal static class SitemapWriter
     }
 
     /// <summary>
-    /// A pooled buffer in front of a stream, flushed when it is full and when it is disposed.
+    /// A pooled buffer that grows.
     /// </summary>
-    private sealed class Output(Stream stream) : IDisposable
+    private sealed class Output : IDisposable
     {
-        private readonly byte[] _buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
-        private int _used;
-        private long _flushed;
+        private byte[] _buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
 
-        public long Length => _flushed + _used;
+        public int Length { get; private set; }
 
         public void Write(ReadOnlySpan<byte> bytes)
         {
-            if (bytes.Length > _buffer.Length - _used)
-            {
-                Flush();
-            }
-
-            bytes.CopyTo(_buffer.AsSpan(_used));
-            _used += bytes.Length;
+            bytes.CopyTo(GetSpan(bytes.Length));
+            Length += bytes.Length;
         }
 
         /// <summary>
-        /// Writes text with the five characters XML escapes as entities. The texts of a sitemap are short: a url is at
-        /// most <see cref="MaxLocationLength"/> characters.
+        /// Writes text with the five characters XML escapes as entities.
         /// </summary>
         public void WriteText(ReadOnlySpan<char> text)
         {
@@ -187,27 +191,23 @@ internal static class SitemapWriter
             WriteChars(text);
         }
 
-        private void WriteChars(ReadOnlySpan<char> text)
+        public byte[] ToArray() => _buffer.AsSpan(0, Length).ToArray();
+
+        private void WriteChars(ReadOnlySpan<char> text) => Length += Encoding.UTF8.GetBytes(text, GetSpan(Encoding.UTF8.GetMaxByteCount(text.Length)));
+
+        private Span<byte> GetSpan(int length)
         {
-            if (Encoding.UTF8.GetMaxByteCount(text.Length) > _buffer.Length - _used)
+            if (length > _buffer.Length - Length)
             {
-                Flush();
+                var larger = ArrayPool<byte>.Shared.Rent(Math.Max(_buffer.Length * 2, Length + length));
+                _buffer.AsSpan(0, Length).CopyTo(larger);
+                ArrayPool<byte>.Shared.Return(_buffer);
+                _buffer = larger;
             }
 
-            _used += Encoding.UTF8.GetBytes(text, _buffer.AsSpan(_used));
+            return _buffer.AsSpan(Length);
         }
 
-        private void Flush()
-        {
-            stream.Write(_buffer, 0, _used);
-            _flushed += _used;
-            _used = 0;
-        }
-
-        public void Dispose()
-        {
-            Flush();
-            ArrayPool<byte>.Shared.Return(_buffer);
-        }
+        public void Dispose() => ArrayPool<byte>.Shared.Return(_buffer);
     }
 }

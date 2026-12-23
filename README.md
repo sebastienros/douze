@@ -285,6 +285,7 @@ site:
   output: public         # relative to the source folder; -o wins
   url: https://example.com  # site.url in templates
   parallelism: 8         # -p wins
+  sitemap: false         # default: true, a sitemap with url
 
 vars:                    # see "vars"
   og: true
@@ -453,6 +454,7 @@ included, and a `robots.txt` that points to it (the `sitemap` step, in the defau
 - Translations are linked with `hreflang` and `x-default`. More than 50,000 urls or 50 MB are split, with an index.
 - `_data/sitemap.yml`, a list of urls or of `{ url, lastmod, changefreq, priority }`, changes and adds entries. A
   `sitemap.xml.liquid` or a `robots.txt` in the content folder replaces the built-in one.
+- `sitemap: false` in the `site` section turns both files off.
 
 Feeds and text exports are templates: `feed.xml.liquid` or `llms.txt.liquid` in the content folder are rendered like
 pages and written without `.liquid`, or to their `permalink`. They are not in the collections, and layouts apply to

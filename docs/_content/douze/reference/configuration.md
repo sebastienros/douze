@@ -64,6 +64,7 @@ The folders of the site and the values every template sees under `site`.
 | `url` | string | none | The site's url: `site.url` in templates, used by `absolute_url` and `relative_url`. The default workflow then writes a [sitemap](steps/sitemap.md). |
 | `parallelism` | positive integer | the processor count | The maximum number of units that run at once. `-p` wins. |
 | `locales` | mapping | none | The locales of the site, see [locales](#sitelocales). |
+| `sitemap` | boolean | `true` | `false` leaves the [sitemap](steps/sitemap.md) and its `robots.txt` out of the default workflow. |
 
 Folders are relative to the source folder and must stay inside it (no `..`). The output folder, the cache folder and
 `.douze` are never sources when they are inside the source folder.
@@ -447,7 +448,7 @@ steps:
     uses: write
 ```
 
-When `site.url` is set, the workflow also has the [`sitemap`](steps/sitemap.md) step, and `write` needs it:
+When `site.url` is set, and `site.sitemap` is not `false`, the workflow also has the [`sitemap`](steps/sitemap.md) step, and `write` needs it:
 
 ```yaml
 sitemap:
@@ -518,6 +519,7 @@ the shape is valid.
 | `unknown key '<key>' in 'site'; expected ...` | Also for `markdown`, `markdown.aside`, `markdown.code`, `markdown.images`, `site.locales` and its languages. |
 | `'<key>' must be a folder inside the source folder` | A `site` folder with `..`. |
 | `'parallelism' must be a positive integer` | |
+| `'sitemap' must be true or false` | |
 | `'site.locales' needs 'default', the locale whose pages have no url prefix` | |
 | `'default' must be a locale folder name`, `'<name>' is not a locale folder name` | Names with `/`, `\`, spaces, `.` or `..`. |
 | `'dir' must be 'ltr' or 'rtl'` | |

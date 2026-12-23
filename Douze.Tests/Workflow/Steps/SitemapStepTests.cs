@@ -8,6 +8,7 @@ using Douze.Sitemap;
 using Douze.Tests.Workflow.Cache;
 using Douze.Workflow;
 using Douze.Workflow.Steps;
+using Douze.Workflow.Yaml;
 using Xunit;
 
 namespace Douze.Tests.Workflow.Steps;
@@ -136,6 +137,23 @@ public class SitemapStepTests : CacheTestBase
 
         Assert.False(Written("/sitemap.xml"));
         Assert.False(Written("/robots.txt"));
+    }
+
+    [Fact]
+    public async Task ASettingTurnsItOff()
+    {
+        static SiteSettings Load(string sitemap) => WorkflowLoader.Load($"site:\n  url: {Url}\n  sitemap: {sitemap}", "douze.yml").Site;
+
+        // Pages with values of their own are not listed either.
+        await PageAsync("a.html", "sitemap: { priority: 0.8 }");
+        Site = await SiteOptions.DetectAsync(Source, Output, null, null, Load("false"));
+        await BuildCachedAsync();
+
+        Assert.Equal(["/a/index.html"], await TestSessionPathsAsync());
+
+        Site = await SiteOptions.DetectAsync(Source, Output, null, null, Load("true"));
+        Assert.Contains(DefaultWorkflow.Create(Site).Steps, x => x.Uses == "sitemap");
+        Assert.Contains("'sitemap' must be true or false", Assert.Throws<WorkflowValidationException>(() => Load("maybe")).Message, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -287,6 +305,12 @@ public class SitemapStepTests : CacheTestBase
     [InlineData("lastmod: someday\ndate: 2024-01-01", "2024-01-01")]
     [InlineData("date: someday", null)]
     [InlineData("title: x", null)]
+    [InlineData("date: \"12:30\"", null)]
+    [InlineData("date: 10:30 +0200", null)]
+    [InlineData("date: May 5", null)]
+    [InlineData("date: Sunday", null)]
+    [InlineData("date: March 1, 2026", "2026-03-01")]
+    [InlineData("date: 2026-03-01 23:30:00 -0200", "2026-03-02T01:30:00Z")]
     public async Task LastModIsADateOfThePageOrAbsent(string frontMatter, string? expected)
     {
         await UseSiteAsync();
@@ -355,6 +379,23 @@ public class SitemapStepTests : CacheTestBase
         var result = await BuildAsync(null, Options());
 
         Assert.Contains(message, Assert.Single(result.Errors).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task EveryInvalidPageIsReportedInOrder()
+    {
+        await UseSiteAsync();
+
+        for (var i = 0; i < 5; i++)
+        {
+            await PageAsync($"{i}.html", i % 2 == 0 ? "sitemap: { priority: 2 }" : null);
+        }
+
+        var result = await BuildAsync(null, Options());
+
+        Assert.Equal(
+            string.Join(Environment.NewLine, new[] { 0, 2, 4 }.Select(x => $"'priority' in 'sitemap' of '/_content/{x}.html' must be a number from 0 to 1")),
+            Assert.Single(result.Errors).Message);
     }
 
     [Theory]
@@ -459,6 +500,26 @@ public class SitemapStepTests : CacheTestBase
     }
 
     [Fact]
+    public async Task TheParallelismChangesNothing()
+    {
+        await UseSiteAsync();
+        await PageAsync("page.html", "pagination:\n  data: items\n  size: 1\npermalink: \"/{{ pagination.items[0] }}/\"");
+        await Source.WriteTextFileAsync("/_data/items.json", "[" + string.Join(",", Enumerable.Range(0, 5000).Select(i => $"\"p{i * 7919 % 5000}\"")) + "]");
+        var texts = new List<string>();
+
+        foreach (var parallelism in new[] { 1, 2, 4 })
+        {
+            Output = new MemoryFileSystem();
+            await UseSiteAsync();
+            await BuildCachedAsync(cache: false, parallelism: parallelism);
+            texts.Add(await Output.ReadAllTextAsync("/sitemap.xml"));
+        }
+
+        Assert.Equal(5000, (await LocationsAsync()).Length);
+        Assert.Single(texts.Distinct());
+    }
+
+    [Fact]
     public async Task ALargeSiteHasAnIndex()
     {
         const int Count = 60_000;
@@ -482,24 +543,59 @@ public class SitemapStepTests : CacheTestBase
         Assert.Equal(["/index.html", "/robots.txt", "/sitemap.xml"], await TestSessionPathsAsync());
     }
 
-    [Fact]
-    public void SplitByCountAndBySize()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
+    public async Task SplitByCountAndBySize(int parallelism)
     {
-        var entries = Enumerable.Range(0, 10).Select(i => new SitemapEntry($"{Url}/{i}/")).ToArray();
+        // Three blocks, and limits inside and across them.
+        const int Count = SitemapWriter.ChunkSize * 2 + 100;
+        var entries = Enumerable.Range(0, Count).Select(i => new SitemapEntry($"{Url}/{i:D4}/")).ToArray();
 
-        long LengthOf(Range range)
+        async Task<int[]> CountsAsync(int maxUrls = Count, long maxBytes = int.MaxValue)
         {
-            using var stream = new MemoryStream();
-            SitemapWriter.WriteSitemap(stream, entries, range, alternates: false);
-            return stream.Length;
+            var urls = new List<string>();
+            var counts = new List<int>();
+
+            foreach (var content in SitemapWriter.Write(entries, parallelism, TestContext.Current.CancellationToken, maxUrls, maxBytes))
+            {
+                var text = await content.ReadTextAsync(TestContext.Current.CancellationToken);
+                var locations = XDocument.Parse(text).Descendants(Ns + "loc").Select(x => x.Value).ToArray();
+                Assert.Equal(Hash128.OfText(text), content.Hash);
+                Assert.True(content.Length <= maxBytes);
+                counts.Add(locations.Length);
+                urls.AddRange(locations);
+            }
+
+            Assert.Equal(entries.Select(x => x.Location), urls);
+            return [.. counts];
         }
 
-        Assert.Equal([0..10], SitemapWriter.Split(entries, false, maxUrls: 10));
-        Assert.Equal([0..4, 4..8, 8..10], SitemapWriter.Split(entries, false, maxUrls: 4));
+        Assert.Equal([Count], await CountsAsync());
+        Assert.Equal([1000, Count - 1000], await CountsAsync(maxUrls: 1000));
 
-        // Exactly the size of three entries, then a byte less.
-        Assert.Equal([0..3, 3..6, 6..9, 9..10], SitemapWriter.Split(entries, false, maxBytes: LengthOf(0..3)));
-        Assert.Equal([0..2, 2..4, 4..6, 6..8, 8..10], SitemapWriter.Split(entries, false, maxBytes: LengthOf(0..3) - 1));
+        // Exactly the size of 600 entries, then a byte less.
+        var size = SitemapWriter.Write(entries[..600], 1, TestContext.Current.CancellationToken)[0].Length!.Value;
+        Assert.Equal([600, Count - 600], await CountsAsync(maxBytes: size));
+        Assert.Equal([599, Count - 599], await CountsAsync(maxBytes: size - 1));
+    }
+
+    [Fact]
+    public void SortInParallel()
+    {
+        var random = new Random(1);
+
+        foreach (var count in new[] { 0, 1, 2, 3, 5, 8, 100, 1001 })
+        {
+            foreach (var parallelism in new[] { 1, 2, 3, 4, 7 })
+            {
+                var expected = Enumerable.Range(0, count).Select(i => $"{Url}/{i:D4}/").ToArray();
+                var entries = expected.Select(x => new SitemapEntry(x)).ToArray();
+                random.Shuffle(entries);
+
+                Assert.Equal(expected, SitemapSort.Sort(entries, parallelism).Select(x => x.Location));
+            }
+        }
     }
 
     [Fact]
@@ -564,6 +660,34 @@ public class SitemapStepTests : CacheTestBase
 
         Assert.Empty(Executed(await BuildCachedAsync(), "sitemap"));
         Assert.Null(await LastModAsync($"{Url}/a/"));
+    }
+
+    [Fact]
+    public async Task APageWithTheTextOfAnOutputIsNotReadForIt()
+    {
+        await UseSiteAsync();
+        await PageAsync("a.html");
+        await BuildCachedAsync();
+        var robots = await Output.ReadAllTextAsync("/robots.txt");
+
+        // The step replays, since it reads no content, and robots.txt has the content of an input that it did not keep.
+        await Source.WriteTextFileAsync("/_content/a.html", robots);
+        await Output.DeleteFileAsync("/robots.txt");
+        var result = await BuildCachedAsync();
+
+        Assert.Empty(Executed(result, "sitemap"));
+        Assert.Equal(robots, await Output.ReadAllTextAsync("/robots.txt"));
+    }
+
+    [Fact]
+    public async Task FallbackIsAKeyOfTheLocalesOnly()
+    {
+        await UseSiteAsync();
+        await PageAsync("a.html", "fallback: true");
+
+        await BuildCachedAsync();
+
+        Assert.Equal([$"{Url}/a/"], await LocationsAsync());
     }
 
     [Fact]

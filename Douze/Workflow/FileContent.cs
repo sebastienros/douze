@@ -36,6 +36,12 @@ internal abstract class FileContent
 
     public static FileContent FromText(string text) => new TextContent(text);
 
+    /// <summary>
+    /// Text encoded as UTF-8 already, in <paramref name="blocks"/> that are never one array: a large generated file. A
+    /// character is in one block.
+    /// </summary>
+    public static FileContent FromUtf8(ReadOnlyMemory<byte>[] blocks) => new TextContent(new Utf8Blocks(blocks));
+
     public static FileContent FromBytes(ReadOnlyMemory<byte> bytes, bool isText) => new BytesContent(bytes, isText);
 
     /// <summary>
@@ -61,24 +67,6 @@ internal abstract class FileContent
     /// its content until the steps after it are done.
     /// </summary>
     public static FileContent FromWritten(IFileSystem fs, FPath path, long length, FileContent written) => new WrittenContent(fs, path, length, written.IsText, written.Hash);
-
-    /// <summary>
-    /// Text that <paramref name="write"/> writes as UTF-8 each time it is read, always the same: a large generated file is
-    /// written to the output folder and to the cache without being in memory (<see cref="IsStreamed"/>). It is written
-    /// once here, to know its hash and its length.
-    /// </summary>
-    public static FileContent FromWriter(Action<Stream> write) => new WriterContent(write);
-
-    /// <summary>
-    /// The content of a file whose hash is known, for a step that reads metadata only
-    /// (<see cref="Step.ReadsContent"/>): the content itself is not kept, and reading it fails.
-    /// </summary>
-    public static FileContent HashOnly(FileContent content) => new HashOnlyContent(content.Hash, content.Length, content.IsText);
-
-    /// <summary>
-    /// Whether <see cref="CopyToAsync"/> writes the content without having it in memory.
-    /// </summary>
-    public virtual bool IsStreamed => false;
 
     /// <summary>
     /// Whether the content is read from <paramref name="path"/> of <paramref name="fs"/> (<see cref="FromWritten"/>):
@@ -160,7 +148,7 @@ internal abstract class FileContent
     /// <summary>
     /// Writes the content to <paramref name="destination"/>, without keeping the encoding of a text.
     /// </summary>
-    public virtual async ValueTask CopyToAsync(Stream destination, CancellationToken ct)
+    public async ValueTask CopyToAsync(Stream destination, CancellationToken ct)
     {
         using var bytes = await RentBytesAsync(ct);
         await destination.WriteAsync(bytes.Memory, ct);
@@ -199,6 +187,12 @@ internal abstract class FileContent
 
             // The text is exposed without a byte order mark, whatever its origin.
             _state = text.Length > 0 && text[0] == '\ufeff' ? text[1..] : text;
+        }
+
+        public TextContent(Utf8Blocks blocks) : base(blocks.ComputeHash())
+        {
+            _state = blocks;
+            _length = blocks.Length;
         }
 
         public override bool IsText => true;
@@ -468,102 +462,6 @@ internal abstract class FileContent
     }
 
     /// <summary>
-    /// Text written by a function on each read (<see cref="FromWriter"/>).
-    /// </summary>
-    private sealed class WriterContent : FileContent
-    {
-        private readonly Action<Stream> _write;
-
-        public WriterContent(Action<Stream> write)
-        {
-            _write = write;
-
-            using var hashing = new HashingStream();
-            write(hashing);
-            Length = hashing.Length;
-            _hash = hashing.Hash;
-            _hashed = true;
-        }
-
-        public override bool IsText => true;
-
-        public override bool IsStreamed => true;
-
-        public override long? Length { get; }
-
-        public override async ValueTask<string> ReadTextAsync(CancellationToken ct) => DecodeText((await ReadBytesAsync(ct)).Span);
-
-        public override ValueTask<ReadOnlyMemory<byte>> ReadBytesAsync(CancellationToken ct)
-        {
-            var bytes = new byte[Length!.Value];
-            using var stream = new MemoryStream(bytes);
-            _write(stream);
-            return new(bytes);
-        }
-
-        public override async ValueTask<Stream> OpenReadAsync(CancellationToken ct) => new ReadOnlyMemoryStream(await ReadBytesAsync(ct));
-
-        public override ValueTask CopyToAsync(Stream destination, CancellationToken ct)
-        {
-            _write(destination);
-            return default;
-        }
-
-        // The hash is known: it is never computed.
-        protected override Hash128 ComputeHash() => throw new InvalidOperationException("The hash of written content is known");
-    }
-
-    /// <summary>
-    /// The hash and the length of a content that was let go (<see cref="HashOnly"/>).
-    /// </summary>
-    private sealed class HashOnlyContent(Hash128 hash, long? length, bool isText) : FileContent(hash)
-    {
-        public override bool IsText { get; } = isText;
-
-        public override long? Length { get; } = length;
-
-        public override ValueTask<string> ReadTextAsync(CancellationToken ct) => throw NotKept();
-
-        public override ValueTask<ReadOnlyMemory<byte>> ReadBytesAsync(CancellationToken ct) => throw NotKept();
-
-        public override ValueTask<Stream> OpenReadAsync(CancellationToken ct) => throw NotKept();
-
-        protected override Hash128 ComputeHash() => throw NotKept();
-
-        private static InvalidOperationException NotKept() => new("A step that does not read contents (Step.ReadsContent) cannot read one");
-    }
-
-    /// <summary>
-    /// A stream that keeps the hash and the length of what is written to it.
-    /// </summary>
-    private sealed class HashingStream : Stream
-    {
-        private readonly System.IO.Hashing.XxHash128 _xxHash = new();
-        private long _length;
-
-        public Hash128 Hash => Hash128.FromUInt128(_xxHash.GetCurrentHashAsUInt128());
-
-        public override bool CanRead => false;
-        public override bool CanSeek => false;
-        public override bool CanWrite => true;
-        public override long Length => _length;
-        public override long Position { get => _length; set => throw new NotSupportedException(); }
-
-        public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
-
-        public override void Write(ReadOnlySpan<byte> buffer)
-        {
-            _xxHash.Append(buffer);
-            _length += buffer.Length;
-        }
-
-        public override void Flush() { }
-        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
-    }
-
-    /// <summary>
     /// UTF-8 bytes in blocks of <see cref="BlockSize"/> bytes at most, below the size of the large object heap: a large
     /// heap is collected only with the whole heap and is not compacted, so large contents that come and go fragment it.
     /// </summary>
@@ -571,24 +469,22 @@ internal abstract class FileContent
     {
         public const int BlockSize = 64 * 1024;
 
-        private readonly byte[][] _blocks;
+        private readonly ReadOnlyMemory<byte>[] _blocks;
 
-        private Utf8Blocks(byte[][] blocks, int length)
+        public Utf8Blocks(ReadOnlyMemory<byte>[] blocks)
         {
             _blocks = blocks;
-            Length = length;
+            Length = blocks.Sum(x => x.Length);
         }
 
         public int Length { get; }
-
-        public static Utf8Blocks Encode(string text) => Encode(text, Encoding.UTF8.GetByteCount(text));
 
         /// <param name="text">The text to encode.</param>
         /// <param name="length">The number of UTF-8 bytes of <paramref name="text"/>: most files fit in one block of that size.</param>
         public static Utf8Blocks Encode(string text, int length)
         {
             var encoder = Encoding.UTF8.GetEncoder();
-            var blocks = new List<byte[]>(length / BlockSize + 1);
+            var blocks = new List<ReadOnlyMemory<byte>>(length / BlockSize + 1);
             var chars = text.AsSpan();
             var remaining = length;
 
@@ -599,11 +495,11 @@ internal abstract class FileContent
                 chars = chars[used..];
 
                 // A character is not split between two blocks.
-                blocks.Add(written == buffer.Length ? buffer : buffer[..written]);
+                blocks.Add(buffer.AsMemory(0, written));
                 remaining -= written;
             }
 
-            return new Utf8Blocks([.. blocks], length);
+            return new Utf8Blocks([.. blocks]);
         }
 
         public string Decode()
@@ -613,7 +509,7 @@ internal abstract class FileContent
 
             foreach (var block in _blocks)
             {
-                chars += decoder.GetCharCount(block, flush: false);
+                chars += decoder.GetCharCount(block.Span, flush: false);
             }
 
             chars += decoder.GetCharCount([], flush: true);
@@ -625,7 +521,7 @@ internal abstract class FileContent
 
                 for (var i = 0; i < self._blocks.Length; i++)
                 {
-                    var written = decoder.GetChars(self._blocks[i], span, flush: i == self._blocks.Length - 1);
+                    var written = decoder.GetChars(self._blocks[i].Span, span, flush: i == self._blocks.Length - 1);
                     span = span[written..];
                 }
             });
@@ -635,9 +531,21 @@ internal abstract class FileContent
         {
             foreach (var block in _blocks)
             {
-                block.CopyTo(destination);
+                block.Span.CopyTo(destination);
                 destination = destination[block.Length..];
             }
+        }
+
+        public Hash128 ComputeHash()
+        {
+            var hash = new System.IO.Hashing.XxHash128();
+
+            foreach (var block in _blocks)
+            {
+                hash.Append(block.Span);
+            }
+
+            return Hash128.FromUInt128(hash.GetCurrentHashAsUInt128());
         }
 
         public byte[] ToArray()

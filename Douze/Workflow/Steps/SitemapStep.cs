@@ -1,5 +1,5 @@
+using System.Collections.Concurrent;
 using System.Globalization;
-using System.Text;
 using Douze.FileSystems;
 using Douze.Nodes;
 using Douze.Progress;
@@ -29,9 +29,15 @@ internal sealed class SitemapStep : Step, IReduceStep
     private const string Key = "sitemap";
     private const string RobotsPath = "/robots.txt";
 
+    // The pages that make another slot worth taking.
+    private const int ParallelPages = 1024;
+
     private static readonly string[] Frequencies = ["always", "hourly", "daily", "weekly", "monthly", "yearly", "never"];
 
     private readonly FPath _output;
+
+    // The folder of the sitemap: it can list the pages under it only.
+    private readonly string _folder;
     private readonly GlobSet? _skip;
     private readonly bool _robots;
     private readonly GlobSet _match;
@@ -47,6 +53,7 @@ internal sealed class SitemapStep : Step, IReduceStep
         }
 
         _output = new FPath("/" + output);
+        _folder = _output.GetDirectory().FullName;
         _skip = options.GetGlobs("skip");
         _robots = options.GetBool("robots", true);
 
@@ -69,12 +76,25 @@ internal sealed class SitemapStep : Step, IReduceStep
 
         if (!hasSitemap)
         {
-            var entries = GetEntries(files, site, context, ct);
+            // A few pages are not worth more than the unit's slot.
+            var slots = context.Build.TakeFreeSlots(Math.Min(context.Build.MaxDegreeOfParallelism - 1, files.Count / ParallelPages));
 
-            if (entries.Count > 0)
+            try
             {
-                WriteSitemaps(entries, site, provenance, outputs);
-                hasSitemap = true;
+                var entries = GetEntries(files, site, context, slots + 1, ct);
+
+                if (entries.Count > 0)
+                {
+                    AddSitemaps(SitemapWriter.Write(entries, slots + 1, ct), site, provenance, outputs);
+                    hasSitemap = true;
+                }
+            }
+            finally
+            {
+                if (slots > 0)
+                {
+                    context.Build.Parallelism.Release(slots);
+                }
             }
         }
 
@@ -117,94 +137,91 @@ internal sealed class SitemapStep : Step, IReduceStep
     /// <summary>
     /// The entries of the pages, changed and completed by the site data, sorted by url.
     /// </summary>
-    private List<SitemapEntry> GetEntries(IReadOnlyList<VirtualFile> files, string site, StepContext context, CancellationToken ct)
+    private IReadOnlyList<SitemapEntry> GetEntries(IReadOnlyList<VirtualFile> files, string site, StepContext context, int parallelism, CancellationToken ct)
     {
         var locales = context.Build.Locales;
-        var byLocation = new Dictionary<string, SitemapEntry>(files.Count, StringComparer.Ordinal);
-        var translations = new Dictionary<string, List<(string Locale, string Language, SitemapEntry Entry)>>(StringComparer.Ordinal);
+        var folders = new FolderData(context);
 
-        foreach (var file in files)
+        // 404/index.html, the default path of 404.md, at the root of the site or of a locale.
+        var notFound = new HashSet<string>(locales.Languages.Select(x => $"{_folder}{x.Prefix.TrimStart('/')}/404/index.html").Prepend($"{_folder}404/index.html"), StringComparer.Ordinal);
+        var pages = new SitemapEntry?[files.Count];
+        var errors = new string?[files.Count];
+
+        // Reading the metadata of a page may read it from the cache.
+        Parallel.For(0, files.Count, new ParallelOptions { MaxDegreeOfParallelism = parallelism, CancellationToken = ct }, i =>
         {
-            ct.ThrowIfCancellationRequested();
-
-            if (!IsListed(file, locales))
+            try
             {
-                continue;
+                pages[i] = GetEntry(files[i], site, locales, notFound, folders);
             }
-
-            var page = new PageData(file.Metadata, context);
-            var settings = page[Key];
-
-            if (IsFalse(settings) || IsHidden(page))
+            catch (DouzeException e)
             {
-                continue;
+                errors[i] = e.Message;
             }
+        });
 
-            var entry = new SitemapEntry(SitemapUrl.OfPath(site, file.Path.FullName));
-
-            if (settings is NodeObject values)
-            {
-                Apply(entry, values, () => $"'{Key}' of '{file.SourcePath ?? file.Path}'");
-            }
-
-            entry.LastModified ??= GetLastModified(page);
-            byLocation[entry.Location] = entry;
-
-            if (locales.IsEnabled
-                && file.Metadata.Own["locale_url"] is NodeValue<string> { Value: var localeUrl }
-                && file.Metadata.Own["locale"] is NodeValue<string> { Value: var locale }
-                && file.Metadata.Own["lang"] is NodeValue<string> { Value: { Length: > 0 } language })
-            {
-                if (!translations.TryGetValue(localeUrl, out var group))
-                {
-                    translations[localeUrl] = group = [];
-                }
-
-                group.Add((locale, language, entry));
-            }
+        // Every invalid page, in the order of the paths.
+        if (errors.OfType<string>().ToArray() is { Length: > 0 } invalid)
+        {
+            throw new DouzeException(string.Join(Environment.NewLine, invalid));
         }
 
-        LinkTranslations(translations.Values, locales);
-        AddData(byLocation, site, context);
-
-        var entries = new List<SitemapEntry>(byLocation.Count);
-
-        foreach (var entry in byLocation.Values)
+        if (locales.IsEnabled)
         {
-            if (entry.Location.Length > SitemapWriter.MaxLocationLength)
-            {
-                context.Log(LogLevel.Warning, $"'{entry.Location[..80]}...' is left out of the sitemap: its url is longer than {SitemapWriter.MaxLocationLength} characters");
-                continue;
-            }
-
-            entries.Add(entry);
+            LinkTranslations(files, pages, locales);
         }
 
-        entries.Sort(static (a, b) => string.CompareOrdinal(a.Location, b.Location));
-        return entries;
+        var entries = AddData([.. pages.OfType<SitemapEntry>()], site, context);
+
+        foreach (var entry in entries.Where(x => x.Location.Length > SitemapWriter.MaxLocationLength).OrderBy(x => x.Location, StringComparer.Ordinal))
+        {
+            context.Log(LogLevel.Warning, $"'{entry.Location[..80]}...' is left out of the sitemap: its url is longer than {SitemapWriter.MaxLocationLength} characters");
+        }
+
+        return SitemapSort.Sort([.. entries.Where(x => x.Location.Length <= SitemapWriter.MaxLocationLength)], parallelism);
     }
 
-    private bool IsListed(VirtualFile file, LocaleSet locales)
+    /// <summary>
+    /// The entry of a page, or null when it is left out.
+    /// </summary>
+    private SitemapEntry? GetEntry(VirtualFile file, string site, LocaleSet locales, HashSet<string> notFound, FolderData folders)
+    {
+        if (!IsListed(file, locales, notFound))
+        {
+            return null;
+        }
+
+        var page = new PageData(file.Metadata, folders);
+        var settings = page[Key];
+
+        if (IsFalse(settings) || IsHidden(page))
+        {
+            return null;
+        }
+
+        var entry = new SitemapEntry(SitemapUrl.OfPath(site, file.Path.FullName));
+
+        if (settings is NodeObject values)
+        {
+            Apply(entry, values, () => $"'{Key}' of '{file.SourcePath ?? file.Path}'");
+        }
+
+        entry.LastModified ??= GetLastModified(page);
+        return entry;
+    }
+
+    private bool IsListed(VirtualFile file, LocaleSet locales, HashSet<string> notFound)
     {
         var path = file.Path.FullName;
-        var folder = _output.GetDirectory().FullName;
 
-        if (!path.EndsWith(".html", StringComparison.Ordinal) || !path.StartsWith(folder, StringComparison.Ordinal) || _skip?.IsMatch(file.Path) == true)
-        {
-            return false;
-        }
-
-        // 404.html is the error page of a host in any folder; 404/index.html, the default path of 404.md, is a page
-        // about something else unless it is at the root of the site or of a locale.
-        if (path.EndsWith("/404.html", StringComparison.Ordinal) || Is404(folder) || locales.Languages.Any(x => Is404(folder + x.Prefix.TrimStart('/') + "/")))
-        {
-            return false;
-        }
-
-        // The copy of an untranslated page repeats the page in its own language: it is not a translation.
-        return !IsTrue(file.Metadata.Own["fallback"]);
-
-        bool Is404(string root) => path.Length == root.Length + "404/index.html".Length && path.StartsWith(root, StringComparison.Ordinal) && path.EndsWith("404/index.html", StringComparison.Ordinal);
+        // 404.html is the error page of a host in any folder; a 404/index.html below the roots is a page about 404s.
+        return path.EndsWith(".html", StringComparison.Ordinal)
+            && path.StartsWith(_folder, StringComparison.Ordinal)
+            && _skip?.IsMatch(file.Path) != true
+            && !path.EndsWith("/404.html", StringComparison.Ordinal)
+            && !notFound.Contains(path)
+            // The copy of an untranslated page repeats the page in its own language: it is not a translation.
+            && !(locales.IsEnabled && IsTrue(file.Metadata.Own["fallback"]));
     }
 
     private static bool IsHidden(PageData page)
@@ -248,7 +265,9 @@ internal sealed class SitemapStep : Step, IReduceStep
             case NodeValue<DateTime> { Value: var value }:
                 date = value.Kind == DateTimeKind.Unspecified ? new DateTimeOffset(value, TimeSpan.Zero) : new DateTimeOffset(value);
                 break;
-            case NodeValue<string> { Value: var value } when DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out date):
+            // A text without a year (12:30, May 5) is parsed with the one of today.
+            case NodeValue<string> { Value: var value } when DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out date)
+                && value.Contains(date.Year.ToString("0000", CultureInfo.InvariantCulture), StringComparison.Ordinal):
                 break;
             default:
                 return null;
@@ -263,15 +282,29 @@ internal sealed class SitemapStep : Step, IReduceStep
     /// Links the listed translations of a page to each other: every one has the same list, itself included, so that the
     /// links are valid in both directions. <c>x-default</c> is the page of the default locale.
     /// </summary>
-    private static void LinkTranslations(IEnumerable<List<(string Locale, string Language, SitemapEntry Entry)>> groups, LocaleSet locales)
+    private static void LinkTranslations(IReadOnlyList<VirtualFile> files, SitemapEntry?[] entries, LocaleSet locales)
     {
-        foreach (var group in groups)
-        {
-            if (group.Count < 2)
-            {
-                continue;
-            }
+        var groups = new Dictionary<string, List<(string Locale, string Language, SitemapEntry Entry)>>(StringComparer.Ordinal);
 
+        for (var i = 0; i < entries.Length; i++)
+        {
+            if (entries[i] is { } entry
+                && files[i].Metadata.Own is var own
+                && own["locale_url"] is NodeValue<string> { Value: var localeUrl }
+                && own["locale"] is NodeValue<string> { Value: var locale }
+                && own["lang"] is NodeValue<string> { Value: { Length: > 0 } language })
+            {
+                if (!groups.TryGetValue(localeUrl, out var group))
+                {
+                    groups[localeUrl] = group = [];
+                }
+
+                group.Add((locale, language, entry));
+            }
+        }
+
+        foreach (var group in groups.Values.Where(x => x.Count > 1))
+        {
             var alternates = new List<(string, string)>(group.Count + 1);
 
             foreach (var locale in locales.All)
@@ -289,19 +322,21 @@ internal sealed class SitemapStep : Step, IReduceStep
     }
 
     /// <summary>
-    /// Changes and adds the entries of the site data <c>sitemap</c>.
+    /// <paramref name="pages"/>, with the entries that the site data <c>sitemap</c> changes and adds.
     /// </summary>
-    private static void AddData(Dictionary<string, SitemapEntry> entries, string site, StepContext context)
+    private static IReadOnlyCollection<SitemapEntry> AddData(SitemapEntry[] pages, string site, StepContext context)
     {
         if (!context.Scopes.TryResolve(Metadata.Empty, Key, null, context.Dependencies, out var node, out var hit) || hit.Kind != ScopeKind.Site || node is null)
         {
-            return;
+            return pages;
         }
 
         if (node is not NodeArray items)
         {
             throw new DouzeException($"the site data '{Key}' must be a list of urls, or of mappings with a 'url'");
         }
+
+        var entries = pages.ToDictionary(x => x.Location, StringComparer.Ordinal);
 
         for (var i = 0; i < items.Count; i++)
         {
@@ -324,6 +359,8 @@ internal sealed class SitemapStep : Step, IReduceStep
                 Apply(entry, values, () => $"'{url}' of the site data '{Key}'");
             }
         }
+
+        return entries.Values;
     }
 
     /// <summary>
@@ -363,31 +400,27 @@ internal sealed class SitemapStep : Step, IReduceStep
     }
 
     /// <summary>
-    /// Adds the sitemap of the entries, or, when they do not fit in one, the sitemaps <c>sitemap-1.xml</c>,
-    /// <c>sitemap-2.xml</c>... and their index at the output path.
+    /// Adds the sitemap, or, when the entries do not fit in one, the sitemaps <c>sitemap-1.xml</c>, <c>sitemap-2.xml</c>...
+    /// and their index at the output path.
     /// </summary>
-    private void WriteSitemaps(List<SitemapEntry> entries, string site, Provenance provenance, List<VirtualFile> outputs)
+    private void AddSitemaps(List<FileContent> sitemaps, string site, Provenance provenance, List<VirtualFile> outputs)
     {
-        var alternates = entries.Exists(x => x.Alternates != null);
-        var ranges = SitemapWriter.Split(entries, alternates);
-
-        if (ranges.Count == 1)
+        if (sitemaps.Count == 1)
         {
-            outputs.Add(Create(_output, FileContent.FromWriter(stream => SitemapWriter.WriteSitemap(stream, entries, .., alternates)), provenance));
+            outputs.Add(Create(_output, sitemaps[0], provenance));
             return;
         }
 
-        var locations = new List<string>(ranges.Count);
+        var locations = new List<string>(sitemaps.Count);
 
-        for (var i = 0; i < ranges.Count; i++)
+        for (var i = 0; i < sitemaps.Count; i++)
         {
-            var range = ranges[i];
             var path = new FPath(string.Create(CultureInfo.InvariantCulture, $"{_output.FullName[..^".xml".Length]}-{i + 1}.xml"));
             locations.Add(SitemapUrl.OfPath(site, path.FullName));
-            outputs.Add(Create(path, FileContent.FromWriter(stream => SitemapWriter.WriteSitemap(stream, entries, range, alternates)), provenance));
+            outputs.Add(Create(path, sitemaps[i], provenance));
         }
 
-        outputs.Add(Create(_output, FileContent.FromWriter(stream => SitemapWriter.WriteIndex(stream, locations)), provenance));
+        outputs.Add(Create(_output, SitemapWriter.WriteIndex(locations), provenance));
     }
 
     private static VirtualFile Create(FPath path, FileContent content, Provenance provenance) => new(path, content, new Metadata(new NodeObject(), path.GetDirectory()), contentType: null, provenance);
@@ -397,12 +430,22 @@ internal sealed class SitemapStep : Step, IReduceStep
     private static bool IsFalse(Node? node) => node is NodeValue<bool> { Value: false };
 
     /// <summary>
-    /// The front matter and folder data of a page. The site data is left out: a data file named after one of the keys
-    /// says nothing of a page.
+    /// The front matter and folder data of a page.
     /// </summary>
-    private readonly struct PageData(Metadata metadata, StepContext context)
+    private readonly struct PageData(Metadata metadata, FolderData folders)
     {
-        public Node? this[string key] =>
-            context.Scopes.TryResolve(metadata, key, null, context.Dependencies, out var value, out var hit) && hit.Kind is ScopeKind.Own or ScopeKind.Folder ? value : null;
+        public Node? this[string key] => metadata.Own.TryGetItem(key, out var value) ? value : folders.Get(metadata.Directory, key);
+    }
+
+    /// <summary>
+    /// The folder data of the pages, resolved once per folder and key: the pages of a site are in far fewer folders. The
+    /// site data is left out: a data file named after one of the keys says nothing of a page.
+    /// </summary>
+    private sealed class FolderData(StepContext context)
+    {
+        private readonly ConcurrentDictionary<(FPath Directory, string Key), Node?> _values = new();
+
+        public Node? Get(FPath directory, string key) => _values.GetOrAdd((directory, key), static (x, context) =>
+            context.Scopes.TryResolve(new Metadata(new NodeObject(), x.Directory), x.Key, null, context.Dependencies, out var value, out var hit) && hit.Kind == ScopeKind.Folder ? value : null, context);
     }
 }

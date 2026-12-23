@@ -48,6 +48,29 @@ steps:
     uses: write
 ```
 
+## When it is on
+
+| Site | Sitemap |
+|---|---|
+| No `steps`, `site.url` in `douze.yml` | Yes, without anything else to do |
+| No `steps`, `url` in the site data only (`_data/site.yml`) | No: the workflow is chosen before the data is read. Add `site.url` to `douze.yml` |
+| No `steps`, no `site.url`, or `site.sitemap: false` | No |
+| `steps` in `douze.yml` | When they have the step |
+
+A site of the first row that has no `sitemap.xml` or no `robots.txt` of its own gets them with its next build. The ones
+it has are kept. With a `site.url` that is not an `http` or `https` address, such a site does not build anymore: the
+step says so.
+
+To turn it off on a site without `steps`, set `site.sitemap`. Neither file is written then:
+
+```yaml title="douze.yml"
+site:
+  url: https://example.com
+  sitemap: false
+```
+
+A site with `steps` leaves the step out, or adds `enabled: false` to it; `site.sitemap` has no effect on its workflow.
+
 ## Options
 
 | Option | Type | Default | Meaning |
@@ -66,7 +89,7 @@ Every HTML file that enters the step, by its output path, except:
 
 | Key | Left out when |
 |---|---|
-| `sitemap` | `false`. `true` in a page wins over the `false` of its folder |
+| `sitemap` | `false`. `true`, or a mapping of [values](#values-of-a-page), in a page wins over the `false` of its folder |
 | `noindex` | `true` |
 | `robots` | it contains `noindex` or `none`: `robots: noindex, follow` |
 | `redirect` | it is set: the page only sends its readers to another url |
@@ -84,7 +107,8 @@ A url is `site.url` followed by the output path, without `index.html`: the same 
 with `https://example.com/docs`, `/a/index.html` is `https://example.com/docs/a/`. Spaces, accents and the other
 characters that a url cannot hold are percent-encoded, and `&` is written `&amp;`.
 
-A url longer than 2,048 characters is left out, with a warning.
+A url longer than 2,048 characters is left out. The build that finds it says so in a warning; a build that reuses the
+result from the cache does not repeat it.
 
 ## Last change
 
@@ -98,7 +122,7 @@ A url longer than 2,048 characters is left out, with a warning.
 Without any of them, the page has no `<lastmod>`. The date of the file (`page.date`) is not used: on a build server it
 is the date of the checkout, and search engines stop trusting a sitemap whose pages all change every day.
 
-A date without a time is written as a day, `2026-03-01`. Other dates are written in UTC, `2026-03-01T08:30:00Z`, and a
+A text without a year, such as `May 5` or `12:30`, is not a date. A date without a time is written as a day, `2026-03-01`. Other dates are written in UTC, `2026-03-01T08:30:00Z`, and a
 time without a time zone is read as UTC.
 
 ## Values of a page
@@ -195,8 +219,8 @@ it, or use `skip` instead.
 ## Caching
 
 The entries are sorted by url, so two builds of the same site write the same file. The step reads the data of the
-pages, not their content: a change to the text of a page replays it from the [cache](../../guide/cache.md). When it
-runs and the list is the same, the file is not written again.
+pages, not their content, and `write` does not wait for it: a change to the text of a page replays it from the
+[cache](../../guide/cache.md). When it runs and the list is the same, the file is not written again.
 
 ## Errors
 
@@ -204,11 +228,16 @@ runs and the list is the same, the file is not written again.
 error: sitemap: step 'sitemap' needs the address of the site, since the urls of a sitemap are absolute: set 'url' in the 'site' section of douze.yml, such as 'url: https://example.com'
 error: sitemap: step 'sitemap' needs an absolute 'site.url', such as 'https://example.com' or 'https://example.com/docs', not 'example.com'
 error: sitemap: 'priority' in 'sitemap' of '/_content/pricing.md' must be a number from 0 to 1
+error: sitemap: unknown key 'freq' in 'sitemap' of '/_content/pricing.md'; expected 'lastmod', 'changefreq' or 'priority'
 error: sitemap: item 2 of the site data 'sitemap' has no 'url'
 ```
+
+Every page with an invalid value is reported, by path.
 
 ## Related
 
 - [Add a sitemap](../../recipes/sitemap.md)
 - [Feeds, sitemaps and other outputs](../../guide/outputs.md)
-- [localize](localize.md), [layout](layout.md), [write](write.md)
+- [Internationalization](../../guide/internationalization.md), [localize](localize.md)
+- [Default workflow](../configuration.md#default-workflow)
+- [layout](layout.md), [write](write.md)

@@ -14,7 +14,7 @@ templates.
 | Jekyll | Douze |
 |---|---|
 | `_config.yml` | `douze.yml` for the build ([Configuration](../guide/configuration.md)); site values in `_data/site.yml` |
-| `url` and `baseurl` | `site.url` with the base path: `https://example.com/blog` |
+| `url` and `baseurl` | `site.url` in `douze.yml`, with the base path: `https://example.com/blog` |
 | `site.title` and other `_config.yml` keys | `site.title` from `_data/site.yml` (or `site.json`) |
 | `_site`, `.jekyll-cache` | `_site` (`-o`), `.douze` ([Cache](../guide/cache.md)) |
 | `jekyll build`, `jekyll serve` (port 4000) | `douze`, `douze serve` (port 8080, `--port`) |

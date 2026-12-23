@@ -164,6 +164,23 @@ internal sealed class BuildContext : IAsyncDisposable
     public BuildCache? Cache { get; }               // the disk cache in <cache root>/cache/; null with --no-cache or when another build holds it
     public bool OwnsCache { get; }                  // opened by this build, which saves it; false for BuildOptions.Cache, which the build commits
 
+    /// <summary>
+    /// Takes, for a unit that runs work in parallel, up to <paramref name="count"/> of the slots that no other unit uses
+    /// now, so that the build stays within <see cref="MaxDegreeOfParallelism"/>. The unit has its own slot, and returns
+    /// these with <c>Parallelism.Release</c>. Never waits.
+    /// </summary>
+    public int TakeFreeSlots(int count)
+    {
+        var taken = 0;
+
+        while (taken < count && Parallelism.Wait(0))
+        {
+            taken++;
+        }
+
+        return taken;
+    }
+
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _warned = new(StringComparer.Ordinal);
 
     /// <summary>

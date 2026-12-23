@@ -154,7 +154,7 @@ steps:
     uses: write
 ```
 
-With `site.url` in `douze.yml`, a [`sitemap`](../reference/steps/sitemap.md) step is added after `layout`, and `write`
+With `site.url` in `douze.yml` (and without `sitemap: false` next to it), a [`sitemap`](../reference/steps/sitemap.md) step is added after `layout`, and `write`
 needs both.
 
 As a graph, with the barriers marked:

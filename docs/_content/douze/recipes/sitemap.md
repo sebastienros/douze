@@ -25,7 +25,8 @@ The build writes `_site/sitemap.xml`, with every HTML page: Markdown pages, pagi
 
 It also writes a `robots.txt` that points to the sitemap, unless the site has its own.
 
-The url must be in `douze.yml`: the default workflow does not look for it in the site data (`_data/site.yml`).
+The url must be in `douze.yml`: the default workflow does not look for it in the site data (`_data/site.yml`). See
+[which sites get a sitemap](../reference/steps/sitemap.md#when-it-is-on).
 
 ## With your own workflow
 
@@ -75,10 +76,14 @@ sitemap:
     skip: ["tags/**", "print/**"]
 ```
 
-To have no sitemap at all on a site without `steps`, set `sitemap: false` for the whole content folder:
+### Turn it off
 
-```yaml title="_content/_content.yml"
-sitemap: false
+On a site without `steps`, `sitemap: false` writes neither the sitemap nor `robots.txt`:
+
+```yaml title="douze.yml"
+site:
+  url: https://example.com
+  sitemap: false
 ```
 
 ## Give the last change
@@ -144,3 +149,4 @@ A template at the path of the sitemap replaces the built-in one, for a format th
 - [Feeds, sitemaps and other outputs](../guide/outputs.md)
 - [Add an RSS feed](rss.md)
 - [Add last modified time](modified-time.md)
+- [Internationalization](../guide/internationalization.md)

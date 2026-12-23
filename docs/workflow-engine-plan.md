@@ -2757,7 +2757,7 @@ Each item has a recommended answer; implementers use it unless the user decides 
    temp file instead of `content`) for protocol 2 if a benchmark shows it matters.
 
 10. **Scope precedence between several reduce contributions** reaching one step (two `collect`
-    steps with different names, or a future `sitemap` step). Recommended: descending topological
+    steps with different names). Recommended: descending topological
     index, as specified; contributions never share top-level keys in the default workflow, and the
     YAML author controls names.
 

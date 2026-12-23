@@ -68,29 +68,6 @@ internal sealed class PackFile : IDisposable
         }
     }
 
-    /// <summary>
-    /// Appends a blob that <paramref name="content"/> streams, and returns its offset and its length.
-    /// </summary>
-    public (long Offset, int Length) Append(FileContent content)
-    {
-        if (!_writable)
-        {
-            throw new InvalidOperationException("The pack is read-only");
-        }
-
-        lock (_lock)
-        {
-            var offset = _length;
-            var start = _stream!.Position;
-
-            // Streamed content completes synchronously (FileContent.FromWriter).
-            content.CopyToAsync(_stream, CancellationToken.None).AsTask().GetAwaiter().GetResult();
-            var length = checked((int)(_stream.Position - start));
-            _length += length;
-            return (offset, length);
-        }
-    }
-
     public byte[] Read(long offset, int length)
     {
         if (_writable)

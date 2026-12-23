@@ -14,7 +14,7 @@ aliases); in Douze some of them are templates or command steps, and some are mis
 | Hugo | Douze |
 |---|---|
 | `hugo.toml` / `hugo.yaml` | `douze.yml` ([Configuration](../guide/configuration.md)) and `_data/site.yml` for values |
-| `baseURL` | `site.url` |
+| `baseURL` | `site.url` in `douze.yml` |
 | `params` | any data file: `data/site.yml` with `params:` is `site.params` |
 | `content/` | `site.content: content` |
 | `layouts/` | `site.includes: layouts`, with Liquid files |
@@ -57,7 +57,7 @@ aliases); in Douze some of them are templates or command steps, and some are mis
 | Image processing (`.Resize`, `.Fill`) | the `image` tag, `image_url` ([Images](../guide/images.md)) |
 | Chroma highlighting | the [`highlight` step](../guide/syntax-highlighting.md) (TextMate grammars) |
 | Goldmark (GFM extensions on) | Markdig: enable them in `markdown` |
-| Built-in sitemap and robots.txt | written when `site.url` is set ([sitemap](../recipes/sitemap.md)); a `sitemap.xml.liquid` replaces it |
+| Built-in sitemap and robots.txt | written when `site.url` is set in `douze.yml` ([sitemap](../recipes/sitemap.md)); a `sitemap.xml.liquid` replaces it |
 | Built-in RSS | a template ([RSS](../recipes/rss.md)) |
 | Multilingual sites | `site.locales` and the `localize` step |
 | `getJSON`, `resources.GetRemote` | data written before the build ([Data files](../guide/data.md)) |

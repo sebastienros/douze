@@ -1293,7 +1293,13 @@ from templates and the test checks them (`CommonTests`).
 **Acceptance.** Shared criteria; the Sample writes a sitemap, a feed and Markdown twins.
 
 **Where it lives and why.** Small built-in changes and filters; the outputs themselves are templates, which is
-what a static site generator is for. Not a `sitemap` step: a template is 20 lines and the site controls the format.
+what a static site generator is for.
+
+**As built: a `sitemap` step.** The first version of this section had the sitemap as a template of 20 lines. Such a
+template misses the pages of a pagination (`collections.all` has the template once), cannot write several files beyond
+50,000 urls, and links translations that are not listed. `uses: sitemap` (reduce, metadata only, after `layout`)
+replaces it, in the default workflow when `site.url` is set; a `sitemap.xml.liquid` of the site still wins. Fallback
+copies are left out rather than listed: `locale_pages` is not needed for it.
 
 ### 3.13 Redirects
 
@@ -1923,7 +1929,8 @@ exercises.
 | Asset fingerprinting | built-in reduce step + filters | the map must exist before pages render |
 | Git dates | built-in step running `git` once | a git library is native or a project |
 | Link validation | two built-in steps | all paths and anchors are known in the build |
-| Feeds, sitemap, text exports | templates + filters; `collect` content; `fork` twins | that is what templates are for |
+| Feeds, text exports | templates + filters; `collect` content; `fork` twins | that is what templates are for |
+| Sitemap | built-in step, metadata only (3.12) | it needs the output paths of every page, several files, and links in both directions |
 | Redirects | built-in step | trivial; the manifest is for the host |
 | Token substitution | built-in step | must run before fence protection |
 | Diagnostics | tags and options | a few lines |

@@ -326,13 +326,6 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
 
             await WriteOnceAsync(id, async () =>
             {
-                if (file.Content.IsStreamed)
-                {
-                    var (offset, size) = GetWriter().Append(file.Content);
-                    _written[id] = new BlobEntry(new BlobLocation(-1, offset, size), []);
-                    return;
-                }
-
                 using var bytes = await file.Content.RentBytesAsync(ct);
                 Append(id, bytes.Memory.Span, []);
             });

@@ -889,3 +889,27 @@ time.
    posts in Docker (0.330 to 0.325 s), within noise on macOS. Left: opening 4000 sources still takes most of the 45 to
    130 ms before the first page renders, on macOS especially; the scan could read them with fewer threads too, which
    was not measured.
+
+18. *Fixed: `Scheduler.ReadAllInputsAsync`, `ResultKey`, `Hash128.OfText`, `Utf8Blocks.Encode`.* **A barrier over a site of
+   cached files spent 60 of its 90 ms on nothing.** Before a reduce step replayed, the scheduler "loaded" 32,000 files
+   whose hashes were known (28 ms of `Parallel.ForEachAsync`), and the result key sorted sorted inputs again and rented
+   a buffer and an encoder per path (22 ms). `collect` paid it on every site. A text waiting at a barrier was also encoded
+   through two 64 KB buffers, whatever its size. Synthetic 32,000 pages, 4 cores, Linux, native binary, runs of main and
+   of the change alternated (medians): edit 1.91 to 1.73 s (9 runs), warm 1.46 to 1.31 s (9), clean 8.77 to 8.29 s (7),
+   a `serve` rebuild 985 to 795 ms (12). **The peak memory of a clean build is higher**, 1.84 to 2.11 GB: the shorter
+   path of `OfText` and `ResultKey` alone does it, without keeping anything more; the likely reason is that the GC runs
+   less often when less is allocated, which was not verified.
+
+19. **The `sitemap` step.** On the same site it adds 0.03 to 0.04 s to a warm or an edit build, and nothing that can be
+   measured to a clean one. The unit alone, one page per item of a list, `--no-cache` (medians of 5 and 3 runs):
+
+   | Pages | `-p 1` | `-p 2` | `-p 4` |
+   |---:|---:|---:|---:|
+   | 32,000 | 71 ms | 48 ms | 33 ms |
+   | 200,000 | 589 ms | 392 ms | 267 ms |
+
+   Reading the metadata, sorting and encoding run in parallel. Serial: the provenance of the inputs, the links between
+   translations and the entries of the site data (dictionaries over every page), the last merge of the sort, and the hash
+   of each file. Tried and dropped: letting go of the contents of the pages in front of the step, which reads none of
+   them, was 11 to 14% slower on clean builds and saved 2% of peak memory with pages of 140 KB, nothing with small ones;
+   PLINQ for the sort, whose generic instantiations took the native binary from 36 to 98 MB.
