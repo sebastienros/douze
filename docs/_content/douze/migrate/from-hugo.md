@@ -49,6 +49,7 @@ aliases); in Douze some of them are templates or command steps, and some are mis
 | `aliases` | none |
 | `draft: true` (skipped unless `-D`) | `permalink: false` |
 | `.Summary`, `<!--more-->` | `{{ content \| excerpt }}` |
+| Tabs shortcodes of a theme | `::::tabs` and `:::tab[Label]` in Markdown, with `customcontainers` ([Tabs](../guide/markdown.md#tabs)) |
 | `.TableOfContents` | the `headings` step and the `toc` filter |
 | `.WordCount`, `.ReadingTime` | Liquid ([reading time](../recipes/reading-time.md)) |
 | `ref`, `relref` | relative links to `.md` files, rewritten to the page's url |

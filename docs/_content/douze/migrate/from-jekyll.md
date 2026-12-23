@@ -41,6 +41,7 @@ templates.
 | `{% highlight ruby %}` | a fence and the [`highlight` step](../guide/syntax-highlighting.md) |
 | `{% link %}`, `{% post_url %}` | a relative link to the `.md` file, rewritten to the page's url ([Markdown](../guide/markdown.md)) |
 | kramdown | Markdig: enable `pipetables`, `footnotes`, `smartypants` and others in `markdown` |
+| Tabs plugins | `::::tabs` and `:::tab[Label]` in Markdown, with `customcontainers` ([Tabs](../guide/markdown.md#tabs)) |
 | kramdown IAL `{: .note}`, auto ids | Markdig `attributes` (`{.note}`), the `headings` step |
 | Sass (`_sass`, `assets/main.scss`) | not built in: a [command step](../guide/command-steps.md) that runs `sass` |
 | `jekyll-feed`, `jekyll-sitemap` | a template ([RSS](../recipes/rss.md), [sitemap](../recipes/sitemap.md)) |

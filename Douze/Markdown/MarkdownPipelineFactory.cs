@@ -108,7 +108,7 @@ internal static class MarkdownPipelineFactory
 
         if (names.Contains("alerts") || names.Contains("customcontainers"))
         {
-            builder.Extensions.Add(new AsideExtension(options.Aside));
+            builder.Extensions.Add(new AsideExtension(options.Aside, options.TabsFolder));
         }
 
         builder.Extensions.Add(new CodeFenceRenderer.Extension(options.CodeClassPrefix, options.PassthroughLanguages));

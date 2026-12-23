@@ -116,23 +116,27 @@ Run the install script.
 A shortcode can use another one, and a body can contain shortcodes:
 
 ```md
-{% tabs %}
-{% tab "macOS" %}
-Run the shell script.
-{% endtab %}
-{% tab "Windows" %}
-Run the PowerShell script.
-{% endtab %}
-{% endtabs %}
+{% cards %}
+{% card "Install" %}
+Run the install script.
+{% endcard %}
+{% card "Configure" %}
+Write a `douze.yml`.
+{% endcard %}
+{% endcards %}
 ```
+
+:::tip
+Tabs need no shortcode: Markdown has [`::::tabs`](markdown.md#tabs).
+:::
 
 ### Errors
 
 An error in a shortcode names the shortcode, its position and the page, and an unknown tag suggests a shortcode:
 
 ```txt
-error: render: /docs/a.md: shortcode 'tabs' (/_includes/shortcodes/tabs.liquid(3,12)): ...
-Unknown tag 'tabss'; did you mean 'tabs'?
+error: render: /docs/a.md: shortcode 'cards' (/_includes/shortcodes/cards.liquid(3,12)): ...
+Unknown tag 'cardss'; did you mean 'cards'?
 ```
 
 An invalid shortcode file stops the build before it starts, with its position. A page renders again when a shortcode

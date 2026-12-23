@@ -1,12 +1,12 @@
 ---
 title: Markdown
-description: How Douze renders Markdown pages, its extensions and asides, links between .md files, and how Liquid and Markdown work together.
+description: How Douze renders Markdown pages, its extensions, asides and tabs, links between .md files, and how Liquid and Markdown work together.
 liquid: false
 ---
 
 Douze renders Markdown with [Markdig](https://github.com/xoofx/markdig). A `.md` page is a Liquid template first and
 Markdown second, as in Eleventy: tags and variables run, then Markdown renders what they produced. This page covers
-the Markdown flavor and its extensions, asides, links between pages, code fences, and the ways to mix Liquid and
+the Markdown flavor and its extensions, asides, tabs, links between pages, code fences, and the ways to mix Liquid and
 Markdown.
 
 ## CommonMark by default
@@ -76,6 +76,113 @@ markdown:
     icons:
       tip: '<svg width="16" height="16">...</svg>'
 ```
+
+## Tabs
+
+With `customcontainers`, `::::tabs` around `:::tab[Label]` blocks is a group of tabs:
+
+````md
+::::tabs[Operating system]
+:::tab[macOS and Linux]
+```bash
+curl -fsSL https://example.com/install.sh | bash
+```
+:::
+:::tab[Windows (PowerShell)] {#on-windows}
+```powershell
+irm https://example.com/install.ps1 | iex
+```
+
+- Works in Windows PowerShell and PowerShell 7
+- Needs no administrator rights
+:::
+::::
+````
+
+::::tabs[Operating system]
+
+:::tab[macOS and Linux]
+
+```bash
+curl -fsSL https://example.com/install.sh | bash
+```
+
+:::
+
+:::tab[Windows (PowerShell)] {#on-windows}
+
+```powershell
+irm https://example.com/install.ps1 | iex
+```
+
+- Works in Windows PowerShell and PowerShell 7
+- Needs no administrator rights
+
+:::
+
+::::
+
+There is nothing to install: the page loads a small script and stylesheet (3 KB compressed for both), which Douze adds
+to the site when a page has tabs. No Liquid is involved, so tabs work in pages with `liquid: false`.
+
+- **Any Markdown** goes in a tab: fences, lists, tables, asides, images, headings, other tabs.
+- **Colons nest.** A block has more colons than the blocks inside it: `::::tabs`, `:::tab`. Around an aside or a
+  fence with a `:::` line, use `:::::tabs` and `::::tab`. Tabs inside a tab need two levels more: `::::::tabs`,
+  `:::::tab`, then `::::tabs`, `:::tab`.
+- **The first tab** is the one that shows until the reader chooses.
+
+### Tabs that change together
+
+Choosing a tab selects the same label in every group of the page that has it. The browser remembers the choice for the
+other pages and the next visits. A group without that label stays as it is. The page does not move under the reader.
+
+The name in brackets after `::::tabs` is optional. Groups only follow groups of the same name, and groups without a name
+follow each other. It is also the name of the group for screen readers, so make it a readable one:
+
+```md
+::::tabs[Package manager]
+:::tab[npm]
+`npm install`
+:::
+:::tab[pnpm]
+`pnpm install`
+:::
+::::
+```
+
+Give tabs inside a tab another name than the tabs around them when they share labels.
+
+### Links, keyboard, print and search
+
+- A link to a heading or an id inside a tab opens that tab: [on Windows](markdown.md#on-windows) goes to the second tab above,
+  whose label line is `:::tab[Windows (PowerShell)] {#on-windows}`. It is not remembered as a choice.
+- <kbd>Tab</kbd> goes to the selected tab, the arrow keys, <kbd>Home</kbd> and <kbd>End</kbd> select another one.
+- Without JavaScript and on paper, every panel shows, under its label. The search index and the
+  [Markdown twins](build-with-ai.md#markdown-twins-of-pages) of pages have the text of every tab too.
+
+![The same tabs without JavaScript: two panels, one under the other, each with its label in bold](/douze/assets/tabs-no-javascript.png)
+
+### Colors
+
+The tabs take the color of the text around them. CSS variables change them:
+
+```css
+:root {
+  --douze-tabs-accent: #b8380b;
+  --douze-tabs-border: #e0d8c8;
+  --douze-tabs-radius: 4px;
+}
+```
+
+A site served under a path, such as a GitHub Pages project site, says where the script and the stylesheet go:
+
+```yaml title="douze.yml"
+markdown:
+  tabs:
+    output: my-repo/assets/tabs # default: assets/tabs
+```
+
+The [reference](../reference/configuration.md#tabs) lists the variables, the HTML and the errors.
 
 ## Links to other pages
 

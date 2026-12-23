@@ -420,6 +420,7 @@ public class WorkflowLoaderTests
               links: false
               code: { class-prefix: lang-, passthrough: [mermaid, dot] }
               images: { widths: [1280, 640], formats: webp, quality: 80, output: assets/images, loading: lazy }
+              tabs: { output: docs/tabs }
             """).Markdown!;
 
         Assert.Equal(["pipetables", "alerts"], markdown.Extensions);
@@ -438,12 +439,13 @@ public class WorkflowLoaderTests
         Assert.Equal(80, markdown.Images.Quality);
         Assert.Equal("assets/images", markdown.Images.Output);
         Assert.Equal("lazy", markdown.Images.Loading);
+        Assert.Equal("/docs/tabs/", markdown.TabsFolder);
     }
 
     [Fact]
     public void MarkdownUnknownKey()
     {
-        AssertError("markdown:\n  extension: [pipetables]\n", "unknown key 'extension' in 'markdown'; expected 'extensions', 'aside', 'links', 'code' or 'images'", 2, 3);
+        AssertError("markdown:\n  extension: [pipetables]\n", "unknown key 'extension' in 'markdown'; expected 'extensions', 'aside', 'links', 'code', 'images' or 'tabs'", 2, 3);
     }
 
     [Theory]
@@ -457,6 +459,7 @@ public class WorkflowLoaderTests
     [InlineData("markdown:\n  aside: { titles: { hint: Hint } }", "unknown aside kind 'hint'; expected 'note', 'tip', 'caution' or 'danger'", 2, 22)]
     [InlineData("markdown:\n  aside: { titles: [a] }", "'titles' must be a mapping of kinds to strings", 2, 20)]
     [InlineData("markdown:\n  code: { prefix: x }", "unknown key 'prefix' in 'markdown.code'; expected 'class-prefix' or 'passthrough'", 2, 11)]
+    [InlineData("markdown:\n  tabs: { folder: x }", "unknown key 'folder' in 'markdown.tabs'; expected 'output'", 2, 11)]
     [InlineData("markdown:\n  images: { quality: 101 }", "'quality' must be an integer from 1 to 100", 2, 22)]
     [InlineData("markdown:\n  images: { widths: [640, big] }", "'widths' must be a list of positive integers", 2, 27)]
     [InlineData("markdown:\n  images: { loading: soon }", "'loading' must be 'lazy' or 'eager'", 2, 22)]

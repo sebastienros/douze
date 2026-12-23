@@ -70,6 +70,9 @@ markdown:
   extensions: [pipetables, strikethrough, footnotes, tasklists, autolinks, attributes]
 ```
 
+Add `alerts` and `customcontainers` for asides and [tabs](../guide/markdown.md#tabs), which replace the shortcodes and
+scripts of a theme or a plugin.
+
 Heading ids come from the [`headings` step](../reference/steps/headings.md), which needs a workflow with `steps`. See
 [Markdown](../guide/markdown.md).
 

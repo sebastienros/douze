@@ -45,25 +45,25 @@ installs the same native build, so it needs the same libraries.
 The install scripts download the native build of your platform, without .NET, into `~/.douze`
 (`%LOCALAPPDATA%\douze` on Windows), and add its `bin` folder to your `PATH`.
 
-{% tabs %}
+::::tabs[Operating system]
 
-{% tab "macOS and Linux" %}
+:::tab[macOS and Linux]
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/sebastienros/douze/main/install.sh | sh -s -- --preview
 ```
 
-{% endtab %}
+:::
 
-{% tab "Windows (PowerShell)" %}
+:::tab[Windows (PowerShell)]
 
 ```powershell
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/sebastienros/douze/main/install.ps1))) -Preview
 ```
 
-{% endtab %}
+:::
 
-{% endtabs %}
+::::
 
 The script prints the version it installed and where:
 
@@ -173,33 +173,33 @@ dotnet tool update -g douze --prerelease --add-source https://f.feedz.io/sebasti
 
 ## Uninstall Douze
 
-{% tabs %}
+::::tabs[Operating system]
 
-{% tab "macOS and Linux" %}
+:::tab[macOS and Linux]
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/sebastienros/douze/main/install.sh | sh -s -- --uninstall
 ```
 
-{% endtab %}
+:::
 
-{% tab "Windows (PowerShell)" %}
+:::tab[Windows (PowerShell)]
 
 ```powershell
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/sebastienros/douze/main/install.ps1))) -Uninstall
 ```
 
-{% endtab %}
+:::
 
-{% tab ".NET tool" %}
+:::tab[.NET tool]
 
 ```sh
 dotnet tool uninstall -g douze
 ```
 
-{% endtab %}
+:::
 
-{% endtabs %}
+::::
 
 If you installed with `--install-dir`, pass the same folder to `--uninstall`. The script removes the folder and the
 `PATH` line it added.

@@ -13,9 +13,10 @@ namespace Douze.Markdown;
 /// one markup (<see cref="AsideOptions"/>), in place of Markdig's renderers. A container's title is the text in brackets after its kind
 /// (<c>:::tip[Before you start]</c>) or after a space (<c>:::tip Before you start</c>); an alert has the default title of
 /// its kind. GitHub's alert kinds that are not aside kinds map to one: <c>important</c> to <c>note</c>, <c>warning</c>
-/// to <c>caution</c>. Any other kind renders as the first kind (<c>note</c>) with a warning.
+/// to <c>caution</c>. Any other kind renders as the first kind (<c>note</c>) with a warning. The <c>tabs</c> and
+/// <c>tab</c> containers are not asides: <see cref="TabsMarkup"/>.
 /// </summary>
-internal sealed class AsideExtension(AsideOptions options) : IMarkdownExtension
+internal sealed class AsideExtension(AsideOptions options, string tabsAssetsUrl) : IMarkdownExtension
 {
     private static readonly FrozenDictionary<string, string> AlertKinds = new Dictionary<string, string>(StringComparer.Ordinal)
     {
@@ -147,6 +148,11 @@ internal sealed class AsideExtension(AsideOptions options) : IMarkdownExtension
     {
         protected override void Write(HtmlRenderer renderer, CustomContainer obj)
         {
+            if (TabsMarkup.TryWrite(renderer, obj, extension.TabsAssetsUrl))
+            {
+                return;
+            }
+
             // Markdig splits the info string at the first space: "note[Two" and "words]".
             var info = string.IsNullOrEmpty(obj.Arguments) ? obj.Info ?? "" : obj.Info + " " + obj.Arguments;
             var (kind, title) = ParseInfo(info);
@@ -169,6 +175,8 @@ internal sealed class AsideExtension(AsideOptions options) : IMarkdownExtension
             extension.Write(renderer, obj, kind, null, null);
         }
     }
+
+    private string TabsAssetsUrl => tabsAssetsUrl;
 
     private bool KnowsKind(string kind) => options.Kinds.Contains(kind);
 }

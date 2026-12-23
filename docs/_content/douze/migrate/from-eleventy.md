@@ -68,7 +68,7 @@ rewritten.
   `push`, `array_to_sentence_string`, `number_of_words`, `date_to_string` do not exist and return their input
   unchanged. See [From Jekyll](from-jekyll.md#filters) for the full list.
 - **Markdown.** Eleventy's markdown-it renders tables and strikethrough by default; Douze renders CommonMark until a
-  `markdown` section enables extensions.
+  `markdown` section enables extensions. [Tabs](../guide/markdown.md#tabs) are built in, without a plugin or a shortcode.
 - **What is published.** Eleventy processes its template formats and copies only what `addPassthroughCopy` names.
   Douze copies every file of the content folder that no step claims, and treats `.json`, `.yml` and `.xml` files there
   as folder data.

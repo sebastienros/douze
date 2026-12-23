@@ -280,6 +280,17 @@ internal static partial class WorkflowLoader
                 case "images":
                     options = options with { Images = ReadImages(yaml, value, errors) };
                     break;
+
+                case "tabs":
+                    foreach (var (_, _, output) in Section(yaml, value, "markdown.tabs", WorkflowSchema.TabsKeys, errors))
+                    {
+                        if (ReadString(yaml, output, "output", errors) is { } folder)
+                        {
+                            options = options with { TabsFolder = StepPaths.Directory(folder).FullName };
+                        }
+                    }
+
+                    break;
             }
         }
 

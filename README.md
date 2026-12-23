@@ -402,6 +402,7 @@ markdown:
   links: true                                   # .md links to page urls
   code: { class-prefix: language-, passthrough: [mermaid] }
   images: { widths: [640, 1280], formats: [webp], quality: 80, output: assets/images, loading: lazy }   # defaults of the image features
+  tabs: { output: assets/tabs }                 # the folder of the script and styles of tabs
 ```
 
 Without the section, Markdown is CommonMark with no extension. With it, `extensions` defaults to the list above; it
@@ -414,6 +415,11 @@ step's). An unknown name is an error (`unknown Markdown extension 'tabels'; did 
   with the classes derived from `class` and the icon of the kind before the title. `:::tip[Before you start]` sets
   the title. The alerts `IMPORTANT` and `WARNING` are `note` and `caution`, and any other kind renders as the first
   of `kinds` with a warning.
+- Tabs: `::::tabs[Group]` around `:::tab[Label]` ... `:::` blocks (`customcontainers`), with any Markdown in a tab.
+  Choosing a tab selects its label in every group of the same name (the name is optional), on every page, and is
+  remembered. Without JavaScript and in print, every panel shows under its label. The first tabs of a page load
+  `tabs.js` and `tabs.css` (3 KB compressed), which Douze writes to `tabs.output` when a page has tabs; the
+  `--douze-tabs-*` CSS variables change the colors. Malformed tabs are errors.
 - Code: a fence renders as `<pre data-lang="csharp" data-meta="{3-4}"><code class="language-csharp">`, the meta being
   the rest of the info string, for highlighters; a `passthrough` language renders as `<pre class="mermaid">`.
 - Links: a relative link to a `.md` file of the content folder becomes the url of its page with the default

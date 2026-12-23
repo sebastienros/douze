@@ -20,6 +20,7 @@ section of `douze.yml`, and changes their extension to `.html`, so that the step
   extension (Douze's own fence markup, raw regions and link rewriting still apply).
 - Changes the path's extension to `.html` (`/blog/post.md` becomes `/blog/post.html`, or `/blog/post/index.md`
   becomes `/blog/post/index.html` when `permalink` ran first). The data does not change.
+- Adds `tabs.js` and `tabs.css` to the site when a page has [tabs](../configuration.md#tabs).
 - A file whose `markdown` resolves to `false` (front matter, folder data or site data) passes through unchanged.
 - A Markdown page whose `permalink` is not HTML (`feed.xml`) is not rendered: after the `permalink` step its path no
   longer ends with `.md`, so the default `match` leaves it out.
@@ -51,6 +52,13 @@ option 'extensions' of step 'markdown' must be a string or a list of strings
 ```
 
 The second one is for `autoidentifiers`.
+
+Malformed [tabs](../configuration.md#tabs) fail the page, with the line in the source file (or in the text the step
+received, when Liquid added or removed lines):
+
+```txt
+error: markdown: /docs/a/index.md(7,1): two tabs of the same group are named 'macOS'
+```
 
 ## Example
 
