@@ -57,6 +57,7 @@ Some keys have a meaning for Douze:
 | `date` | The date collections sort by; `page.date` is the file's modification time. |
 | `pagination` | Makes the page one page per slice of a list. See [Pagination](pagination.md). |
 | `liquid` | `false` leaves the page's Liquid as text. |
+| `aliases` | The old addresses of the page, with the [`redirects` step](../recipes/redirects.md). |
 | `markdown` | `false` leaves a Markdown page as Markdown. |
 | `locale` | Set by the `localize` step. See [Internationalization](internationalization.md). |
 

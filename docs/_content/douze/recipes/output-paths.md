@@ -96,6 +96,7 @@ site:
 
 - [Routing and permalinks](../guide/routing.md)
 - [Pagination](../guide/pagination.md), for the paths of paginated pages
+- [Redirect old addresses](redirects.md), when a path changes
 - [permalink step](../reference/steps/permalink.md)
 - [Template data](../reference/template-data.md)
 - [douze.yml reference](../reference/configuration.md)

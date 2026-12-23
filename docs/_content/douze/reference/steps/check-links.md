@@ -163,5 +163,6 @@ steps:
 
 - [headings](headings.md), which gives headings the ids that anchors link to
 - [check-code](check-code.md)
+- [redirects](redirects.md)
 - [layout](layout.md)
 - [write](write.md)

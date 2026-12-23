@@ -118,6 +118,7 @@ steps:
 
 - [Routing and permalinks](../../guide/routing.md)
 - [Customize output paths](../../recipes/output-paths.md)
+- [redirects](redirects.md): keeps the old path of a page that moves working
 - [paginate](paginate.md)
 - [fork](fork.md): writes a copy of a file to another path
 - [Template data](../template-data.md): `url`

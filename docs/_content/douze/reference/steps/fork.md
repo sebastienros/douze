@@ -100,6 +100,7 @@ steps:
 
 ## Related
 
+- [redirects](redirects.md), which leads from an old address to a page instead of copying it
 - [liquid](liquid.md), [markdown](markdown.md), [permalink](permalink.md)
 - [Step fields: `match`](../configuration.md)
 - [Feeds, sitemaps and other outputs](../../guide/outputs.md)

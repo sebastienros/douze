@@ -46,7 +46,7 @@ aliases); in Douze some of them are templates or command steps, and some are mis
 | `.Paginate` | `pagination` front matter ([Pagination](../guide/pagination.md)) |
 | `[permalinks]` | a `permalink` template in the folder's data file ([Routing](../guide/routing.md)) |
 | `slug`, `url` front matter | `permalink` |
-| `aliases` | the same, with the [`redirects` step](../reference/steps/redirects.md) |
+| `aliases` | the same, with the [`redirects` step](../reference/steps/redirects.md); an address that starts with `/` is from the root of the site, so a translated page writes its locale (`/ja/old/`) |
 | `draft: true` (skipped unless `-D`) | `permalink: false` |
 | `.Summary`, `<!--more-->` | `{{ content \| excerpt }}` |
 | `.TableOfContents` | the `headings` step and the `toc` filter |

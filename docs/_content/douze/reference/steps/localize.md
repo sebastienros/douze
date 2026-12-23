@@ -118,4 +118,5 @@ alternates:
 - [Internationalization](../../guide/internationalization.md)
 - [douze.yml: locales](../configuration.md#sitelocales)
 - [Liquid filters](../liquid.md): `t`, `locale_url`, `locale_of`, `locale_pages`
+- [redirects](redirects.md#old-addresses-in-front-matter): the old addresses of fallback copies
 - [collect](collect.md)

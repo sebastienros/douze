@@ -914,7 +914,8 @@ build by its exit code or its stderr.
 # redirects
 
 The `redirects` step keeps old addresses working. It reads them from a data file and from the `aliases` of the pages that
-replace them, and writes a page at each one, which leads to the new address with its `?query` and `#fragment`:
+replace them, and writes a page at each one, which leads to the new address with its `?query` and `#fragment`
+(without JavaScript, to the new address alone):
 
 ````yaml
   redirects:   { needs: layout, uses: redirects, with: { data: _data/redirects.yml, lists: { _redirects: true } } }
@@ -931,7 +932,8 @@ replace them, and writes a page at each one, which leads to the new address with
 
 - It also writes `redirects.json` and the `lists`, for hosts that send real redirects: `_redirects` (Netlify, Cloudflare
   Pages) is built in, and [the recipe](docs/_content/douze/recipes/redirects.md) has templates for nginx, Apache and Azure
-  Static Web Apps. `stubs: false` leaves the pages out.
+  Static Web Apps. `stubs: false` leaves the pages out. Images and downloads under a redirected folder need such a host: a
+  page cannot replace them on GitHub Pages.
 - A list of `{ from, to, status }` sets a status: `301`, `302`, `307` or `308`.
 - Duplicates, addresses in use, loops and redirects to redirects are errors with their file and line; `check-links` checks
   the targets.
