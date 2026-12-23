@@ -27,6 +27,7 @@ internal sealed class SiteOptions
     public int? Parallelism { get; init; }              // site.parallelism, used when -p is not given
     public MarkdownOptions Markdown { get; init; } = MarkdownOptions.None;   // the markdown section of douze.yml
     public LocaleSet Locales { get; init; } = LocaleSet.None;  // site.locales, its root resolved in the content folder
+    public LlmsOptions? Llms { get; init; }             // site.llms; null when it is off
     public NodeObject Vars { get; init; } = new();      // the vars section of douze.yml, with the values of the environment and the command line
 
     /// <summary>
@@ -56,6 +57,7 @@ internal sealed class SiteOptions
             Parallelism = settings.Parallelism,
             Markdown = markdown ?? MarkdownOptions.None,
             Locales = settings.Locales?.WithContentFolder(contentFolder) ?? LocaleSet.None,
+            Llms = settings.Llms,
             Vars = vars ?? new NodeObject(),
         };
 

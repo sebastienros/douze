@@ -285,6 +285,7 @@ site:
   output: public         # relative to the source folder; -o wins
   url: https://example.com  # site.url in templates
   parallelism: 8         # -p wins
+  llms: true             # llms.txt and the Markdown of every page, see "outputs"
 
 vars:                    # see "vars"
   og: true
@@ -351,7 +352,7 @@ entering files that its `match` selects, and the others pass through it unchange
 | `needs` | none | a step name or a list: the steps whose files, and data, enter this step |
 | `inputs` | none | a glob or a list: the source files that enter this step |
 | `match` | the step's own | a glob or a list: the entering files the step consumes |
-| `uses` | | a built-in step: `data`, `frontmatter`, `parse`, `dotnet-api`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `replace`, `fork`, `liquid`, `layout`, `images`, `image-map`, `pictures`, `social-image`, `hover-typescript`, `hover-csharp`, `hover-go`, `highlight`, `check-code`, `links`, `check-links`, `minisearch`, `write` |
+| `uses` | | a built-in step: `data`, `frontmatter`, `parse`, `dotnet-api`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `replace`, `fork`, `liquid`, `layout`, `images`, `image-map`, `pictures`, `social-image`, `hover-typescript`, `hover-csharp`, `hover-go`, `highlight`, `check-code`, `links`, `check-links`, `minisearch`, `markdown-twins`, `llms`, `write` |
 | `with` | none | the options of the built-in step |
 | `group-by` | none | `file`, `dir`, or a Liquid template: processes the files in groups (`liquid` with a `template`, `minisearch`) |
 | `incremental` | `true` | `false` runs the step on every build |
@@ -443,7 +444,13 @@ page, whatever produced its headings:
 A layout renders the tree with the `toc` filter, as nested lists: `{{ toc | toc: class: "toc", max-depth: 3 }}`.
 # outputs
 
-Feeds, sitemaps and text exports are templates: `sitemap.xml.liquid`, `feed.xml.liquid` or `llms.txt.liquid` in the
+`site.llms: true` publishes the site for language models: `llms.txt` (https://llmstxt.org), with a section per item of
+the `sidebar` data, `llms-full.txt`, the content of every page, and a Markdown twin of each page at its url followed by
+`.md`, which the page advertises with `<link rel="alternate" type="text/markdown">`. `llms: false` or `llms: optional` in
+front matter or folder data leaves pages out or marks them optional. The settings (`title`, `description`, `sidebar`,
+`output`, `full`, `max-size`) are in the [reference](https://sebastienros.github.io/douze/reference/configuration/#sitellms).
+
+Feeds, sitemaps and text exports are templates: `sitemap.xml.liquid`, `feed.xml.liquid` or `robots.txt` in the
 content folder are rendered like pages and written without `.liquid`, or to their `permalink`. They are not in the
 collections, and layouts apply to HTML files only.
 
@@ -489,7 +496,7 @@ The `collect` step options:
 collect-docs: { needs: markdown, uses: collect, match: "docs/**/*.html", with: { name: docs, content: true } }
 ```
 
-`uses: fork` passes each file through and adds a copy, for instance the Markdown twin of every page, after Liquid:
+`uses: fork` passes each file through and adds a copy, for instance the Markdown source of every page, after Liquid:
 
 ```yaml
 twins:    { needs: render, uses: fork, match: "docs/**/*.md", with: { permalink: "{{ url | replace: 'index.html', 'page.md' }}", data: { twin: true } } }

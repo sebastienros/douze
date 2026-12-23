@@ -75,9 +75,17 @@ internal static class MarkdownPipelineFactory
         return $"unknown Markdown extension '{name}'{suggestion}";
     }
 
-    public static MarkdownPipeline Create(MarkdownOptions options)
+    /// <param name="options">The options.</param>
+    /// <param name="preciseLocations">Whether the parsed document has the positions of its inlines, to edit the source.</param>
+    public static MarkdownPipeline Create(MarkdownOptions options, bool preciseLocations = false)
     {
         var builder = new MarkdownPipelineBuilder();
+
+        if (preciseLocations)
+        {
+            builder.UsePreciseSourceLocation();
+        }
+
         var names = Expand(options.Extensions);
 
         foreach (var name in names)

@@ -36,13 +36,16 @@ internal sealed class LayoutStep : Step, IMapStep
     /// The options of the <c>markdown</c> section, which tags read (the image defaults): a page laid out with other
     /// options is laid out again.
     /// </summary>
+    /// <remarks>
+    /// Also <c>site.llms</c>, when it is on: the page advertises its Markdown twin.
+    /// </remarks>
     public override Hash128 CacheVersion => _renderOptions;
 
     private Hash128 _renderOptions;
 
     public override ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
     {
-        _renderOptions = context.Site.Markdown.Hash;
+        _renderOptions = context.Site.Llms == null ? context.Site.Markdown.Hash : Hash128.Combine(context.Site.Markdown.Hash, context.Locales.Hash, Hash128.OfText("llms"));
 
         // The shared loader reads the site's includes folder; another folder gets its own loader.
         _loader = _includes is not { } includes || includes == context.Site.IncludesFolder
@@ -56,10 +59,19 @@ internal sealed class LayoutStep : Step, IMapStep
     {
         if (!context.Scopes.TryResolve(file.Metadata, "layout", null, context.Dependencies, out var node, out _) || LayoutName(node) is not { } layout)
         {
+            // A page that is a whole document has a head too.
+            if (MarkdownTwins.UrlFor(file, context) is { } twin && file.Content.IsText)
+            {
+                var html = await file.Content.ReadTextAsync(ct);
+                var advertised = MarkdownTwins.Advertise(html, file.Path, twin);
+                return FileList.Of(ReferenceEquals(html, advertised) ? file : file.With(Name, content: FileContent.FromText(advertised)));
+            }
+
             return FileList.Of(file);
         }
 
         var content = await file.Content.ReadTextAsync(ct);
+        var markdownUrl = MarkdownTwins.UrlFor(file, context);
         NodeObject? fallback = null;
         var chain = new List<string>();
 
@@ -91,6 +103,12 @@ internal sealed class LayoutStep : Step, IMapStep
 
             var templateContext = context.CreateTemplateContext(new MetadataValue(file.Metadata, fallback), file, ct);
             templateContext.SetValue("content", StringValue.Create(content, false));
+
+            if (markdownUrl != null)
+            {
+                templateContext.SetValue(MarkdownTwins.UrlKey, StringValue.Create(markdownUrl));
+            }
+
             templateContext.AmbientValues[AmbientKeys.TemplatePath] = loaded.Path.FullName;
 
             content = await loaded.Template.Template.RenderAsync(templateContext, OutputEncoders.Html);
@@ -101,6 +119,11 @@ internal sealed class LayoutStep : Step, IMapStep
             }
 
             layout = next;
+        }
+
+        if (markdownUrl != null)
+        {
+            content = MarkdownTwins.Advertise(content, file.Path, markdownUrl);
         }
 
         return FileList.Of(file.With(Name, content: FileContent.FromText(content)));

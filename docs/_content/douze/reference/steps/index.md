@@ -52,6 +52,8 @@ steps:
 | [links](check-links.md#links) | map | `**/*.html` | | Reads the links and anchors of pages into `links` and `anchors`. |
 | [check-links](check-links.md) | reduce | every file | | Fails the build on links to missing files or anchors. |
 | [minisearch](minisearch.md) | reduce, or group with `group-by` | `**/*.html` | | Builds a client-side MiniSearch index and browser search UI. |
+| [markdown-twins](llms.md#markdown-twins) | map | `**/*.md`, `**/*.html` | with `site.llms` | Writes the Markdown version of each page. |
+| [llms](llms.md) | reduce | `**/*.md` | with `site.llms` | Writes `llms.txt` and the full files. |
 | [write](write.md) | map | every file | `write` | Writes files to the output folder. |
 | [`run:` command steps](../commands.md) | map (`filter`, `worker`) or reduce (`batch`) | every file | | Runs an executable or script of your own on the files. |
 

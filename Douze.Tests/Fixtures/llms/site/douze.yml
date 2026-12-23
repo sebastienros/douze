@@ -1,0 +1,6 @@
+site:
+  url: https://example.com/docs
+  llms:
+    description: Everything about the product.
+markdown:
+  extensions: [pipetables, footnotes, attributes, alerts, customcontainers, autolinks]

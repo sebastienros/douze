@@ -5,8 +5,8 @@ liquid: false
 ---
 
 `uses: fork` passes each file through unchanged and adds a copy of it at another path, with extra data and,
-optionally, other content. Use it to publish a second form of a page, such as the Markdown source of every page next
-to its HTML, taken after Liquid ran and before Markdown renders it.
+optionally, other content. Use it to publish a second form of a page. For the Markdown of every page, clean and with
+links between them, use [`site.llms`](llms.md) instead.
 
 | | |
 |---|---|
@@ -60,7 +60,7 @@ about a file fail its unit, and are reported as `error: twins: /docs/guide/a.md:
 
 ## Example
 
-The Markdown twin of every page, written at `page.md` next to its `index.html`. In this workflow `permalink` runs
+The Markdown source of every page, written at `page.md` next to its `index.html`. In this workflow `permalink` runs
 first, so `url` is known and the paths no longer start with the content folder:
 
 ```yaml title="douze.yml"

@@ -313,14 +313,18 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
     }
 
     /// <summary>
-    /// Stores an output file of a unit: its content and metadata are stored unless they are those of an input.
+    /// Stores an output file of a unit: its content and metadata are stored unless they are those of an input. The
+    /// content of a file that the unit wrote to the output folder is not stored either: it is read there.
     /// </summary>
     public async ValueTask<CachedOutput> StoreOutputAsync(VirtualFile file, IReadOnlyList<VirtualFile> inputs, CancellationToken ct)
     {
         var contentHash = file.ContentHash;
         var metadataHash = file.MetadataHash;
 
-        if (!inputs.Any(x => x.ContentHash == contentHash))
+        var isInput = inputs.Any(x => x.ContentHash == contentHash);
+        var isWritten = !isInput && file.Content.IsWritten;
+
+        if (!isInput && !isWritten)
         {
             var id = new BlobId(BlobKind.Content, contentHash);
 
@@ -338,7 +342,7 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
 
         var length = file.Content.Length ?? (await file.Content.ReadBytesAsync(ct)).Length;
 
-        return new CachedOutput(file.Path, contentHash, length, file.Content.IsText, metadataHash, file.ContentType, file.SourcePath, file.LastWriteTimeUtc);
+        return new CachedOutput(file.Path, contentHash, length, file.Content.IsText, metadataHash, file.ContentType, file.SourcePath, file.LastWriteTimeUtc, isWritten);
     }
 
     /// <summary>
@@ -369,9 +373,10 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
 
     /// <summary>
     /// Recreates an output file of a replayed unit. A file equal to an input is that input; otherwise its content and
-    /// metadata are the input's when they are equal, or read from the cache when a step reads them.
+    /// metadata are the input's when they are equal, or read from the cache when a step reads them, or from
+    /// <paramref name="folder"/>, the output folder, for the content of a file that the unit wrote there.
     /// </summary>
-    public VirtualFile Restore(CachedOutput output, IReadOnlyList<VirtualFile> inputs, Provenance provenance)
+    public VirtualFile Restore(CachedOutput output, IReadOnlyList<VirtualFile> inputs, Provenance provenance, IFileSystem? folder = null)
     {
         FileContent? content = null;
         Metadata? metadata = null;
@@ -394,27 +399,34 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
             }
         }
 
-        content ??= FileContent.FromLoader(output.Content, output.Length, output.IsText, ct => new(ReadBlob(new BlobId(BlobKind.Content, output.Content))));
+        content ??= RestoreContent(output, folder);
         metadata ??= GetMetadata(output.Metadata);
 
         return new VirtualFile(output.Path, content, metadata, output.ContentType, provenance, output.LastWriteTimeUtc, output.SourcePath);
     }
 
     /// <summary>
-    /// <see cref="Restore(CachedOutput, IReadOnlyList{VirtualFile}, Provenance)"/> for a unit with many inputs: the inputs
+    /// <see cref="Restore(CachedOutput, IReadOnlyList{VirtualFile}, Provenance, IFileSystem)"/> for a unit with many inputs: the inputs
     /// are looked up instead of scanned for each output.
     /// </summary>
-    public VirtualFile Restore(CachedOutput output, RestoreIndex inputs, Provenance provenance)
+    public VirtualFile Restore(CachedOutput output, RestoreIndex inputs, Provenance provenance, IFileSystem? folder = null)
     {
         if (inputs.Files.TryGetValue(new FileRef(output.Path, output.Content, output.Metadata), out var same))
         {
             return same;
         }
 
-        var content = inputs.Contents.GetValueOrDefault(output.Content) ?? FileContent.FromLoader(output.Content, output.Length, output.IsText, ct => new(ReadBlob(new BlobId(BlobKind.Content, output.Content))));
+        var content = inputs.Contents.GetValueOrDefault(output.Content) ?? RestoreContent(output, folder);
         var metadata = inputs.Metadata.GetValueOrDefault(output.Metadata) ?? GetMetadata(output.Metadata);
 
         return new VirtualFile(output.Path, content, metadata, output.ContentType, provenance, output.LastWriteTimeUtc, output.SourcePath);
+    }
+
+    private FileContent RestoreContent(CachedOutput output, IFileSystem? folder)
+    {
+        return output.Written && folder != null
+            ? FileContent.FromWritten(folder, output.Path, output.Length, output.IsText, output.Content)
+            : FileContent.FromLoader(output.Content, output.Length, output.IsText, ct => new(ReadBlob(new BlobId(BlobKind.Content, output.Content))));
     }
 
     /// <summary>

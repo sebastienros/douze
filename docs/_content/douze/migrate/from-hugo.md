@@ -58,6 +58,7 @@ aliases); in Douze some of them are templates or command steps, and some are mis
 | Chroma highlighting | the [`highlight` step](../guide/syntax-highlighting.md) (TextMate grammars) |
 | Goldmark (GFM extensions on) | Markdig: enable them in `markdown` |
 | Built-in RSS, sitemap, robots.txt | templates ([RSS](../recipes/rss.md), [sitemap](../recipes/sitemap.md)) |
+| A Markdown output format, `llms.txt` | `site.llms: true` ([Build with AI](../guide/build-with-ai.md)) |
 | Multilingual sites | `site.locales` and the `localize` step |
 | `getJSON`, `resources.GetRemote` | data written before the build ([Data files](../guide/data.md)) |
 

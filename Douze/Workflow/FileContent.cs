@@ -60,10 +60,20 @@ internal abstract class FileContent
     /// whose bytes are not kept: the file is read again on each access. A file passed on by <c>write</c> does not hold
     /// its content until the steps after it are done.
     /// </summary>
-    public static FileContent FromWritten(IFileSystem fs, FPath path, long length, FileContent written) => new WrittenContent(fs, path, length, written.IsText, written.Hash);
+    public static FileContent FromWritten(IFileSystem fs, FPath path, long length, FileContent written) => FromWritten(fs, path, length, written.IsText, written.Hash);
 
     /// <summary>
-    /// Whether the content is read from <paramref name="path"/> of <paramref name="fs"/> (<see cref="FromWritten"/>):
+    /// The content of a file written to <paramref name="fs"/> as a stream, never held in memory.
+    /// </summary>
+    public static FileContent FromWritten(IFileSystem fs, FPath path, long length, bool isText, Hash128 hash) => new WrittenContent(fs, path, length, isText, hash);
+
+    /// <summary>
+    /// Whether the content is that of a file of the output folder (<see cref="FromWritten(IFileSystem, FPath, long, FileContent)"/>).
+    /// </summary>
+    public virtual bool IsWritten => false;
+
+    /// <summary>
+    /// Whether the content is read from <paramref name="path"/> of <paramref name="fs"/> (<see cref="FromWritten(IFileSystem, FPath, long, FileContent)"/>):
     /// writing it there again would truncate what it reads.
     /// </summary>
     public virtual bool IsReadFrom(IFileSystem fs, FPath path) => false;
@@ -372,6 +382,8 @@ internal abstract class FileContent
         public override bool IsText { get; } = isText;
 
         public override long? Length => length;
+
+        public override bool IsWritten => true;
 
         public override bool IsReadFrom(IFileSystem fs, FPath path1) => ReferenceEquals(fs, fileSystem) && path1 == path;
 

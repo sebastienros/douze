@@ -9,7 +9,7 @@ namespace Douze.Workflow.Steps;
 /// image variant used by two pages is produced by both, and written once. A file whose unit is replayed is not written
 /// again: it is in the output folder as written. What a previous build wrote and this one does not is deleted once the
 /// build succeeded (<see cref="StaleOutputs"/>). A written file is passed on with its content read from the output
-/// folder (<see cref="FileContent.FromWritten"/>), not kept in memory: a step after <c>write</c> (a search indexer)
+/// folder (<see cref="FileContent.FromWritten(IFileSystem, FPath, long, FileContent)"/>), not kept in memory: a step after <c>write</c> (a search indexer)
 /// receives every file of the site, and would otherwise hold every content until <c>write</c> is done.
 /// </summary>
 internal sealed class WriteStep : Step, IMapStep, IReplayObserver
@@ -73,11 +73,7 @@ internal sealed class WriteStep : Step, IMapStep, IReplayObserver
 
         // The result is reused while the file is in the output folder as written, and the next build deletes it if it
         // does not write it again (StaleOutputs). Without the cache, a one-shot build has no next build to tell.
-        if (context.Build.Cache != null || context.Build.Options.RecordWritten)
-        {
-            var info = await context.Build.Output.GetFileMetadataAsync(file.Path);
-            context.Dependencies.RecordWritten(file.Path, info.Length, info.LastWriteTimeUtc);
-        }
+        await RecordWrittenAsync(file.Path, context);
 
         if (file.Content.IsReadFrom(output, file.Path))
         {
@@ -86,6 +82,19 @@ internal sealed class WriteStep : Step, IMapStep, IReplayObserver
 
         length ??= file.Content.Length ?? (await output.GetFileMetadataAsync(file.Path)).Length;
         return FileList.Of(file.With(Name, content: FileContent.FromWritten(output, file.Path, length.Value, file.Content)));
+    }
+
+    /// <summary>
+    /// Records a file that the unit wrote to the output folder (<see cref="DependencyTracker.RecordWritten"/>), when a
+    /// next build can use it.
+    /// </summary>
+    public static async ValueTask RecordWrittenAsync(FPath path, StepContext context)
+    {
+        if (context.Build.Cache != null || context.Build.Options.RecordWritten)
+        {
+            var info = await context.Build.Output.GetFileMetadataAsync(path);
+            context.Dependencies.RecordWritten(path, info.Length, info.LastWriteTimeUtc);
+        }
     }
 
     /// <summary>

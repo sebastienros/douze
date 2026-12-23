@@ -23,6 +23,32 @@ async function stubClipboard(page: Page) {
 
 const copied = (page: Page) => page.evaluate(() => (window as any).__copied as string[]);
 
+test.describe("Markdown for AI tools", () => {
+  test("a page advertises its Markdown twin and copies it", async ({ page, request }) => {
+    await stubClipboard(page);
+    await page.goto("/douze/guide/build-with-ai/");
+    const twin = page.locator('link[rel="alternate"][type="text/markdown"]');
+    await expect(twin).toHaveAttribute("href", "index.html.md");
+
+    await page.getByRole("button", { name: "Copy as Markdown" }).click();
+    await expect(page.locator("[data-copy-markdown]")).toHaveText("Copied");
+
+    const [text] = await copied(page);
+    expect(text).toBe(await (await request.get("/douze/guide/build-with-ai/index.html.md")).text());
+    expect(text).toMatch(/^---\ntitle: Build with AI\n/);
+    expect(text).toContain("\n## Copy as Markdown\n");
+  });
+
+  test("llms.txt lists the sections of the sidebar, and the 404 page has no twin", async ({ page, request }) => {
+    const index = await (await request.get("/douze/llms.txt")).text();
+    expect([...index.matchAll(/^## (.+)$/gm)].map((m) => m[1])).toEqual(["Tutorial", "Guide", "Reference", "Other pages"]);
+    expect((await request.get("/douze/llms-full.txt")).ok()).toBe(true);
+
+    await page.goto("/douze/404.html");
+    await expect(page.locator('link[type="text/markdown"], [data-copy-markdown]')).toHaveCount(0);
+  });
+});
+
 test.describe("home", () => {
   test("renders the hero, the twelve features and links into the docs", async ({ page }) => {
     await page.goto("/douze/");

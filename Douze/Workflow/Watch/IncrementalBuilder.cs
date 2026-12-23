@@ -197,7 +197,7 @@ internal sealed class IncrementalBuilder : IDisposable
     {
         return a.SourceDirectory == b.SourceDirectory && a.OutputDirectory == b.OutputDirectory
             && a.ContentFolder == b.ContentFolder && a.DataFolder == b.DataFolder && a.IncludesFolder == b.IncludesFolder
-            && a.Url == b.Url && a.Parallelism == b.Parallelism;
+            && a.Url == b.Url && a.Parallelism == b.Parallelism && a.Llms == b.Llms;
     }
 
     /// <summary>

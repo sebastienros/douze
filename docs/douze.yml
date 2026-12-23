@@ -8,6 +8,11 @@
 
 site:
   url: https://sebastienros.github.io
+  # llms.txt, llms-full.txt and the Markdown of every page, linked from the pages (the Copy as Markdown button).
+  llms:
+    title: Douze
+    description: Douze is a static site generator that builds a site by running a workflow, a graph of steps that files flow through.
+    output: douze
   output: _site # relative to this folder, whatever the current folder is
 
 markdown:

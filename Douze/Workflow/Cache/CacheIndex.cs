@@ -19,9 +19,10 @@ internal sealed record BlobEntry(BlobLocation Location, ImmutableArray<BlobId> C
 
 /// <summary>
 /// An output file of a cached unit. Its content and metadata are blobs, unless they are those of one of the unit's
-/// inputs, which a replay takes from the input.
+/// inputs, which a replay takes from the input, or the content is that of a file the unit wrote to the output folder
+/// (<paramref name="Written"/>), which has no blob: the unit is replayed only while that file is as it was written.
 /// </summary>
-internal sealed record CachedOutput(FPath Path, Hash128 Content, long Length, bool IsText, Hash128 Metadata, string? ContentType, FPath? SourcePath, DateTime? LastWriteTimeUtc);
+internal sealed record CachedOutput(FPath Path, Hash128 Content, long Length, bool IsText, Hash128 Metadata, string? ContentType, FPath? SourcePath, DateTime? LastWriteTimeUtc, bool Written = false);
 
 /// <summary>
 /// A site scope a reduce unit contributed: its values are a node blob, read when a unit needs them; the hashes of its
@@ -54,7 +55,7 @@ internal readonly record struct SourceStat(long Length, DateTime LastWriteTimeUt
 /// </summary>
 internal sealed class CacheIndex
 {
-    public const int FormatVersion = 3;
+    public const int FormatVersion = 4;
 
     private static readonly byte[] Magic = "DOUZE-CACHE\n"u8.ToArray();
 
@@ -220,6 +221,7 @@ internal sealed class CacheIndex
                     String(output.ContentType);
                     String(output.SourcePath?.FullName);
                     Date(output.LastWriteTimeUtc);
+                    writer.Write(output.Written);
                 }
 
                 writer.Write(unit.Scope != null);
@@ -457,7 +459,7 @@ internal sealed class CacheIndex
                 var contentType = String();
                 var sourcePath = String();
                 var lastWrite = Date();
-                outputs[o] = new CachedOutput(path, content, length, isText, metadata, contentType, sourcePath == null ? (FPath?)null : new FPath(sourcePath), lastWrite);
+                outputs[o] = new CachedOutput(path, content, length, isText, metadata, contentType, sourcePath == null ? (FPath?)null : new FPath(sourcePath), lastWrite, reader.ReadBoolean());
             }
 
             CachedScope? scope = null;

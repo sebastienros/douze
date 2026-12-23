@@ -27,5 +27,6 @@ internal sealed record SiteSettings
     public string? Output { get; init; }               // relative to the source folder, or absolute
     public string? Url { get; init; }
     public int? Parallelism { get; init; }
+    public LlmsOptions? Llms { get; init; }            // site.llms; null when it is absent or false
     public LocaleSet? Locales { get; init; }           // site.locales; SiteOptions resolves its root in the content folder
 }

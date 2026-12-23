@@ -22,6 +22,7 @@ internal sealed class MarkdownRenderer
     private readonly IFileSystem _source;
     private readonly FPath _contentFolder;
     private readonly LinkRewriter? _links;
+    private readonly Lazy<MarkdownCleaner> _cleaner;
     private readonly ConcurrentBag<PooledHtmlRenderer> _pool = [];
 
     /// <exception cref="ArgumentException">An extension name is invalid (the loader validates them first).</exception>
@@ -32,7 +33,13 @@ internal sealed class MarkdownRenderer
         _contentFolder = contentFolder;
         Pipeline = MarkdownPipelineFactory.Create(options);
         _links = options.RewriteLinks ? new LinkRewriter(source, contentFolder) : null;
+        _cleaner = new(() => new MarkdownCleaner(options, _links));
     }
+
+    /// <summary>
+    /// Cleans Markdown source for readers of Markdown, parsed with the same options.
+    /// </summary>
+    public MarkdownCleaner Cleaner => _cleaner.Value;
 
     public MarkdownOptions Options { get; }
 

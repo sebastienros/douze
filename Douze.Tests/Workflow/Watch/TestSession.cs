@@ -19,7 +19,7 @@ internal sealed class TestSession : IDisposable
     private readonly string _cacheDirectory;
     private readonly bool _ownsCacheDirectory;
 
-    public TestSession(MemoryFileSystem source, bool useCache = true, Func<SiteOptions, WorkflowDefinition>? workflow = null, FailurePolicy failure = FailurePolicy.Default, string? cacheDirectory = null)
+    public TestSession(MemoryFileSystem source, bool useCache = true, Func<SiteOptions, WorkflowDefinition>? workflow = null, FailurePolicy failure = FailurePolicy.Default, string? cacheDirectory = null, Douze.Workflow.Yaml.SiteSettings? settings = null, Douze.Markdown.MarkdownOptions? markdown = null)
     {
         Source = source;
         _ownsCacheDirectory = cacheDirectory == null;
@@ -37,7 +37,7 @@ internal sealed class TestSession : IDisposable
 
         Builder = new IncrementalBuilder(async () =>
         {
-            var site = await SiteOptions.DetectAsync(Source, Output, null, null);
+            var site = await SiteOptions.DetectAsync(Source, Output, null, null, settings, markdown);
             return ((workflow ?? DefaultWorkflow.Create)(site), site);
         }, options, new MessageView(Messages));
     }

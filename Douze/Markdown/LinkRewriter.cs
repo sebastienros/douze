@@ -41,24 +41,32 @@ internal sealed class LinkRewriter
     {
         foreach (var link in document.Descendants<LinkInline>())
         {
-            if (link.IsImage || link.Url is not { Length: > 0 } url || !TrySplit(url, out var path, out var suffix))
+            if (!link.IsImage && link.Url is { Length: > 0 } url)
             {
-                continue;
+                link.Url = await RewriteAsync(url, directory, deps);
             }
-
-            if (Resolve(directory, path) is not { } target || !target.FullName.StartsWith(_contentFolder.FullName, StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            if (!await ExistsAsync(target))
-            {
-                deps?.RecordTemplate(target, DependencySet.Absent);
-                continue;
-            }
-
-            link.Url = Url(target) + suffix;
         }
+    }
+
+    /// <summary>
+    /// The url of the page that <paramref name="url"/>, a link of a page of <paramref name="directory"/>, names, or
+    /// <paramref name="url"/> itself when it is not a link to a Markdown file of the content folder.
+    /// </summary>
+    public async ValueTask<string> RewriteAsync(string url, FPath directory, DependencyTracker? deps)
+    {
+        if (!TrySplit(url, out var path, out var suffix)
+            || Resolve(directory, path) is not { } target || !target.FullName.StartsWith(_contentFolder.FullName, StringComparison.Ordinal))
+        {
+            return url;
+        }
+
+        if (!await ExistsAsync(target))
+        {
+            deps?.RecordTemplate(target, DependencySet.Absent);
+            return url;
+        }
+
+        return Url(target) + suffix;
     }
 
     /// <summary>

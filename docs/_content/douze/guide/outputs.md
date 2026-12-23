@@ -85,17 +85,8 @@ Sitemap: {{ "/sitemap.xml" | absolute_url }}
 
 ## `llms.txt`
 
-```liquid title="_content/llms.txt.liquid"
-# My site
-
-> Documentation of My product.
-
-{% for p in collections.all %}
-- [{{ p.data.title }}]({{ p.data.url | replace: 'index.html', '' | absolute_url }}): {{ p.data.description }}
-{%- endfor %}
-```
-
-See [Build with AI](build-with-ai.md) for Markdown versions of every page.
+`llms.txt`, `llms-full.txt` and the Markdown of every page need no template: `site.llms: true` in `douze.yml` writes them.
+See [Build with AI](build-with-ai.md).
 
 ## JSON
 

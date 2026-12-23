@@ -1,0 +1,7 @@
+- label: Guide
+  items:
+    - /guide/start/
+    - label: More
+      items: [{ label: Deep, link: /guide/deep/ }, /guide/missing/]
+- label: Site
+  items: [/]

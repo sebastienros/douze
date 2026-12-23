@@ -158,6 +158,12 @@ internal static partial class WorkflowLoader
                 continue;
             }
 
+            if (key == "llms")
+            {
+                site = site with { Llms = ReadLlms(yaml, value!, errors) };
+                continue;
+            }
+
             if (YamlSource.Scalar(value!) is not { } text)
             {
                 errors.Add(new($"'{key}' must be {(key == "parallelism" ? "a positive integer" : "a string")}", yaml.Location(value!)));
@@ -204,6 +210,80 @@ internal static partial class WorkflowLoader
         }
 
         return site;
+    }
+
+    /// <summary>
+    /// Reads <c>site.llms</c>: <c>true</c>, <c>false</c> (null) or a mapping of settings, which turns it on.
+    /// </summary>
+    private static LlmsOptions? ReadLlms(YamlSource yaml, YamlElement node, List<WorkflowValidationError> errors)
+    {
+        if (node is not YamlMapping)
+        {
+            if (YamlSource.Scalar(node) is { } text && bool.TryParse(text, out var on))
+            {
+                return on ? new LlmsOptions() : null;
+            }
+
+            errors.Add(new("'llms' must be true, false or a mapping", yaml.Location(node)));
+            return null;
+        }
+
+        var llms = new LlmsOptions();
+
+        foreach (var (key, _, value) in Section(yaml, node, "site.llms", WorkflowSchema.LlmsKeys, errors))
+        {
+            if (ReadString(yaml, value, key, errors) is not { } text)
+            {
+                continue;
+            }
+
+            switch (key)
+            {
+                case "title":
+                    llms = llms with { Title = text };
+                    break;
+
+                case "description":
+                    llms = llms with { Description = text };
+                    break;
+
+                case "sidebar":
+                    llms = llms with { Sidebar = text };
+                    break;
+
+                case "output":
+                    if (text.Split('/', '\\').Contains(".."))
+                    {
+                        errors.Add(new("'output' must be a folder inside the output folder", yaml.Location(value)));
+                        break;
+                    }
+
+                    llms = llms with { Output = StepPaths.Directory(text) };
+                    break;
+
+                case "full":
+                    if (text is not ("true" or "false" or "sections"))
+                    {
+                        errors.Add(new("'full' must be true, false or 'sections'", yaml.Location(value)));
+                        break;
+                    }
+
+                    llms = llms with { Full = text switch { "true" => LlmsFull.Single, "false" => LlmsFull.None, _ => LlmsFull.Sections } };
+                    break;
+
+                case "max-size":
+                    if (!LlmsOptions.TryParseSize(text, out var size))
+                    {
+                        errors.Add(new($"invalid max-size '{text}'; use 500KB, 25MB or none", yaml.Location(value)));
+                        break;
+                    }
+
+                    llms = llms with { MaxSize = size };
+                    break;
+            }
+        }
+
+        return llms;
     }
 
     /// <summary>

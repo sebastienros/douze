@@ -102,7 +102,18 @@ document.addEventListener("click", (event) => {
   if (codeButton) copy(codeButton, codeButton.dataset.code ?? "");
   const copyButton = event.target.closest("[data-copy]");
   if (copyButton) copy(copyButton, copyButton.closest("[data-copy-root]")?.querySelector("code")?.textContent ?? "");
+  const markdownButton = event.target.closest("[data-copy-markdown]");
+  if (markdownButton) copyMarkdown(markdownButton);
 });
+
+// The page as Markdown: the twin that the page's <link rel="alternate"> names.
+
+async function copyMarkdown(button) {
+  try {
+    const response = await fetch(document.querySelector('link[rel="alternate"][type="text/markdown"]').href);
+    if (response.ok) await copy(button, await response.text());
+  } catch {}
+}
 
 // Outline: highlight the section being read.
 

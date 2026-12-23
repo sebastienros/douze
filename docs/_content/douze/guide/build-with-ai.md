@@ -1,93 +1,129 @@
 ---
 title: Build with AI
-description: Publish llms.txt and Markdown versions of your pages for language models, and work on a Douze site with an AI agent.
+description: Publish llms.txt and Markdown versions of your pages for language models with one setting, and work on a Douze site with an AI agent.
 liquid: false
 ---
 
-Language models read Markdown better than HTML. A Douze site can publish an `llms.txt` file that lists its pages,
-and a Markdown twin of each page next to its HTML, with a template and one workflow step. This page shows both, then
-gives tips for AI coding agents that work on a Douze site.
-
-## `llms.txt`
-
-[`llms.txt`](https://llmstxt.org) is a Markdown file at the root of a site that describes it and links to its pages.
-In Douze it is a template in the content folder, `llms.txt.liquid`, rendered like a page and written as `llms.txt`:
-
-```liquid title="_content/llms.txt.liquid"
-# My site
-
-> Documentation of My product.
-
-## Pages
-{% for p in collections.all %}
-- [{{ p.data.title }}]({{ p.data.url | replace: 'index.html', 'index.html.md' | absolute_url }}): {{ p.data.description }}
-{%- endfor %}
-```
-
-- `collections.all` holds every page, sorted by date then by path. Filter it with `where_exp`, or loop over a sidebar
-  to follow the order of your navigation.
-- `absolute_url` prepends `site.url`, from `douze.yml`.
-- The `liquid` step encodes the output of `{{ }}` for the content type of the file it writes, and a `.txt` file is
-  not encoded: characters such as `&` stay as they are.
-- Templates such as this one are not in the collections, and layouts only apply to HTML files.
-
-The links point at the Markdown twins of the pages, below. Link to the HTML pages instead
-(`{{ p.data.url | replace: 'index.html', '' | absolute_url }}`) if you do not publish twins.
-
-## Markdown twins of pages
-
-The `fork` step passes each file through and adds a copy of it. Placed after `render` (Liquid) and before
-`markdown`, it copies every Markdown page with its Liquid rendered, includes and shortcodes included, before it
-becomes HTML. The copy is written next to the page, at the page's URL followed by `.md`, as `llms.txt` suggests:
-`/guide/intro/` has `/guide/intro/index.html.md`.
+Language models read Markdown better than HTML. One setting publishes your site for them, with nothing to write or
+copy:
 
 ```yaml title="douze.yml"
 site:
   url: https://example.com
-steps:
-  pages:
-    inputs: "_content/**"
-    uses: frontmatter
-  permalink:
-    needs: pages
-    uses: permalink
-  collections:
-    needs: permalink
-    uses: collect
-  render:
-    needs: [permalink, collections]
-    uses: liquid
-  twins:
-    needs: render
-    uses: fork
-    match: "**/*.md"
-    with:
-      permalink: "{{ url | replace: 'index.html', 'index.html.md' }}"
-      data:
-        markdown: false
-  markdown:
-    needs: twins
-    uses: markdown
-  layout:
-    needs: markdown
-    uses: layout
-  write:
-    needs: layout
-    uses: write
+  llms: true
 ```
 
-- `permalink` is a template over the page's data; `url` is the page's HTML path (`/guide/intro/index.html`).
-- `data` is merged over the copy's data: `markdown: false` keeps the `markdown` step from rendering the copy to HTML,
-  and since the copy is not an `.html` file, `layout` leaves it alone.
-- Code fences are not Liquid, so a page that shows `{{ }}` in a fence keeps it in its twin.
-- The lines that mark raw HTML regions (the output of block shortcodes) are removed from the copy
-  (`strip-regions`, on by default). The HTML of the shortcode stays.
-- `content` sets another text for the copy, a template with the page's text as `content`, for instance to add the
-  title as a heading: `content: "# {{ title }}\n\n{{ content }}"`.
-- `skip` leaves some pages without a copy: `skip: "draft"`.
+The build then writes three things next to your pages:
 
-With `_site/guide/intro/index.html` and `_site/guide/intro/index.html.md` written, a "Copy as Markdown" or "View as
-Markdown" link on each page is a link to `{{ url }}.md`. See the [fork step](../reference/steps/fork.md).
+- [`llms.txt`](https://llmstxt.org), a Markdown file that describes the site and links to its pages, in the order of
+  your sidebar;
+- `llms-full.txt`, the content of every page in one file;
+- a Markdown twin of each page, at the page's url followed by `.md`: `/guide/intro/` has
+  `/guide/intro/index.html.md`.
+
+## What a twin contains
+
+The twin of a page is its Markdown after Liquid ran: variables, includes and shortcodes are resolved, links lead to
+other twins, and the markup for highlighters is gone. This page:
+
+````md title="_content/guide/intro.md"
+---
+title: Introduction
+description: What the product does.
+tags: [start]
+---
+Version {{ product.version }} needs the [command line](install.md).
+
+:::tip[In a hurry?]
+Run this:
+
+```bash title="Terminal" {1}
+product init
+```
+:::
+````
+
+has this twin:
+
+````md title="_site/guide/intro/index.html.md"
+---
+title: Introduction
+description: What the product does.
+url: https://example.com/guide/intro/
+---
+
+# Introduction
+
+Version 2.0 needs the [command line](https://example.com/guide/install/index.html.md).
+
+> **Tip: In a hurry?**
+>
+> Run this:
+>
+> ```bash title="Terminal"
+> product init
+> ```
+````
+
+## Choose the pages
+
+Pages generated from data, the 404 page and pages with `draft: true` are left out. Set `llms` in the front matter of a
+page, or in a data file for a whole folder, to change what is in:
+
+```yaml title="_content/changelog/changelog.yml"
+llms: optional
+```
+
+- `llms: false` leaves pages out.
+- `llms: optional` lists them last, in the `Optional` section of `llms.txt`, and leaves them out of `llms-full.txt`.
+- `llms: true` includes pages that are left out by default, such as the pages of a paginated template.
+
+## Sections and large sites
+
+The sections of `llms.txt` are the top-level items of the site data `sidebar`, the same file that
+[your navigation](navigation.md) reads. Without one, each folder is a section. Settings change the rest:
+
+```yaml title="douze.yml"
+site:
+  url: https://example.com
+  llms:
+    title: My product
+    description: Documentation of My product, a tool for teams.
+    sidebar: nav
+    full: sections
+    max-size: 5MB
+```
+
+`full: sections` writes a full file for each section (`llms-full/guide.txt`), better for a large site. A full file stops
+at `max-size` (25 MB by default), links to the pages that did not fit, and the build warns about it. See
+[every setting](../reference/configuration.md#sitellms).
+
+On a [multilingual site](internationalization.md), each locale has its own files: `/ja/llms.txt`.
+
+## Copy as Markdown
+
+Each page with a twin says so in its `<head>`, for agents and scripts:
+
+```html
+<link rel="alternate" type="text/markdown" href="index.html.md">
+```
+
+A button that copies the page as Markdown needs nothing else:
+
+```html title="_includes/base.html"
+{% if markdown_url %}
+<button type="button" id="copy-markdown">Copy as Markdown</button>
+<script>
+  document.getElementById("copy-markdown").addEventListener("click", async () => {
+    const twin = document.querySelector('link[rel="alternate"][type="text/markdown"]').href;
+    const response = await fetch(twin);
+    if (response.ok) await navigator.clipboard.writeText(await response.text());
+  });
+</script>
+{% endif %}
+```
+
+`markdown_url` is the path of the twin, nil when the page has none.
 
 ## Tips for AI agents
 
@@ -131,7 +167,7 @@ agent instructions (`AGENTS.md`, `CLAUDE.md`):
 
 ## See also
 
-- [fork step](../reference/steps/fork.md)
+- [llms step](../reference/steps/llms.md)
 - [Feeds, sitemaps and other outputs](outputs.md)
 - [Command line reference](../reference/cli.md)
 - [Troubleshooting](troubleshooting.md)

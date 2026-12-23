@@ -39,7 +39,7 @@ internal static class WorkflowSource
             file?.Markdown,
             file?.Vars ?? WorkflowLoader.ResolveVars(environment, new NodeObject()));
 
-        return (file?.Workflow ?? DefaultWorkflow.Create(site), site);
+        return (file?.Workflow is { } workflow ? LlmsWorkflow.Apply(workflow, site.Llms) : DefaultWorkflow.Create(site), site);
     }
 
     private static async Task<WorkflowFile?> LoadFileAsync(CommandLine commandLine, string sourceDirectory, WorkflowEnvironment environment)

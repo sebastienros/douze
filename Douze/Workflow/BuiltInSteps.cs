@@ -37,6 +37,8 @@ internal static class BuiltInSteps
             ["check-code"] = static d => new CheckCodeStep(d),
             ["links"] = static d => new LinksStep(d),
             ["check-links"] = static d => new CheckLinksStep(d),
+            [LlmsWorkflow.Twins] = static d => new MarkdownTwinsStep(d),
+            [LlmsWorkflow.Llms] = static d => new LlmsStep(d),
             ["minisearch"] = static d => new MiniSearchStep(d),
         }.ToFrozenDictionary(StringComparer.Ordinal);
 }

@@ -1176,7 +1176,7 @@ internal sealed class Scheduler
 
             for (var i = 0; i < outputs.Length; i++)
             {
-                outputs[i] = index != null ? replay.Cache.Restore(cached.Outputs[i], index, provenance) : replay.Cache.Restore(cached.Outputs[i], inputFiles, provenance);
+                outputs[i] = index != null ? replay.Cache.Restore(cached.Outputs[i], index, provenance, Context.Output) : replay.Cache.Restore(cached.Outputs[i], inputFiles, provenance, Context.Output);
             }
 
             try

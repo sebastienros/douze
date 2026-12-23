@@ -55,6 +55,11 @@ already has its HTML url before the markdown step runs. Remove `index.html` for 
 <a href="{{ url | replace: 'index.html', '' }}">{{ title }}</a>
 ```
 
+## markdown_url
+
+With [`site.llms`](configuration.md#sitellms), `markdown_url` in a layout is the path of the page's Markdown twin,
+`/blog/post/index.html.md`. It is nil for a page without a twin, and in the pages themselves.
+
 ## content
 
 | Where | `content` is |

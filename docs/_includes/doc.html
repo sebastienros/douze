@@ -34,7 +34,12 @@ layout: base.html
       {%- if crumbs.size > 1 %}
       <p class="doc__eyebrow" data-search-ignore>{% for c in crumbs %}{% unless forloop.last %}<span>{{ c.label }}</span>{% endunless %}{% endfor %}</p>
       {%- endif %}
-      <h1 class="doc__title">{{ title }}</h1>
+      <div class="doc__head">
+        <h1 class="doc__title">{{ title }}</h1>
+        {%- if markdown_url %}
+        <button class="doc__copy" type="button" data-copy-markdown data-search-ignore>Copy as Markdown</button>
+        {%- endif %}
+      </div>
       {%- if description %}
       <p class="doc__lede">{{ description }}</p>
       {%- endif %}

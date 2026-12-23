@@ -293,6 +293,23 @@ kbd {
   letter-spacing: -0.035em;
   text-wrap: balance;
 }
+.doc__head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 20px; }
+.doc__head .doc__title { flex: 1 1 320px; }
+.doc__copy {
+  flex: none;
+  margin-top: 8px;
+  padding: 6px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 500;
+  font-family: inherit;
+  cursor: pointer;
+}
+.doc__copy:hover { color: var(--ink); border-color: var(--muted); }
+.doc__copy.is-copied { color: var(--ink); }
 .doc__lede { margin: 14px 0 0; font-size: 19px; line-height: 1.55; color: var(--ink-2); text-wrap: pretty; }
 
 .outline {

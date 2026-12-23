@@ -69,7 +69,7 @@ internal static class DefaultWorkflow
         steps.Add(new StepDefinition { Name = "layout", Needs = ["markdown"], Uses = "layout" });
         steps.Add(new StepDefinition { Name = "write", Needs = ["layout"], Uses = "write" });
 
-        return new WorkflowDefinition(steps.ToImmutable(), SourceFile: null);
+        return LlmsWorkflow.Apply(new WorkflowDefinition(steps.ToImmutable(), SourceFile: null), site.Llms);
     }
 
     /// <summary>

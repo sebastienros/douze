@@ -64,6 +64,7 @@ The folders of the site and the values every template sees under `site`.
 | `url` | string | none | The site's url: `site.url` in templates, used by `absolute_url` and `relative_url`. |
 | `parallelism` | positive integer | the processor count | The maximum number of units that run at once. `-p` wins. |
 | `locales` | mapping | none | The locales of the site, see [locales](#sitelocales). |
+| `llms` | `true`, `false` or a mapping | `false` | Publishes `llms.txt`, a full file and the Markdown of every page, see [llms](#sitellms). |
 
 Folders are relative to the source folder and must stay inside it (no `..`). The output folder, the cache folder and
 `.douze` are never sources when they are inside the source folder.
@@ -123,6 +124,41 @@ Each language takes:
 A page of `docs/ja/` is a page of `ja`, any other page under `docs` a page of `en`. Templates see the settings as
 `site.locales`: `default`, `fallback`, `strings` and `languages`, the list of every locale (`locale`, `label`, `lang`,
 `dir`, `prefix`), the default first. See [Internationalization](../guide/internationalization.md).
+
+### site.llms
+
+`llms: true` publishes the site for language models; a mapping does too, with settings:
+
+```yaml title="douze.yml"
+site:
+  url: https://example.com
+  llms:
+    title: My product
+    description: Documentation of My product.
+    sidebar: sidebar
+    output: /
+    full: true
+    max-size: 25MB
+```
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `title` | string | `site.title` of the site data, else the title of the home page | The title of `llms.txt`. |
+| `description` | string | `site.description` of the site data, else the description of the home page | The summary under the title. |
+| `sidebar` | string | `sidebar` | The site data whose top-level items are the sections of `llms.txt`. Without that data, folders are. |
+| `output` | folder | the output folder | The folder of `llms.txt` and the full files, for a site that is not at the root of the output folder. |
+| `full` | `true`, `false` or `sections` | `true` | One `llms-full.txt`, none, or a file per section in `llms-full/`. |
+| `max-size` | size or `none` | `25MB` | The largest size of a full file: bytes, or a number followed by `KB`, `MB` or `GB` (powers of 1024). |
+
+The setting adds the [markdown-twins and llms steps](steps/llms.md) to the workflow, the default one or the one of
+`steps`. See [Build with AI](../guide/build-with-ai.md).
+
+| Error | Cause |
+|---|---|
+| `'llms' must be true, false or a mapping` | Another value. |
+| `unknown key 'titel' in 'site.llms'; expected ...` | A setting that does not exist. |
+| `'full' must be true, false or 'sections'` | Another value. |
+| `invalid max-size 'big'; use 500KB, 25MB or none` | Not a size. |
 
 ## vars
 

@@ -35,6 +35,9 @@ steps:
 `write` does not need `check-links`: the check emits no file, so it is a branch of the workflow that the files do not
 wait for. A broken link fails the build all the same, with exit code 1.
 
+With [`site.llms`](../configuration.md#sitellms), `check-links` also receives the Markdown twins, `llms.txt` and the full
+files, with their links: a broken link of a page is then reported for the page and for its twin.
+
 ## links
 
 The step reads the tags of each page and sets two values in its data, without changing its content:

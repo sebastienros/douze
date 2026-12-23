@@ -26,6 +26,8 @@ as `content`, then the layout named in that layout's front matter, and so on.
 - Names resolve through the page's data and scopes first, then through the front matter of the layouts, the innermost
   layout first: a layout's front matter gives defaults that a page can override.
 - Only the content changes; the path and data of the page do not.
+- With [`site.llms`](../configuration.md#sitellms), layouts see the path of the page's Markdown twin as `markdown_url`,
+  and the step adds a link to it at the end of the `<head>` of each page that has one, also without a layout.
 
 Layouts apply to HTML files only: a feed or a sitemap (`feed.xml.liquid`) is not laid out unless the step's `match`
 includes it.
