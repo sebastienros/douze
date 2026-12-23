@@ -8,7 +8,6 @@
 {%- assign en = theme_text.default -%}
 {%- assign with_base_path = true -%}
 {%- assign tree = sidebar -%}
-{%- if tree == nil -%}{%- assign tree = generated_sidebar -%}{%- endif -%}
 {%- assign tree_id = tree | nav_id -%}
 {
 {%- for entry in locales -%}

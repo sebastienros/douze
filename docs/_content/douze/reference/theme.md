@@ -69,8 +69,8 @@ page, or an object with these keys.
 | `collapsed` | `true` closes the group until one of its pages is shown. |
 | `badge` | A short text after the label, such as `new`. |
 
-Without `_data/sidebar.yml`, the pages have no sidebar, unless a step publishes one as the site value
-`generated_sidebar`.
+The sidebar is beside the text of the pages, and in the menu of a phone on every page, the home page included. Without
+`_data/sidebar.yml`, there is none.
 
 For more than one sidebar, name the others in `_data/sidebars.yml`, and choose one with the `sidebar` key of a page, or of
 a folder with [folder data](../guide/data.md):

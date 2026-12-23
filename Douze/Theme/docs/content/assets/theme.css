@@ -23,6 +23,13 @@
   --sidebar-width: 17rem;
   --outline-width: 14rem;
   --header-height: 3.75rem;
+  /* The tabs of Markdown pages, whose stylesheet has these variables. */
+  --douze-tabs-accent: var(--accent);
+  --douze-tabs-active: var(--accent);
+  --douze-tabs-text: var(--muted);
+  --douze-tabs-border: var(--border);
+  --douze-tabs-focus: var(--focus);
+  --douze-tabs-radius: var(--radius);
   color-scheme: light dark;
   scroll-padding-top: calc(var(--header-height) + 1.25rem);
 }
@@ -227,6 +234,7 @@ kbd { padding: .1em .4em; border: 1px solid var(--border); border-radius: 4px; b
   .search-button span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .search-button { justify-content: center; width: 2.5rem; min-width: 0; margin: 0; padding: 0; border: 0; }
   .menu-button { display: grid; }
+  body:not(:has(.sidebar nav)) .menu-button { display: none; }
   .shell, .shell:has(> .outline):has(> .sidebar) { display: block; }
   .sidebar { position: fixed; inset: var(--header-height) 0 0; z-index: 10; height: auto; padding: 1rem; border: 0; background: var(--background); font-size: 1rem; visibility: hidden; }
   .sidebar--menu-only { display: block; }

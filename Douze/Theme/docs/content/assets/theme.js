@@ -85,7 +85,8 @@ function showSection() {
     const range = root.scrollHeight - innerHeight;
     const end = Math.min(range, innerHeight);
     const line = top + (end > 4 ? (innerHeight - top) * Math.max(0, 1 - (range - scrollY) / end) : 0);
-    current = sections.findLast((section) => section.getBoundingClientRect().top <= line);
+    // A heading that is not displayed, in a closed tab for instance, has no place in the page.
+    current = sections.findLast((section) => section.getClientRects().length > 0 && section.getBoundingClientRect().top <= line);
   }
   for (const a of outlineLinks) {
     if (current && decodeURIComponent(a.hash.slice(1)) === current.id) {

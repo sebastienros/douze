@@ -6,7 +6,6 @@
 {%- for entry in locales -%}
 {%- assign locale = entry.locale -%}
 {%- assign items = sidebar -%}
-{%- if items == nil -%}{%- assign items = generated_sidebar -%}{%- endif -%}
 {%- if items -%}{%- include "theme/sidebar-items.html" -%}{%- endif -%}
 {%- for named in sidebars -%}{%- assign items = named[1] -%}{%- include "theme/sidebar-items.html" -%}{%- endfor -%}
 {%- endfor -%}

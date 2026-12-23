@@ -7,6 +7,9 @@ layout: theme/base.html
 {%- assign en = theme_text.default -%}
 {%- assign page_url = url | replace: "index.html", "" -%}
 {%- assign home = "/" | nav_link -%}
+{%- assign tree = sidebar -%}
+{%- assign tree_id = tree | nav_id -%}
+{%- if tree_id == nil and tree -%}{%- assign tree = sidebars[sidebar] -%}{%- assign tree_id = tree | nav_id -%}{%- endif -%}
 <div class="shell shell--wide">
   {% include "theme/sidebar.html", menu_only: true %}
   <main class="home not-found" id="theme:content" tabindex="-1">

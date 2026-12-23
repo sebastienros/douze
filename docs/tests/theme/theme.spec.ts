@@ -65,6 +65,15 @@ for (const scheme of ["light", "dark"] as const) {
   });
 }
 
+test("the home and 404 pages have no sidebar on a wide screen", async ({ page }) => {
+  test.skip(isMobile(page), "desktop only");
+  for (const url of [`${site}/`, `${site}/nowhere/`]) {
+    await page.goto(url);
+    await expect(page.locator(".sidebar")).toBeHidden();
+    await expect(page.locator(".menu-button")).toBeHidden();
+  }
+});
+
 test("no page logs an error", async ({ page }) => {
   const errors: string[] = [];
   page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
@@ -168,6 +177,14 @@ test.describe("menu of small screens", () => {
     await expect(page).toHaveURL(`${site}/api/`);
   });
 
+  test("has the sidebar on the home and 404 pages", async ({ page }) => {
+    for (const url of [`${site}/`, `${site}/nowhere/`]) {
+      await page.goto(url);
+      await page.locator(".menu-button").click();
+      await expect(page.locator(".sidebar").getByRole("link", { name: "A long page" })).toBeVisible();
+    }
+  });
+
   test("the outline is a menu above the text", async ({ page }) => {
     await page.goto(`${site}/guide/long/`);
     await page.locator(".outline-menu summary").click();
@@ -191,6 +208,15 @@ test.describe("outline", () => {
     }
     await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
     await expect(currentSection(page)).toHaveAttribute("href", "#last");
+    await page.evaluate(() => scrollTo(0, 0));
+    await expect(currentSection(page)).toHaveCount(0);
+  });
+
+  test("leaves out the headings that are not shown", async ({ page }) => {
+    await page.goto(`${site}/guide/long/`);
+    await page.evaluate(() => { document.getElementById("last")!.style.display = "none"; });
+    await page.evaluate(() => scrollTo(0, document.getElementById("section-2")!.getBoundingClientRect().top + scrollY - 80));
+    await expect(currentSection(page)).toHaveAttribute("href", "#section-2");
     await page.evaluate(() => scrollTo(0, 0));
     await expect(currentSection(page)).toHaveCount(0);
   });

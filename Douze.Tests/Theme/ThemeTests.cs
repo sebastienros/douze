@@ -211,31 +211,42 @@ public class ThemeTests : CacheTestBase
     }
 
     [Fact]
-    public async Task WithoutASidebarTheGeneratedOneIsShown()
+    public async Task TheSidebarIsInEveryTypeOfPageUnlessThePageHasNone()
     {
         await WriteSiteAsync();
-        await Source.DeleteFileAsync("/_data/sidebar.yml");
-        await BuildSiteAsync();
-        Assert.Contains("sidebar--menu-only", await ReadAsync("/guide/index.html"));
-
-        // What a step publishes for a site that has none.
-        await Source.WriteTextFileAsync("/_data/generated_sidebar.yml", "- /\n- label: Guide\n  link: /guide/\n  items: [/guide/deep/]\n- /reference/\n");
+        await Source.WriteTextFileAsync("/_data/sidebar.yml", "- /\n- label: Guide\n  link: /guide/\n  items: [/guide/deep/]\n- /reference/\n");
         await Source.WriteTextFileAsync("/_content/reference.md", "---\ntitle: Reference\nsidebar: false\n---\nText.");
         await BuildSiteAsync();
 
         var page = await ReadAsync("/guide/deep/index.html");
         Assert.Contains("<a href=\"/guide/deep/\" aria-current=\"page\">Deep</a>", page);
-        Assert.Contains("data-links-ignore", page);
-        Assert.Contains("class=\"breadcrumbs\"", page);
-
         Assert.Contains("<summary>Guide</summary><ul>\n<li><a href=\"/guide/\">Overview</a></li>\n<li><a href=\"/guide/deep/\"", page);
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(page, "Overview"));
 
         // The page of a group is its first one.
         Assert.Contains("rel=\"prev\" href=\"/guide/\"", page);
         Assert.Contains("rel=\"next\" href=\"/guide/deep/\"", await ReadAsync("/guide/index.html"));
-        Assert.Contains("sidebar--menu-only", await ReadAsync("/reference/index.html"));
-        Assert.DoesNotContain("class=\"pager\"", await ReadAsync("/reference/index.html"));
+
+        // In the menu of a phone only.
+        foreach (var path in new[] { "/index.html", "/404.html" })
+        {
+            Assert.Contains("sidebar--menu-only", await ReadAsync(path));
+            Assert.Contains("<a href=\"/guide/deep/\">Deep</a>", await ReadAsync(path));
+        }
+
+        var reference = await ReadAsync("/reference/index.html");
+        Assert.DoesNotContain("<summary>Guide</summary>", reference);
+        Assert.DoesNotContain("class=\"pager\"", reference);
+    }
+
+    [Fact]
+    public async Task WithoutASidebarThePagesHaveNone()
+    {
+        await WriteSiteAsync();
+        await Source.DeleteFileAsync("/_data/sidebar.yml");
+        await BuildSiteAsync();
+        Assert.Contains("sidebar--menu-only", await ReadAsync("/guide/index.html"));
+        Assert.DoesNotContain("data-links-ignore", await ReadAsync("/guide/index.html"));
     }
 
     [Fact]
