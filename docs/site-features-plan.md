@@ -1628,6 +1628,25 @@ cache; a page without fences passes through as the same instance.
 
 ---
 
+### 3.21 Running code samples
+
+**What the site needs.** `check-code` finds a sample that does not parse and the hover steps one that does not compile;
+neither finds one that fails, or prints something else than the page says, in any language.
+
+**Design.** A command, `douze test`, and a `samples` section with a command per language; nothing runs without it. Not a
+step: a build must not execute the content of a site, nor wait for it, and the command needs what the built page has
+lost (the line of a fence in its file, where to write its output). It reads the Markdown files with the site's Markdig
+pipeline. The reference (`docs/_content/douze/reference/samples.md`) has the words and the options.
+
+- A `file="path#region"` fence holds a copy that `douze test` compares and `--update` writes, rather than an include
+  that the build resolves: the page reads well in any viewer, the file can be outside the source folder, and builds
+  read, watch and hash nothing more.
+- Only passes are memoized, by code, command, program (path, length and date), expected output and `sources`, in a cache
+  next to the one of the builds, which `douze serve` can hold meanwhile.
+- `{files}` gives a command several samples. There is no protocol to get an outcome per sample: the exit code is for
+  all, and a batch that fails is split in halves.
+- The hidden lines (`hide`) are the only part that builds know: the `markdown` step leaves them out.
+
 ## 4. `douze.yml` additions
 
 ### 4.1 `site`

@@ -5,7 +5,8 @@ liquid: false
 ---
 The `check-code` step checks that code is well formed, with parsers built into Douze: the fenced code blocks of your
 pages, so that a sample a reader copies is valid, and generated files such as feeds and JSON exports. A `douze.yml`
-sample is also checked against the workflow schema. Files pass through unchanged.
+sample is also checked against the workflow schema. Files pass through unchanged. The step runs nothing:
+[`douze test`](../samples.md) runs samples, in any language.
 
 | | |
 |---|---|

@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Text;
+using Douze.Samples;
 using Douze.Workflow;
 
 namespace Douze.Markdown;
@@ -33,7 +34,7 @@ internal sealed record MarkdownOptions
         CodeClassPrefix = original.CodeClassPrefix;
         PassthroughLanguages = original.PassthroughLanguages;
         Images = original.Images;
-        HiddenLines = original.HiddenLines;
+        Samples = original.Samples;
     }
 
     public MarkdownOptions()
@@ -64,10 +65,17 @@ internal sealed record MarkdownOptions
     public ImmutableArray<string> PassthroughLanguages { get; init; } = ["mermaid"];
 
     /// <summary>
-    /// What the lines left out of code fences start with, by fence language: the <c>hide</c> prefixes of the
-    /// <c>samples</c> section.
+    /// The <c>samples</c> section, or null: <c>douze test</c> runs the samples, a render only leaves out their hidden
+    /// lines.
     /// </summary>
-    public ImmutableSortedDictionary<string, string> HiddenLines { get; init; } = ImmutableSortedDictionary.Create<string, string>(StringComparer.Ordinal);
+    public SamplesOptions? Samples { get; init; }
+
+    /// <summary>
+    /// What the lines left out of code fences start with, by fence language: the <c>hide</c> prefixes of
+    /// <see cref="Samples"/>.
+    /// </summary>
+    public IEnumerable<KeyValuePair<string, string>> HiddenLines =>
+        (Samples ?? SamplesOptions.Default).Languages.Where(x => x.Value.Hide != null).Select(x => KeyValuePair.Create(x.Key, x.Value.Hide!));
 
     /// <summary>
     /// The defaults of the image features; read and validated, not used yet.

@@ -27,10 +27,6 @@ internal static partial class WorkflowSchema
 
     public static readonly ImmutableArray<string> ImageKeys = ["widths", "formats", "quality", "output", "loading"];
 
-    public static readonly ImmutableArray<string> SamplesKeys = ["pages", "timeout", "sources", "languages"];
-
-    public static readonly ImmutableArray<string> SampleLanguageKeys = ["run", "check", "default", "file", "hide", "timeout"];
-
     /// <summary>
     /// The keys as a message lists them: <c>'a', 'b' or 'c'</c>.
     /// </summary>

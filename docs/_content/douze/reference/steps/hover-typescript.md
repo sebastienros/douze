@@ -142,6 +142,7 @@ steps:
 ## Related
 
 - [Code hovers guide](../../guide/code-hovers.md)
+- [Test your code samples](../../guide/test-samples.md) runs the samples and compares their output
 - [highlight](highlight.md), [hover-csharp](hover-csharp.md), [hover-go](hover-go.md)
 - [`douze doctor` and `douze tools install`](../cli.md)
 - [Cache and incremental builds](../../guide/cache.md)

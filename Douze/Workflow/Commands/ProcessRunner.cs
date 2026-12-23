@@ -11,10 +11,10 @@ namespace Douze.Workflow.Commands;
 internal sealed record CommandResult(int ExitCode, ReadOnlyMemory<byte> Stdout, string Stderr, TimeSpan Elapsed);
 
 /// <summary>
-/// The outcome of a command that ran within limits: the start of its output when it wrote more than the limit, and
+/// The outcome of a command that ran within limits: the start of its output, whether it wrote more than the limit, and
 /// whether it was killed because it ran out of time.
 /// </summary>
-internal sealed record BoundedResult(int ExitCode, string Stdout, string Stderr, bool TimedOut, TimeSpan Elapsed);
+internal sealed record BoundedResult(int ExitCode, string Stdout, string Stderr, bool Truncated, bool TimedOut, TimeSpan Elapsed);
 
 /// <summary>
 /// Starts external processes: through the shell (<c>/bin/sh -c</c>, <c>cmd.exe /d /s /c</c> on Windows) or directly with
@@ -271,7 +271,7 @@ internal static class ProcessRunner
             await Task.WhenAny(output, Task.Delay(OutputGrace, ct));
         }
 
-        return new BoundedResult(process.ExitCode, stdout.Text, stderr.Text, timedOut, stopwatch.Elapsed);
+        return new BoundedResult(process.ExitCode, stdout.Text, stderr.Text, stdout.Truncated || stderr.Truncated, timedOut, stopwatch.Elapsed);
     }
 
     /// <summary>
@@ -284,6 +284,8 @@ internal static class ProcessRunner
         public BoundedOutput(Stream stream, int limit) => Completion = ReadAsync(stream, limit);
 
         public Task Completion { get; }
+
+        public bool Truncated { get; private set; }
 
         public string Text
         {
@@ -306,7 +308,9 @@ internal static class ProcessRunner
                 {
                     lock (_kept)
                     {
-                        _kept.Write(buffer, 0, Math.Min(count, limit - (int)_kept.Length));
+                        var kept = Math.Min(count, limit - (int)_kept.Length);
+                        _kept.Write(buffer, 0, kept);
+                        Truncated |= kept < count;
                     }
                 }
             }

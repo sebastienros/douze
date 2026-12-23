@@ -20,11 +20,11 @@ internal sealed class CodeFenceRenderer : HtmlObjectRenderer<CodeBlock>
 {
     private readonly FrozenSet<string> _passthrough;
 
-    private readonly IReadOnlyDictionary<string, string> _hiddenLines;
+    private readonly FrozenDictionary<string, string> _hiddenLines;
 
-    public CodeFenceRenderer(IEnumerable<string> passthroughLanguages, IReadOnlyDictionary<string, string> hiddenLines)
+    public CodeFenceRenderer(IEnumerable<string> passthroughLanguages, IEnumerable<KeyValuePair<string, string>> hiddenLines)
     {
-        _hiddenLines = hiddenLines;
+        _hiddenLines = hiddenLines.ToFrozenDictionary(StringComparer.Ordinal);
         _passthrough = passthroughLanguages.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
     }
 
@@ -90,7 +90,7 @@ internal sealed class CodeFenceRenderer : HtmlObjectRenderer<CodeBlock>
     /// <summary>
     /// Replaces Markdig's code block renderer, and sets the prefix of the language class.
     /// </summary>
-    public sealed class Extension(string classPrefix, IEnumerable<string> passthroughLanguages, IReadOnlyDictionary<string, string> hiddenLines) : IMarkdownExtension
+    public sealed class Extension(string classPrefix, IEnumerable<string> passthroughLanguages, IEnumerable<KeyValuePair<string, string>> hiddenLines) : IMarkdownExtension
     {
         public void Setup(MarkdownPipelineBuilder pipeline)
         {

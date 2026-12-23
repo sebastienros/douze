@@ -1,5 +1,6 @@
 using System.Text;
 using Douze.Highlighting;
+using Douze.Workflow;
 using Douze.Workflow.Yaml;
 using Markdig;
 using Markdig.Syntax;
@@ -7,15 +8,16 @@ using Markdig.Syntax;
 namespace Douze.Samples;
 
 /// <summary>
-/// A Markdown file: its text, whose fences are at offsets of it, and the name messages give it.
+/// A Markdown file, by the name messages give it, and the hash of its content. Its text is not kept: a site can have
+/// thousands of pages.
 /// </summary>
-internal sealed record SamplePage(string Path, string Name, string Text, bool HasBom);
+internal sealed record SamplePage(string Path, string Name, Hash128 Hash);
 
 /// <summary>
 /// The code of a fence in the source of its page: its line (1-based), where the fence and its lines are, and what each
 /// of its lines starts with (the indentation of a list item, the <c>&gt;</c> of a quote).
 /// </summary>
-internal sealed record SampleFence(SamplePage Page, int Line, int Start, int BodyStart, int BodyEnd, char FenceChar, int FenceLength, bool IsClosed, string Prefix, string Code);
+internal sealed record SampleFence(SamplePage Page, int Line, int Start, int BodyStart, int BodyEnd, char FenceChar, int FenceLength, bool IsClosed, string Prefix, string Info, string Code);
 
 /// <summary>
 /// A sample: its fence, what is done with it and the code that runs (the setup of the page, the hidden lines and the
@@ -59,11 +61,11 @@ internal sealed record PageSamples(SamplePage Page, IReadOnlyList<Sample> Sample
 /// </summary>
 /// <remarks>
 /// The words of a fence: <c>run</c>, <c>check</c>, <c>skip</c>; <c>fails</c>; <c>timeout=10s</c>; <c>name="..."</c>;
-/// <c>setup</c>; <c>output</c> or <c>output=stderr</c>; <c>file="..."</c> and <c>region="..."</c>.
+/// <c>setup</c>; <c>output</c> or <c>output=stderr</c>; <c>file="path#region"</c>.
 /// </remarks>
 internal sealed class SampleScanner(SamplesOptions options, MarkdownPipeline pipeline, string sourceDirectory)
 {
-    public PageSamples Scan(SamplePage page)
+    public PageSamples Scan(SamplePage page, string source)
     {
         var samples = new List<Sample>();
         var problems = new List<SampleProblem>();
@@ -77,7 +79,7 @@ internal sealed class SampleScanner(SamplesOptions options, MarkdownPipeline pip
         var lastLanguage = "";
         var lastHasProblem = false;
 
-        foreach (var (fence, language, meta) in Fences(page))
+        foreach (var (fence, language, meta) in Fences(page, source))
         {
             if (Word(meta, "output") || meta.GetString("output") != null)
             {
@@ -89,16 +91,11 @@ internal sealed class SampleScanner(SamplesOptions options, MarkdownPipeline pip
             lastLanguage = language;
             lastHasProblem = false;
 
-            if (meta.GetString("region") != null && meta.GetString("file") == null)
-            {
-                Problem(fence, "'region' needs 'file', the source file that has the region");
-                continue;
-            }
-
             // A fence that shows a source file is compared with it whether its language runs or not.
             string? file = null;
+            var (path, region) = SplitRegion(meta.GetString("file"));
 
-            if (meta.GetString("file") is { } path && !TryReadFile(fence, path, meta.GetString("region"), out file))
+            if (path != null && !TryReadFile(fence, path, region, out file))
             {
                 continue;
             }
@@ -142,7 +139,7 @@ internal sealed class SampleScanner(SamplesOptions options, MarkdownPipeline pip
                 Language = settings,
                 Action = action,
                 Code = file ?? setups.GetValueOrDefault(language, "") + code + "\n",
-                File = file != null ? Path.GetFileName(meta.GetString("file")!) : settings.File,
+                File = path != null ? Path.GetFileName(path) : settings.File,
                 Name = meta.GetString("name"),
                 Fails = Word(meta, "fails"),
                 Timeout = timeout,
@@ -251,12 +248,47 @@ internal sealed class SampleScanner(SamplesOptions options, MarkdownPipeline pip
         }
     }
 
+    /// <summary>
+    /// The path and the region of <c>src/Program.cs#main</c>. A <c>#</c> in a folder is part of the path.
+    /// </summary>
+    private static (string? Path, string? Region) SplitRegion(string? file)
+    {
+        var separator = file?.LastIndexOf('#') ?? -1;
+        return separator < 0 || file!.IndexOfAny(['/', '\\'], separator) >= 0 ? (file, null) : (file[..separator], file[(separator + 1)..]);
+    }
+
+    /// <summary>
+    /// The <paramref name="text"/> of a page with <paramref name="edits"/>, once read again as Douze reads a page: every
+    /// fence must be the one of before, with its new code when it has an edit. Otherwise null, and the first fence that
+    /// is not.
+    /// </summary>
+    public string? Apply(SamplePage page, string text, IReadOnlyCollection<SampleEdit> edits, out SampleFence? failed)
+    {
+        var updated = SampleText.Apply(text, edits);
+        var before = Fences(page, text).Select(x => x.Fence).ToList();
+        var after = Fences(page, updated).Select(x => x.Fence).ToList();
+        var codes = edits.ToDictionary(x => x.Fence.Start, x => x.Code);
+
+        for (var i = 0; i < before.Count; i++)
+        {
+            var same = i < after.Count && after[i].Info == before[i].Info
+                && (codes.TryGetValue(before[i].Start, out var code) ? SampleText.Normalize(after[i].Code) == code : after[i].Code == before[i].Code);
+
+            if (!same)
+            {
+                failed = before[i];
+                return null;
+            }
+        }
+
+        failed = after.Count == before.Count ? null : before[^1];
+        return failed == null ? updated : null;
+    }
+
     private static bool Word(CodeMeta meta, string word) => meta.GetBoolean(word) == true;
 
-    private IEnumerable<(SampleFence Fence, string Language, CodeMeta Meta)> Fences(SamplePage page)
+    internal IEnumerable<(SampleFence Fence, string Language, CodeMeta Meta)> Fences(SamplePage page, string text)
     {
-        var text = page.Text;
-
         if (!text.Contains("```", StringComparison.Ordinal) && !text.Contains("~~~", StringComparison.Ordinal))
         {
             yield break;
@@ -287,8 +319,8 @@ internal sealed class SampleScanner(SamplesOptions options, MarkdownPipeline pip
             var prefix = string.Concat(text[lineStart..start].Select(x => x is '>' or '\t' ? x : ' '));
             var code = string.Join('\n', (block.Lines.Lines ?? []).Take(block.Lines.Count).Select(x => x.Slice.ToString()));
 
-            yield return (new SampleFence(page, line + block.Line, start, bodyStart, bodyEnd, block.FencedChar, block.OpeningFencedCharCount, block.ClosingFencedCharCount > 0, prefix, code),
-                block.Info, new CodeMeta(block.Arguments ?? ""));
+            yield return (new SampleFence(page, line + block.Line, start, bodyStart, bodyEnd, block.FencedChar, block.OpeningFencedCharCount, block.ClosingFencedCharCount > 0, prefix, $"{block.Info} {block.Arguments}", code),
+                block.Info, string.IsNullOrEmpty(block.Arguments) ? CodeMeta.Empty : new CodeMeta(block.Arguments));
         }
     }
 
@@ -311,12 +343,12 @@ internal static class SampleText
     /// </summary>
     public static string Apply(string text, IEnumerable<SampleEdit> edits)
     {
-        var newLine = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
         var builder = new StringBuilder(text);
 
         // From the end, so that the offsets of the others stay right.
         foreach (var (fence, code) in edits.OrderByDescending(x => x.Fence.Start))
         {
+            var newLine = LineEnd(text, fence.Start);
             var lines = code.Length == 0 ? [] : code.Split('\n');
             var longest = lines.Select(x => x.Trim()).Select(x => x.Length - x.TrimStart(fence.FenceChar).Length).DefaultIfEmpty().Max();
             var added = new string(fence.FenceChar, Math.Max(0, longest + 1 - Math.Max(fence.FenceLength, 3)));
@@ -334,5 +366,15 @@ internal static class SampleText
         }
 
         return builder.ToString();
+    }
+
+    /// <summary>
+    /// The end of the line at <paramref name="position"/>, or of the first line when it is the last one.
+    /// </summary>
+    private static string LineEnd(string text, int position)
+    {
+        var end = text.IndexOf('\n', position);
+        end = end < 0 ? text.IndexOf('\n', StringComparison.Ordinal) : end;
+        return end > 0 && text[end - 1] == '\r' ? "\r\n" : "\n";
     }
 }

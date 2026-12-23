@@ -1,6 +1,8 @@
+#pragma warning disable CA1416 // The tests that set Unix file modes are skipped on Windows.
 using System.Diagnostics;
 using System.Text;
 using Douze.Cli;
+using Douze.Samples;
 using Douze.Tests.Workflow.Commands;
 using Douze.Workflow.Commands;
 using Douze.Workflow.Yaml;
@@ -348,7 +350,7 @@ public class TestCommandTests : CommandTestBase
             middle
             ```
 
-            ```text file="../src/region.txt" region="part"
+            ```text file="../src/region.txt#part"
             old
             ```
             """;
@@ -406,7 +408,7 @@ public class TestCommandTests : CommandTestBase
             ```text output
             ```
 
-            ```text region="part"
+            ```text output=stdin
             ```
             """);
 
@@ -420,7 +422,7 @@ public class TestCommandTests : CommandTestBase
         Assert.Equal("(22): error: the output of a 'other' fence, a language that 'samples.languages' does not declare", lines[4]);
         Assert.StartsWith("(25): error: cannot read the file 'missing.txt'", lines[5], StringComparison.Ordinal);
         Assert.Equal("(32): error: an output for the sample at line 28, which is checked but does not run", lines[6]);
-        Assert.Equal("(35): error: 'region' needs 'file', the source file that has the region", lines[7]);
+        Assert.Equal("(35): error: invalid output 'stdin'; use 'output' or 'output=stderr'", lines[7]);
     }
 
     [Fact]
@@ -455,6 +457,59 @@ public class TestCommandTests : CommandTestBase
         Assert.Equal((ExitCodes.Success, ""), (exitCode, error));
         Assert.Equal([".douze", "_content", "douze.yml"], Directory.GetFileSystemEntries(SiteFolder).Select(Path.GetFileName).Order(StringComparer.Ordinal));
         Assert.Equal(["page.md"], Directory.GetFileSystemEntries(Path.Combine(SiteFolder, "_content")).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public void ASampleHasTheSameFolderInEveryRun()
+    {
+        string first, second;
+
+        using (var folders = new SampleFolders("/site", TempFolder))
+        {
+            first = folders.Create("a.cs", "code");
+            second = folders.Create("a.cs", "code");
+            File.WriteAllText(Path.Combine(first, "left.txt"), "");
+
+            // Another run at the same time.
+            using var others = new SampleFolders("/site", TempFolder);
+            var other = others.Create("a.cs", "code");
+            Assert.NotEqual(Path.GetDirectoryName(first), Path.GetDirectoryName(other));
+            Assert.True(Directory.Exists(first));
+        }
+
+        Assert.NotEqual(first, second);
+        Assert.False(Directory.Exists(first));
+
+        // What a killed run left is not in the folder of the next one.
+        Directory.CreateDirectory(first);
+        File.WriteAllText(Path.Combine(first, "left.txt"), "");
+
+        using (var folders = new SampleFolders("/site", TempFolder))
+        {
+            Assert.Equal(first, folders.Create("a.cs", "code"));
+            Assert.Empty(Directory.GetFileSystemEntries(first));
+        }
+    }
+
+    [Fact]
+    public void AFolderThatOthersCanWriteToIsNotUsed()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "the temporary folder is the user's");
+        string root;
+
+        using (var folders = new SampleFolders("/site", TempFolder))
+        {
+            root = Path.GetDirectoryName(folders.Create("a"))!;
+        }
+
+        File.SetUnixFileMode(root, (UnixFileMode)511);
+
+        using (var folders = new SampleFolders("/site", TempFolder))
+        {
+            var folder = folders.Create("a");
+            Assert.NotEqual(root, Path.GetDirectoryName(folder));
+            Assert.Equal((UnixFileMode)448, File.GetUnixFileMode(Path.GetDirectoryName(folder)!));
+        }
     }
 
     [Fact]
@@ -541,6 +596,203 @@ public class TestCommandTests : CommandTestBase
         var (exitCode, _, error) = await TestAsync();
         Assert.Equal(ExitCodes.Usage, exitCode);
         Assert.Contains("'../lib/*.missing' in 'samples.sources' matches no file", error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task UpdateReplacesThePageAtOnce()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "an open file cannot be replaced, links need a permission");
+        await WriteAsync("douze.yml", Samples);
+        await WriteAsync("../shared.md", "```fake\nprint new\n```\n\n```text output\nold\n```\n");
+        var shared = Path.GetFullPath(Path.Combine(SiteFolder, "../shared.md"));
+        File.SetUnixFileMode(shared, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.OtherRead);
+        Directory.CreateDirectory(Path.GetDirectoryName(Page)!);
+        File.CreateSymbolicLink(Page, shared);
+
+        // Who has the page open keeps the old one: it was never cut or half written.
+        using var reader = new StreamReader(Page);
+        Assert.Equal(ExitCodes.Success, (await TestAsync("--update")).ExitCode);
+
+        Assert.Contains("\nold\n", await reader.ReadToEndAsync(Ct), StringComparison.Ordinal);
+        Assert.Contains("output\nnew\n", await File.ReadAllTextAsync(shared, Ct), StringComparison.Ordinal);
+        Assert.NotNull(new FileInfo(Page).LinkTarget);
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.OtherRead, File.GetUnixFileMode(shared));
+        Assert.Equal(["page.md"], Directory.GetFiles(Path.GetDirectoryName(Page)!).Select(Path.GetFileName));
+        Assert.Empty(Directory.GetFiles(TempFolder, "*.tmp"));
+    }
+
+    [Fact]
+    public async Task UpdateLeavesAPageThatIsNotUtf8()
+    {
+        await WriteAsync("douze.yml", Samples);
+        byte[] bytes = [0xE9, .. "\n\n```fake\nprint a\n```\n\n```text output\n```\n"u8];
+        Directory.CreateDirectory(Path.GetDirectoryName(Page)!);
+        await File.WriteAllBytesAsync(Page, bytes, Ct);
+
+        var (exitCode, _, error) = await TestAsync("--update");
+
+        Assert.Equal(ExitCodes.BuildErrors, exitCode);
+        Assert.Contains($"{Page}(7): error: the page is not updated", error, StringComparison.Ordinal);
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(Page, Ct));
+    }
+
+    [Fact]
+    public async Task UpdateLeavesAPageThatChangedMeanwhileAndWritesTheOthers()
+    {
+        await WriteAsync("douze.yml", Samples);
+        await WriteAsync("_content/other.md", "```fake\nprint b\n```\n\n```text output\n```\n");
+        await WriteAsync("_content/page.md", $"```fake\nwrite {Page}\nprint a\n```\n\n```text output\n```\n\n```fake\nexit 5\n```\n");
+
+        var (exitCode, _, error) = await TestAsync("--update");
+
+        Assert.Equal(ExitCodes.BuildErrors, exitCode);
+        Assert.Contains($"{Page}(6): error: the page is not updated: it changed", error, StringComparison.Ordinal);
+        Assert.Contains("(exit code 5, ", error, StringComparison.Ordinal);
+        Assert.Equal("written", await ReadAsync("_content/page.md"));
+        Assert.Contains("output\nb\n```", await ReadAsync("_content/other.md"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task UpdateWritesNoOutputThatMarkdownWouldChange()
+    {
+        const string page = "```fake\nprint-nul\n```\n\n```text output\n```\n";
+        var (exitCode, _, error) = await TestPageAsync(page, "--update");
+
+        Assert.Equal(ExitCodes.BuildErrors, exitCode);
+        Assert.Contains($"{Page}(5): error: the page is not updated: this fence would no longer be read", error, StringComparison.Ordinal);
+        Assert.Equal(page, await ReadAsync("_content/page.md"));
+    }
+
+    [Fact]
+    public void UpdateWritesNoOutputThatWouldBecomeTheFrontMatter()
+    {
+        var scanner = new SampleScanner(SamplesOptions.Default, new Markdig.MarkdownPipelineBuilder().Build(), "/");
+        var page = new SamplePage("/p.md", "p.md", default);
+        const string text = "```sh\na\n```\n\n```text output\n```\n";
+        const string withFrontMatter = "---\ntitle: a\n---\n" + text;
+
+        // The text between two such lines is the front matter of a page that has none.
+        Assert.Null(Apply(text));
+        Assert.NotNull(Apply(withFrontMatter));
+
+        string? Apply(string text) => scanner.Apply(page, text, [new SampleEdit(scanner.Fences(page, text).Last().Fence, "---\na: 1\n---")], out _);
+    }
+
+    [Theory]
+    [InlineData("plain")]
+    [InlineData("  indented\tand tabs\t")]
+    [InlineData("```\n~~~~\n`````x")]
+    [InlineData("> quoted\n- item\n\n\n    code\n# title\n***\n<!-- x -->\n$&$1 \\0")]
+    [InlineData("\n\nblank first")]
+    [InlineData("\u001b[31mred\u001b[0m é 😀")]
+    public void AppliesAnyOutputToAnyFence(string output)
+    {
+        var scanner = new SampleScanner(SamplesOptions.Default, new Markdig.MarkdownPipelineBuilder().Build(), "/");
+        string[] pages =
+        [
+            "```text output\nold\n```\n",
+            "a\r\n\r\n~~~text output\r\nold\r\n~~~\r\n\r\nb",
+            "- x\n\n  1. ```text output\n     old\n\n     older\n     ```\n\n  after\n",
+            "> - ```text output\n>   ```\n> after\n",
+            "```text output\nold",
+            "```text output",
+            "```sh\na\n```\n```text output\nold\n```\n```text output\nold\n```\ntext ``` text\n",
+        ];
+
+        foreach (var text in pages)
+        {
+            var page = new SamplePage("/p.md", "p.md", default);
+            var fences = scanner.Fences(page, text).Select(x => x.Fence).Where(x => x.Info.EndsWith("output", StringComparison.Ordinal)).ToList();
+            var updated = scanner.Apply(page, text, [.. fences.Select(x => new SampleEdit(x, SampleText.Normalize(output)))], out var failed);
+
+            Assert.True(updated != null, $"{text} at {failed?.Line}");
+            Assert.Equal(text.Contains("after", StringComparison.Ordinal), updated.Contains("after", StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
+    public void FindsTheFencesThatTheWholePipelineFinds()
+    {
+        var options = new Douze.Markdown.MarkdownOptions();
+        var blocks = new SampleScanner(SamplesOptions.Default, Douze.Markdown.MarkdownPipelineFactory.Create(options, blocksOnly: true), "/");
+        var whole = new SampleScanner(SamplesOptions.Default, Douze.Markdown.MarkdownPipelineFactory.Create(options), "/");
+        var count = 0;
+
+        // The pages of the documentation, and the constructs whose extensions work on the text of blocks.
+        var root = AppContext.BaseDirectory;
+
+        while (!File.Exists(Path.Combine(root, "Douze.slnx")))
+        {
+            root = Path.GetDirectoryName(root)!;
+        }
+
+        var texts = Directory.GetFiles(Path.Combine(root, "docs", "_content"), "*.md", SearchOption.AllDirectories).Select(File.ReadAllText)
+            .Append("> [!NOTE]\n> ```sh\n> a\n> ```\n\n:::tip[T]\n```sh name=\"x\" {2}\nb\n```\n:::\n\n| a | b |\n|---|---|\n| c | d |\n```sh\nc\n```\n\n[^1]\n\n[^1]: Note\n\n    ```sh\n    d\n    ```\n\n- [ ] x\n  ```sh\n  e\n  ```\n\nTerm\n:   ```sh\n    f\n    ```\n");
+
+        foreach (var text in texts)
+        {
+            var page = new SamplePage("/p.md", "p.md", default);
+            var fences = blocks.Fences(page, text).Select(x => x.Fence).ToList();
+            Assert.Equal(whole.Fences(page, text).Select(x => x.Fence), fences);
+            count += fences.Count;
+        }
+
+        Assert.True(count > 300, $"{count} fences");
+    }
+
+    [Fact]
+    public async Task AnOutputTooLongToCompareIsAnError()
+    {
+        var (exitCode, _, error) = await TestPageAsync("```fake\nprint-many 1200000\n```\n\n```text output\n```\n", "--update");
+
+        Assert.Equal(ExitCodes.BuildErrors, exitCode);
+        Assert.Contains("writes more than 1 MB, too much to compare", error, StringComparison.Ordinal);
+        Assert.DoesNotContain("xxx", await ReadAsync("_content/page.md"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AnotherVersionOfTheProgramRunsTheSamplesAgain()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "a script of sh");
+        var tool = Path.Combine(TempFolder, "bin", "douze-test-tool-77c1");
+        Directory.CreateDirectory(Path.GetDirectoryName(tool)!);
+        var path = Environment.GetEnvironmentVariable("PATH");
+        Environment.SetEnvironmentVariable("PATH", $"{path}:{Path.GetDirectoryName(tool)}");
+
+        try
+        {
+            await WriteAsync("douze.yml", "samples: { languages: { a: 'douze-test-tool-77c1 {file}' } }");
+            await WriteAsync("_content/page.md", "```a\nx\n```\n\n```text output\none\n```\n");
+            await WriteToolAsync("echo one");
+            Assert.Equal(ExitCodes.Success, (await TestAsync()).ExitCode);
+            Assert.Contains("(1 unchanged)", (await TestAsync()).Output, StringComparison.Ordinal);
+
+            await WriteToolAsync("echo three");
+            Assert.Equal(ExitCodes.BuildErrors, (await TestAsync()).ExitCode);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("PATH", path);
+        }
+
+        async Task WriteToolAsync(string script)
+        {
+            await File.WriteAllTextAsync(tool, "#!/bin/sh\n" + script + "\n", Ct);
+            File.SetUnixFileMode(tool, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
+    [Fact]
+    public async Task ABatchThatFailsIsSplitToFindTheSample()
+    {
+        var page = string.Concat(Enumerable.Range(0, 50).Select(x => $"```fake check\n{(x == 17 ? "invalid" : "print")} {x}\n```\n\n"));
+        var (_, output, error) = await TestPageAsync(page);
+
+        Assert.Contains("50 samples: 49 passed, 1 error", output, StringComparison.Ordinal);
+        Assert.Contains($"{Page}({(17 * 4) + 1}): error: fake sample failed\n", error, StringComparison.Ordinal);
+
+        // A process per half, instead of one per sample.
+        Assert.InRange(Runs, 8, 13);
     }
 
     [Fact]

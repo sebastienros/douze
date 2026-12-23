@@ -2,6 +2,8 @@ using System.Collections.Frozen;
 using System.Collections.Immutable;
 using Douze.Workflow;
 using Markdig;
+using Markdig.Parsers.Inlines;
+using Markdig.Renderers;
 
 namespace Douze.Markdown;
 
@@ -75,7 +77,10 @@ internal static class MarkdownPipelineFactory
         return $"unknown Markdown extension '{name}'{suggestion}";
     }
 
-    public static MarkdownPipeline Create(MarkdownOptions options)
+    /// <param name="options">The options of the site.</param>
+    /// <param name="blocksOnly">Whether the documents are only read for their blocks: the text in them is not parsed, but
+    /// for what decides which blocks there are (a footnote without a reference is not one).</param>
+    public static MarkdownPipeline Create(MarkdownOptions options, bool blocksOnly = false)
     {
         var builder = new MarkdownPipelineBuilder();
         var names = Expand(options.Extensions);
@@ -112,6 +117,12 @@ internal static class MarkdownPipelineFactory
         }
 
         builder.Extensions.Add(new CodeFenceRenderer.Extension(options.CodeClassPrefix, options.PassthroughLanguages, options.HiddenLines));
+
+        if (blocksOnly)
+        {
+            // Last: the other extensions add their inline parsers first.
+            builder.Extensions.Add(new BlocksOnlyExtension());
+        }
 
         return builder.Build();
     }
@@ -166,5 +177,23 @@ internal static class MarkdownPipelineFactory
         }
 
         return previous[b.Length];
+    }
+
+    private sealed class BlocksOnlyExtension : IMarkdownExtension
+    {
+        public void Setup(MarkdownPipelineBuilder pipeline)
+        {
+            for (var i = pipeline.InlineParsers.Count - 1; i >= 0; i--)
+            {
+                if (pipeline.InlineParsers[i] is not (LiteralInlineParser or LinkInlineParser or EscapeInlineParser or CodeInlineParser))
+                {
+                    pipeline.InlineParsers.RemoveAt(i);
+                }
+            }
+        }
+
+        public void Setup(MarkdownPipeline pipeline, IMarkdownRenderer renderer)
+        {
+        }
     }
 }

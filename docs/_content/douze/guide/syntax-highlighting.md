@@ -238,7 +238,8 @@ highlight:
   uses: highlight
 ```
 
-A sample that is wrong on purpose takes the `nocheck` word: ` ```yaml nocheck `.
+A sample that is wrong on purpose takes the `nocheck` word: ` ```yaml nocheck `. To run the samples of any language and
+compare their output, see [Test your code samples](test-samples.md).
 
 ## Caching
 

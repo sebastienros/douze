@@ -931,13 +931,13 @@ first.
 
 - The words of a fence: `run`, `check` (compile only), `skip`, `fails` (the command must fail), `timeout=10s`,
   `name="..."`; `output` (or `output=stderr`) on the fence that follows, the expected output; `setup`, code that runs
-  before the next samples of the page; `file="..."` and `region="..."`, a copy of a source file that must stay up to
-  date.
+  before the next samples of the page; `file="path#region"`, a copy of a source file, or of a region of it,
+  that must stay up to date.
 - `--update` writes the actual outputs and the text of the source files to the pages. `--filter <text>` runs the
   samples of some pages or names.
 - Lines that start with the `hide` prefix run, but are not on the page.
 - Each sample runs in its own temporary folder, `-p` at once, with a timeout that ends its process tree. A sample that
-  passed is not run again until its code, its command, its output or a file of `sources` changes.
+  passed is not run again until its code, its command, its program, its output or a file of `sources` changes.
 - Every failure is reported, with the page and line of the sample, the command, its exit code and the end of its
   output, and the exit code is 1.
 

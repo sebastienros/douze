@@ -131,6 +131,8 @@ static int Sample(string file)
         {
             case "": break;
             case "print": Console.Out.Write(value + "\n"); break;
+            case "print-nul": Console.Out.Write("a\0b\n"); break;
+            case "print-many": Console.Out.Write(new string('x', int.Parse(value)) + "\n"); break;
             case "error": Console.Error.Write(value + "\n"); break;
             case "env": Console.Out.Write(Environment.GetEnvironmentVariable(value) + "\n"); break;
             case "path": Console.Out.Write(Path.GetFullPath(value) + "\n"); break;

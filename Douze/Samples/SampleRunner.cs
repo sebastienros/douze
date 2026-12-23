@@ -21,7 +21,7 @@ internal sealed record SampleResult(Sample Sample, SampleStatus Status, TimeSpan
 /// Runs samples in parallel, each in its own temporary folder, outside the source folder, with a timeout that ends its
 /// process tree. A sample that passed is not run again while its code, command, expected output and the <c>sources</c>
 /// do not change (<see cref="BuildCache"/> memos). A command with <c>{files}</c> gets up to <see cref="BatchSize"/>
-/// samples per process: they pass when it succeeds, and run one by one when it does not, to find those that fail.
+/// samples per process: they pass when it succeeds, and it runs on each half when it does not, to find those that fail.
 /// </summary>
 internal sealed class SampleRunner(SamplesOptions options, string sourceDirectory, int parallelism, BuildCache? cache, Hash128 sources, bool update)
 {
@@ -32,15 +32,9 @@ internal sealed class SampleRunner(SamplesOptions options, string sourceDirector
     private const int TailLines = 20;
 
     private readonly ConcurrentDictionary<Sample, SampleResult> _results = new(ReferenceEqualityComparer.Instance);
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "douze-samples-" + Guid.NewGuid().ToString("N"));
-    private int _folders;
-
-    /// <summary>
-    /// The number of processes started.
-    /// </summary>
-    public int Processes => _processes;
-
-    private int _processes;
+    private readonly SampleFolders _folders = new(sourceDirectory);
+    private readonly SemaphoreSlim _slots = new(parallelism, parallelism);
+    private readonly ConcurrentDictionary<string, string> _tools = new(StringComparer.Ordinal);
 
     /// <summary>
     /// The results, in the order of <paramref name="samples"/>. <paramref name="completed"/> is called as they come,
@@ -63,22 +57,11 @@ internal sealed class SampleRunner(SamplesOptions options, string sourceDirector
 
         try
         {
-            await Parallel.ForEachAsync(work, new ParallelOptions { MaxDegreeOfParallelism = parallelism, CancellationToken = ct }, async (batch, token) =>
-            {
-                if (batch.Count > 1 && await TryRunBatchAsync(batch, token))
-                {
-                    return;
-                }
-
-                foreach (var sample in batch)
-                {
-                    Complete(await RunAsync(sample, token));
-                }
-            });
+            await Task.WhenAll(work.Select(x => Task.Run(() => RunWorkAsync(x), ct)));
         }
         finally
         {
-            DeleteFolder(_root);
+            _folders.Dispose();
         }
 
         return [.. samples.Select(x => _results[x])];
@@ -106,12 +89,51 @@ internal sealed class SampleRunner(SamplesOptions options, string sourceDirector
             completed?.Invoke(result);
         }
 
-        async Task<bool> TryRunBatchAsync(List<Sample> batch, CancellationToken token)
+        // What is left to run after a batch that failed goes back to the queue: it does not keep the slot of the batch.
+        async Task RunWorkAsync(List<Sample> batch)
         {
-            var folder = CreateFolder();
+            BoundedResult? result = null;
+            await _slots.WaitAsync(ct);
 
             try
             {
+                if (batch.Count == 1)
+                {
+                    Complete(await RunAsync(batch[0], ct));
+                    return;
+                }
+
+                result = await RunBatchAsync(batch);
+            }
+            finally
+            {
+                _slots.Release();
+            }
+
+            if (result is { TimedOut: false, ExitCode: 0 })
+            {
+                foreach (var sample in batch)
+                {
+                    Remember(sample, null, null);
+                    Complete(new SampleResult(sample, SampleStatus.Passed, result.Elapsed / batch.Count));
+                }
+
+                return;
+            }
+
+            // Halves find the samples that fail with few processes; after a timeout, they could time out at every level.
+            var size = result is { TimedOut: false } ? (batch.Count + 1) / 2 : 1;
+            await Task.WhenAll(batch.Chunk(size).Select(x => RunWorkAsync([.. x])));
+        }
+
+        // Null when the batch could not start: each sample then says why.
+        async Task<BoundedResult?> RunBatchAsync(List<Sample> batch)
+        {
+            var folder = "";
+
+            try
+            {
+                folder = _folders.Create([.. batch.Select(x => x.Code)]);
                 var files = new List<string>();
 
                 foreach (var sample in batch)
@@ -119,50 +141,46 @@ internal sealed class SampleRunner(SamplesOptions options, string sourceDirector
                     var name = (files.Count + 1).ToString(CultureInfo.InvariantCulture);
                     Directory.CreateDirectory(Path.Combine(folder, name));
                     files.Add($"{name}/{sample.File}");
-                    await File.WriteAllTextAsync(Path.Combine(folder, name, sample.File), sample.Code, token);
+                    await File.WriteAllTextAsync(Path.Combine(folder, name, sample.File), sample.Code, ct);
                 }
 
-                var (_, result) = await ExecuteAsync(batch[0], folder, files, token);
-
-                if (result.TimedOut || result.ExitCode != 0)
-                {
-                    return false;
-                }
-
-                foreach (var sample in batch)
-                {
-                    Remember(sample, null, null);
-                    Complete(new SampleResult(sample, SampleStatus.Passed, result.Elapsed / batch.Count));
-                }
-
-                return true;
+                return (await ExecuteAsync(batch[0], folder, files, ct)).Result;
+            }
+            catch (Exception e) when (e is DouzeException or IOException or UnauthorizedAccessException)
+            {
+                return null;
             }
             finally
             {
-                DeleteFolder(folder);
+                SampleFolders.Delete(folder);
             }
         }
     }
 
     private async Task<SampleResult> RunAsync(Sample sample, CancellationToken ct)
     {
-        var folder = CreateFolder();
+        var folder = "";
 
         try
         {
-            await File.WriteAllTextAsync(Path.Combine(folder, sample.File), sample.Code, ct);
+            folder = _folders.Create(sample.File, sample.Code);
+            var file = Path.Combine(folder, sample.File);
+            await File.WriteAllTextAsync(file, sample.Code, ct);
+
+            // The path stands for the content: a file that looks newer would be compiled again.
+            File.SetLastWriteTimeUtc(file, DateTime.UnixEpoch.AddYears(30));
             var (command, result) = await ExecuteAsync(sample, folder, [sample.File], ct);
 
-            // The folder has another name every time: a stack trace shows 'sample.py' instead.
+            // The folder has a name of its own: a stack trace shows 'sample.py' instead.
             return Judge(sample, command, result with { Stdout = WithoutFolder(result.Stdout, folder), Stderr = WithoutFolder(result.Stderr, folder) });
         }
-        catch (DouzeException e)
+        catch (Exception e) when (e is DouzeException or IOException or UnauthorizedAccessException)
         {
-            return new SampleResult(sample, SampleStatus.Failed, TimeSpan.Zero, e.Message);
+            return new SampleResult(sample, SampleStatus.Failed, TimeSpan.Zero, $"cannot run: {e.Message}");
         }
         finally
         {
-            DeleteFolder(folder);
+            SampleFolders.Delete(folder);
         }
     }
 
@@ -178,6 +196,11 @@ internal sealed class SampleRunner(SamplesOptions options, string sourceDirector
         if (result.ExitCode != 0 != sample.Fails)
         {
             return Failed(sample.Fails ? "was expected to fail, and succeeded" : "failed", exit, Tail());
+        }
+
+        if (result.Truncated && (sample.Stdout ?? sample.Stderr) != null)
+        {
+            return Failed("writes more than 1 MB, too much to compare", exit, Tail());
         }
 
         var edits = new List<SampleEdit>();
@@ -252,24 +275,47 @@ internal sealed class SampleRunner(SamplesOptions options, string sourceDirector
             .Replace("{files}", names, StringComparison.Ordinal)
             .Replace("{file}", names, StringComparison.Ordinal);
 
-        Interlocked.Increment(ref _processes);
-        var info = ProcessRunner.CreateStartInfo(command, shell: true, folder, [new("DOUZE_SOURCE", sourceDirectory)]);
+        var info = ProcessRunner.CreateStartInfo(IsSimple(sample.Language.Command(sample.Action)!) ? "exec " + command : command, shell: true, folder, [new("DOUZE_SOURCE", sourceDirectory)]);
         return (command, await ProcessRunner.RunBoundedAsync(info, TimeoutOf(sample), OutputLimit, "", ct));
     }
+
+    /// <summary>
+    /// Whether a command is a program and its arguments: <c>/bin/sh</c> can then become the program instead of starting
+    /// it, a process less for each sample.
+    /// </summary>
+    private bool IsSimple(string command) => !OperatingSystem.IsWindows()
+        && command.IndexOfAny([';', '|', '&', '(', ')', '`', '\n']) < 0
+        && !command.Contains('=', StringComparison.Ordinal)
+        && _tools.GetOrAdd(command, ToolIdentity).Length > 0;
 
     private void Remember(Sample sample, string? stdout, string? stderr) => cache?.PutMemo(Memo, Key(sample, stdout, stderr), [1]);
 
     private static string? Expected(SampleFence? fence) => fence == null ? null : SampleText.Normalize(fence.Code);
 
     /// <summary>
-    /// What the outcome of a sample depends on, as far as Douze knows: a new version of the language's tools is not
-    /// part of it.
+    /// What the outcome of a sample depends on, as far as Douze knows: its program is part of it, not what that program
+    /// starts or loads.
     /// </summary>
     private Hash128 Key(Sample sample, string? stdout, string? stderr) => Hash128.Combine(sources, Hash128.OfStrings(
     [
-        RuntimeInformation.RuntimeIdentifier, sourceDirectory, sample.Language.Command(sample.Action)!, sample.File, sample.Code, sample.Fails ? "fails" : "",
+        RuntimeInformation.RuntimeIdentifier, sourceDirectory, sample.Language.Command(sample.Action)!, _tools.GetOrAdd(sample.Language.Command(sample.Action)!, ToolIdentity), sample.File, sample.Code, sample.Fails ? "fails" : "",
         stdout == null ? "" : "=" + stdout, stderr == null ? "" : "=" + stderr,
     ]));
+
+    /// <summary>
+    /// The path, length and date of the executable of <c>PATH</c> that a command starts with: another version of it has
+    /// others.
+    /// </summary>
+    private string ToolIdentity(string command)
+    {
+        if (CommandRequirements.FindExecutable(command, sourceDirectory).Path is not { } path)
+        {
+            return "";
+        }
+
+        var file = new FileInfo(File.ResolveLinkTarget(path, returnFinalTarget: true)?.FullName ?? path);
+        return file.Exists ? $"{file.FullName} {file.Length} {file.LastWriteTimeUtc.Ticks}" : path;
+    }
 
     /// <summary>
     /// The output with the paths of the sample's folder relative to it, and <c>.</c> for the folder itself.
@@ -283,24 +329,6 @@ internal sealed class SampleRunner(SamplesOptions options, string sourceDirector
         }
 
         return text;
-    }
-
-    private string CreateFolder() =>
-        Directory.CreateDirectory(Path.Combine(_root, Interlocked.Increment(ref _folders).ToString(CultureInfo.InvariantCulture))).FullName;
-
-    private static void DeleteFolder(string folder)
-    {
-        try
-        {
-            if (Directory.Exists(folder))
-            {
-                Directory.Delete(folder, recursive: true);
-            }
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            // A file still open by a process that a sample left behind: the folder is in the temporary folder.
-        }
     }
 
     /// <summary>
@@ -318,7 +346,6 @@ internal sealed class SampleRunner(SamplesOptions options, string sourceDirector
             var segments = pattern.Replace('\\', '/').Split('/');
             var literal = segments.TakeWhile(x => x.IndexOfAny(['*', '?', '[', '{']) < 0).Count();
             var folder = Path.GetFullPath(string.Join('/', segments[..literal]), sourceDirectory);
-            var count = files.Count;
 
             if (literal == segments.Length && File.Exists(folder))
             {
@@ -350,14 +377,14 @@ internal sealed class SampleRunner(SamplesOptions options, string sourceDirector
             files.UnionWith(found);
         }
 
-        var hashes = new List<Hash128>();
+        var paths = files.ToArray();
+        var hashes = new Hash128[paths.Length];
 
-        foreach (var file in files)
+        await Parallel.ForAsync(0, paths.Length, ct, async (i, token) =>
         {
-            hashes.Add(Hash128.OfText(Path.GetRelativePath(sourceDirectory, file)));
-            hashes.Add(Hash128.Of(await File.ReadAllBytesAsync(file, ct)));
-        }
+            hashes[i] = Hash128.Combine(Hash128.OfText(Path.GetRelativePath(sourceDirectory, paths[i])), Hash128.Of(await File.ReadAllBytesAsync(paths[i], token)));
+        });
 
-        return Hash128.Combine([.. hashes]);
+        return Hash128.Combine(hashes);
     }
 }

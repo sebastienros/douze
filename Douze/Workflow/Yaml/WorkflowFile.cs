@@ -1,7 +1,6 @@
 using Douze.FileSystems;
 using Douze.Markdown;
 using Douze.Nodes;
-using Douze.Samples;
 
 namespace Douze.Workflow.Yaml;
 
@@ -12,8 +11,7 @@ namespace Douze.Workflow.Yaml;
 /// <param name="Markdown">The <c>markdown</c> section, or <c>null</c> when it is absent.</param>
 /// <param name="Workflow">The <c>steps</c> section, or <c>null</c> when it is absent (the default workflow applies).</param>
 /// <param name="Vars">The <c>vars</c> section, with the values set by the environment and the command line.</param>
-/// <param name="Samples">The <c>samples</c> section, or <c>null</c> when it is absent: no sample runs.</param>
-internal sealed record WorkflowFile(SiteSettings Site, MarkdownOptions? Markdown, WorkflowDefinition? Workflow, NodeObject Vars, SamplesOptions? Samples = null);
+internal sealed record WorkflowFile(SiteSettings Site, MarkdownOptions? Markdown, WorkflowDefinition? Workflow, NodeObject Vars);
 
 /// <summary>
 /// The <c>site</c> section of a workflow file. A null value is not set.

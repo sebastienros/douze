@@ -8,6 +8,21 @@ A sample that worked when you wrote it breaks when the code it uses changes. `do
 your Markdown files, in any language, and compares their output with what the page shows. The samples with an output on
 this page are tested that way.
 
+## Which check to use
+
+Three features find broken samples. They work on the same fences and can be used together:
+
+| | [check-code](../reference/steps/check-code.md) | [Code hovers](code-hovers.md) | `douze test` |
+|---|---|---|---|
+| Finds | invalid syntax, wrong `douze.yml` options | compiler errors | errors when the sample runs, and wrong output |
+| Languages | YAML, JSON, XML, Liquid | TypeScript, C#, Go | any with a command |
+| When | in every build | in every build | when you run it |
+| Runs the samples | no | no | yes |
+| Also | checks generated files | shows types on the page | keeps outputs and copied code up to date |
+
+Use `check-code` for configuration and data, and hovers for typed snippets that cannot run alone. Use `douze test` for
+samples that a reader can run.
+
 ## Declare the languages
 
 Nothing runs until you say how, in `douze.yml`:
@@ -176,10 +191,11 @@ Console.WriteLine($"{lines.Sum(x => x.Price):0.00}");
 // #endregion
 ```
 
-Then name the file, relative to the source folder, and the region in an empty fence. `douze test --update` copies the
-code to the page, and `douze test` fails when the file changed since:
+Then name the file, relative to the source folder, and the region in an empty fence:
+` ```csharp file="samples/totals.cs#total" `. `douze test --update` copies the code to the page, and `douze test` fails
+when the file changed since:
 
-```csharp file="samples/totals.cs" region="total"
+```csharp file="samples/totals.cs#total"
 (string Name, decimal Price)[] lines = [("Apples", 3), ("Pears", 4.5m)];
 
 Console.WriteLine($"{lines.Sum(x => x.Price):0.00}");
@@ -292,4 +308,10 @@ runs the samples that changed, and `--filter` those of a page or a name:
 douze test --filter guide/prices
 ```
 
-The [reference](../reference/samples.md) has every option, and how the samples run.
+## See also
+
+- [samples reference](../reference/samples.md): every option, how the samples run, and the limits
+- [`douze test`](../reference/cli.md#test) on the command line
+- [Syntax highlighting](syntax-highlighting.md) and [Code hovers](code-hovers.md)
+- [check-code step reference](../reference/steps/check-code.md)
+- [Cache and incremental builds](cache.md)

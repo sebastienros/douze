@@ -129,5 +129,6 @@ steps:
 ## Related
 
 - [Code hovers guide](../../guide/code-hovers.md)
+- [Test your code samples](../../guide/test-samples.md) runs the samples and compares their output
 - [highlight](highlight.md), [hover-typescript](hover-typescript.md), [hover-go](hover-go.md)
 - [`douze doctor` and `douze tools install`](../cli.md)

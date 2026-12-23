@@ -27,7 +27,7 @@ internal static class TestCommand
 
         var (sourceDirectory, _, site) = loaded;
 
-        if (site.Samples is not { Languages.IsEmpty: false } options)
+        if (site.Markdown.Samples is not { Languages.IsEmpty: false } options)
         {
             error.WriteLine("error: no sample can run: declare the command of each language in 'samples.languages' of douze.yml, such as 'python: python3 {file}'");
             return ExitCodes.Usage;
@@ -49,6 +49,11 @@ internal static class TestCommand
 
             return ExitCodes.Usage;
         }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            error.WriteLine($"error: {e.Message}");
+            return ExitCodes.BuildErrors;
+        }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
             return ExitCodes.Cancelled;
@@ -63,11 +68,13 @@ internal static class TestCommand
 
         var paths = await FindPagesAsync(site, options, cacheRoot);
         var pages = new PageSamples[paths.Count];
-        var scanner = new SampleScanner(options, MarkdownPipelineFactory.Create(site.Markdown), sourceDirectory);
+        var scanner = new SampleScanner(options, MarkdownPipelineFactory.Create(site.Markdown, blocksOnly: true), sourceDirectory);
 
-        await Parallel.ForEachAsync(Enumerable.Range(0, paths.Count), new ParallelOptions { MaxDegreeOfParallelism = parallelism, CancellationToken = ct }, async (i, token) =>
+        Parallel.For(0, paths.Count, new ParallelOptions { MaxDegreeOfParallelism = parallelism, CancellationToken = ct }, i =>
         {
-            pages[i] = scanner.Scan(await ReadAsync(Path.GetFullPath(Path.Join(sourceDirectory, paths[i].FullName)), token));
+            var path = Path.GetFullPath(Path.Join(sourceDirectory, paths[i].FullName));
+            var bytes = File.ReadAllBytes(path);
+            pages[i] = scanner.Scan(new SamplePage(path, DisplayName(path), Hash128.Of(bytes)), Utf8.GetString(WithoutBom(bytes)));
         });
 
         bool Selected(SamplePage page, string? name) => commandLine.Filter is not { } filter
@@ -95,7 +102,7 @@ internal static class TestCommand
         var sources = await SampleRunner.HashSourcesAsync(options.Sources, sourceDirectory, ct);
 
         // A cache of its own, next to the one of the builds: 'douze serve' can hold that one meanwhile.
-        using var cache = commandLine.NoCache ? null : BuildCache.Open(Path.Combine(cacheRoot, "samples"), new PlainProgressView(output, verbose: false));
+        using var cache = commandLine.NoCache ? null : BuildCache.Open(Path.Combine(cacheRoot, "samples"), commandLine.Quiet ? SilentProgressView.Discard : new PlainProgressView(output));
         var runner = new SampleRunner(options, sourceDirectory, parallelism, cache, sources, commandLine.Update);
         IReadOnlyList<SampleResult> results;
 
@@ -112,13 +119,17 @@ internal static class TestCommand
         failures.AddRange(results.Where(x => x.Status == SampleStatus.Failed).Select(x => (x.Sample.Fence.Page, x.Sample.Fence.Line, $"{Describe(x.Sample)} {x.Error}")));
         edits.AddRange(results.SelectMany(x => x.Edits ?? []));
 
-        foreach (var page in edits.GroupBy(x => x.Fence.Page).OrderBy(x => x.Key.Path, StringComparer.Ordinal))
+        foreach (var group in edits.GroupBy(x => x.Fence.Page).OrderBy(x => x.Key.Path, StringComparer.Ordinal))
         {
-            await WriteAsync(page.Key, page, ct);
+            var pageEdits = group.ToList();
 
-            if (!commandLine.Quiet)
+            if (Update(scanner, group.Key, pageEdits) is var (line, message))
             {
-                output.WriteLine($"{page.Key.Name}: {StepSummary.Plural(page.Count(), "fence")} updated");
+                failures.Add((group.Key, line, message));
+            }
+            else if (!commandLine.Quiet)
+            {
+                output.WriteLine($"{group.Key.Name}: {StepSummary.Plural(pageEdits.Count, "fence")} updated");
             }
         }
 
@@ -187,7 +198,7 @@ internal static class TestCommand
 
         foreach (var sample in samples.Where(x => x.Action != SampleAction.Skip).DistinctBy(x => (x.LanguageName, x.Action)))
         {
-            if (CommandRequirements.MissingExecutable(sample.Language.Command(sample.Action)!, sourceDirectory) is { } program)
+            if (CommandRequirements.FindExecutable(sample.Language.Command(sample.Action)!, sourceDirectory) is ({ } program, null))
             {
                 missing[(sample.LanguageName, sample.Action)] = program;
             }
@@ -219,24 +230,79 @@ internal static class TestCommand
 
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: false);
 
+    private static ReadOnlySpan<byte> WithoutBom(ReadOnlySpan<byte> bytes) => bytes.StartsWith(Encoding.UTF8.Preamble) ? bytes[Encoding.UTF8.Preamble.Length..] : bytes;
+
     /// <summary>
-    /// Reads a page. Its name in messages is relative to the current folder, unless it is outside it.
+    /// The name of a page in messages: its path relative to the current folder, unless it is outside it.
     /// </summary>
-    private static async Task<SamplePage> ReadAsync(string path, CancellationToken ct)
+    private static string DisplayName(string path)
     {
-        var bytes = await File.ReadAllBytesAsync(path, ct);
-        var hasBom = bytes.AsSpan().StartsWith(Encoding.UTF8.Preamble);
         var name = Path.GetRelativePath(Environment.CurrentDirectory, path);
-        return new SamplePage(path, name.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(name) ? path : name.Replace('\\', '/'), Utf8.GetString(hasBom ? bytes.AsSpan(3) : bytes), hasBom);
+        return name.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(name) ? path : name.Replace('\\', '/');
     }
 
-    private static async Task WriteAsync(SamplePage page, IEnumerable<SampleEdit> edits, CancellationToken ct)
+    /// <summary>
+    /// Writes a page with <paramref name="edits"/>, or returns why it is left as it is. The new text goes to a file next
+    /// to it that then takes its place: at any time, the page is the old one or the new one, whole.
+    /// </summary>
+    private static (int Line, string Message)? Update(SampleScanner scanner, SamplePage page, IReadOnlyCollection<SampleEdit> edits)
     {
-        if ((await ReadAsync(page.Path, ct)).Text != page.Text)
-        {
-            throw new WorkflowValidationException($"'{page.Name}' changed while its samples ran: run 'douze test --update' again");
-        }
+        var firstLine = edits.Min(x => x.Fence.Line);
+        string? temporary = null;
 
-        await File.WriteAllTextAsync(page.Path, SampleText.Apply(page.Text, edits), new UTF8Encoding(page.HasBom), ct);
+        try
+        {
+            // The file, not a link to it.
+            var path = File.ResolveLinkTarget(page.Path, returnFinalTarget: true)?.FullName ?? page.Path;
+            var bytes = File.ReadAllBytes(path);
+            var content = WithoutBom(bytes);
+            var text = Utf8.GetString(content);
+
+            if (Hash128.Of(bytes) != page.Hash)
+            {
+                return (firstLine, "the page is not updated: it changed while its samples ran");
+            }
+
+            if (!content.SequenceEqual(Utf8.GetBytes(text)))
+            {
+                return (firstLine, "the page is not updated: it is not valid UTF-8");
+            }
+
+            if (scanner.Apply(page, text, edits, out var failed) is not { } updated)
+            {
+                return (failed!.Line, "the page is not updated: this fence would no longer be read as it is written (an output with control characters, or with --- lines on a page without front matter)");
+            }
+
+            temporary = Path.Combine(Path.GetDirectoryName(path)!, $".{Path.GetFileName(path)}.{Guid.NewGuid():N}.tmp");
+
+            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write))
+            {
+                stream.Write(bytes.AsSpan(0, bytes.Length - content.Length));
+                stream.Write(Utf8.GetBytes(updated));
+                stream.Flush(flushToDisk: true);
+            }
+
+            if (OperatingSystem.IsWindows())
+            {
+                // Keeps the attributes and the permissions of the page.
+                File.Replace(temporary, path, null);
+            }
+            else
+            {
+                File.SetUnixFileMode(temporary, File.GetUnixFileMode(path));
+                File.Move(temporary, path, overwrite: true);
+            }
+
+            return null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            if (temporary != null)
+            {
+                File.Delete(temporary);
+            }
+
+            return (firstLine, $"the page is not updated: {e.Message}");
+        }
     }
 }

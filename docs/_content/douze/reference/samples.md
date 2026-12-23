@@ -77,8 +77,7 @@ The words come after the language, with those of the [highlight step](steps/high
 | `output` | This fence is what the sample before it writes to stdout. |
 | `output=stderr` | This fence is what the sample before it writes to stderr. |
 | `setup` | The code of this fence runs before each of the samples of the same language that follow on the page. |
-| `file="path"` | The fence shows this file, relative to the source folder. |
-| `region="name"` | The fence shows this region of the `file`. |
+| `file="path"` | The fence shows this file, relative to the source folder. `file="path#name"` shows a region of it. |
 
 ### Expected output
 
@@ -87,7 +86,11 @@ other output. The spaces at the end of lines and the blank lines at the end are 
 temporary folder is removed from the output, so that a stack trace shows `sample.py`.
 
 `douze test --update` writes the actual output in the fence, for the samples that did not fail. It keeps the
-indentation of a fence in a list or a quote, the line ends and the encoding of the file.
+indentation of a fence in a list or a quote, and the line ends of the file.
+
+The pages are written after all the samples ran, each at once: if you interrupt `douze test`, a page is the old one or
+the new one, never a part of it. A page is left as it is, with an error, when it changed while the samples ran, when it
+is not UTF-8, or when Markdown would not read the output back as it was written.
 
 ### Hidden lines
 
@@ -110,20 +113,23 @@ A region is the lines between `#region name` and `#endregion`, in a comment of t
 (`// #region name`, `# region name`, `<!-- #region name -->`). The markers of regions inside it and the common
 indentation are removed.
 
-The whole file runs, not only the region, under its own name, without the `setup` of the page. When it cannot run
-alone, add `skip`: the text is still compared. A fence of a language that is not declared is compared too.
+The whole file runs, not only the region. It is copied alone to the temporary folder, under its own name, without the
+`setup` of the page. When it cannot run alone, add `skip`: the text is still compared. A fence of a language that is
+not declared is compared too.
 
 ## How samples run
 
-- Each sample runs in a temporary folder of its own, deleted afterwards. Douze writes nothing in the source folder but
+- Each sample runs in a temporary folder of its own, deleted afterwards. It has the same path in every run, so that a
+  compiler that keeps its results by path (`dotnet run`) reuses them. Douze writes nothing in the source folder but
   its cache (`.douze`), and with `--update` the pages. Nothing stops a sample from writing elsewhere.
 - When the time is up, the process ends with every process it started. A process left in the background that keeps the
   output open is given 2 seconds; then Linux ends it, and the other systems leave it running.
 - As many samples run at once as `-p` says, the processor count by default.
-- 1 MB of each output is kept.
+- 1 MB of each output is kept. A sample that writes more fails when the page shows its output.
 
 A sample that passed does not run again until its code, its command, its expected output or one of the `sources`
-changes. Douze does not see that you installed another version of a language: `--no-cache` runs everything. The results
+changes, or the program that the command starts with is another version of it. Douze sees nothing else that a sample
+depends on, such as an installed package or a web service: `--no-cache` runs everything. The results
 are in `samples` in the cache folder, next to the [cache of the builds](../guide/cache.md), so that `douze test` and
 `douze serve` work at the same time. A sample that failed always runs again.
 
@@ -139,9 +145,9 @@ samples:
       check: python3 -m py_compile {files}
 ```
 
-When the command succeeds, they all pass. When it fails, each runs alone, to find the ones that fail. The samples with
-`fails`, `timeout` or an output always run alone. In a batch, the working directory is the folder that holds the
-folders of the samples, so prefer `{file}` for a `run` command whose samples read or write files.
+When the command succeeds, they all pass. When it fails, it runs again on each half, down to the samples that fail.
+The samples with `fails`, `timeout` or an output always run alone. In a batch, the working directory is the folder
+that holds the folders of the samples, so prefer `{file}` for a `run` command whose samples read or write files.
 
 ## Errors
 
@@ -161,14 +167,15 @@ _content/guide.md(12): error: python sample 'totals' does not write the expected
 |---|---|
 | `python sample failed` | The exit code is not 0. The last 20 lines of each output follow. |
 | `python sample was expected to fail, and succeeded` | A sample with `fails`. |
+| `python sample writes more than 1 MB, too much to compare` | A sample with an `output` fence. |
+| `the page is not updated: ...` | See [expected output](#expected-output). |
 | `python sample did not end within 30s` | The timeout. |
 | `python sample does not write the expected output` | An `output` fence, with the difference. |
 | `the fence is not the text of its file` | A `file` fence, with the difference. |
 | `'python3' is not on PATH: the 'python' samples cannot run` | Reported once per language. |
 | `an output without a sample` | An `output` fence that follows no sample. |
 | `the output of a 'rust' fence, a language that 'samples.languages' does not declare` | The output cannot be checked. |
-| `cannot read the file '<path>'`, `the file '<path>' has no region '<name>'` | A `file` or `region` that does not exist. |
-| `'region' needs 'file'` | A `region` alone. |
+| `cannot read the file '<path>'`, `the file '<path>' has no region '<name>'` | A `file` that does not exist, or without the region. |
 | `'samples.languages.sh' has no 'check' command` | A `check` fence of a language without the command; also for `run`. |
 
 These stop the command before anything runs, with exit code 2:
@@ -179,6 +186,17 @@ These stop the command before anything runs, with exit code 2:
 | `the 'run' command of 'samples.languages.a' must contain {file}, the file of the sample` | Also for `check`. |
 | `'samples.languages.a' needs 'run' or 'check'` | A language without a command. |
 | `'<pattern>' in 'samples.sources' matches no file` | A misspelled pattern would keep outdated results. |
+
+## Limits
+
+- A sample is a single file. One that needs a project, a package or other files gets them from the machine, or from
+  `DOUZE_SOURCE`.
+- The output is compared as it is: there is no wildcard for a date or a duration. Write samples whose output does not
+  change, or leave the output out.
+- The fences are those of the Markdown files. Fences that a shortcode or a template writes are not samples, and Liquid
+  is not rendered in a sample.
+- A process that a sample leaves in the background is not ended on macOS and Windows, see
+  [how samples run](#how-samples-run).
 
 ## Related
 

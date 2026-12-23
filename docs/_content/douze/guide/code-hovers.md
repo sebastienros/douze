@@ -6,7 +6,8 @@ description: Type information and checked code samples for TypeScript, C# and Go
 The `hover-typescript`, `hover-csharp` and `hover-go` steps run a language server over the code fences of your pages,
 as [twoslash](https://twoslash.netlify.app) does for TypeScript. Each step records the type of every symbol, the
 errors and the queries of a fence, and the `highlight` step renders them as popups. A sample that does not compile
-fails the build, so the documentation stays correct. This page shows how to set the steps up, what they need, and how
+fails the build, so the documentation stays correct. The steps compile the samples and do not run them:
+[`douze test`](test-samples.md) does. This page shows how to set the steps up, what they need, and how
 the results are cached.
 
 ## How it works

@@ -61,6 +61,27 @@ remains to be added as a second variant once phase 2 is merged. The real site al
 
 ## Results
 
+### Code samples (`douze test`), 2026-12-23
+
+Linux x64, 4 cores, native AOT, medians of alternating runs. Builds run no sample and do not change: main and the branch
+give 1.31 and 1.29 s for a clean build of 4,000 pages, 10.57 and 10.56 s at 32,000; warm 1.90 and 1.89 s, after an edit
+2.50 and 2.59 s (within the spread of two copies of main).
+
+| `douze test` | `-p 1` | `-p 2` | `-p 4` |
+|---|---:|---:|---:|
+| 500 shell samples | 1.82 s | 0.97 s | 0.55 s |
+| 20 C# samples, new | 9.54 s | 4.96 s | 3.06 s |
+| 20 C# samples, run again (`--no-cache`) | 1.49 s | 0.80 s | 0.46 s |
+| 4,000 pages of a sample each, nothing changed | | | 0.16 s |
+| 4,000 pages of a sample each, one changed | | | 0.18 s |
+
+- For compiled languages the time is the compiler's: `xargs -P4` over the same 20 `dotnet run` takes as long.
+- `dotnet run` of a file keeps its build by path. A sample has the same temporary folder in every run, so a sample that
+  runs again without a change (`--no-cache`, a change of `sources`) is not compiled again, and the SDK does not keep a
+  new build of it for each run.
+- A page without changes costs its read, its hash and its block structure, about 100 µs of CPU. Listing the pages, the
+  lookup of the results and the command's own start are serial, about 30 ms at 4,000 pages.
+
 ### Phase 1b engine (commit 50e0be9), 2026-10-21
 
 Apple M4 Pro, 14 cores, 48 GB, macOS 15.8.1 (APFS), native AOT `douze`, warm file cache, clean output folder, median of
@@ -889,17 +910,3 @@ time.
    posts in Docker (0.330 to 0.325 s), within noise on macOS. Left: opening 4000 sources still takes most of the 45 to
    130 ms before the first page renders, on macOS especially; the scan could read them with fewer threads too, which
    was not measured.
-
-### Code samples (`douze test`), 2026-12-23
-
-Linux x64, 4 cores, native AOT, median of 3 runs. 500 one-line samples on 50 pages, a process each unless noted.
-
-| Samples | `--no-cache` | Unchanged |
-|---|---:|---:|
-| `sh {file}`, output compared | 656 ms | 6 ms |
-| `python3 {file}`, output compared | 2.0 s | 7 ms |
-| `python3 -m py_compile {file}` | 4.5 s | 5 ms |
-| `python3 -m py_compile {files}`, 50 per process | 182 ms | 6 ms |
-
-Ten C# samples (`dotnet run {file}`) take 1.4 to 1.6 s, and 3.9 s with `-p 1`. Builds run no sample: `synthetic 4000`
-and `synthetic 32000` take the same time as before the feature, within the noise of the machine.
