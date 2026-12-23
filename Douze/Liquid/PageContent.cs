@@ -97,10 +97,11 @@ internal sealed partial class PageContent
 
         var url = (await OutputFilters.RelativeUrl(StringValue.Create(LocaleSet.NormalizeUrl((data.Own[CollectStep.Url] as NodeValue<string>)?.Value ?? "/")), FilterArguments.Empty, context)).ToStringValue(context);
         var content = FileContent.FromBytes(bytes, isText: true);
-        var text = FrontMatter.Parse(await content.ReadTextAsync(context.CancellationToken)).Content;
+        var text = FrontMatter.Split(await content.ReadTextAsync(context.CancellationToken)).Content;
         var isMarkdown = path.GetExtensionWithDot() == ".md";
 
-        if (!IsOff(LiquidStep.OptOutKey))
+        // Most posts have no Liquid: a list of many posts does not render them for nothing.
+        if ((text.Contains("{{", StringComparison.Ordinal) || text.Contains("{%", StringComparison.Ordinal)) && !IsOff(LiquidStep.OptOutKey))
         {
             text = await RenderLiquidAsync();
         }
