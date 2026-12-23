@@ -179,6 +179,7 @@ once, without a prefix: the filters remove the locale prefix of the page's URL w
 
 ## See also
 
+- [book step](../reference/steps/book.md#locales), a printable page and an EPUB per locale
 - [localize step](../reference/steps/localize.md)
 - [douze.yml reference](../reference/configuration.md)
 - [Liquid filters and tags](../reference/liquid.md)

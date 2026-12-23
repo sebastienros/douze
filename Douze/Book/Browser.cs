@@ -73,13 +73,12 @@ internal static class Browser
     }
 
     /// <summary>
-    /// Prints a page to a PDF with bookmarks, dated <paramref name="date"/>.
+    /// Prints <paramref name="page"/>, a path of <paramref name="files"/>, to a PDF with bookmarks, dated
+    /// <paramref name="date"/>. The links of the page to the rest of the site lead to <paramref name="siteUrl"/>; without
+    /// it, they are removed.
     /// </summary>
-    /// <param name="files">The files of the site by path, which the page is loaded from.</param>
-    /// <param name="page">The path of the page.</param>
-    /// <param name="siteUrl">The url of the site, for the links of the page to its other pages; without it, they are removed.</param>
     /// <exception cref="DouzeException">The browser fails.</exception>
-    public static async Task<byte[]> PrintAsync(string browser, IReadOnlyList<string> arguments, IReadOnlyDictionary<string, VirtualFile> files, string page, string? siteUrl, DateTime date, TimeSpan wait, TimeSpan timeout, string folder, ITraceRecorder trace, string step, CancellationToken ct)
+    public static async Task<byte[]> PrintAsync(string browser, IReadOnlyList<string> arguments, IReadOnlyDictionary<string, VirtualFile> files, string page, string? siteUrl, DateTime date, TimeSpan timeout, string folder, ITraceRecorder trace, string step, CancellationToken ct)
     {
         Directory.CreateDirectory(folder);
         var output = Path.Combine(folder, "page.pdf");
@@ -108,7 +107,7 @@ internal static class Browser
                 "--user-data-dir=" + Path.Combine(folder, "profile"),
                 "--no-pdf-header-footer", "--generate-pdf-document-outline",
                 // The time scripts and timers get, not a real delay: the clock of the page runs as fast as it can.
-                "--virtual-time-budget=" + ((long)wait.TotalMilliseconds).ToString(CultureInfo.InvariantCulture),
+                "--virtual-time-budget=10000",
                 .. arguments,
                 "--print-to-pdf=" + output,
                 server.Url + PageRewriter.EncodePath(page),
@@ -155,8 +154,8 @@ internal static class Browser
         <script>addEventListener("load", () => {
           const site = "{{JsonEncodedText.Encode(siteUrl ?? "")}}";
           for (const link of document.querySelectorAll("a[href]")) {
-            const url = new URL(link.getAttribute("href"), document.baseURI);
-            if (url.origin !== location.origin || (url.hash && url.pathname === location.pathname)) continue;
+            const url = URL.parse(link.getAttribute("href"), document.baseURI);
+            if (!url || url.origin !== location.origin || (url.hash && url.pathname === location.pathname)) continue;
             if (site) link.setAttribute("href", site + url.pathname + url.search + url.hash);
             else link.removeAttribute("href");
           }

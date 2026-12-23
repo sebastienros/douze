@@ -9,7 +9,7 @@ namespace Douze.Workflow.Steps;
 /// image variant used by two pages is produced by both, and written once. A file whose unit is replayed is not written
 /// again: it is in the output folder as written. What a previous build wrote and this one does not is deleted once the
 /// build succeeded (<see cref="StaleOutputs"/>). A written file is passed on with its content read from the output
-/// folder (<see cref="FileContent.FromWritten"/>), not kept in memory: a step after <c>write</c> (a search indexer)
+/// folder (<see cref="FileContent.FromWritten(IFileSystem, FPath, long, FileContent)"/>), not kept in memory: a step after <c>write</c> (a search indexer)
 /// receives every file of the site, and would otherwise hold every content until <c>write</c> is done.
 /// </summary>
 internal sealed class WriteStep : Step, IMapStep, IReplayObserver

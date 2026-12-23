@@ -68,7 +68,7 @@ internal abstract class FileContent
     public static FileContent FromWritten(IFileSystem fs, FPath path, long length, bool isText, Hash128 hash) => new WrittenContent(fs, path, length, isText, hash);
 
     /// <summary>
-    /// Whether the content is read from <paramref name="path"/> of <paramref name="fs"/> (<see cref="FromWritten"/>):
+    /// Whether the content is read from <paramref name="path"/> of <paramref name="fs"/> (<see cref="FromWritten(IFileSystem, FPath, long, FileContent)"/>):
     /// writing it there again would truncate what it reads.
     /// </summary>
     public virtual bool IsReadFrom(IFileSystem fs, FPath path) => false;

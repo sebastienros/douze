@@ -19,7 +19,11 @@ internal sealed class BookEntry(string? label, VirtualFile? page)
     /// <summary>From 1.</summary>
     public int Depth { get; set; }
 
+    /// <summary>What the contents show.</summary>
     public string Title { get; set; } = "";
+
+    /// <summary>The title of the page itself, its heading when its content has none.</summary>
+    public string Heading { get; set; } = "";
 
     /// <summary>The id of the entry in the combined page, and what the names of its file and ids start with.</summary>
     public string Id { get; set; } = "";
@@ -36,8 +40,9 @@ internal static class BookOutline
     /// <param name="locale">The locale of the labels and of the pages.</param>
     /// <param name="locales">The locales of the site.</param>
     /// <param name="find">The page at a normalized url, or null when the book does not have it.</param>
+    /// <param name="seen">The pages that are in the book already.</param>
     /// <returns>The entries, or null when the section is not found.</returns>
-    public static List<BookEntry>? FromNav(Node nav, string? section, Locale locale, LocaleSet locales, Func<string, VirtualFile?> find)
+    public static List<BookEntry>? FromNav(Node nav, string? section, Locale locale, LocaleSet locales, Func<string, VirtualFile?> find, HashSet<VirtualFile> seen)
     {
         IEnumerable<Node?> items = nav is NodeArray array ? array : [nav];
 
@@ -53,7 +58,7 @@ internal static class BookOutline
             items = Link(found) is { } link ? [NodeValue.Create(link), .. children] : children;
         }
 
-        return Build(items, locale, locales, find, []);
+        return Build(items, locale, locales, find, seen);
     }
 
     private static List<BookEntry> Build(IEnumerable<Node?> items, Locale locale, LocaleSet locales, Func<string, VirtualFile?> find, HashSet<VirtualFile> seen)
@@ -136,8 +141,12 @@ internal static class BookOutline
         var urls = all.Where(x => x.Page != null).Select(x => Key(x.Page!)).ToList();
         var shared = SharedFolder(urls);
         var scope = new Slugger.Scope();
-        scope.Reserve("cover");
-        scope.Reserve("contents");
+
+        // Ids of the page template, and documents of the EPUB.
+        foreach (var reserved in new[] { "cover", "contents", "contents-title", "title-page", "nav" })
+        {
+            scope.Reserve(reserved);
+        }
 
         // Pages first: their ids do not depend on the parts.
         foreach (var entry in all.Where(x => x.Page != null))

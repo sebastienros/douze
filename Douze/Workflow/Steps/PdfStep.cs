@@ -24,20 +24,18 @@ internal sealed class PdfStep : Step, IReduceStep
     private readonly string _output;
     private readonly string? _browser;
     private readonly IReadOnlyList<string> _arguments;
-    private readonly TimeSpan _wait;
     private readonly TimeSpan _timeout;
     private string? _browserPath;
     private Hash128 _cacheVersion;
 
     public PdfStep(StepDefinition definition) : base(definition)
     {
-        var options = new WithOptions(definition, "page", "output", "browser", "args", "wait", "timeout");
+        var options = new WithOptions(definition, "page", "output", "browser", "args", "timeout");
 
         _page = options.GetGlobs("page", GlobSet.Parse(["**/print/index.html"]))!;
         _output = options.GetString("output", "book.pdf")!;
         _browser = options.GetString("browser");
         _arguments = options.GetStrings("args");
-        _wait = TimeSpan.FromSeconds(options.GetInt("wait", 10));
         _timeout = TimeSpan.FromSeconds(options.GetInt("timeout", 300));
 
         if (!_output.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
@@ -45,9 +43,9 @@ internal sealed class PdfStep : Step, IReduceStep
             throw new WorkflowValidationException($"option 'output' of step '{Name}' must be a '.pdf' path, not '{_output}'", definition.Location);
         }
 
-        if (_wait < TimeSpan.Zero || _timeout <= TimeSpan.Zero)
+        if (_timeout <= TimeSpan.Zero)
         {
-            throw new WorkflowValidationException($"options 'wait' and 'timeout' of step '{Name}' must be a number of seconds", definition.Location);
+            throw new WorkflowValidationException($"option 'timeout' of step '{Name}' must be a number of seconds", definition.Location);
         }
     }
 
@@ -91,7 +89,7 @@ internal sealed class PdfStep : Step, IReduceStep
         {
             var date = page.Metadata.Own["date"] is NodeValue<DateTime> { Value: var value } ? value : BookInfo.DefaultDate;
             var folder = Path.Combine(context.Build.TempRoot, Name, Guid.NewGuid().ToString("N"));
-            var pdf = await Browser.PrintAsync(_browserPath!, _arguments, byPath, page.Path.FullName, siteUrl, date, _wait, _timeout, folder, context.Build.Trace, Name, ct);
+            var pdf = await Browser.PrintAsync(_browserPath!, _arguments, byPath, page.Path.FullName, siteUrl, date, _timeout, folder, context.Build.Trace, Name, ct);
             var path = _output.StartsWith('/') ? new FPath(_output) : FPath.Combine(page.Path.GetDirectory(), new FPath(_output));
 
             outputs.Add(VirtualFile.Derived(Name, files, path, FileContent.FromBytes(pdf, isText: false), new Metadata(new NodeObject(), FPath.Root), "application/pdf"));

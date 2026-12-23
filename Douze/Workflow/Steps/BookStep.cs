@@ -23,14 +23,17 @@ namespace Douze.Workflow.Steps;
 /// (<see cref="PageRewriter"/>) and kept as a memo of the disk cache: editing a page rewrites that page only. The outputs
 /// are written to files of the temporary folder, not held in memory.
 /// </remarks>
-internal sealed class BookStep : Step, IReduceStep
+internal sealed class BookStep : Step, IReduceStep, IReplayObserver
 {
     private const string Version = "1";
     private const string ContentMarker = "<!--douze-book-content-->";
 
     private static readonly GlobSet Inputs = GlobSet.Parse(["**/*.{html,css,js,mjs,png,jpg,jpeg,gif,svg,webp,avif,woff,woff2,ttf,otf}"]);
 
-    private static readonly string[] DefaultSkipClasses = ["heading-anchor", "twoslash-popup", "no-print"];
+    private static readonly FrozenSet<string> SkipClasses = new[] { "heading-anchor", "twoslash-popup", "no-print" }.ToFrozenSet(StringComparer.Ordinal);
+
+    // The warnings of an EPUB, in its metadata: they are logged again when it comes from the cache.
+    private const string Warnings = "warnings";
 
     private readonly string? _page;
     private readonly string? _epub;
@@ -39,20 +42,18 @@ internal sealed class BookStep : Step, IReduceStep
     private readonly string? _section;
     private readonly IReadOnlyList<string> _before;
     private readonly IReadOnlyList<string> _after;
-    private readonly GlobSet? _skip;
-    private readonly FrozenSet<string> _skipClasses;
-    private readonly Hash128 _skipClassesHash;
     private readonly WithOptions _options;
     private readonly IReadOnlyList<string> _stylesheets;
     private readonly IReadOnlyList<string> _scripts;
     private readonly IReadOnlyList<string> _authors;
     private readonly FPath? _template;
     private Hash128 _cacheVersion;
+    private BuildContext? _build;
 
     public BookStep(StepDefinition definition) : base(definition)
     {
-        _options = new WithOptions(definition, "page", "epub", "nav", "section", "before", "after", "skip", "skip-classes",
-            "title", "subtitle", "authors", "version", "date", "description", "publisher", "rights", "identifier", "lang", "cover", "contents",
+        _options = new WithOptions(definition, "page", "epub", "nav", "section", "before", "after",
+            "title", "subtitle", "authors", "version", "date", "description", "lang", "cover", "contents",
             "stylesheets", "scripts", "template");
 
         _page = IsFalse("page") ? null : Output("page", ".html", "/print/index.html");
@@ -68,9 +69,6 @@ internal sealed class BookStep : Step, IReduceStep
         _section = _options.GetString("section");
         _before = _options.GetStrings("before");
         _after = _options.GetStrings("after");
-        _skip = _options.GetGlobs("skip");
-        _skipClasses = DefaultSkipClasses.Concat(_options.GetStrings("skip-classes")).ToFrozenSet(StringComparer.Ordinal);
-        _skipClassesHash = Hash128.OfStrings(_skipClasses.Order(StringComparer.Ordinal));
         _stylesheets = _options.GetStrings("stylesheets");
         _scripts = _options.GetStrings("scripts");
         _authors = _options.GetStrings("authors");
@@ -85,6 +83,7 @@ internal sealed class BookStep : Step, IReduceStep
 
     public override ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
     {
+        _build = context;
         _cacheVersion = Hash128.Combine(Hash128.OfStrings([Version, PageRewriter.Version, Resource("page.liquid"), Resource("page.css"), Resource("epub.css")]), context.Locales.Hash);
         return default;
     }
@@ -99,7 +98,7 @@ internal sealed class BookStep : Step, IReduceStep
         foreach (var locale in locales.All.IsEmpty ? [locales.Default] : locales.All)
         {
             var ofLocale = pages
-                .Where(x => locales.LocaleOfUrl(Url(x)) == locale && _skip?.IsMatch(x.Path) != true && !IsExcluded(x, context))
+                .Where(x => locales.LocaleOfUrl(Url(x)) == locale && !IsExcluded(x, context))
                 .ToList();
 
             await BuildAsync(locale, ofLocale, byPath, files, outputs, context, ct);
@@ -150,22 +149,23 @@ internal sealed class BookStep : Step, IReduceStep
 
         foreach (var entry in BookOutline.Flatten(entries))
         {
-            entry.Title = entry.Label ?? (entry.Page != null ? Title(entry.Page, context) : null) ?? (entry.Page != null ? Url(entry.Page) : "");
+            entry.Heading = entry.Page != null ? Title(entry.Page, context) ?? entry.Label ?? Url(entry.Page) : entry.Label ?? "";
+            entry.Title = entry.Label ?? entry.Heading;
         }
 
         BookOutline.Number(entries, Url);
 
-        var model = Model(locale, context);
+        var model = await ModelAsync(locale, context, ct);
         var info = await InfoAsync(locale, model, context, ct);
 
         if (_page != null)
         {
-            outputs.Add(await PageAsync(locale.Prefix + _page, info, entries, chapters, model, byPath, files, context, ct));
+            outputs.Add(await PageAsync(locale, locale.Prefix + _page, info, entries, chapters, model, byPath, files, context, ct));
         }
 
         if (_epub != null)
         {
-            outputs.Add(await EpubAsync(locale.Prefix + _epub, info, entries, chapters, byPath, files, context, ct));
+            outputs.Add(await EpubAsync(locale, locale.Prefix + _epub, info, entries, chapters, byPath, files, context, ct));
         }
     }
 
@@ -184,11 +184,14 @@ internal sealed class BookStep : Step, IReduceStep
 
         VirtualFile? Find(string url) => byUrl.GetValueOrDefault(url) ?? byUrl.GetValueOrDefault(locale.Prefix + url);
 
+        var seen = new HashSet<VirtualFile>();
+        var before = Extra(_before);
+        var after = Extra(_after);
         List<BookEntry> entries;
 
         if (context.Scopes.TryResolve(Metadata.Empty, _nav, null, context.Dependencies, out var nav, out _) && nav != null)
         {
-            entries = BookOutline.FromNav(nav, _section, locale, context.Build.Locales, Find)
+            entries = BookOutline.FromNav(nav, _section, locale, context.Build.Locales, Find, seen)
                 ?? throw new DouzeException($"'{_nav}' has no entry with the label or the link '{_section}' (option 'section')");
         }
         else if (_hasNav || _section != null)
@@ -197,15 +200,12 @@ internal sealed class BookStep : Step, IReduceStep
         }
         else
         {
-            entries = [.. byUrl.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => new BookEntry(null, x.Value))];
+            entries = [.. byUrl.OrderBy(x => x.Key, StringComparer.Ordinal).Where(x => !seen.Contains(x.Value)).Select(x => new BookEntry(null, x.Value))];
         }
 
-        var before = Extra(_before);
-        var after = Extra(_after);
-        entries.RemoveAll(x => x.Children.Count == 0 && before.Concat(after).Any(y => y.Page == x.Page));
         return [.. before, .. entries, .. after];
 
-        List<BookEntry> Extra(IReadOnlyList<string> urls) => [.. urls.Select(x => Find(LocaleSet.NormalizeUrl(x))).OfType<VirtualFile>().Select(x => new BookEntry(null, x))];
+        List<BookEntry> Extra(IReadOnlyList<string> urls) => [.. urls.Select(x => Find(LocaleSet.NormalizeUrl(x))).OfType<VirtualFile>().Where(seen.Add).Select(x => new BookEntry(null, x))];
     }
 
     private static string? Title(VirtualFile page, StepContext context)
@@ -228,14 +228,35 @@ internal sealed class BookStep : Step, IReduceStep
     /// <summary>
     /// What the options and the template see besides the data of the site: the locale of the book.
     /// </summary>
-    private NodeObject Model(Locale locale, StepContext context)
+    private async Task<NodeObject> ModelAsync(Locale locale, StepContext context, CancellationToken ct)
     {
-        return new NodeObject
+        var model = new NodeObject
         {
             ["locale"] = NodeValue.Create(locale.Key),
-            ["lang"] = NodeValue.Create(_options.GetString("lang") ?? (locale.Lang.Length > 0 ? locale.Lang : "en")),
             ["dir"] = NodeValue.Create(locale.Dir),
         };
+
+        model["lang"] = NodeValue.Create(await OptionAsync("lang", (NodeObject)model.Clone(), context, ct) ?? (locale.Lang.Length > 0 ? locale.Lang : "en"));
+        return model;
+    }
+
+    private async Task<string?> OptionAsync(string name, NodeObject model, StepContext context, CancellationToken ct)
+    {
+        return _options.GetString(name) is { } text && await RenderAsync(text, model, context, ct) is { Length: > 0 } value ? value : null;
+    }
+
+    /// <summary>
+    /// Renders the text of an option.
+    /// </summary>
+    private async Task<string> RenderAsync(string text, NodeObject model, StepContext context, CancellationToken ct)
+    {
+        if (!text.Contains('{'))
+        {
+            return text.Trim();
+        }
+
+        var template = context.Build.Templates.GetOrParse(Hash128.OfText(text), text, $"options of step '{Name}'");
+        return (await template.Template.RenderAsync(context.CreateTemplateContext(new MetadataValue(new Metadata(model, FPath.Root)), null, ct), NullEncoder.Default)).Trim();
     }
 
     private async Task<BookInfo> InfoAsync(Locale locale, NodeObject model, StepContext context, CancellationToken ct)
@@ -252,7 +273,7 @@ internal sealed class BookStep : Step, IReduceStep
 
         foreach (var author in _authors)
         {
-            if (await RenderAsync(author) is { Length: > 0 } name)
+            if (await RenderAsync(author, model, context, ct) is { Length: > 0 } name)
             {
                 authors.Add(name);
             }
@@ -267,26 +288,12 @@ internal sealed class BookStep : Step, IReduceStep
             await OptionAsync("version"),
             date == null ? null : BookInfo.ParseDate(date),
             await OptionAsync("description"),
-            await OptionAsync("publisher"),
-            await OptionAsync("rights"),
-            await OptionAsync("identifier"),
             Text(model["lang"])!,
             locale.Dir,
             await OptionAsync("cover") is { } cover ? SitePath(cover) : null,
             IsFalse("contents") ? null : await OptionAsync("contents") ?? "Contents");
 
-        async Task<string?> OptionAsync(string name) => _options.GetString(name) is { } text && await RenderAsync(text) is { Length: > 0 } value ? value : null;
-
-        async ValueTask<string> RenderAsync(string text)
-        {
-            if (!text.Contains('{'))
-            {
-                return text.Trim();
-            }
-
-            var template = context.Build.Templates.GetOrParse(Hash128.OfText(text), text, $"options of step '{Name}'");
-            return (await template.Template.RenderAsync(context.CreateTemplateContext(new MetadataValue(new Metadata(model, FPath.Root)), null, ct), NullEncoder.Default)).Trim();
-        }
+        Task<string?> OptionAsync(string name) => this.OptionAsync(name, model, context, ct);
     }
 
     /// <summary>
@@ -296,7 +303,7 @@ internal sealed class BookStep : Step, IReduceStep
     {
         var pages = new BookPage[chapters.Count];
         var cache = context.Build.Cache;
-        var configuration = Hash128.Combine(Hash128.OfStrings([PageRewriter.Version, StepDefinition.DouzeVersion]), _skipClassesHash);
+        var configuration = Hash128.Combine(Hash128.OfStrings([PageRewriter.Version, StepDefinition.DouzeVersion]));
 
         await Parallel.ForAsync(0, chapters.Count, new ParallelOptions { MaxDegreeOfParallelism = context.Build.MaxDegreeOfParallelism, CancellationToken = ct }, async (i, ct) =>
         {
@@ -311,17 +318,17 @@ internal sealed class BookStep : Step, IReduceStep
                 return;
             }
 
-            pages[i] = PageRewriter.Rewrite(await page.Content.ReadTextAsync(ct), page.Path, xhtml, prefix, shift, _skipClasses);
+            pages[i] = PageRewriter.Rewrite(await page.Content.ReadTextAsync(ct), page.Path, xhtml, prefix, shift, SkipClasses);
             cache?.PutMemo(Name, key, pages[i].ToBytes());
         });
 
         return Enumerable.Range(0, pages.Length).ToDictionary(i => chapters[i], i => pages[i]);
     }
 
-    private async Task<VirtualFile> PageAsync(string path, BookInfo info, List<BookEntry> entries, List<BookEntry> chapters, NodeObject model, Dictionary<string, VirtualFile> byPath, IReadOnlyList<VirtualFile> files, StepContext context, CancellationToken ct)
+    private async Task<VirtualFile> PageAsync(Locale locale, string path, BookInfo info, List<BookEntry> entries, List<BookEntry> chapters, NodeObject model, Dictionary<string, VirtualFile> byPath, IReadOnlyList<VirtualFile> files, StepContext context, CancellationToken ct)
     {
         var pages = await RewriteAsync(chapters, xhtml: false, context, ct);
-        var links = new BookLinks(xhtml: false, siteUrl: null);
+        var links = new BookLinks(xhtml: false, siteUrl: null, locale.Prefix);
 
         foreach (var (entry, page) in pages)
         {
@@ -378,12 +385,11 @@ internal sealed class BookStep : Step, IReduceStep
 
                         if (!page.HasTitle)
                         {
-                            var title = Title(entry.Page, context) ?? entry.Title;
-                            Heading(start, entry, "book-title", "", title);
+                            Heading(start, entry, "book-title", "", entry.Heading);
                         }
 
                         await stream.WriteAsync(Encoding.UTF8.GetBytes(start.ToString()), ct);
-                        await links.WriteAsync(stream, entry, page, image: null, ct);
+                        links.Write(stream, entry, page, image: null);
                         await stream.WriteAsync("\n</section>\n"u8.ToArray(), ct);
                     }
 
@@ -450,18 +456,6 @@ internal sealed class BookStep : Step, IReduceStep
 
         static string Encode(string path) => PageRewriter.IsAbsolute(path) ? path : PageRewriter.EncodePath(path);
 
-        static NodeArray Strings(IEnumerable<string> values)
-        {
-            var array = new NodeArray();
-
-            foreach (var value in values)
-            {
-                array.Add(NodeValue.Create(value));
-            }
-
-            return array;
-        }
-
         static NodeArray Toc(List<BookEntry> entries)
         {
             var array = new NodeArray();
@@ -481,13 +475,13 @@ internal sealed class BookStep : Step, IReduceStep
         }
     }
 
-    private async Task<VirtualFile> EpubAsync(string path, BookInfo info, List<BookEntry> entries, List<BookEntry> chapters, Dictionary<string, VirtualFile> byPath, IReadOnlyList<VirtualFile> files, StepContext context, CancellationToken ct)
+    private async Task<VirtualFile> EpubAsync(Locale locale, string path, BookInfo info, List<BookEntry> entries, List<BookEntry> chapters, Dictionary<string, VirtualFile> byPath, IReadOnlyList<VirtualFile> files, StepContext context, CancellationToken ct)
     {
         context.Scopes.TryResolve(Metadata.Empty, "site", null, context.Dependencies, out var site, out _);
         var siteUrl = Text((site as NodeObject)?["url"])?.TrimEnd('/');
 
         var pages = await RewriteAsync(chapters, xhtml: true, context, ct);
-        var links = new BookLinks(xhtml: true, siteUrl);
+        var links = new BookLinks(xhtml: true, siteUrl, locale.Prefix);
 
         foreach (var (entry, page) in pages)
         {
@@ -495,18 +489,49 @@ internal sealed class BookStep : Step, IReduceStep
         }
 
         var stylesheets = Paths(_stylesheets, byPath, "stylesheet").Where(x => !PageRewriter.IsAbsolute(x)).ToList();
-        var identifier = info.Identifier ?? (siteUrl != null ? siteUrl + PageRewriter.EncodePath(path) : EpubWriter.Uuid($"{info.Title}\n{info.Language}\n{path}"));
-        var warned = new HashSet<string>(StringComparer.Ordinal);
-        var writer = new EpubWriter(info, entries, pages, links, byPath, message =>
-        {
-            if (warned.Add(message))
-            {
-                context.Log(LogLevel.Warning, message);
-            }
-        });
+        var identifier = siteUrl != null ? siteUrl + PageRewriter.EncodePath(path) : EpubWriter.Uuid($"{info.Title}\n{info.Language}\n{path}");
+        var warnings = new List<string>();
+        var writer = new EpubWriter(info, entries, pages, links, byPath, warnings.Add);
 
-        var content = await WriteFileAsync(context, isText: false, stream => writer.WriteAsync(stream, identifier, Resource("epub.css"), stylesheets, ct), ct);
-        return VirtualFile.Derived(Name, files, new FPath(path), content, new Metadata(new NodeObject(), FPath.Root), "application/epub+zip");
+        var content = await WriteFileAsync(context, isText: false, stream => writer.WriteAsync(stream, identifier, Resource("epub.css"), stylesheets, context.Build.MaxDegreeOfParallelism, ct), ct);
+        var metadata = new NodeObject();
+
+        if (warnings.Count > 0)
+        {
+            metadata[Warnings] = Strings(warnings.Distinct(StringComparer.Ordinal));
+        }
+
+        var file = VirtualFile.Derived(Name, files, new FPath(path), content, new Metadata(metadata, FPath.Root), "application/epub+zip");
+        LogWarnings(file);
+        return file;
+    }
+
+    public void Replayed(IReadOnlyList<VirtualFile> inputs, IReadOnlyList<VirtualFile> outputs)
+    {
+        foreach (var file in outputs.Where(x => x.Path.GetExtensionWithDot() == ".epub"))
+        {
+            LogWarnings(file);
+        }
+    }
+
+    private void LogWarnings(VirtualFile epub)
+    {
+        foreach (var warning in epub.Metadata.Own[Warnings] as NodeArray ?? [])
+        {
+            _build!.View.Message(LogLevel.Warning, Name, Text(warning)!);
+        }
+    }
+
+    private static NodeArray Strings(IEnumerable<string> values)
+    {
+        var array = new NodeArray();
+
+        foreach (var value in values)
+        {
+            array.Add(NodeValue.Create(value));
+        }
+
+        return array;
     }
 
     /// <summary>

@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -17,13 +16,21 @@ namespace Douze.Book;
 internal sealed partial class EpubWriter
 {
     private const string Folder = "EPUB/";
-    private const UnixFileMode FileMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead;
 
     // The image types a reader must support; any other needs a fallback.
     private static readonly Dictionary<string, string> CoreTypes = new(StringComparer.OrdinalIgnoreCase)
     {
-        [".png"] = "image/png", [".jpg"] = "image/jpeg", [".jpeg"] = "image/jpeg", [".gif"] = "image/gif", [".svg"] = "image/svg+xml", [".webp"] = "image/webp",
-        [".css"] = "text/css", [".woff"] = "font/woff", [".woff2"] = "font/woff2", [".ttf"] = "font/ttf", [".otf"] = "font/otf",
+        [".png"] = "image/png",
+        [".jpg"] = "image/jpeg",
+        [".jpeg"] = "image/jpeg",
+        [".gif"] = "image/gif",
+        [".svg"] = "image/svg+xml",
+        [".webp"] = "image/webp",
+        [".css"] = "text/css",
+        [".woff"] = "font/woff",
+        [".woff2"] = "font/woff2",
+        [".ttf"] = "font/ttf",
+        [".otf"] = "font/otf",
     };
 
     private readonly BookInfo _info;
@@ -55,15 +62,19 @@ internal sealed partial class EpubWriter
     /// </summary>
     public static string DocumentName(BookEntry entry) => (Ascii.IsValid(entry.Id) ? entry.Id : "page-" + Hash128.OfText(entry.Id).ToString()[..12]) + ".xhtml";
 
-    public async Task WriteAsync(Stream stream, string identifier, string css, IReadOnlyList<string> stylesheets, CancellationToken ct)
+    /// <param name="stream">Where the archive goes.</param>
+    /// <param name="css">The default stylesheet.</param>
+    /// <param name="stylesheets">The paths of the stylesheets of the site.</param>
+    /// <param name="identifier">The identifier of the book.</param>
+    /// <param name="parallelism">How many files are compressed at once.</param>
+    /// <param name="ct">The cancellation of the build.</param>
+    public async Task WriteAsync(Stream stream, string identifier, string css, IReadOnlyList<string> stylesheets, int parallelism, CancellationToken ct)
     {
-        var date = _info.Date ?? BookInfo.DefaultDate;
-
-        await using var zip = await ZipArchive.CreateAsync(stream, ZipArchiveMode.Create, leaveOpen: true, entryNameEncoding: null, ct);
+        var zip = new ZipWriter(stream, _info.Date ?? BookInfo.DefaultDate);
 
         // The type comes first and is not compressed, so that it is readable at a fixed offset.
-        await AddAsync(zip, "mimetype", "application/epub+zip"u8.ToArray(), compress: false, date, ct);
-        await AddTextAsync("META-INF/container.xml", """
+        zip.Write(ZipWriter.Prepare("mimetype", "application/epub+zip"u8.ToArray(), compress: false));
+        Text("META-INF/container.xml", """
             <?xml version="1.0" encoding="utf-8"?>
             <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
               <rootfiles>
@@ -74,7 +85,7 @@ internal sealed partial class EpubWriter
             """);
 
         _names.Add("book.css");
-        await AddTextAsync(Folder + "book.css", css);
+        Text(Folder + "book.css", css);
         _manifest.Add(("css", "book.css", "text/css", ""));
         _styles.Append("<link rel=\"stylesheet\" type=\"text/css\" href=\"book.css\"/>");
 
@@ -89,53 +100,78 @@ internal sealed partial class EpubWriter
         if (_info.Cover is { } cover)
         {
             var image = Resource(cover) ?? throw new DouzeException($"the cover '{cover}' is not a PNG, JPEG, GIF, SVG or WebP image of the files the step receives");
-            await DocumentAsync("cover", "cover.xhtml", _info.Title, "", $"<body class=\"book-cover-page\" epub:type=\"cover\"><img src=\"{image}\" alt=\"{Escape(_info.Title)}\"/></body>");
-            spine.Add("cover");
+            Document("cover", "cover.xhtml", _info.Title, "", $"<body class=\"book-cover-page\" epub:type=\"cover\"><img src=\"{image}\" alt=\"{Escape(_info.Title)}\"/></body>");
         }
 
-        await DocumentAsync("title-page", "title-page.xhtml", _info.Title, "", TitlePage());
-        spine.Add("title-page");
-        await DocumentAsync("nav", "nav.xhtml", _info.Contents ?? _info.Title, "nav", Navigation());
-        spine.Add("nav");
+        Document("title-page", "title-page.xhtml", _info.Title, "", TitlePage());
+        Document("nav", "nav.xhtml", _info.Contents ?? _info.Title, "nav", Navigation());
 
-        foreach (var entry in BookOutline.Flatten(_entries).Where(x => x.Page != null))
+        // What the pages share is decided in their order, before they are written in parallel: the images they use.
+        var chapters = BookOutline.Flatten(_entries).Where(x => x.Page != null).ToList();
+
+        foreach (var entry in chapters)
         {
+            var page = _pages[entry];
             var name = DocumentName(entry);
-            await ChapterAsync(entry, name);
-            spine.Add("page-" + Path.GetFileNameWithoutExtension(name));
+            var id = "page-" + Path.GetFileNameWithoutExtension(name);
+            _names.Add(name);
+            _manifest.Add((id, name, "application/xhtml+xml", string.Join(' ', new[] { page.HasMath ? "mathml" : null, page.HasSvg ? "svg" : null }.OfType<string>())));
+            spine.Add(id);
+
+            foreach (var slot in page.Slots.Where(x => x.Kind == SlotKind.Image && Resource(x.A) == null))
+            {
+                NotIncluded(entry, slot.A);
+            }
         }
 
-        foreach (var (name, content, type) in _pending)
+        await WriteAllAsync(chapters.Count, (i, _) => ValueTask.FromResult(ZipWriter.Prepare(Folder + DocumentName(chapters[i]), Chapter(chapters[i]), compress: true)));
+        await WriteAllAsync(_pending.Count, async (i, ct) =>
         {
-            ct.ThrowIfCancellationRequested();
-            using var bytes = await content.RentBytesAsync(ct);
-            await AddAsync(zip, Folder + name, bytes.Memory, compress: type is "image/svg+xml" or "text/css" or "font/ttf" or "font/otf", date, ct);
-        }
+            var (name, content, type) = _pending[i];
+            return ZipWriter.Prepare(Folder + name, await content.ReadBytesAsync(ct), compress: type is "image/svg+xml" or "text/css" or "font/ttf" or "font/otf");
+        });
 
-        await AddTextAsync(Folder + "package.opf", Package(identifier, spine));
+        Text(Folder + "package.opf", Package(identifier, spine));
+        zip.Complete();
 
-        async Task AddTextAsync(string name, string text) => await AddAsync(zip, name, Encoding.UTF8.GetBytes(text.ReplaceLineEndings("\n")), compress: true, date, ct);
+        void Text(string name, string text) => zip.Write(ZipWriter.Prepare(name, Encoding.UTF8.GetBytes(text.ReplaceLineEndings("\n")), compress: true));
 
-        async Task DocumentAsync(string id, string name, string title, string properties, string body)
+        void Document(string id, string name, string title, string properties, string body)
         {
             _names.Add(name);
             _manifest.Add((id, name, "application/xhtml+xml", properties));
-            await AddTextAsync(Folder + name, DocumentStart(title) + body + "\n</html>\n");
+            spine.Add(id);
+            Text(Folder + name, DocumentStart(title) + body + "\n</html>\n");
         }
 
-        async Task ChapterAsync(BookEntry entry, string name)
+        // Prepares a batch of entries in parallel, writes them in order, and forgets them.
+        async Task WriteAllAsync(int count, Func<int, CancellationToken, ValueTask<ZipWriter.Entry>> prepare)
         {
-            var page = _pages[entry];
-            _names.Add(name);
-            _manifest.Add(("page-" + Path.GetFileNameWithoutExtension(name), name, "application/xhtml+xml", string.Join(' ', new[] { page.HasMath ? "mathml" : null, page.HasSvg ? "svg" : null }.OfType<string>())));
+            var batch = new ZipWriter.Entry[Math.Min(count, parallelism * 16)];
 
-            var item = Entry(zip, Folder + name, compress: true, date);
-            await using var output = await item.OpenAsync(ct);
-            var start = DocumentStart(entry.Title) + "<body>\n" + (page.HasTitle ? "" : $"<h1>{Escape(entry.Title)}</h1>\n");
-            await output.WriteAsync(Encoding.UTF8.GetBytes(start), ct);
-            await _links.WriteAsync(output, entry, page, Image, ct);
-            await output.WriteAsync("\n</body>\n</html>\n"u8.ToArray(), ct);
+            for (var start = 0; start < count; start += batch.Length)
+            {
+                var size = Math.Min(batch.Length, count - start);
+
+                await Parallel.ForAsync(0, size, new ParallelOptions { MaxDegreeOfParallelism = parallelism, CancellationToken = ct }, async (i, ct) => batch[i] = await prepare(start + i, ct));
+
+                for (var i = 0; i < size; i++)
+                {
+                    zip.Write(batch[i]);
+                    batch[i] = default;
+                }
+            }
         }
+    }
+
+    private ReadOnlyMemory<byte> Chapter(BookEntry entry)
+    {
+        var page = _pages[entry];
+        using var output = new MemoryStream(page.Body.Length + 1024);
+        output.Write(Encoding.UTF8.GetBytes(DocumentStart(entry.Heading) + "<body>\n" + (page.HasTitle ? "" : $"<h1>{Escape(entry.Heading)}</h1>\n")));
+        _links.Write(output, entry, page, _resources.GetValueOrDefault);
+        output.Write("\n</body>\n</html>\n"u8);
+        return output.GetBuffer().AsMemory(0, (int)output.Length);
     }
 
     private string DocumentStart(string title)
@@ -234,8 +270,6 @@ internal sealed partial class EpubWriter
 
         Element("date", _info.DateText);
         Element("description", _info.Description);
-        Element("publisher", _info.Publisher);
-        Element("rights", _info.Rights);
         xml.Append("  </metadata>\n  <manifest>\n");
 
         foreach (var (id, name, type, properties) in _manifest)
@@ -268,18 +302,9 @@ internal sealed partial class EpubWriter
         }
     }
 
-    private string? Image(BookEntry entry, string path)
-    {
-        if (Resource(path) is { } name)
-        {
-            return name;
-        }
-
-        _warn(PageRewriter.IsAbsolute(path)
-            ? $"{entry.Page!.Path}: the image '{path}' is not in the EPUB, which cannot hold images of other sites: its alternative text is"
-            : $"{entry.Page!.Path}: the image '{path}' is not in the EPUB ({(_files.ContainsKey(path) ? "readers do not have to support its type" : "the step does not receive it")}): its alternative text is");
-        return null;
-    }
+    private void NotIncluded(BookEntry entry, string path) => _warn(PageRewriter.IsAbsolute(path)
+        ? $"{entry.Page!.Path}: the image '{path}' is not in the EPUB, which cannot hold images of other sites: its alternative text is"
+        : $"{entry.Page!.Path}: the image '{path}' is not in the EPUB ({(_files.ContainsKey(path) ? "readers do not have to support its type" : "the step does not receive it")}): its alternative text is");
 
     /// <summary>
     /// The name of a file of the site in the EPUB, which includes it once whatever the number of its uses and of its
@@ -330,12 +355,12 @@ internal sealed partial class EpubWriter
         var file = _files[path];
         var css = await file.Content.ReadTextAsync(ct);
 
-        if (RemoteImport().Match(css) is { Success: true } import)
+        if (Import().Match(css) is { Success: true } import)
         {
             throw NotIncluded(import.Groups[1].Value);
         }
 
-        css = CssUrl().Replace(css, match =>
+        css = PageRewriter.CssUrl().Replace(css, match =>
         {
             var url = match.Groups[2].Value.Trim();
 
@@ -354,20 +379,6 @@ internal sealed partial class EpubWriter
         DouzeException NotIncluded(string url) => new($"the stylesheet '{path}' uses '{url}', which the EPUB cannot include: only the PNG, JPEG, GIF, SVG and WebP images and the fonts that the step receives; give the book a stylesheet without it");
     }
 
-    private static ZipArchiveEntry Entry(ZipArchive zip, string name, bool compress, DateTime date)
-    {
-        var entry = zip.CreateEntry(name, compress ? CompressionLevel.Optimal : CompressionLevel.NoCompression);
-        entry.LastWriteTime = new DateTimeOffset(date, TimeSpan.Zero);
-        entry.ExternalAttributes = (0x8000 | (int)FileMode) << 16;
-        return entry;
-    }
-
-    private static async Task AddAsync(ZipArchive zip, string name, ReadOnlyMemory<byte> bytes, bool compress, DateTime date, CancellationToken ct)
-    {
-        await using var output = await Entry(zip, name, compress, date).OpenAsync(ct);
-        await output.WriteAsync(bytes, ct);
-    }
-
     /// <summary>
     /// A UUID made of a hash, for a book of a site without a url: the same book has the same identifier.
     /// </summary>
@@ -383,9 +394,6 @@ internal sealed partial class EpubWriter
     [GeneratedRegex("[^A-Za-z0-9._-]+")]
     private static partial Regex UnsafeCharacters();
 
-    [GeneratedRegex("""url\(\s*(["']?)(.*?)\1\s*\)""", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
-    private static partial Regex CssUrl();
-
-    [GeneratedRegex("""@import\s+["']([^"']*)["']""", RegexOptions.IgnoreCase)]
-    private static partial Regex RemoteImport();
+    [GeneratedRegex("""@import\s+(?:url\()?\s*["']?([^"')\s;]+)""", RegexOptions.IgnoreCase)]
+    private static partial Regex Import();
 }

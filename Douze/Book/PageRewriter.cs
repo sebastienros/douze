@@ -1,6 +1,8 @@
+using System.Buffers;
 using System.Collections.Frozen;
 using System.Net;
 using System.Text;
+using System.Text.RegularExpressions;
 using Douze.FileSystems;
 using Douze.Markdown;
 using Douze.Workflow.Steps;
@@ -21,12 +23,12 @@ namespace Douze.Book;
 /// <para>XHTML: well-formed markup (void elements closed, attributes quoted, entities decoded, namespaces of SVG and
 /// MathML), without scripts, form controls, obsolete presentational markup, or images an EPUB cannot hold.</para>
 /// </remarks>
-internal sealed class PageRewriter
+internal sealed partial class PageRewriter
 {
     /// <summary>
     /// Part of the keys of the cached pages: change it when the output changes.
     /// </summary>
-    public const string Version = "1";
+    public const string Version = "2";
 
     private static readonly FrozenDictionary<string, string> Names = Set(
         "a", "abbr", "article", "aside", "b", "blockquote", "br", "button", "caption", "circle", "code", "col", "colgroup", "dd", "del", "details",
@@ -55,13 +57,23 @@ internal sealed class PageRewriter
 
     private static readonly FrozenDictionary<string, string> Replaced = new Dictionary<string, string>
     {
-        ["center"] = "div", ["font"] = "span", ["tt"] = "code", ["strike"] = "s", ["big"] = "span", ["acronym"] = "abbr", ["nobr"] = "span", ["dir"] = "ul",
+        ["center"] = "div",
+        ["font"] = "span",
+        ["tt"] = "code",
+        ["strike"] = "s",
+        ["big"] = "span",
+        ["acronym"] = "abbr",
+        ["nobr"] = "span",
+        ["dir"] = "ul",
     }.ToFrozenDictionary(StringComparer.Ordinal);
 
     private static FrozenSet<string> Set(params string[] names) => names.ToFrozenSet(StringComparer.Ordinal);
 
-    // Name: as the end tag names it. Emitted: the name written, null when the tags are not.
-    private readonly record struct Element(string Name, string? Emitted, bool Foreign);
+    // Name: as the end tag names it. Emitted: the name written, null when the tags are not. Before: what the page had
+    // before an element that is removed, restored when it ends.
+    private readonly record struct Element(string Name, string? Emitted, bool Foreign, State? Before = null);
+
+    private sealed record State(int Output, int Slots, int Ids, bool HasTitle, bool HasSvg, bool HasMath);
 
     private readonly record struct SourceAttribute(int NameStart, int NameEnd, int ValueStart, int ValueEnd);
 
@@ -76,6 +88,9 @@ internal sealed class PageRewriter
     private readonly List<SourceAttribute> _attributes = [];
     private readonly List<Slot> _slots = [];
     private readonly HashSet<string> _ids = new(StringComparer.Ordinal);
+    private readonly List<string> _idList = [];
+    private HashSet<string>? _allIds;
+    private bool _inImage;
     private bool _hasTitle, _hasSvg, _hasMath;
 
     private PageRewriter(string html, FPath path, bool xhtml, string prefix, int shift, IReadOnlySet<string> skipClasses)
@@ -220,9 +235,28 @@ internal sealed class PageRewriter
         var foreign = Foreign;
         var isVoid = !foreign && Void.Contains(name);
 
-        if (!foreign && (Removed.Contains(name) || _xhtml && RemovedFromXhtml.Contains(name)) || HasSkippedClass())
+        var removed = !foreign && (Removed.Contains(name) || _xhtml && RemovedFromXhtml.Contains(name)) || HasSkippedClass();
+
+        if (removed)
         {
-            return isVoid || foreign && selfClosing ? i : HeadingScanner.SkipElement(_html, name, i);
+            if (!foreign)
+            {
+                ImpliedEndTags(name);
+            }
+
+            if (isVoid || foreign && selfClosing)
+            {
+                return i;
+            }
+
+            if (name is "script" or "style" or "textarea" or "iframe")
+            {
+                return AfterEndTag(name, i);
+            }
+
+            // Read like any other element, so that it ends where HTML ends it, then what it wrote is taken back.
+            _open.Add(new Element(name, null, foreign || name is "svg" or "math", new State(_output.Length, _slots.Count, _idList.Count, _hasTitle, _hasSvg, _hasMath)));
+            return i;
         }
 
         if (!foreign)
@@ -340,10 +374,18 @@ internal sealed class PageRewriter
                 CloseCell();
                 break;
             case "tr":
+                CloseInTable("caption");
+                CloseInTable("colgroup");
                 CloseCell();
                 CloseInTable("tr");
                 break;
+            case "colgroup":
+                CloseInTable("caption");
+                CloseInTable("colgroup");
+                break;
             case "thead" or "tbody" or "tfoot":
+                CloseInTable("caption");
+                CloseInTable("colgroup");
                 CloseCell();
                 CloseInTable("tr");
                 CloseInTable("thead");
@@ -420,6 +462,14 @@ internal sealed class PageRewriter
             {
                 _output.Append("</").Append(name).Append('>');
             }
+            else if (_open[i].Before is { } before)
+            {
+                _output.Length = before.Output;
+                _slots.RemoveRange(before.Slots, _slots.Count - before.Slots);
+                _ids.ExceptWith(_idList.Skip(before.Ids));
+                _idList.RemoveRange(before.Ids, _idList.Count - before.Ids);
+                (_hasTitle, _hasSvg, _hasMath) = (before.HasTitle, before.HasSvg, before.HasMath);
+            }
         }
 
         _open.RemoveRange(count, _open.Count - count);
@@ -454,8 +504,17 @@ internal sealed class PageRewriter
             _output.Append("</").Append(name).Append('>');
         }
 
-        var after = close < 0 ? -1 : _html.IndexOf('>', close);
-        return after < 0 ? _html.Length : after + 1;
+        return AfterEndTag(name, i);
+    }
+
+    /// <summary>
+    /// The offset after the first end tag of an element whose content is text, or the end of the page.
+    /// </summary>
+    private int AfterEndTag(string name, int i)
+    {
+        var close = _html.IndexOf("</" + name, i, StringComparison.OrdinalIgnoreCase);
+        var end = close < 0 ? -1 : _html.IndexOf('>', close);
+        return end < 0 ? _html.Length : end + 1;
     }
 
     /// <summary>
@@ -463,6 +522,14 @@ internal sealed class PageRewriter
     /// </summary>
     private string PrefixSelectors(string css)
     {
+        // A stylesheet often comes before the ids it names.
+        if (_allIds == null)
+        {
+            var anchors = new List<string>();
+            LinkScanner.Scan(_html, [], anchors);
+            _allIds = anchors.ToHashSet(StringComparer.Ordinal);
+        }
+
         var builder = new StringBuilder(css.Length);
         var position = 0;
 
@@ -475,7 +542,7 @@ internal sealed class PageRewriter
                 end++;
             }
 
-            if (_ids.Contains(css[(i + 1)..end]))
+            if (_allIds.Contains(css[(i + 1)..end]))
             {
                 builder.Append(css, position, i + 1 - position).Append(_prefix);
                 position = i + 1;
@@ -490,7 +557,7 @@ internal sealed class PageRewriter
     /// </summary>
     private int Player(string name, int i)
     {
-        var end = HeadingScanner.SkipElement(_html, name, i);
+        var end = AfterEndTag(name, i);
         var url = Value("src");
 
         if (url == null)
@@ -528,7 +595,9 @@ internal sealed class PageRewriter
     {
         var url = Value(name == "img" ? "src" : "href") ?? Value("xlink:href") ?? "";
         var mark = _output.Length;
+        _inImage = true;
         Attributes(name, foreign: name == "image", level: 0);
+        _inImage = false;
         var attributes = _output.ToString(mark, _output.Length - mark);
         _output.Length = mark;
 
@@ -811,6 +880,8 @@ internal sealed class PageRewriter
                 case "id":
                     Id(Decode(raw));
                     return;
+                case "href" or "xlink:href" when _inImage:
+                    return;
                 case "href" or "xlink:href":
                     var url = Decode(raw).Trim();
 
@@ -841,19 +912,26 @@ internal sealed class PageRewriter
 
         if (raw.Contains("url(", StringComparison.OrdinalIgnoreCase))
         {
-            var value = Decode(raw);
+            var included = true;
+            var value = CssUrl().Replace(Decode(raw), match =>
+            {
+                var url = match.Groups[2].Value.Trim();
 
-            if (value.Contains("url(#", StringComparison.Ordinal))
-            {
-                value = value.Replace("url(#", "url(#" + _prefix, StringComparison.Ordinal);
-            }
-            else if (_xhtml && name is "style")
-            {
+                if (url.StartsWith('#'))
+                {
+                    return $"url(#{_prefix}{url[1..]})";
+                }
+
                 // A file named by a style is not part of the EPUB.
-                return;
+                included &= !_xhtml || url.StartsWith("data:", StringComparison.OrdinalIgnoreCase);
+                return $"url({match.Groups[1].Value}{Absolute(url)}{match.Groups[1].Value})";
+            });
+
+            if (included)
+            {
+                Write(name, value);
             }
 
-            Write(name, value);
             return;
         }
 
@@ -899,6 +977,7 @@ internal sealed class PageRewriter
 
         if (id.Length > 0 && _ids.Add(id))
         {
+            _idList.Add(id);
             Write("id", _prefix + id);
         }
     }
@@ -914,6 +993,12 @@ internal sealed class PageRewriter
 
     private void References(string name, string value)
     {
+        // The attributes of an image of an EPUB are written with its slot, which cannot hold others.
+        if (_inImage)
+        {
+            return;
+        }
+
         var ids = value.Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
 
         if (_xhtml)
@@ -997,12 +1082,46 @@ internal sealed class PageRewriter
             return value;
         }
 
-        return string.Join(", ", value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(candidate =>
+        // A candidate is a url, up to whitespace, which may have commas, then a descriptor up to a comma.
+        var candidates = new List<string>();
+
+        for (var i = 0; i < value.Length;)
         {
-            var space = candidate.AsSpan().IndexOfAny(" \t\r\n");
-            return space < 0 ? Absolute(candidate) : Absolute(candidate[..space]) + candidate[space..];
-        }));
+            while (i < value.Length && (char.IsWhiteSpace(value[i]) || value[i] == ','))
+            {
+                i++;
+            }
+
+            var start = i;
+
+            while (i < value.Length && !char.IsWhiteSpace(value[i]))
+            {
+                i++;
+            }
+
+            var url = value[start..i].TrimEnd(',');
+            var descriptor = i;
+
+            if (url.Length == i - start)
+            {
+                var comma = value.IndexOf(',', i);
+                i = comma < 0 ? value.Length : comma;
+            }
+
+            if (url.Length > 0)
+            {
+                candidates.Add((Absolute(url) + " " + value[descriptor..i].Trim()).TrimEnd());
+            }
+        }
+
+        return string.Join(", ", candidates);
     }
+
+    /// <summary>
+    /// A <c>url()</c> of CSS: its quote, then its url.
+    /// </summary>
+    [GeneratedRegex("""url\(\s*(["']?)(.*?)\1\s*\)""", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    internal static partial Regex CssUrl();
 
     internal static string EncodePath(string path) => string.Join('/', path.Split('/').Select(Uri.EscapeDataString));
 
@@ -1048,30 +1167,35 @@ internal sealed class PageRewriter
     /// </summary>
     internal static void Escape(StringBuilder output, ReadOnlySpan<char> text, bool attribute)
     {
-        var start = 0;
-
-        for (var i = 0; i < text.Length; i++)
+        while (text.IndexOfAny(Escaped) is var i and >= 0)
         {
-            var c = text[i];
-            var replacement = c switch
-            {
-                '&' => "&amp;",
-                '<' => "&lt;",
-                '>' => "&gt;",
-                '"' when attribute => "&quot;",
-                < ' ' and not ('\t' or '\n' or '\r') or '\ufffe' or '\uffff' => "",
-                _ => null,
-            };
+            output.Append(text[..i]);
 
-            if (replacement != null)
+            switch (text[i])
             {
-                output.Append(text[start..i]).Append(replacement);
-                start = i + 1;
+                case '&':
+                    output.Append("&amp;");
+                    break;
+                case '<':
+                    output.Append("&lt;");
+                    break;
+                case '>':
+                    output.Append("&gt;");
+                    break;
+                case '"':
+                    output.Append(attribute ? "&quot;" : "\"");
+                    break;
             }
+
+            text = text[(i + 1)..];
         }
 
-        output.Append(text[start..]);
+        output.Append(text);
     }
+
+    // The characters of markup, and those that XML does not allow.
+    private static readonly SearchValues<char> Escaped = SearchValues.Create(
+        "&<>\"\ufffe\uffff" + string.Concat(Enumerable.Range(0, 32).Select(x => (char)x).Where(x => x is not ('\t' or '\n' or '\r'))));
 
     /// <summary>
     /// Decodes the character references of HTML, all of its named ones included.

@@ -69,6 +69,38 @@ public class PageRewriterTests
     }
 
     [Fact]
+    public void ResolvesTheUrlsOfStylesAndSrcsets()
+    {
+        Assert.Equal("<div style=\"background: url(/guide/a.png)\"></div>", Html("<div style=\"background: url(../a.png)\"></div>"));
+        Assert.Equal("<svg><path fill=\"url(#p--g)\"/></svg>", Html("<svg><path fill=\"url('#g')\"/></svg>"));
+        Assert.Equal("<div></div>", Xhtml("<div style=\"background: url(../a.png)\"></div>"));
+        Assert.Equal(
+            "<img srcset=\"https://c.d/w_800,h_6/a.png 2x, /guide/b.png, /c.png 3x\">",
+            Html("<img srcset=\"https://c.d/w_800,h_6/a.png 2x,../b.png, /c.png 3x\">"));
+    }
+
+    [Fact]
+    public void AStylesheetMayComeBeforeTheIdsItNames()
+    {
+        Assert.Equal(
+            "<svg><style>.a{fill:url(#p--g);color:#abc}</style><linearGradient id=\"p--g\"/></svg>",
+            Html("<svg><style>.a{fill:url(#g);color:#abc}</style><linearGradient id=\"g\"/></svg>"));
+    }
+
+    [Theory]
+    [InlineData("<ul><li class=\"no-print\">a<li>b</ul>c", "<ul><li>b</li></ul>c")]
+    [InlineData("<p class=\"no-print\">a<div>b</div>c", "<div>b</div>c")]
+    [InlineData("<div class=\"no-print\"><h1 id=\"x\">a</h1><a href=\"/b\">b</a></div><p id=\"x\">c</p>", "<p id=\"p--x\">c</p>")]
+    [InlineData("a<button>b<p>c</button>d", "ad")]
+    public void WhatIsRemovedEndsWhereItEndsInHtml(string html, string expected) => Assert.Equal(expected, Html(html, skip: "no-print"));
+
+    [Fact]
+    public void AScriptThatWritesAScriptDoesNotHideTheRest()
+    {
+        Assert.Equal("<p>ab</p>", Xhtml("<p>a<script>document.write('<script src=\"/x.js\"><\\/script>')</script>b</p>"));
+    }
+
+    [Fact]
     public void ResolvesUrlsFromTheRoot()
     {
         Assert.Equal("<img src=\"/guide/a.png\" srcset=\"/guide/a.png 1x, /b.png 2x\" alt=\"a\">", Html("<img loading=\"lazy\" src=\"../a.png\" srcset=\"../a.png 1x, /b.png 2x\" alt=\"a\">"));
@@ -93,6 +125,8 @@ public class PageRewriterTests
     [InlineData("<b><i>a</b></i>b", "<b><i>a</i></b>b")]
     [InlineData("<table><tr><td>a<td>b<tr><td><p>c</table>d", "<table><tr><td>a</td><td>b</td></tr><tr><td><p>c</p></td></tr></table>d")]
     [InlineData("<table><tr><td><table><tr><td>a</table><td>b</table>", "<table><tr><td><table><tr><td>a</td></tr></table></td><td>b</td></tr></table>")]
+    [InlineData("<table><caption>c<colgroup><col><thead><tr><th>a<tbody><tr><td>b</table>",
+        "<table><caption>c</caption><colgroup><col></colgroup><thead><tr><th>a</th></tr></thead><tbody><tr><td>b</td></tr></tbody></table>")]
     [InlineData("<dl><dt>a<dd>b<dt>c</dl>", "<dl><dt>a</dt><dd>b</dd><dt>c</dt></dl>")]
     [InlineData("<html><head><title>x</title></head><body>a</body></html>", "a")]
     [InlineData("<!doctype html>a<!-- b -->c<?x?>", "ac")]
@@ -100,7 +134,7 @@ public class PageRewriterTests
     public void BalancesElements(string html, string expected)
     {
         Assert.Equal(expected, Html(html));
-        Assert.Equal(expected, Xhtml(html));
+        Assert.Equal(expected.Replace("<col>", "<col/>"), Xhtml(html));
     }
 
     [Fact]
@@ -128,6 +162,9 @@ public class PageRewriterTests
     [InlineData("<math><mi>x</mi></math>", "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><mi>x</mi></math>")]
     [InlineData("<picture><source srcset=\"a.avif\"><img src=\"a.png\" srcset=\"b.png 2x\" alt=\"A &amp; B\" width=\"3\"></picture>",
         "[Image /guide/install/a.png|A & B|img alt=\"A &amp; B\" width=\"3\"]")]
+    [InlineData("<img aria-describedby=\"c\" src=\"a.png\" alt=\"A\">b", "[Image /guide/install/a.png|A|img alt=\"A\"]b")]
+    [InlineData("<svg><image width=\"8\" href=\"/l.png\"/></svg>", "<svg xmlns=\"http://www.w3.org/2000/svg\">[Image /l.png||image width=\"8\"]</svg>")]
+    [InlineData("<svg><image xlink:href=\"data:x\"/></svg>", "<svg xmlns=\"http://www.w3.org/2000/svg\"><image href=\"data:x\"/></svg>")]
     [InlineData("<i aria-describedby=\"a\">x</i>", "<i[Refs aria-describedby|a|]>x</i>")]
     public void WritesXhtml(string html, string expected) => Assert.Equal(expected, Xhtml(html));
 

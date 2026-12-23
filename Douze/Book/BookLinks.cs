@@ -1,6 +1,4 @@
 using System.Text;
-using Douze.FileSystems;
-using Douze.Workflow;
 
 namespace Douze.Book;
 
@@ -10,7 +8,8 @@ namespace Douze.Book;
 /// </summary>
 /// <param name="xhtml">Whether the output is an EPUB, whose links to the site are absolute, or the combined page.</param>
 /// <param name="siteUrl">The url of the site without a final slash, or null.</param>
-internal sealed class BookLinks(bool xhtml, string? siteUrl)
+/// <param name="localePrefix">The prefix of the pages of the book, whose links may name the page of the default locale.</param>
+internal sealed class BookLinks(bool xhtml, string? siteUrl, string localePrefix)
 {
     private readonly Dictionary<string, (BookEntry Entry, BookPage Page)> _pages = new(StringComparer.Ordinal);
 
@@ -19,14 +18,14 @@ internal sealed class BookLinks(bool xhtml, string? siteUrl)
     /// <summary>
     /// Writes a page. <paramref name="image"/> gives the name of an image in the EPUB, or null when it is not there.
     /// </summary>
-    public async Task WriteAsync(Stream output, BookEntry entry, BookPage page, Func<BookEntry, string, string?>? image, CancellationToken ct)
+    public void Write(Stream output, BookEntry entry, BookPage page, Func<string, string?>? image)
     {
         var position = 0;
         var text = new StringBuilder();
 
         foreach (var slot in page.Slots)
         {
-            await output.WriteAsync(page.Body.AsMemory(position, slot.Offset - position), ct);
+            output.Write(page.Body, position, slot.Offset - position);
             position = slot.Offset;
             text.Clear();
 
@@ -41,7 +40,7 @@ internal sealed class BookLinks(bool xhtml, string? siteUrl)
                     var space = slot.C.IndexOf(' ');
                     var name = space < 0 ? slot.C : slot.C[..space];
 
-                    if (image!(entry, slot.A) is { } file)
+                    if (image!(slot.A) is { } file)
                     {
                         text.Append('<').Append(name).Append(name == "img" ? " src=\"" : " href=\"").Append(file).Append('"').Append(slot.C, name.Length, slot.C.Length - name.Length).Append("/>");
                     }
@@ -68,18 +67,18 @@ internal sealed class BookLinks(bool xhtml, string? siteUrl)
 
             if (text.Length > 0)
             {
-                await output.WriteAsync(Encoding.UTF8.GetBytes(text.ToString()), ct);
+                output.Write(Encoding.UTF8.GetBytes(text.ToString()));
             }
         }
 
-        await output.WriteAsync(page.Body.AsMemory(position), ct);
+        output.Write(page.Body.AsSpan(position));
     }
 
     private string? Href(BookEntry from, Slot slot)
     {
         var (path, query, fragment) = (slot.A, slot.B, slot.C);
 
-        if (Find(path) is var (entry, page))
+        if ((Find(path) ?? (localePrefix.Length > 0 ? Find(localePrefix + path) : null)) is var (entry, page))
         {
             // A fragment the page does not have (removed with its element, or broken) leads to the page.
             var id = fragment.Length > 0 && page.Ids.Contains(fragment) ? fragment : null;

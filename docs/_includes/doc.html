@@ -49,7 +49,7 @@ layout: base.html
         {%- if pn.next %}<a class="pager__link pager__link--next" href="{{ pn.next.link }}"><span>Next</span>{{ pn.next.label }}</a>{% endif %}
       </nav>
       {%- endif %}
-      <p class="doc__meta"><a href="{{ meta.edit }}_content/{{ source }}">Edit this page on GitHub</a><span>Read offline: {% if vars.pdf %}<a href="{{ meta.base }}douze.pdf">PDF</a>, {% endif %}<a href="{{ meta.base }}douze.epub">EPUB</a>, <a href="{{ meta.base }}print/">one page</a></span><span>Built with Douze</span></p>
+      <p class="doc__meta"><a href="{{ meta.edit }}_content/{{ source }}">Edit this page on GitHub</a><span>Read offline: <a href="{{ meta.base }}douze.epub">EPUB</a>, <a href="{{ meta.base }}print/">one page to print</a></span><span>Built with Douze</span></p>
     </footer>
   </main>
   <aside class="outline" aria-label="On this page">

@@ -981,7 +981,7 @@ permalink: "{{ type.url }}"
 `uses: book` makes one document of the pages of a sidebar, or of one of its sections: a page ready to print (cover,
 contents, page numbers, links between pages turned into links inside the document) and an EPUB 3. `uses: pdf` prints that
 page with the Chrome, Edge or Chromium of the machine, which Douze finds (or `browser`, or `DOUZE_BROWSER`) and never
-downloads; `douze doctor` says when it is missing. The same sources give the same bytes.
+downloads; `douze doctor` says when it is missing. `book` alone needs no browser. The same sources give the same bytes.
 
 ```yaml
   book:

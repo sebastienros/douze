@@ -35,12 +35,17 @@ public abstract class BookTestBase : CacheTestBase
 
     /// <summary>
     /// A workflow whose <c>book</c> step has <paramref name="options"/>, one per line; <paramref name="site"/> is added
-    /// to the <c>site</c> section and <paramref name="steps"/> to the steps.
+    /// to the <c>site</c> section and <paramref name="steps"/> to the steps, with <c>localize</c> when asked.
     /// </summary>
-    internal WorkflowDefinition Load(string options, string site = "", string steps = "")
+    internal WorkflowDefinition Load(string options, string site = "", string steps = "", bool localize = false)
     {
         var text = Workflow.ReplaceLineEndings("\n").Replace("BOOK", options.ReplaceLineEndings("\n").Trim().Replace("\n", "\n      "));
         text = text.Replace("https://example.org\n", "https://example.org\n" + site.ReplaceLineEndings("\n"));
+
+        if (localize)
+        {
+            text = text.Replace("markdown: { needs: permalink", "localize: { needs: permalink, uses: localize }\n  markdown: { needs: localize");
+        }
 
         if (steps.Length > 0)
         {

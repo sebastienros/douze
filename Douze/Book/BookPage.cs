@@ -18,7 +18,9 @@ internal enum SlotKind : byte
     Refs,
 }
 
-/// <param name="Offset">The offset in <see cref="BookPage.Body"/> where the slot is written.</param>
+/// <summary>
+/// A part of a page written at an offset of <see cref="BookPage.Body"/>, from the values of its <see cref="SlotKind"/>.
+/// </summary>
 internal readonly record struct Slot(SlotKind Kind, int Offset, string A, string B, string C);
 
 /// <summary>

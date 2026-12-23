@@ -892,27 +892,55 @@ time.
 
 ### Book and PDF steps, 2026-12-23
 
-Linux x64 VM, 4 cores, 16 GB, native AOT, medians (5 runs at 1,000 and 4,000 pages; 2 clean and 3 cached runs at 32,000),
-in the order main, branch, main. Sites that do not use the steps:
+Linux x64 VM, 4 cores, 16 GB, native AOT, medians, the binaries alternated. *First* is the first version of the steps
+(one entry of the EPUB compressed at a time), *now* compresses them in parallel and escapes XHTML with `SearchValues`.
+The sites are `synthetic 1000` and `synthetic 5000`, every page in the book (1,101 and 5,101 pages, sorted by url).
 
-| Label | main: wall (s), RSS (MB) | with the steps | main again |
-|---|---:|---:|---:|
-| synthetic 4000, clean | 1.36, 346 | 1.29, 356 | 1.34, 340 |
-| synthetic 4000, warm | 0.28, 167 | 0.26, 175 | 0.27, 167 |
-| synthetic 4000, edit | 0.32, 188 | 0.32, 194 | 0.30, 192 |
-| synthetic 32000, clean | 10.44, 1797 | 10.54, 1870 | 10.87, 1890 |
-| synthetic 32000, warm | 1.89, 696 | 2.09, 653 | 1.84, 695 |
-| synthetic 32000, edit | 2.74, 862 | 2.46, 823 | 2.92, 873 |
+Clean builds, wall (s) (5 runs; 3 at 5,000 pages with `-p 1`):
 
-Eight more warm runs at 32,000 pages, alternating the two binaries: median 1.77 s before, 1.74 s after.
+| Book | Version | `-p 1` | `-p 2` | `-p 4` |
+|---|---|---:|---:|---:|
+| 1,100 pages, page | first | 1.23 | 0.68 | 0.51 |
+| | now | 1.26 | 0.67 | 0.49 |
+| 1,100 pages, EPUB | first | 1.41 | 0.79 | 0.58 |
+| | now | 1.40 | 0.71 | 0.49 |
+| 5,000 pages, page | first | 5.85 | 2.64 | 1.89 |
+| | now | 5.82 | 2.56 | 1.94 |
+| 5,000 pages, EPUB | first | 6.42 | 3.38 | 2.57 |
+| | now | 6.35 | 3.00 | 2.04 |
 
-A book of the 1,100 pages of `synthetic 1000` (page of 5.5 MB, EPUB of 2 MB), sorted by url:
+From the cache at `-p 4`, wall (s) and RSS (MB), and the rebuild of `douze watch` after an edit:
 
-| Workflow | clean | warm | edit |
-|---|---:|---:|---:|
-| no book | 0.41 to 0.46, 164 | 0.10, 115 | 0.11 to 0.12, 123 |
-| `book`, the page | 0.48, 175 | 0.11, 113 | 0.18, 154 |
-| `book`, the EPUB | 0.53, 167 | 0.10, 119 | 0.25, 148 |
-| `book` and `pdf` (one run) | 27.9, 856 | | |
+| Book of 5,000 pages | Version | warm | edit | watch |
+|---|---|---:|---:|---:|
+| none | main | 0.29, 182 | 0.35, 214 | 0.16 |
+| | now | 0.31, 184 | 0.36, 216 | 0.17 |
+| page | first | 0.34, 189 | 0.59, 342 | 0.36 |
+| | now | 0.33, 201 | 0.58, 338 | 0.35 |
+| EPUB | first | 0.29, 185 | 1.01, 312 | 0.79 |
+| | now | 0.28, 195 | 0.67, 320 | 0.40 |
 
-The PDF is the time and memory of Chromium 159, which writes 34 MB.
+Inside the unit, 5,000 pages, `-p 1` then `-p 4` (ms): rewriting 286 and 103 for the page, 489 and 147 for the EPUB;
+writing 38 and 41 for the page (copies to one file, serial), 671 and 187 for the EPUB (compression, parallel). The rest
+is serial: the outline and the titles, 25 ms, since the dependency tracker of a unit records one read at a time; the
+template 6 ms, the images of the EPUB 8 to 15 ms, the hash 3 to 8 ms.
+
+Rewritten pages are memos of the cache. Without them, 5,000 pages, an edit takes 0.62 s and 479 MB instead of 0.54 s and
+320 MB for the page, 0.73 s and 447 MB instead of 0.65 s and 299 MB for the EPUB; a clean build is the same, and the cache is
+25 MB smaller.
+
+Rewriting the pages in a map step before the barrier would not help a clean build: the four cores are busy with
+`markdown` and `layout` until it, and the work is the same.
+
+The PDF of the 1,100 pages (5.5 MB of HTML, 2,146 sheets), one run each, Chromium 159:
+
+| Print | Wall (s) | Size (MB) | |
+|---|---:|---:|---|
+| As the step does it | 30.2 | 34 | |
+| Without the outline | 29.7 | 33 | no bookmarks |
+| Without the tags | 23.0 | 16 | no bookmarks, not accessible |
+| 4 parts at once, not joined | 10.9 | | 4 browsers of about 360 MB; links between parts lose their target (1,021 of 1,101 destinations left), sheets numbered per part |
+
+Sites without the steps, main then the branch then main, wall (s) and RSS (MB): synthetic 4000 clean 1.36, 346; 1.29,
+356; 1.34, 340. Synthetic 32000 clean 10.44, 1797; 10.54, 1870; 10.87, 1890, and warm, eight alternated runs, 1.77 and
+1.74 s.

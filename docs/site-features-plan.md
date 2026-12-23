@@ -1626,6 +1626,34 @@ cache; a page without fences passes through as the same instance.
 **Acceptance.** `dotnet test`; the native AOT smoke test; Douze's documentation site builds with `check-code` after
 `markdown` and reports no error.
 
+### 3.21 A page to print, an EPUB and a PDF
+
+**`uses: book`** (reduce) makes one document of the pages of a sidebar or of one section: a page ready to print and an
+EPUB 3. One step for both: they share the order of the pages, their selection, their links and the metadata. It runs
+before `layout`, on the content of the pages, and makes a book per locale itself: with `group-by`, the pages of a locale
+would not come with the images they share.
+
+- `PageRewriter` rewrites a page knowing nothing of the others, so its result is a memo of the cache. What depends on
+  the other pages (links, images) is a slot, written when the book is assembled.
+- Ids are prefixed on every page, not only when they collide: the id of a heading does not change because another page
+  gets the same one.
+- `ZipWriter` replaces `ZipArchive`, which compresses one entry at a time and records the operating system.
+- No clock: the dates are those of the option `date`, 2000-01-01 without it.
+
+**`uses: pdf`** (reduce) prints that page with an installed browser. A step rather than a `run:` command, since finding
+the browser on each system, serving the page, keeping the links to the site and removing the time of the print do not fit
+in a command line that sites would copy. No browser is downloaded.
+
+**Not done, and why** (`bench/README.md` has the numbers):
+
+- Parts printed in parallel and joined: 11 s instead of 30 s for 1,100 pages, with four times the memory. The links
+  from one part to another and the accessibility tags are lost, the sheet numbers need a second pass, and joining needs a
+  PDF reader and writer in Douze.
+- Page numbers in the contents of the PDF: Chromium does not have `target-counter`.
+- Options for the publisher, the rights, the identifier, a glob of pages to skip and more classes to remove: `book: false`,
+  folder data and `no-print` cover the need.
+- A PDF of Douze's own documentation: 13 MB and a browser in the deployment, for what a reader gets by printing the page.
+
 ---
 
 ## 4. `douze.yml` additions

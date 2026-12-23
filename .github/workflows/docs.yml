@@ -40,8 +40,7 @@ jobs:
         key: douze-tools-${{ hashFiles('docs/douze.yml') }}
 
     - name: Build the site
-      # The PDF is printed by the Chrome of the runner.
-      run: dotnet run --project Douze -c Release -- -s docs --no-cache --plain --var pdf=true --var date="$(git log -1 --format=%cs)"
+      run: dotnet run --project Douze -c Release -- -s docs --no-cache --plain --var date="$(git log -1 --format=%cs)"
 
     - uses: actions/upload-pages-artifact@v5
       with:

@@ -50,15 +50,13 @@ book and passes the images, stylesheets, scripts and fonts through, so `write` n
 | `nav` | name | `sidebar` | The site data that orders the pages, in the format of the [navigation filters](../../guide/navigation.md). |
 | `section` | string | none | The label or the link of an entry of the sidebar: the book is this entry only. |
 | `before`, `after` | url or list of urls | none | Pages to put before and after those of the sidebar, such as a preface. |
-| `skip` | glob or list of globs | none | Output paths left out of the book. |
-| `skip-classes` | string or list of strings | none | CSS classes whose elements are left out, besides `no-print`, `heading-anchor` and `twoslash-popup`. |
 | `title` | string | `site.title`, else `section` | The title. |
-| `subtitle`, `version`, `description`, `publisher`, `rights` | string | none | Shown on the cover (the first two), written in the EPUB (the others). |
+| `subtitle`, `version` | string | none | Shown on the cover. |
+| `description` | string | none | Written in the EPUB and in the head of the page. |
 | `authors` | string or list of strings | none | The authors. |
-| `date` | `YYYY-MM-DD` | none | The date of the cover and of the files. |
+| `date` | `YYYY-MM-DD`, from 1980 to 2107 | none | The date of the cover and of the files. |
 | `cover` | path | none | An image of the site, the cover of the EPUB and an image on the first sheet. |
 | `lang` | string | the locale's, else `en` | The language. |
-| `identifier` | string | the url of the EPUB | The identifier of the EPUB. |
 | `contents` | string or `false` | `Contents` | The heading of the table of contents; `false` leaves it out of the page. |
 | `stylesheets` | path or list of paths | none | Stylesheets of the site, for the page and the EPUB, after the default one. |
 | `scripts` | path or list of paths | none | Scripts of the site, for the page only. |
@@ -76,7 +74,8 @@ The texts from `title` to `contents` are Liquid templates. They read the data of
 - `book: false` in the front matter of a page, or in folder data, leaves the page out.
 - For a page that is only in the book, name it in `before` or `after` and keep it out of `write` with its `match`, as in
   the [recipe](../../recipes/pdf-epub.md#pages-of-the-book-only).
-- An element with the class `no-print` is on the site only.
+- An element with the class `no-print` is on the site only. The anchors of the `headings` step and the popups of the code
+  hovers are left out too.
 
 ## The combined page
 
@@ -149,13 +148,17 @@ stylesheets the pages use. A file used several times, or copied under several na
 - An image must be a PNG, JPEG, GIF, SVG or WebP file of the site. The build warns about any other, and the EPUB has its
   alternative text instead. Of a `<picture>`, the EPUB takes the `<img>`.
 - A stylesheet that uses a file the EPUB cannot hold, such as a font of another site, is an error.
+- A stylesheet that imports another one (`@import`) is an error too: name both in `stylesheets`.
+- Its identifier is its url, or a hash of its title, language and path without `site.url`.
+- It can have up to 65,535 files and 4 GB.
 - Scripts do not run in an EPUB: math and diagrams must be drawn by the build, as MathML or SVG.
 
 ## Locales
 
 With `site.locales`, the step makes a book per locale, under the prefix of the locale: `/print/index.html` and
 `/ja/print/index.html`. The labels of the sidebar are those of the locale, and a page without a translation is left out,
-unless `fallback` makes a copy of it. A locale without any page has no book.
+unless `fallback` makes a copy of it. A link to such a page leads to its copy in the book. A locale without any page has
+no book.
 
 ```yaml title="douze.yml"
   book:
@@ -171,11 +174,12 @@ unless `fallback` makes a copy of it. A locale without any page has no book.
 
 The same sources and options give the same bytes, dates included: the EPUB is dated from `date`, or 2000-01-01 without
 it, never from the clock. After an edit, the step rewrites the pages that changed and assembles the book again; a build
-that changes none of its files takes the book from the cache.
+that changes none of its files takes the book from the cache, and repeats its warnings.
 
 ## See also
 
 - [pdf](pdf.md)
 - [Offer the site as a PDF and an EPUB](../../recipes/pdf-epub.md)
+- [headings](headings.md), [highlight](highlight.md), [layout](layout.md)
 - [Navigation and sidebars](../../guide/navigation.md)
 - [Internationalization](../../guide/internationalization.md)

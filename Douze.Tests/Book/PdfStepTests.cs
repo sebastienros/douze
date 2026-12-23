@@ -97,6 +97,107 @@ public class PdfStepTests : BookTestBase
     }
 
     [Fact]
+    public async Task AnInvalidLinkDoesNotStopTheOthers()
+    {
+        RequireBrowser();
+        await WriteSiteAsync();
+        await Source.WriteTextFileAsync("/_content/guide/install.md", "---\ntitle: Install\n---\n<a href=\"http://localhost:PORT/\">bad</a> [home](/)");
+        await BuildBookAsync(Print());
+
+        Assert.True((await BytesAsync("/manual.pdf")).AsSpan().IndexOf("(https://example.org/)"u8) > 0);
+    }
+
+    public static TheoryData<string> Endings => ["timeout", "cancel", "failure"];
+
+    /// <summary>
+    /// A browser that never ends, and a process it started, end with the step.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Endings))]
+    public async Task TheBrowserEndsWithTheStep(string ending)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("the browser of the test is a shell script");
+            return;
+        }
+
+        Directory.CreateDirectory(CacheDirectory);
+        var (script, pids) = (Path.Combine(CacheDirectory, "browser"), Path.Combine(CacheDirectory, "pids"));
+        await File.WriteAllTextAsync(script, $"#!/bin/sh\nsleep 600 &\necho $$ $! > '{pids}.tmp'\nmv '{pids}.tmp' '{pids}'\nwait\n", TestContext.Current.CancellationToken);
+        File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        await WriteSiteAsync();
+
+        var fail = ending == "failure" ? $"\n  fail: {{ needs: data, run: \"test -d / && while [ ! -f '{pids}' ]; do sleep 0.1; done; exit 3\" }}" : "";
+        var workflow = Load("", steps: $"  pdf: {{ needs: book, uses: pdf, with: {{ browser: '{script}', timeout: {(ending == "timeout" ? 2 : 100)} }} }}{fail}");
+        Site = await SiteOptions.DetectAsync(Source, Output, null, null, Settings, Markdown);
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var options = Options(cache: false, failure: ending == "failure" ? FailurePolicy.FailFast : FailurePolicy.Default);
+        var build = BuildAsync(workflow, new BuildOptions
+        {
+            MaxDegreeOfParallelism = 4,
+            CacheDirectory = CacheDirectory,
+            UseCache = false,
+            Trace = options.Trace,
+            View = options.View,
+            Failure = options.Failure,
+            Cancellation = cancellation.Token,
+        });
+
+        while (!File.Exists(pids))
+        {
+            if (build.IsCompleted)
+            {
+                Assert.Fail("the build ended before the browser started: " + string.Join(' ', (await build).Errors));
+            }
+
+            await Task.Delay(50, TestContext.Current.CancellationToken);
+        }
+
+        if (ending == "cancel")
+        {
+            await cancellation.CancelAsync();
+        }
+
+        try
+        {
+            Assert.False((await build.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken)).Succeeded);
+        }
+        catch (OperationCanceledException) when (ending == "cancel")
+        {
+        }
+
+        foreach (var pid in (await File.ReadAllTextAsync(pids, TestContext.Current.CancellationToken)).Split(' ').Select(int.Parse))
+        {
+            await WaitForExitAsync(pid);
+        }
+
+        static async Task WaitForExitAsync(int pid)
+        {
+            for (var i = 0; i < 50; i++)
+            {
+                try
+                {
+                    using var process = System.Diagnostics.Process.GetProcessById(pid);
+
+                    if (process.HasExited)
+                    {
+                        return;
+                    }
+                }
+                catch (ArgumentException)
+                {
+                    return;
+                }
+
+                await Task.Delay(100, TestContext.Current.CancellationToken);
+            }
+
+            Assert.Fail($"process {pid} is still there");
+        }
+    }
+
+    [Fact]
     public async Task AMissingBrowserIsReportedBeforeTheBuild()
     {
         await WriteSiteAsync();

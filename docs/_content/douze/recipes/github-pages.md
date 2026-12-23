@@ -162,6 +162,7 @@ have them. To build in a container, see [Build your site with Docker](docker.md)
 
 ## See also
 
+- [Offer the site as a PDF and an EPUB](pdf-epub.md)
 - [Installation](../guide/install.md)
 - [Cache and incremental builds](../guide/cache.md)
 - [Develop and build](../guide/develop-and-build.md)

@@ -8,7 +8,7 @@ The [book](../reference/steps/book.md) step makes one document of the pages of y
 EPUB. The [pdf](../reference/steps/pdf.md) step prints the page with the Chrome, Edge or Chromium of the machine. This
 recipe adds both to the default workflow.
 
-![Three sheets of the PDF of this documentation: the cover, the table of contents, and a page with highlighted code and a page number.](/douze/assets/book-pdf.png)
+![Three sheets of this documentation printed to a PDF: the cover, the table of contents, and a page with highlighted code and a page number.](/douze/assets/book-pdf.png)
 
 ## Order the pages
 
@@ -189,7 +189,11 @@ A step per section makes a book of each. `section` is the label of an entry of t
 ## Build it in GitHub Actions
 
 The Ubuntu, Windows and macOS runners of GitHub have Chrome, so the
-[workflow that deploys the site](github-pages.md) needs nothing more for the PDF.
+[workflow that deploys the site](github-pages.md) needs nothing more for the PDF. A build whose browser fails is a failed
+build: to deploy the site all the same, see [Time and size](../reference/steps/pdf.md#time-and-size).
+
+A PDF is optional: the `book` step alone needs no browser, and a reader can print the page or save it as a PDF. The site
+of this documentation does so, in the footer of its pages.
 
 ## See also
 

@@ -106,9 +106,9 @@ public partial class BookStepTests : BookTestBase
     {
         await WriteSiteAsync();
         await Source.DeleteFileAsync("/_data/sidebar.yml");
-        await BuildBookAsync(Load("skip: /reference/**"));
+        await BuildBookAsync(Load(""));
 
-        Assert.Equal(["home", "guide-install", "guide-use", "guide-use-deep"], All(Chapters(), await PageAsync()));
+        Assert.Equal(["home", "guide-install", "guide-use", "guide-use-deep", "reference-構文"], All(Chapters(), await PageAsync()));
         Assert.EndsWith("no data named 'menu' for the option 'nav'", await BuildErrorAsync(Load("nav: menu")));
     }
 
@@ -149,7 +149,7 @@ public partial class BookStepTests : BookTestBase
         await Source.WriteTextFileAsync("/_includes/book.html", "<b>{{ title }}</b>");
         Assert.EndsWith("the template 'book.html' does not write {{ content }}", await BuildErrorAsync(Load("template: book.html")));
         Assert.EndsWith("the stylesheet '/x.css' is not a file the step receives", await BuildErrorAsync(Load("stylesheets: x.css")));
-        Assert.EndsWith("'soon' is not a date from 1980 (expected 2026-12-31)", await BuildErrorAsync(Load("date: soon")));
+        Assert.EndsWith("'soon' is not a date from 1980 to 2107 (expected 2026-12-31)", await BuildErrorAsync(Load("date: soon")));
     }
 
     [Fact]
@@ -206,6 +206,95 @@ public partial class BookStepTests : BookTestBase
             ["/guide/install/index.html: the image '/gone.png' is not in the EPUB (the step does not receive it): its alternative text is",
              "/guide/install/index.html: the image 'https://example.com/a.png' is not in the EPUB, which cannot hold images of other sites: its alternative text is"],
             Messages.Where(x => x.Level == LogLevel.Warning).Select(x => x.Message).Order(StringComparer.Ordinal));
+
+        // They are repeated when the book comes from the cache.
+        await BuildBookAsync(Load("epub: /manual.epub"), cache: true);
+        Messages.Clear();
+        Assert.Empty(Executed(await BuildBookAsync(Load("epub: /manual.epub"), cache: true), "book"));
+        Assert.Equal(2, Messages.Count(x => x.Level == LogLevel.Warning));
+    }
+
+    [Fact]
+    public async Task APageBeforeTheOthersIsInTheBookOnce()
+    {
+        await WriteSiteAsync();
+        await BuildBookAsync(Load("before: /guide/use/deep/\nafter: /guide/install/"));
+
+        Assert.Equal(["guide-use-deep", "guide-use", "reference-構文", "guide-install"], All(Chapters(), await PageAsync()));
+    }
+
+    [Fact]
+    public async Task PagesNamedLikeTheDocumentsOfTheEpub()
+    {
+        await WriteSiteAsync();
+        await Source.WriteTextFileAsync("/_data/sidebar.yml", "- { label: The label, link: /a/nav/ }\n- /a/title-page/\n- /a/contents-title/");
+
+        foreach (var name in new[] { "nav", "title-page", "contents-title" })
+        {
+            await Source.WriteTextFileAsync($"/_content/a/{name}.md", $"---\ntitle: The {name}\n---\ntext");
+        }
+
+        await BuildBookAsync(Load(Epub));
+        var entries = Entries(await BytesAsync("/manual.epub"));
+
+        Assert.Equal(entries.Select(x => x.Name).Distinct(), entries.Select(x => x.Name));
+
+        // The heading of a page is its title, not its label.
+        Assert.Contains("<h1>The nav</h1>", entries.Single(x => x.Name == "EPUB/nav-1.xhtml").Text);
+        Assert.Contains("The label</a>", entries.Single(x => x.Name == "EPUB/nav.xhtml").Text);
+        var ids = All(Ids(), await PageAsync());
+        Assert.Equal(ids.Distinct(), ids);
+    }
+
+    [Fact]
+    public async Task FallbackPagesLinkToEachOther()
+    {
+        await WriteSiteAsync();
+        await Source.WriteTextFileAsync("/_data/sidebar.yml", "[/guide/install/, /guide/use/]");
+        var workflow = Load("epub: /manual.epub\nlang: \"{% if locale == 'ja' %}ja-JP{% else %}en-GB{% endif %}\"",
+            "  locales: { default: en, fallback: true, languages: { en: { label: English }, ja: { label: 日本語 } } }\n", localize: true);
+        await BuildBookAsync(workflow);
+
+        var html = await PageAsync("/ja/print/index.html");
+        Assert.Contains("<html lang=\"ja-JP\"", html);
+        Assert.Contains("<a href=\"#install--usage\">install</a>", html);
+        Assert.Contains("<a href=\"install.xhtml#usage\">install</a>", Entries(await BytesAsync("/ja/manual.epub")).Single(x => x.Name == "EPUB/use.xhtml").Text);
+    }
+
+    [Fact]
+    public async Task AStylesheetThatImportsAnotherIsAnError()
+    {
+        await WriteSiteAsync();
+
+        foreach (var import in new[] { "'/styles/code.css'", "url(/styles/code.css)" })
+        {
+            await Source.WriteTextFileAsync("/_content/styles/book.css", $"@import {import};");
+            Assert.Contains("the stylesheet '/styles/book.css' uses '/styles/code.css', which the EPUB cannot include", await BuildErrorAsync(Load(Epub + "\nstylesheets: /styles/book.css")));
+        }
+    }
+
+    [Fact]
+    public async Task TheParallelismDoesNotChangeTheBook()
+    {
+        await WriteSiteAsync();
+
+        for (var i = 0; i < 100; i++)
+        {
+            await Source.WriteTextFileAsync($"/_content/many/{i}.md", $"---\ntitle: Page {i}\n---\n![logo](/images/logo.png) [next](/many/{i + 1}/)");
+        }
+
+        await Source.DeleteFileAsync("/_data/sidebar.yml");
+        var books = new List<byte[]>();
+
+        foreach (var parallelism in new[] { 1, 4 })
+        {
+            var workflow = Load(Epub);
+            Site = await SiteOptions.DetectAsync(Source, Output, null, null, Settings, Markdown);
+            await BuildCachedAsync(workflow, cache: false, parallelism);
+            books.Add([.. await BytesAsync("/manual.epub"), .. await BytesAsync("/print/index.html")]);
+        }
+
+        Assert.Equal(books[0], books[1]);
     }
 
     /// <summary>
@@ -233,7 +322,7 @@ public partial class BookStepTests : BookTestBase
             <span aria-describedby="nope" data-Foo='"'>&check; &nbsp; & &lt;</span><script>alert(1 < 2)</script><custom-el>c</custom-el>
             """);
         await Source.WriteBinaryFileAsync("/_content/images/big.jpg", TestImages.Solid(6000, 4000, (20, 90, 160), ".jpg"));
-        await BuildBookAsync(Load(Epub + "\ncover: /images/logo.png\nstylesheets: /styles/code.css\nauthors: [Ann]\npublisher: P\nrights: R\ndescription: \"D & d\""));
+        await BuildBookAsync(Load(Epub + "\ncover: /images/logo.png\nstylesheets: /styles/code.css\nauthors: [Ann]\ndescription: \"D & d\""));
 
         var path = Path.Combine(CacheDirectory, "manual.epub");
         Directory.CreateDirectory(CacheDirectory);

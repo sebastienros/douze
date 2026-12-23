@@ -116,6 +116,7 @@ and the layout picks it from a data file that holds all of them (`_data/sidebars
 
 ## See also
 
+- [Offer the site as a PDF and an EPUB](../recipes/pdf-epub.md), in the order of the sidebar
 - [Liquid filters and tags](../reference/liquid.md)
 - [Layouts](layouts.md)
 - [Data files](data.md)

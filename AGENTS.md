@@ -31,7 +31,7 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
   orders the pages by the sidebar and gives them their ids; `PageRewriter` rewrites the HTML of a page in one pass, for
   the combined page or as the XHTML of an EPUB, without anything of the other pages, so that its `BookPage` is a memo of
   the cache; what depends on them (links, images) is a `Slot` that `BookLinks` writes when it assembles the book.
-  `EpubWriter` writes the archive; `Browser` finds the installed browser, prints, and removes from the PDF what depends
+  `EpubWriter` writes the EPUB, its files compressed in parallel by `ZipWriter`; `Browser` finds the installed browser, prints, and removes from the PDF what depends
   on the clock. `BookStepTests` runs epubcheck when `EPUBCHECK_JAR` is its path, `PdfStepTests` the browser of the
   machine or of `DOUZE_BROWSER`; both are skipped without. Bump `PageRewriter.Version` when its output changes.
 - `Douze/Workflow/LocaleSet.cs`: `site.locales` (`BuildContext.Locales`, `LocaleSet.None` without the section), also exposed to templates as `site.locales` in the settings scope.

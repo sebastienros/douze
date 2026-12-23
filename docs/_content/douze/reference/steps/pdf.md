@@ -36,8 +36,7 @@ of `douze serve` and `douze watch`, where each edit would print the whole book a
 | `output` | path | `book.pdf` | The PDF: next to its page, or from the root of the site with a leading `/`. |
 | `browser` | path or command | none | The browser, relative to the source folder when it is a path. |
 | `args` | string or list of strings | none | More arguments for the browser. |
-| `wait` | seconds | `10` | The time that the scripts of the page get before the print, on a clock that runs as fast as it can. |
-| `timeout` | seconds | `300` | The real time after which the browser is stopped, and the build fails. |
+| `timeout` | seconds | `300` | The time after which the browser is stopped, and the build fails. |
 
 A site with several [locales](book.md#locales) has a page per locale: use a relative `output`, such as `manual.pdf`,
 which gives `/print/manual.pdf` and `/ja/print/manual.pdf`.
@@ -75,11 +74,46 @@ Chrome refuses to start as root without `--no-sandbox`, which turns its protecti
   `args: [--disable-pdf-tagging]` leaves them out, and the bookmarks with them.
 
 The step serves the files of the build to the browser on `localhost`, for the time of the print, so the page may use
-any stylesheet, font or script of the site, and its scripts have run when it is printed.
+any stylesheet, font or script of the site. Its scripts run before the print, timers of up to 10 seconds included; the
+build does not wait that long, since the clock of the page runs as fast as it can.
 
 The same page printed by the same browser with the same fonts gives the same bytes: the PDF has the date of the book.
 Another version of the browser may give other bytes, and runs the step again. A page that loads a file from another site
 depends on that site.
+
+## Time and size
+
+The time is the browser's. On a machine with 4 cores, the 90 pages of this documentation take about 7 seconds and make
+400 sheets and 13 MB; 1,100 pages take about 30 seconds and make 2,100 sheets and 34 MB. Raise `timeout` for a larger
+book, or make a book per [section](book.md#options).
+
+A build fails when the browser does. To publish a site even then, keep the PDF behind a
+[variable](../configuration.md#vars), and build again without it:
+
+```yaml title="douze.yml"
+vars:
+  pdf: false
+
+steps:
+  pdf:
+    needs: book
+    uses: pdf
+    enabled: vars.pdf
+```
+
+```sh
+douze --var pdf=true || douze
+```
+
+`{% if vars.pdf %}` in a layout then shows the link to the PDF only when there is one.
+
+## Errors
+
+```text
+option 'output' of step 'pdf' must be a '.pdf' path, not 'manual.txt'
+no file matches the option 'page' of step 'pdf': it needs the step that makes the page (book)
+command timed out after 300 s for '/print/index.html'
+```
 
 ## See also
 
