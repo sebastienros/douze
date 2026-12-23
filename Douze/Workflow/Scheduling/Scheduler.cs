@@ -845,8 +845,14 @@ internal sealed class Scheduler
             files.Sort(static (a, b) => a.Path.CompareTo(b.Path));
 
             // Source files that no map step read yet (the data step's inputs) are loaded in parallel, to be hashed.
-            var options = new ParallelOptions { MaxDegreeOfParallelism = Context.MaxDegreeOfParallelism, CancellationToken = token };
-            await Parallel.ForEachAsync(files, options, static (file, ct) => file.Content.EnsureHashAsync(ct));
+            // The others have a hash: a barrier over a site of files from the cache has nothing to load.
+            var unread = files.Where(x => !x.Content.IsHashKnown).ToArray();
+
+            if (unread.Length > 0)
+            {
+                var options = new ParallelOptions { MaxDegreeOfParallelism = Context.MaxDegreeOfParallelism, CancellationToken = token };
+                await Parallel.ForEachAsync(unread, options, static (file, ct) => file.Content.EnsureHashAsync(ct));
+            }
 
             return files;
         }

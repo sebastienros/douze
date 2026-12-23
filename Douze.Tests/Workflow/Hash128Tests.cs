@@ -34,6 +34,20 @@ public class Hash128Tests
         Assert.Equal(Hash128.Empty, Hash128.OfText(""));
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(255)]
+    [InlineData(256)]
+    [InlineData(257)]
+    public void OfTextIsTheSameForShortAndLongTexts(int length)
+    {
+        // Three bytes per character, the most of a UTF-16 code unit.
+        foreach (var text in new[] { new string('x', length), new string('世', length) })
+        {
+            Assert.Equal(Hash128.Of(Encoding.UTF8.GetBytes(text)), Hash128.OfText(text));
+        }
+    }
+
     [Fact]
     public void ToStringAndParseRoundTrip()
     {
