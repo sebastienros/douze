@@ -1,0 +1,30 @@
+# The text of the theme in English. A site changes it, or adds a language (theme_text/pt.yml), with a file of the same
+# name in its data folder. A string that a language does not have is shown in English.
+skip: Skip to content
+home: Home
+main_nav: Main
+menu: Menu
+sidebar: Documentation
+overview: Overview
+breadcrumbs: Breadcrumbs
+outline: On this page
+pager: Previous and next pages
+previous: Previous
+next: Next
+edit: Edit this page
+updated: Last updated
+repo: Source repository
+dark: Dark theme
+languages: Languages
+search: Search
+search_clear: Clear
+search_results: 'Pages found for "{query}": {count}'
+search_empty: 'No results for "{query}".'
+search_error: The search index could not be loaded.
+search_hint: Type to search, press the down arrow to move to the results, Escape to close.
+copy: Copy
+copied: Copied
+not_found: Page not found
+not_found_text: There is no page at this address. It may have moved.
+not_found_link: Go to the home page
+untranslated: This page is not translated yet.

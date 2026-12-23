@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text;
 
 namespace Douze.Markdown;
 
@@ -20,9 +21,37 @@ internal static class LinkScanner
 {
     private static readonly string[] RawTextElements = ["script", "style", "textarea"];
 
-    public static void Scan(string html, List<HtmlLink> links, List<string> anchors)
+    public static void Scan(string html, List<HtmlLink> links, List<string> anchors) => Scan(html, new Scanner(html, links, anchors));
+
+    /// <summary>
+    /// The HTML with <paramref name="prefix"/> (<c>/project</c>) before its root relative urls: those of the links, and
+    /// of <c>data-base</c>, the folder a script loads its files from. Protocol relative urls (<c>//host/</c>), and
+    /// everything that does not start with a slash, stay as they are.
+    /// </summary>
+    public static string Prefix(string html, string prefix)
     {
-        var scan = new Scanner(html, links, anchors);
+        var positions = new List<int>();
+        Scan(html, new Scanner(html, [], []) { RootRelative = positions });
+
+        if (positions.Count == 0)
+        {
+            return html;
+        }
+
+        var builder = new StringBuilder(html.Length + positions.Count * prefix.Length);
+        var copied = 0;
+
+        foreach (var position in positions)
+        {
+            builder.Append(html, copied, position - copied).Append(prefix);
+            copied = position;
+        }
+
+        return builder.Append(html, copied, html.Length - copied).ToString();
+    }
+
+    private static void Scan(string html, Scanner scan)
+    {
         var i = 0;
 
         while ((i = html.IndexOf('<', i)) >= 0)
@@ -106,6 +135,11 @@ internal static class LinkScanner
 
     private sealed class Scanner(string html, List<HtmlLink> links, List<string> anchors)
     {
+        /// <summary>
+        /// When set, the offsets of the root relative urls are added to it, in order, and nothing else is collected.
+        /// </summary>
+        public List<int>? RootRelative { get; init; }
+
         private int _line = 1;
         private int _lineOffset;
 
@@ -191,6 +225,12 @@ internal static class LinkScanner
 
         private void Attribute(ReadOnlySpan<char> name, int valueStart, int valueEnd, bool isAnchor)
         {
+            if (RootRelative != null)
+            {
+                AddRootRelative(name, valueStart, valueEnd);
+                return;
+            }
+
             if (name.Equals("id", StringComparison.OrdinalIgnoreCase) || isAnchor && name.Equals("name", StringComparison.OrdinalIgnoreCase))
             {
                 if (valueEnd > valueStart)
@@ -203,11 +243,7 @@ internal static class LinkScanner
 
             var isSrcset = name.Equals("srcset", StringComparison.OrdinalIgnoreCase);
 
-            if (!isSrcset
-                && !name.Equals("href", StringComparison.OrdinalIgnoreCase)
-                && !name.Equals("src", StringComparison.OrdinalIgnoreCase)
-                && !name.Equals("poster", StringComparison.OrdinalIgnoreCase)
-                && !name.Equals("data-src", StringComparison.OrdinalIgnoreCase))
+            if (!isSrcset && !IsUrl(name))
             {
                 return;
             }
@@ -228,6 +264,46 @@ internal static class LinkScanner
             else if (value.Trim() is { Length: > 0 } url)
             {
                 links.Add(new HtmlLink(url, _line));
+            }
+        }
+
+        private static bool IsUrl(ReadOnlySpan<char> name) =>
+            name.Equals("href", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("src", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("poster", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("data-src", StringComparison.OrdinalIgnoreCase);
+
+        private void AddRootRelative(ReadOnlySpan<char> name, int start, int end)
+        {
+            if (name.Equals("srcset", StringComparison.OrdinalIgnoreCase))
+            {
+                // Each url follows the one before it.
+                foreach (var url in SrcsetUrls(html[start..end]))
+                {
+                    start = html.IndexOf(url, start, StringComparison.Ordinal);
+                    Add(start);
+                    start += url.Length;
+                }
+            }
+            else if (IsUrl(name) || name.Equals("data-base", StringComparison.OrdinalIgnoreCase))
+            {
+                while (start < end && char.IsWhiteSpace(html[start]))
+                {
+                    start++;
+                }
+
+                if (start < end)
+                {
+                    Add(start);
+                }
+            }
+
+            void Add(int position)
+            {
+                if (html[position] == '/' && (position + 1 >= html.Length || html[position + 1] != '/'))
+                {
+                    RootRelative!.Add(position);
+                }
             }
         }
     }

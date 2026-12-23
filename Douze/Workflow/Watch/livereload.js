@@ -7,6 +7,8 @@
   let socket;
   let hidden = false;
   const page = path => path.replace(/\/index\.html$/, '/');
+  // The path of a site served under a folder (site.url) ends with the path of its file in the output folder.
+  const isHere = (path, url) => path === url || url.length > 1 && path.endsWith(url);
 
   function connect() {
     socket = new WebSocket(new URL('/__douze/socket', location.href.replace(/^http/, 'ws')));
@@ -35,7 +37,7 @@
 
     const here = page(decodeURI(location.pathname));
 
-    if (message.changed.some(url => url === here || url.endsWith('.js') || url.endsWith('.mjs'))) {
+    if (message.changed.some(url => isHere(here, url) || url.endsWith('.js') || url.endsWith('.mjs'))) {
       location.reload();
       return;
     }
@@ -44,7 +46,7 @@
 
     for (const link of document.querySelectorAll('link[rel~="stylesheet"]')) {
       const url = new URL(link.href, location.href);
-      if (url.origin === location.origin && styles.includes(decodeURI(url.pathname))) {
+      if (url.origin === location.origin && styles.some(style => isHere(decodeURI(url.pathname), style))) {
         url.searchParams.set('douze-reload', Date.now().toString());
         link.href = url.href;
       }

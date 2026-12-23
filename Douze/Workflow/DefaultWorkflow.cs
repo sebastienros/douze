@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Douze.FileSystems;
 using Douze.Nodes;
+using Douze.Workflow.Steps;
 
 namespace Douze.Workflow;
 
@@ -59,6 +60,12 @@ internal static class DefaultWorkflow
             Uses = "frontmatter",
         });
 
+        if (site.Theme != null)
+        {
+            AddThemeSteps(steps, site, content);
+            return new WorkflowDefinition(steps.ToImmutable(), SourceFile: null);
+        }
+
         // Collections are built before pagination, so a page can paginate over collections.<tag>; Liquid runs before
         // Markdown, as in Eleventy, so Markdown renders what Liquid produced.
         steps.Add(new StepDefinition { Name = "permalink", Needs = ["pages"], Uses = "permalink", With = Root(content) });
@@ -70,6 +77,80 @@ internal static class DefaultWorkflow
         steps.Add(new StepDefinition { Name = "write", Needs = ["layout"], Uses = "write" });
 
         return new WorkflowDefinition(steps.ToImmutable(), SourceFile: null);
+    }
+
+    /// <summary>
+    /// The steps after <c>pages</c> of a site with a theme: those of the default workflow, and what the theme shows
+    /// (outline, highlighted code, search, locales), with the links checked.
+    /// </summary>
+    private static void AddThemeSteps(ImmutableArray<StepDefinition>.Builder steps, SiteOptions site, string content)
+    {
+        var templates = $"{Glob(site.IncludesFolder)}theme";
+        var located = site.Locales.IsEnabled ? "localize" : "permalink";
+
+        steps.Add(new StepDefinition { Name = "permalink", Needs = ["pages"], Uses = "permalink", With = Root(content) });
+        steps.Add(new StepDefinition { Name = "collections", Needs = ["permalink"], Uses = "collect" });
+
+        if (site.Locales.IsEnabled)
+        {
+            steps.Add(new StepDefinition { Name = "localize", Needs = ["permalink", "collections"], Uses = "localize" });
+        }
+
+        steps.Add(new StepDefinition { Name = "paginate", Needs = [located, "collections"], Uses = "paginate" });
+        steps.Add(new StepDefinition { Name = "render", Needs = ["paginate"], Uses = "liquid" });
+        steps.Add(new StepDefinition { Name = "markdown", Needs = ["render"], Uses = "markdown" });
+        steps.Add(new StepDefinition { Name = "headings", Needs = ["markdown"], Uses = "headings", With = new NodeObject { ["anchors"] = NodeValue.Create(true) } });
+
+        steps.Add(new StepDefinition
+        {
+            Name = "highlight",
+            Needs = ["headings"],
+            Uses = "highlight",
+            With = new NodeObject
+            {
+                ["themes"] = new NodeArray { NodeValue.Create("github-light"), NodeValue.Create("github-dark") },
+                ["stylesheet"] = NodeValue.Create("assets/code.css"),
+            },
+        });
+
+        // The sidebar is the same in every page but for the link of the page: it is rendered once, as data.
+        steps.Add(new StepDefinition
+        {
+            Name = "theme-nav-html",
+            Inputs = [$"{templates}/theme_nav.json"],
+            Needs = ["site-data", "collections"],
+            Uses = "liquid",
+            With = new NodeObject { ["encode"] = NodeValue.Create("none") },
+        });
+        steps.Add(new StepDefinition
+        {
+            Name = "theme-nav",
+            Needs = ["theme-nav-html"],
+            Uses = "data",
+            With = new NodeObject { ["scope"] = NodeValue.Create("site"), ["root"] = NodeValue.Create(templates) },
+        });
+
+        steps.Add(new StepDefinition { Name = "layout", Needs = ["highlight", "theme-nav"], Uses = "layout" });
+        steps.Add(new StepDefinition { Name = "links", Needs = ["layout"], Uses = "links" });
+        steps.Add(new StepDefinition { Name = "check-links", Needs = ["links"], Uses = "check-links" });
+
+        steps.Add(new StepDefinition
+        {
+            Name = "search",
+            Needs = ["links"],
+            Uses = "minisearch",
+            GroupBy = site.Locales.IsEnabled ? $"{{{{ data.locale | default: '{site.Locales.Default.Key}' }}}}" : null,
+            With = new NodeObject { ["output"] = NodeValue.Create(site.Locales.IsEnabled ? "search/{group}" : "search") },
+        });
+
+        var last = "links";
+
+        if (BasePathStep.FromUrl(site.Url).Length > 0)
+        {
+            steps.Add(new StepDefinition { Name = last = "base-path", Needs = ["links"], Uses = "base-path" });
+        }
+
+        steps.Add(new StepDefinition { Name = "write", Needs = [last, "search"], Uses = "write" });
     }
 
     /// <summary>

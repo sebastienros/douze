@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Douze.Markdown;
 using Douze.FileSystems;
 using Douze.Nodes;
+using Douze.Theme;
 using Douze.Workflow.Steps;
 
 namespace Douze.Workflow.Yaml;
@@ -189,6 +190,16 @@ internal static partial class WorkflowLoader
 
                 case "url":
                     site = site with { Url = text };
+                    break;
+
+                case "theme":
+                    if (!ThemeResources.Themes.Contains(text))
+                    {
+                        errors.Add(new($"unknown theme '{text}'; expected {WorkflowSchema.Expected(ThemeResources.Themes)}", yaml.Location(value!)));
+                        break;
+                    }
+
+                    site = site with { Theme = text };
                     break;
 
                 case "parallelism":

@@ -1,0 +1,14 @@
+{%- if theme.footer %}
+<footer class="footer">
+  {%- if theme.footer.items %}
+  <ul>
+    {%- for item in theme.footer.items %}
+    <li><a href="{{ item | nav_link }}">{{ item | nav_label }}</a></li>
+    {%- endfor %}
+  </ul>
+  {%- endif %}
+  {%- if theme.footer.label %}
+  <p>{{ theme.footer | nav_label }}</p>
+  {%- endif %}
+</footer>
+{%- endif %}

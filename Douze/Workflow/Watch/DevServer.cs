@@ -14,15 +14,22 @@ internal sealed class DevServer : IAsyncDisposable
 {
     private readonly HttpListener _listener = new();
     private readonly Func<string?> _root;
+    private readonly Func<string> _basePath;
     private readonly CancellationTokenSource _stopping = new();
     private Task? _accepting;
 
     /// <param name="root">The output folder, read for every request: a workflow file can move it.</param>
     /// <param name="port">The port to listen on.</param>
     /// <param name="reload">The live reload of the pages.</param>
-    public DevServer(Func<string?> root, int port, LiveReload reload)
+    /// <param name="basePath">
+    /// The path of <c>site.url</c> (<c>/project</c>), or an empty string. The files of a site that the
+    /// <c>base-path</c> step prefixes are served under it, as on its host; a file of the output folder that has the
+    /// path of the request comes first.
+    /// </param>
+    public DevServer(Func<string?> root, int port, LiveReload reload, Func<string>? basePath = null)
     {
         _root = root;
+        _basePath = basePath ?? (static () => "");
         Port = port;
         Reload = reload;
         _listener.Prefixes.Add(Url);
@@ -130,6 +137,21 @@ internal sealed class DevServer : IAsyncDisposable
         {
             await SendTextAsync(response, 400, "Bad Request", head);
             return;
+        }
+
+        if (_basePath() is { Length: > 0 } basePath && !File.Exists(fullPath) && !Directory.Exists(fullPath))
+        {
+            if (path == basePath)
+            {
+                response.RedirectLocation = path + "/" + request.Url!.Query;
+                await SendTextAsync(response, 301, "Moved Permanently", head);
+                return;
+            }
+
+            if (path.StartsWith(basePath + "/", StringComparison.Ordinal))
+            {
+                fullPath = Resolve(root, path[basePath.Length..]) ?? fullPath;
+            }
         }
 
         if (path.EndsWith('/'))

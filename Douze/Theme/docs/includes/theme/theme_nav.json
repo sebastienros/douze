@@ -1,0 +1,29 @@
+{%- comment -%}
+  The items of every sidebar in every language, as HTML: `theme_nav.<locale>.<sidebar>`. The build renders this file once;
+  sidebar.html uses its result in every page.
+{%- endcomment -%}
+{%- assign locales = site.locales.languages -%}
+{%- if locales == nil -%}{%- assign locales = "default" | split: "," -%}{%- endif -%}
+{%- assign en = theme_text.en -%}
+{
+{%- for entry in locales -%}
+{%- assign locale = entry.locale -%}
+{%- assign lang = entry.lang | default: theme.lang -%}
+{%- assign text = theme_text[lang] | default: theme_text[locale] | default: en -%}
+{%- assign start = "/" -%}
+{%- if locale -%}{%- assign start = "/" | locale_url: locale -%}{%- endif -%}
+{{ locale | default: "default" | json }}: {
+{%- if sidebar -%}
+{%- assign items = sidebar | nav_active: start -%}
+{%- capture html -%}{%- include "theme/sidebar-items.html" -%}{%- endcapture -%}
+"default": {{ html | json }}
+{%- if sidebars -%},{%- endif -%}
+{%- endif -%}
+{%- for named in sidebars -%}
+{%- assign items = named[1] | nav_active: start -%}
+{%- capture html -%}{%- include "theme/sidebar-items.html" -%}{%- endcapture -%}
+{{ named[0] | json }}: {{ html | json }}{%- unless forloop.last -%},{%- endunless -%}
+{%- endfor -%}
+}{%- unless forloop.last -%},{%- endunless -%}
+{%- endfor -%}
+}

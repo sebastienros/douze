@@ -176,7 +176,7 @@ internal sealed class IncrementalBuilder : IDisposable
             return true;
         }
 
-        if (_site == null || _templates == null || site.IncludesFolder != _site.IncludesFolder)
+        if (_site == null || _templates == null || site.IncludesFolder != _site.IncludesFolder || site.Theme != _site.Theme)
         {
             _templates = new TemplateLoader(site.Source, [site.IncludesFolder], LiquidOptions.CreateParser());
         }
@@ -197,7 +197,8 @@ internal sealed class IncrementalBuilder : IDisposable
     {
         return a.SourceDirectory == b.SourceDirectory && a.OutputDirectory == b.OutputDirectory
             && a.ContentFolder == b.ContentFolder && a.DataFolder == b.DataFolder && a.IncludesFolder == b.IncludesFolder
-            && a.Url == b.Url && a.Parallelism == b.Parallelism;
+            && a.Url == b.Url && a.Parallelism == b.Parallelism && a.Theme == b.Theme
+            && a.Markdown.Hash == b.Markdown.Hash && a.Locales.Hash == b.Locales.Hash && NodeHash.Of(a.Vars) == NodeHash.Of(b.Vars);
     }
 
     /// <summary>

@@ -1,5 +1,6 @@
 using Douze.Progress;
 using Douze.Workflow;
+using Douze.Workflow.Steps;
 using Douze.Workflow.Watch;
 
 namespace Douze.Cli;
@@ -62,7 +63,7 @@ internal static class WatchCommand
             if (serve)
             {
                 reload = new LiveReload();
-                server = new DevServer(() => builder.Site?.OutputDirectory, commandLine.Port, reload);
+                server = new DevServer(() => builder.Site?.OutputDirectory, commandLine.Port, reload, () => BasePathStep.FromUrl(builder.Site?.Url));
 
                 try
                 {

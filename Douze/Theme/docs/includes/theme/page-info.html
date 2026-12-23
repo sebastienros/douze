@@ -1,0 +1,15 @@
+{%- comment -%} The edit link (`edit` of _data/theme.yml, an address with {path}) and the date of the last update (`updated`). {%- endcomment -%}
+{%- if theme.edit and edit != false -%}
+{%- assign source_url = original_url | default: url | replace: "index.html", "" -%}
+{%- assign source_path = collections.urls[source_url].inputPath | remove_first: "/" -%}
+{%- endif -%}
+{%- if source_path != blank or updated %}
+<p class="page-info">
+  {%- if source_path != blank %}
+  <a href="{{ theme.edit | replace: '{path}', source_path }}">{{ text.edit | default: en.edit }}</a>
+  {%- endif %}
+  {%- if updated %}
+  <span>{{ text.updated | default: en.updated }} <time datetime="{{ updated | date: '%Y-%m-%d' }}">{{ updated | date: "%Y-%m-%d" }}</time></span>
+  {%- endif %}
+</p>
+{%- endif %}

@@ -1,0 +1,28 @@
+<header class="header">
+  <button class="icon-button menu-button" type="button" aria-expanded="false" aria-controls="menu" aria-label="{{ text.menu | default: en.menu }}">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+  </button>
+  <a class="brand" href="{{ home }}">{% include "theme/logo.html" %}<span>{{ site_title }}</span></a>
+  {%- if theme.nav %}
+  <nav class="header__nav" aria-label="{{ text.main_nav | default: en.main_nav }}">{% include "theme/nav.html" %}</nav>
+  {%- endif %}
+  <div class="header__tools">
+    {%- unless theme.search == false %}
+    <button class="search-button" type="button" aria-haspopup="dialog" data-search-open>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <span>{{ text.search | default: en.search }}</span>
+      <kbd aria-hidden="true">Ctrl K</kbd>
+    </button>
+    {%- endunless %}
+    {% include "theme/languages.html" %}
+    <button class="icon-button theme-button" type="button" aria-pressed="false" aria-label="{{ text.dark | default: en.dark }}">
+      <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg>
+      <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg>
+    </button>
+    {%- if theme.repo %}
+    <a class="icon-button repo-button" href="{{ theme.repo }}" aria-label="{{ text.repo | default: en.repo }}">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="7" cy="5.5" r="2.5"/><circle cx="7" cy="18.5" r="2.5"/><circle cx="17" cy="8.5" r="2.5"/><path d="M7 8v8M17 11c0 3.5-5 3-9 5.5"/></svg>
+    </a>
+    {%- endif %}
+  </div>
+</header>

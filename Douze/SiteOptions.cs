@@ -1,6 +1,7 @@
 using Douze.FileSystems;
 using Douze.Nodes;
 using Douze.Markdown;
+using Douze.Theme;
 using Douze.Workflow;
 using Douze.Workflow.Yaml;
 
@@ -27,6 +28,7 @@ internal sealed class SiteOptions
     public int? Parallelism { get; init; }              // site.parallelism, used when -p is not given
     public MarkdownOptions Markdown { get; init; } = MarkdownOptions.None;   // the markdown section of douze.yml
     public LocaleSet Locales { get; init; } = LocaleSet.None;  // site.locales, its root resolved in the content folder
+    public string? Theme { get; init; }                 // site.theme: Source has the files of the theme below the site's
     public NodeObject Vars { get; init; } = new();      // the vars section of douze.yml, with the values of the environment and the command line
 
     /// <summary>
@@ -38,6 +40,23 @@ internal sealed class SiteOptions
     public static async Task<SiteOptions> DetectAsync(IFileSystem source, IFileSystem output, string? sourceDir, string? outputDir, SiteSettings? settings = null, MarkdownOptions? markdown = null, NodeObject? vars = null)
     {
         settings ??= SiteSettings.None;
+
+        // A theme has files in the three folders: they exist, whether or not the site has them.
+        if (settings.Theme is { } theme)
+        {
+            settings = settings with
+            {
+                ContentFolder = settings.ContentFolder ?? DefaultContentFolder,
+                DataFolder = settings.DataFolder ?? DefaultDataFolder,
+                IncludesFolder = settings.IncludesFolder ?? DefaultIncludesFolder,
+            };
+
+            source = new ThemeFileSystem(source, ThemeResources.Files(theme, settings.ContentFolder.Value, settings.DataFolder.Value, settings.IncludesFolder.Value));
+
+            // Without a markdown section, the pages of a theme have the extensions of an empty one.
+            markdown ??= new MarkdownOptions();
+        }
+
         var includes = settings.IncludesFolder ?? await DetectAsync(source, DefaultIncludesFolder);
 
         var contentFolder = settings.ContentFolder ?? await DetectAsync(source, DefaultContentFolder);
@@ -53,6 +72,7 @@ internal sealed class SiteOptions
             IncludesFolder = includes,
             ShortcodesFolder = settings.ShortcodesFolder ?? FPath.Combine(includes, "shortcodes/"),
             Url = settings.Url,
+            Theme = settings.Theme,
             Parallelism = settings.Parallelism,
             Markdown = markdown ?? MarkdownOptions.None,
             Locales = settings.Locales?.WithContentFolder(contentFolder) ?? LocaleSet.None,

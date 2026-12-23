@@ -31,7 +31,8 @@ internal static class NavigationFilters
             .AddFilter("nav_breadcrumbs", Breadcrumbs)
             .AddFilter("nav_flatten", Flatten)
             .AddFilter("nav_section", Section)
-            .AddFilter("nav_label", Label);
+            .AddFilter("nav_label", Label)
+            .AddFilter("nav_link", Link);
     }
 
     /// <summary>
@@ -116,7 +117,8 @@ internal static class NavigationFilters
 
     /// <summary>
     /// <c>{{ sidebar | nav_prev_next: url }}</c>: <c>{ prev, next }</c>, the leaves next to the url's item in the same
-    /// group (none across groups, none at the ends); nil when the url is not in the sidebar.
+    /// group (none across groups, or with <c>across: true</c> the ones of the groups around it; none at the ends); nil
+    /// when the url is not in the sidebar.
     /// </summary>
     public static async ValueTask<FluidValue> PrevNext(FluidValue input, FilterArguments arguments, TemplateContext context)
     {
@@ -127,16 +129,17 @@ internal static class NavigationFilters
 
         var leaves = nav.Index.Leaves;
         var i = active.LeafIndex;
+        var across = arguments["across"].ToBooleanValue(context);
         Node? prev = null, next = null;
 
         if (i >= 0)
         {
-            if (i > 0 && leaves[i - 1].Parent == active.Parent)
+            if (i > 0 && (across || leaves[i - 1].Parent == active.Parent))
             {
                 prev = await nav.NodeAsync(leaves[i - 1], context);
             }
 
-            if (i < leaves.Length - 1 && leaves[i + 1].Parent == active.Parent)
+            if (i < leaves.Length - 1 && (across || leaves[i + 1].Parent == active.Parent))
             {
                 next = await nav.NodeAsync(leaves[i + 1], context);
             }
@@ -254,6 +257,46 @@ internal static class NavigationFilters
         }
 
         return value;
+    }
+
+    /// <summary>
+    /// <c>{{ item | nav_link: locale }}</c>: the link of an item (or a url) for a page of a locale (default: the page's
+    /// <c>locale</c>): the link with the prefix of the locale when the locale has that page (with
+    /// <c>site.locales.fallback</c>, it has them all), otherwise as written. So is a link to another site, or one that
+    /// has a prefix already.
+    /// </summary>
+    public static async ValueTask<FluidValue> Link(FluidValue input, FilterArguments arguments, TemplateContext context)
+    {
+        var value = input.Type == FluidValues.String ? input : await input.GetValueAsync("link", context);
+
+        if (FilterHelpers.AsString(value, context) is not { } link || !link.StartsWith('/') || link.StartsWith("//", StringComparison.Ordinal))
+        {
+            return value;
+        }
+
+        var locales = await FilterHelpers.GetLocalesAsync(context);
+
+        if (!locales.IsEnabled
+            || (FilterHelpers.AsString(arguments.At(0), context) ?? FilterHelpers.AsString(await FilterHelpers.ResolveAsync(context, "locale"), context)) is not { } key
+            || !locales.TryGet(key, out var locale) || locale.IsDefault || !locales.LocaleOfUrl(link).IsDefault)
+        {
+            return value;
+        }
+
+        if (!locales.Fallback)
+        {
+            var end = link.AsSpan().IndexOfAny('?', '#');
+            var url = locale.Prefix + LocaleSet.NormalizeUrl(end < 0 ? link : link[..end]);
+            var collections = await FilterHelpers.ResolveAsync(context, "collections");
+            var urls = collections.IsNil() ? collections : await collections.GetValueAsync("urls", context);
+
+            if (urls.IsNil() || (await urls.GetValueAsync(url, context)).IsNil())
+            {
+                return value;
+            }
+        }
+
+        return StringValue.Create(locale.Prefix + link);
     }
 
     /// <summary>

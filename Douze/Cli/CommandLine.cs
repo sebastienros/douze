@@ -4,7 +4,7 @@ using Douze.Workflow.Yaml;
 
 namespace Douze.Cli;
 
-internal enum Command { Build, Watch, Serve, Doctor, ToolsInstall, WorkerHelper, Help, Version }
+internal enum Command { Build, Watch, Serve, Doctor, ToolsInstall, New, WorkerHelper, Help, Version }
 
 /// <summary>
 /// A command line usage error. Exit code 2.
@@ -23,6 +23,7 @@ internal sealed class CommandLine
           douze serve [options]            watch + dev server with live reload
           douze doctor [options]           check what the steps need (libvips, tools, commands) without building
           douze tools install [options]    download the tools the steps need into the cache folder
+          douze new docs <folder>          create a documentation site (never overwrites a file)
           douze worker-helper              print douze-worker.mjs to stdout
 
         Options:
@@ -49,6 +50,7 @@ internal sealed class CommandLine
         """;
 
     public Command Command { get; private set; } = Command.Build;
+    public string Folder { get; private set; } = "";   // new
     public string Source { get; private set; } = ".";
     public string? Output { get; private set; }        // null: WorkflowSource.DefaultOutput (the workflow file's site.output in phase 2)
     public string? Workflow { get; private set; }
@@ -81,6 +83,7 @@ internal sealed class CommandLine
                 "serve" => Command.Serve,
                 "doctor" => Command.Doctor,
                 "tools" => Command.ToolsInstall,
+                "new" => Command.New,
                 "worker-helper" => Command.WorkerHelper,
                 var other => throw new CommandLineException($"unknown command '{other}'"),
             };
@@ -95,6 +98,21 @@ internal sealed class CommandLine
                 }
 
                 i++;
+            }
+            else if (result.Command == Command.New && !args.Any(x => x is "-h" or "--help"))
+            {
+                if (args.Count < 2 || args[1] != "docs")
+                {
+                    throw new CommandLineException(args.Count < 2 || args[1].StartsWith('-') ? "'new' needs a kind of site: 'new docs <folder>'" : $"unknown kind of site '{args[1]}'; expected 'docs'");
+                }
+
+                if (args.Count < 3 || string.IsNullOrWhiteSpace(args[2]) || args[2].StartsWith('-'))
+                {
+                    throw new CommandLineException("'new docs' needs a folder: 'new docs <folder>'");
+                }
+
+                result.Folder = args[2];
+                i += 2;
             }
         }
 
@@ -208,6 +226,9 @@ internal sealed class CommandLine
             case Command.Version:
                 Console.WriteLine(StepDefinition.DouzeVersion);
                 return ExitCodes.Success;
+
+            case Command.New:
+                return NewCommand.Run(commandLine.Folder, Console.Out, Console.Error);
 
             case Command.WorkerHelper:
                 return WorkerHelperCommand.Run();

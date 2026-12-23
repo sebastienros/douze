@@ -50,6 +50,43 @@ internal static class SyntheticSite
         Console.WriteLine($"synthetic site with {pageCount} pages (nav: {nav}) written to {root}");
     }
 
+    /// <summary>
+    /// Writes a site with the documentation theme (<c>site.theme: docs</c>): the same pages and assets, and a sidebar
+    /// of <paramref name="itemCount"/> pages in groups of 25, by their url, so that their labels are their titles.
+    /// </summary>
+    public static void GenerateTheme(string outDir, int pageCount, int itemCount)
+    {
+        const int GroupSize = 25;
+        var root = Path.GetFullPath(outDir);
+
+        if (Directory.Exists(root))
+        {
+            Directory.Delete(root, recursive: true);
+        }
+
+        Write(root, "douze.yml", "site:\n  theme: docs\n");
+        Write(root, "_data/theme.yml", "title: Synthetic\nnav:\n  - label: Docs\n    link: /docs/section-00/page-00000/\nfooter:\n  label: The footer.\n");
+
+        var sidebar = new StringBuilder();
+
+        for (var i = 0; i < Math.Min(itemCount, pageCount); i++)
+        {
+            if (i % GroupSize == 0)
+            {
+                sidebar.Append(CultureInfo.InvariantCulture, $"- label: Group {i / GroupSize}\n  items:\n");
+            }
+
+            sidebar.Append(CultureInfo.InvariantCulture, $"    - /docs/section-{i / PagesPerSection:D2}/page-{i:D5}/\n");
+        }
+
+        Write(root, "_data/sidebar.yml", sidebar.ToString());
+        WritePages(root, pageCount);
+        WriteAssets(root);
+        Write(root, "_content/index.md", "---\ntitle: Home\nlayout: theme/home.html\n---\nWelcome.\n");
+
+        Console.WriteLine($"synthetic site with the documentation theme, {pageCount} pages and {itemCount} sidebar items written to {root}");
+    }
+
     private static void WriteIncludes(string root, string nav)
     {
         Write(root, "_includes/base.html", """
@@ -185,6 +222,11 @@ internal static class SyntheticSite
             {% if pagination.page.next %}<a href="{{ pagination.page.next.href }}">next</a>{% endif %}
             """);
 
+        WritePages(root, pageCount);
+    }
+
+    private static void WritePages(string root, int pageCount)
+    {
         Parallel.For(0, pageCount, i =>
         {
             var section = i / PagesPerSection;
