@@ -918,8 +918,9 @@ time.
    - `git log` runs on one core and takes 3.5 to 4.2 s on these repositories, even when it only lists names. The commits
      are listed first (`git rev-list`, 0.15 s), then split into one `git log` per core: 2.5 s with 2, 1.4 s with 4, the
      same output. The list of commits, joining the ranges and following the renames stay serial (0.2 s).
-   - The history takes 37 MB. The authors of the pages took more: shared nodes and counts in one array brought the
-     garbage of 32,000 pages from 360 to under 20 MB, and their time from 305 to 56 ms. The pages that wait for the
+   - The history takes 37 MB. The authors of the pages took more: counting in one
+     shared array brought the garbage of 32,000 pages from 150 to 9 MB and the time from 305 to 56 ms, and pages with the
+     same authors share their nodes, which took 50 MB, and their hashes, 211 MB of garbage. The pages that wait for the
      history take 0.2 GB more than with a bounded queue, which costs 1.1 s. A GC that conserves memory shows that the
      step keeps 90 MB: the rest is heap the GC did not need to collect. Right before `layout`, the step adds nothing.
    - The next builds read the commits from the cache (3 MB, 32 ms) and start no process. In `douze serve`, a page
