@@ -251,6 +251,16 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
     }
 
     /// <summary>
+    /// The hash of a source file of this build, when it is known.
+    /// </summary>
+    public bool TryGetCurrentSourceHash(FPath path, out Hash128 hash)
+    {
+        var known = _sources.TryGetValue(path, out var stat);
+        hash = known ? stat.Hash : default;
+        return known;
+    }
+
+    /// <summary>
     /// The value that step <paramref name="owner"/> stored with <see cref="PutMemo"/> under <paramref name="key"/> in
     /// this build or a previous one, such as the result of a code snippet that a unit of many snippets computed: the
     /// next run of the unit reuses the snippets that did not change. Once a step reads or stores a memo in a build, the

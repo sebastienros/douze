@@ -129,6 +129,7 @@ internal static class BuildCommand
         CacheDirectory = commandLine.CacheDirectory,
         UseCache = !commandLine.NoCache,
         Drafts = commandLine.Drafts,
+        Date = commandLine.Date,
         Cancellation = ct,
     };
 

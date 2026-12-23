@@ -1,7 +1,9 @@
 using System.Text.Json;
 using System.Xml.Linq;
 using Douze.FileSystems;
-using Douze.Progress;
+using Douze.Liquid;
+using Douze.Nodes;
+using Douze.Tests.Feeds;
 using Douze.Tests.Workflow.Cache;
 using Douze.Tests.Workflow.Watch;
 using Douze.Workflow;
@@ -331,7 +333,10 @@ public class BlogTests : CacheTestBase
         await Source.WriteTextFileAsync("/_content/drafts/drafts.yml", "draft: true");
         await Source.WriteTextFileAsync("/_content/drafts/idea.md", "idea");
         await Source.WriteTextFileAsync("/_content/drafts/ready.md", "---\ndraft: false\n---\nready");
-        await BuildAtAsync(Now);
+        await Source.WriteTextFileAsync("/_content/events/party.md", "---\ndate: 2026-12-31\n---\nparty");
+        await Source.WriteTextFileAsync("/_content/shows/shows.yml", "future: true");
+        await Source.WriteTextFileAsync("/_content/shows/concert.md", "---\ndate: 2026-12-31\n---\nconcert");
+        var first = await BuildAtAsync(Now);
 
         Assert.False(await ExistsAsync("/posts/draft/index.html"));
         Assert.False(await ExistsAsync("/tags/secret/index.html"));
@@ -340,7 +345,10 @@ public class BlogTests : CacheTestBase
         Assert.True(await ExistsAsync("/posts/tokyo/index.html"));
         Assert.False(await ExistsAsync("/drafts/idea/index.html"));
         Assert.True(await ExistsAsync("/drafts/ready/index.html"));
-        Assert.Contains(Messages, x => x.Level == LogLevel.Info && x.Message.StartsWith("4 pages not published", StringComparison.Ordinal));
+        Assert.Equal("5 pages left out: 2 drafts, 3 dated in the future (/_content/events/party.md, /_content/posts/future.md, /_content/posts/newyork.md). --drafts builds them", first.LeftOut);
+
+        // 'future: true' is for pages whose date is not when they are published.
+        Assert.True(await ExistsAsync("/shows/concert/index.html"));
 
         // --drafts builds them, from the same cache, and a build without it deletes them.
         await BuildAtAsync(Now, drafts: true);
@@ -361,8 +369,177 @@ public class BlogTests : CacheTestBase
 
         // Published posts are replayed like any page.
         var result = await BuildAtAsync(Now.AddDays(3));
-        Assert.Equal(["/_content/drafts/idea.md", "/_content/posts/draft.md"], Executed(result, "pages"));
+        Assert.Equal(["/_content/drafts/idea.md", "/_content/events/party.md", "/_content/posts/draft.md"], Executed(result, "pages"));
         Assert.Equal(["pages"], StepsThatRan(result));
+    }
+
+    /// <summary>
+    /// <c>--date</c> decides what is published whatever the time of the build, also before the date of the build that
+    /// filled the cache, and is what <c>now</c> is.
+    /// </summary>
+    [Fact]
+    public async Task TheDateOfTheBuildCanBeSet()
+    {
+        await WriteBlogAsync();
+        await Source.WriteTextFileAsync("/_content/now.html", "{{ 'now' | date: '%Y-%m-%d' }}");
+        await BuildCachedAsync();
+        Assert.True(await ExistsAsync("/posts/three/index.html"));
+
+        async Task AtAsync(string date)
+        {
+            var result = await BuildAsync(options: new BuildOptions { CacheDirectory = CacheDirectory, View = new MessageView(Messages), Date = DateTimeOffset.Parse(date, System.Globalization.CultureInfo.InvariantCulture), Cancellation = TestContext.Current.CancellationToken });
+            Assert.True(result.Succeeded, string.Join("\n", result.Errors));
+        }
+
+        await AtAsync("2026-02-15T00:00:00Z");
+        Assert.False(await ExistsAsync("/posts/three/index.html"));
+        Assert.True(await ExistsAsync("/posts/two/index.html"));
+
+        await AtAsync("2026-03-15T00:00:00Z");
+        Assert.True(await ExistsAsync("/posts/three/index.html"));
+
+        // A clean build with the same date is the same whenever it runs.
+        Directory.Delete(CacheDirectory, recursive: true);
+        await AtAsync("2026-02-15T00:00:00Z");
+        Assert.Equal("2026-02-15", await ReadAsync("/now/index.html"));
+    }
+
+    /// <summary>
+    /// The filter and the pagination group dates the same way, a date without a time zone as UTC on any machine, and
+    /// leave out what is not a date.
+    /// </summary>
+    [Fact]
+    public async Task DatesAreGroupedAlike()
+    {
+        await WriteBlogAsync();
+        await PostAsync("one", "2026-01-10", "x", more: "reviewed: 2026-05-01T00:30:00+02:00\n");
+        await PostAsync("two", "2026-02-10", "x", more: "reviewed: 2026-05-01\n");
+        await PostAsync("three", "2026-02-20", "x", more: "reviewed: soon\n");
+        await Source.WriteTextFileAsync("/_content/reviews.html", "---\npagination: { data: collections.post, by: reviewed, format: '%d %B %Y %z' }\n---\n{{ pagination.group.name }}");
+        await Source.WriteTextFileAsync("/_content/list.html", "{% assign g = collections.post | group_by: 'reviewed', '%d %B %Y %z' %}{% for x in g %}{{ x.name }}={{ x.slug }};{% endfor %}");
+        await BuildCachedAsync();
+
+        Assert.Equal("01 May 2026 +0200=01-may-2026-0200;01 May 2026 +0000=01-may-2026-0000;", (await ReadAsync("/list/index.html")).Replace("&#x2B;", "+"));
+        Assert.Equal("01 May 2026 +0000", (await ReadAsync("/reviews/01-may-2026-0000/index.html")).Replace("&#x2B;", "+"));
+        Assert.True(await ExistsAsync("/reviews/01-may-2026-0200/index.html"));
+    }
+
+    /// <summary>
+    /// An excerpt is rendered once for all the pages that show it, and each of them depends on what it read.
+    /// </summary>
+    [Fact]
+    public async Task ASharedExcerptIsRenderedOnceAndEveryPageDependsOnIt()
+    {
+        await WriteBlogAsync();
+        await Source.WriteTextFileAsync("/_data/motto.yml", "text: First motto");
+        await PostAsync("three", "2026-02-20", "dotnet", "{{ motto.text }} <!-- more --> rest");
+        const string List = "{% for p in collections.post %}{{ p | excerpt }}{{ p | reading_time }}{% endfor %}";
+        await Source.WriteTextFileAsync("/_content/a.html", List);
+        await Source.WriteTextFileAsync("/_content/b.html", List);
+        var result = await BuildAsync(options: Options(cache: true, parallelism: 1));
+        Assert.True(result.Succeeded, string.Join("\n", result.Errors));
+        Assert.Contains("First motto", await ReadAsync("/a/index.html"));
+
+        await Source.WriteTextFileAsync("/_data/motto.yml", "text: Second motto");
+        result = await BuildCachedAsync();
+        Assert.Contains("Second motto", await ReadAsync("/a/index.html"));
+        Assert.Contains("Second motto", await ReadAsync("/b/index.html"));
+        Assert.Equal(["/a/index.html", "/b/index.html", "/posts/three/index.md"], Executed(result, "render"));
+    }
+
+    /// <summary>
+    /// Two posts that show each other are an error, not two units that wait for each other.
+    /// </summary>
+    [Fact]
+    public async Task PostsThatShowEachOtherAreAnError()
+    {
+        await WriteBlogAsync();
+
+        for (var i = 0; i < 8; i++)
+        {
+            await PostAsync($"loop{i}", $"2026-05-0{i + 1}", "loop", "{% for p in collections.loop %}{{ p | excerpt }}{% endfor %}");
+        }
+
+        Assert.Contains("shows its own content", await ErrorAsync());
+    }
+
+    /// <summary>
+    /// The first marker of the text ends the excerpt, whichever it is.
+    /// </summary>
+    [Fact]
+    public void TheFirstMarkerWins()
+    {
+        Assert.Equal(2, PageContent.FindMarker("a\n<!-- truncate -->\nb\n<!-- more -->", isMarkdown: true));
+        Assert.Equal(2, PageContent.FindMarker("a\n<!--more-->\n<!-- more -->", isMarkdown: true));
+        Assert.Null(PageContent.FindMarker("```\n<!-- more -->\n```", isMarkdown: true));
+    }
+
+    /// <summary>
+    /// The feeds of a blog with everything in it, and of a post with nothing, follow the formats.
+    /// </summary>
+    [Theory]
+    [InlineData("excerpt")]
+    [InlineData("full")]
+    [InlineData("none")]
+    public async Task FeedsAreValid(string content)
+    {
+        await WriteBlogAsync();
+        await Source.WriteTextFileAsync("/_data/site.yml", "title: A & <B>\nurl: https://example.com/blog\nlanguage: en-us\nauthor: ada\ndescription: \"Fish & chips\"");
+        await Source.WriteTextFileAsync("/_data/taxonomies.yml", "authors:\n  ada: { label: Ada, url: 'https://ada.example/' }");
+        await PostAsync("all", "2026-04-01T08:00:00+09:00", "\"C & C++\", web", "<b>x</b> ![i](é.png)\n\n<!-- more -->\n\n]]> \u0001", "authors: [ada, Bob]\nupdated: 2026-04-02\nguid: urn:uuid:60a76c80-d399-11d9-b93c-0003939e0af6\ndescription: \"a < b\"\n");
+        await Source.WriteTextFileAsync("/_content/posts/bare.md", "");
+        await Source.WriteTextFileAsync("/_content/posts/日本.md", "日本語");
+
+        foreach (var (file, format) in new[] { ("rss.xml", "rss"), ("atom.xml", "atom"), ("feed.json", "json") })
+        {
+            await Source.WriteTextFileAsync($"/_content/{file}.liquid", $"{{{{ collections.post | feed: '{format}', content: '{content}' }}}}");
+            await Source.WriteTextFileAsync($"/_content/empty-{file}.liquid", $"{{{{ collections.none | feed: '{format}', content: '{content}' }}}}");
+        }
+
+        await BuildCachedAsync();
+
+        foreach (var prefix in new[] { "/", "/empty-" })
+        {
+            FeedValidator.ValidateRss(await ReadAsync(prefix + "rss.xml"));
+            FeedValidator.ValidateAtom(await ReadAsync(prefix + "atom.xml"));
+            FeedValidator.ValidateJson(await ReadAsync(prefix + "feed.json"));
+        }
+
+        Assert.Contains("https://example.com/blog/posts/%E6%97%A5%E6%9C%AC/", await ReadAsync("/rss.xml"));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(8)]
+    public async Task TheOutputDoesNotDependOnTheParallelism(int parallelism)
+    {
+        for (var i = 0; i < 300; i++)
+        {
+            await PostAsync($"p{i}", $"2026-01-{1 + i % 28:00}", $"t{i % 40}, u{i % 7}");
+        }
+
+        await Source.WriteTextFileAsync("/_data/site.yml", "url: https://example.com");
+        await Source.WriteTextFileAsync("/_content/posts/posts.yml", "collection: post");
+        await Source.WriteTextFileAsync("/_content/tag.html", TagPages);
+        await Source.WriteTextFileAsync("/_content/list.html", "---\npagination: { data: collections.post, size: 3 }\n---\n{% for p in pagination.items %}{{ p | excerpt }}{{ p.data.title }}{% endfor %}");
+        await Source.WriteTextFileAsync("/_content/tag-feed.xml.liquid", "---\npagination: { data: collections.post, by: tags }\npermalink: /tags/{{ pagination.group.slug }}/feed.xml\n---\n{{ pagination.items | feed: 'rss' }}");
+
+        foreach (var entry in await Source.EnumerateFileSystemEntriesAsync(FPath.Root, recursive: true, filter: null))
+        {
+            if (!entry.IsDirectory)
+            {
+                Source.SetLastWriteTimeUtc(entry.Path, new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+            }
+        }
+
+        var result = await BuildAsync(options: Options(cache: false, parallelism: parallelism));
+        Assert.True(result.Succeeded, string.Join("\n", result.Errors));
+        var actual = await TestSession.SnapshotAsync(Output);
+
+        Output = new MemoryFileSystem();
+        Site = null;
+        await BuildCachedAsync(parallelism: 3);
+        Assert.Equal(await TestSession.SnapshotAsync(Output), actual);
     }
 
     /// <summary>
@@ -390,6 +567,23 @@ public class BlogTests : CacheTestBase
         Assert.Equal("<p>Edited too.</p>", await ReadAsync("/index.html"));
 
         Assert.Empty(StepsThatRan(await BuildCachedAsync()));
+    }
+
+    /// <summary>
+    /// A new title or tag renders the pages that show the post, not the other pages of the same list.
+    /// </summary>
+    [Fact]
+    public async Task EditingATitleRendersThePagesOfTheListThatShowIt()
+    {
+        await WriteBlogAsync();
+        await Source.WriteTextFileAsync("/_content/index.html", "---\npagination: { data: collections.post, size: 1 }\n---\n{{ pagination.items[0].data.title }} {{ pagination.page.next.href }} {{ pagination.pages.size }}");
+        await BuildCachedAsync();
+        Assert.Equal("four /1/index.html 4", await ReadAsync("/index.html"));
+
+        // The second of the four pages, and the pages of its tags, before and after.
+        await PostAsync("one", "2026-01-10", "dotnet, fresh");
+        var result = await BuildCachedAsync();
+        Assert.Equal(["/1/index.html", "/posts/one/index.md", "/tags/dotnet/1/index.html", "/tags/fresh/index.html", "/tags/web/index.html"], Executed(result, "render"));
     }
 
     /// <summary>

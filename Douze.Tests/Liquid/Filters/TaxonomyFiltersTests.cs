@@ -77,4 +77,42 @@ public class TaxonomyFiltersTests : FilterTests
         Assert.Equal("<img src=\"https://example.com/p/a.png\">", await RenderAsync("{{ '<img src=\"a.png\">' | absolute_links }}", Page("/", ("url", NodeValue.Create("/p/index.html"))), data));
         Assert.Equal("<img src=\"https://example.com/q/a.png\">", await RenderAsync("{{ '<img src=\"a.png\">' | absolute_links: '/q/index.html' }}", scopes: data));
     }
+
+    private static NodeObject Item(string url, string date) => new()
+    {
+        ["url"] = NodeValue.Create(url),
+        ["date"] = NodeValue.Create(DateTimeOffset.Parse(date + "T00:00:00Z", System.Globalization.CultureInfo.InvariantCulture)),
+    };
+
+    /// <summary>
+    /// The pages with the most tags in common, then the newest, then by url, as a full sort gives them.
+    /// </summary>
+    [Fact]
+    public void RelatedIsTheTopOfAFullSort()
+    {
+        var random = new Random(1);
+        var items = Enumerable.Range(0, 200).Select(i => Item($"/p{i:000}/index.html", $"2026-01-{random.Next(1, 9):00}")).ToArray();
+        var collections = new NodeObject();
+        var tags = new Dictionary<string, HashSet<int>>();
+
+        foreach (var tag in new[] { "a", "b", "c", "d" })
+        {
+            tags[tag] = [.. Enumerable.Range(0, items.Length).Where(_ => random.Next(3) == 0)];
+            collections[tag] = new NodeArray(tags[tag].Select(i => (Node?)items[i]).ToArray());
+        }
+
+        for (var page = 0; page < items.Length; page++)
+        {
+            string[] own = ["a", "b", "c", "missing"];
+            var expected = Enumerable.Range(0, items.Length)
+                .Select(i => (Url: items[i]["url"]!.GetValue<string>(), Date: items[i]["date"]!.GetValue<DateTimeOffset>(), Count: own.Count(t => tags.TryGetValue(t, out var set) && set.Contains(i))))
+                .Where(x => x.Count > 0 && x.Url != $"/p{page:000}/index.html")
+                .OrderByDescending(x => x.Count).ThenByDescending(x => x.Date).ThenBy(x => x.Url, StringComparer.Ordinal)
+                .Take(5).Select(x => x.Url);
+
+            Assert.Equal(expected, RelatedIndex.Of(collections).Find($"/p{page:000}/", own, 5).Select(x => x["url"]!.GetValue<string>()));
+        }
+
+        Assert.Empty(RelatedIndex.Of(collections).Find("/p000/", ["a"], 0));
+    }
 }

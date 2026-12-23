@@ -89,6 +89,19 @@ internal static class FilterHelpers
     }
 
     /// <summary>
+    /// The date of a value, null for anything else; a text without a time zone is UTC, like the dates of collections.
+    /// </summary>
+    public static DateTimeOffset? AsDate(FluidValue value, TemplateContext context)
+    {
+        if (value.Type == FluidValues.String)
+        {
+            return NodeDates.TryGet(Nodes.NodeValue.Create(value.ToStringValue(context)), out var parsed) ? parsed : null;
+        }
+
+        return value.Type == FluidValues.DateTime && value.TryGetDateTimeInput(context, out var date) ? date : null;
+    }
+
+    /// <summary>
     /// Evaluates a Liquid expression with <paramref name="variable"/> set to <paramref name="item"/>: as a condition
     /// (<c>{% if %}</c>), or as a value written as text.
     /// </summary>

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Text.RegularExpressions;
 using Douze.FileSystems;
@@ -29,7 +30,6 @@ internal sealed partial class PageContent
     private readonly StepContext _step;
     private readonly bool _isMarkdown;
     private readonly string _text;
-    private string? _html;
 
     private PageContent(StepContext step, Metadata data, string url, bool isMarkdown, string text)
     {
@@ -54,26 +54,75 @@ internal sealed partial class PageContent
     public static bool IsItem(FluidValue value) => value is NodeObjectValue;
 
     /// <summary>
+    /// The excerpt of <paramref name="item"/> as HTML: what comes before the marker, else its <c>description</c>, else
+    /// its first paragraph. Its relative urls are resolved from <paramref name="page"/>, the absolute url of the page in a
+    /// feed (default: its url from the root of the server). Rendered once per build, however many pages show it.
+    /// </summary>
+    public static async ValueTask<string> ExcerptAsync(FluidValue item, TemplateContext context, string filter, string? page = null)
+    {
+        var url = page ?? await UrlAsync(await DataAsync(item, context, filter), context);
+        var excerpt = await PageContentCache.GetAsync(PageContentKind.Excerpt, item, context, filter, static x => x.ExcerptAsync());
+
+        return HtmlUrls.Resolve(excerpt, url);
+    }
+
+    /// <summary>
+    /// The words of <paramref name="item"/> (<see cref="MarkdownFilters.CountWords"/>), counted once per build.
+    /// </summary>
+    public static async ValueTask<decimal> CountWordsAsync(FluidValue item, TemplateContext context, string filter)
+    {
+        var count = await PageContentCache.GetAsync(PageContentKind.Words, item, context, filter,
+            static async x => MarkdownFilters.CountWords(OutputFilters.StripHtml(await x.RenderAsync(x._text))).ToString(CultureInfo.InvariantCulture));
+
+        return decimal.Parse(count, CultureInfo.InvariantCulture);
+    }
+
+    internal static async ValueTask<Metadata> DataAsync(FluidValue item, TemplateContext context, string filter)
+    {
+        return await item.GetValueAsync(CollectStep.Data, context) is MetadataValue { Metadata: var data } ? data : throw NotAPage(filter);
+    }
+
+    internal static async ValueTask<FPath> SourceAsync(FluidValue item, TemplateContext context, string filter)
+    {
+        return FilterHelpers.AsString(await item.GetValueAsync(CollectStep.InputPath, context), context) is { Length: > 0 } path ? new FPath(path) : throw NotAPage(filter);
+    }
+
+    private static DouzeException NotAPage(string filter) => new($"'{filter}' needs a page of a collection (collections.all) or a text");
+
+    private static async ValueTask<string> UrlAsync(Metadata data, TemplateContext context)
+    {
+        var url = LocaleSet.NormalizeUrl((data.Own[CollectStep.Url] as NodeValue<string>)?.Value ?? "/");
+        return (await OutputFilters.RelativeUrl(StringValue.Create(url), FilterArguments.Empty, context)).ToStringValue(context);
+    }
+
+    /// <summary>
     /// Reads the source file of <paramref name="item"/> and renders its Liquid.
     /// </summary>
     /// <exception cref="DouzeException">The item is not a page of a collection, or shows itself.</exception>
     public static async ValueTask<PageContent> LoadAsync(FluidValue item, TemplateContext context, string filter)
     {
         var step = TagRendering.RequireStep(context, filter);
+        var data = await DataAsync(item, context, filter);
+        var path = await SourceAsync(item, context, filter);
 
-        if (await item.GetValueAsync(CollectStep.Data, context) is not MetadataValue { Metadata: var data }
-            || FilterHelpers.AsString(await item.GetValueAsync(CollectStep.InputPath, context), context) is not { Length: > 0 } inputPath)
-        {
-            throw new DouzeException($"'{filter}' needs a page of a collection (collections.all) or a text");
-        }
+        return (await LoadAsync(path, data, await UrlAsync(data, context), IncludesOf(context), step, plainOnly: false, context.CancellationToken))!;
+    }
 
-        var path = new FPath(inputPath);
-        var chain = context.AmbientValues.TryGetValue(AmbientKeys.Includes, out var value) && value is IReadOnlyList<FPath> includes ? includes : [];
+    internal static IReadOnlyList<FPath> IncludesOf(TemplateContext context)
+    {
+        return context.AmbientValues.TryGetValue(AmbientKeys.Includes, out var value) && value is IReadOnlyList<FPath> includes ? includes : [];
+    }
 
+    /// <summary>
+    /// Reads and renders the file of a page, whose dependencies are recorded in <paramref name="step"/>. With
+    /// <paramref name="plainOnly"/>, returns null for a page that has Liquid.
+    /// </summary>
+    internal static async ValueTask<PageContent?> LoadAsync(FPath path, Metadata data, string url, IReadOnlyList<FPath> chain, StepContext step, bool plainOnly, CancellationToken ct)
+    {
         // A post that lists the content of the posts would render itself forever.
         if (chain.Contains(path))
         {
-            throw new DouzeException($"{filter}: '{path}' shows its own content: {string.Join(" -> ", chain)} -> {path}");
+            throw new DouzeException($"'{path}' shows its own content: {string.Join(" -> ", chain)} -> {path}");
         }
 
         var source = step.Build.Source;
@@ -81,7 +130,7 @@ internal sealed partial class PageContent
         if (!(await source.GetFileEntryAsync(path)).Exists)
         {
             step.Dependencies.RecordTemplate(path, DependencySet.Absent);
-            throw new DouzeException($"{filter}: '{path}' is not a file of the site: a step generated the page, and its content cannot be read from a list");
+            throw new DouzeException($"'{path}' is not a file of the site: a step generated the page, and its content cannot be read from a list");
         }
 
         byte[] bytes;
@@ -89,20 +138,24 @@ internal sealed partial class PageContent
         await using (var stream = await source.OpenFileAsync(path))
         using (var memory = new MemoryStream())
         {
-            await stream.CopyToAsync(memory, context.CancellationToken);
+            await stream.CopyToAsync(memory, ct);
             bytes = memory.ToArray();
         }
 
         step.Dependencies.RecordTemplate(path, Hash128.Of(bytes));
 
-        var url = (await OutputFilters.RelativeUrl(StringValue.Create(LocaleSet.NormalizeUrl((data.Own[CollectStep.Url] as NodeValue<string>)?.Value ?? "/")), FilterArguments.Empty, context)).ToStringValue(context);
         var content = FileContent.FromBytes(bytes, isText: true);
-        var text = FrontMatter.Split(await content.ReadTextAsync(context.CancellationToken)).Content;
+        var text = FrontMatter.Split(await content.ReadTextAsync(ct)).Content;
         var isMarkdown = path.GetExtensionWithDot() == ".md";
 
         // Most posts have no Liquid: a list of many posts does not render them for nothing.
         if ((text.Contains("{{", StringComparison.Ordinal) || text.Contains("{%", StringComparison.Ordinal)) && !IsOff(LiquidStep.OptOutKey))
         {
+            if (plainOnly)
+            {
+                return null;
+            }
+
             text = await RenderLiquidAsync();
         }
 
@@ -117,7 +170,7 @@ internal sealed partial class PageContent
             var body = isMarkdown ? FenceTable.Protect(text, out fences) : text;
             var file = new VirtualFile(path, content, data, contentType: null, Provenance.Source, sourcePath: path);
             var template = step.Build.Templates.GetOrParse(Hash128.OfText(body), body, path.FullName);
-            var templateContext = step.CreateTemplateContext(new MetadataValue(data), file, context.CancellationToken);
+            var templateContext = step.CreateTemplateContext(new MetadataValue(data), file, ct);
             templateContext.AmbientValues[AmbientKeys.TemplatePath] = path.FullName;
             templateContext.AmbientValues[AmbientKeys.Includes] = (IReadOnlyList<FPath>)[.. chain, path];
 
@@ -139,15 +192,12 @@ internal sealed partial class PageContent
 
     /// <summary>
     /// The HTML of the page without its layout, its relative urls resolved from <paramref name="page"/>, the absolute url
-    /// of the page in a feed (default: <see cref="Url"/>).
+    /// of the page in a feed (default: <see cref="Url"/>). Not kept: a feed holds the content of its own pages only.
     /// </summary>
-    public async ValueTask<string> HtmlAsync(string? page = null) => HtmlUrls.Resolve(_html ??= await RenderAsync(_text), page ?? Url);
+    public async ValueTask<string> HtmlAsync(string? page = null) => HtmlUrls.Resolve(await RenderAsync(_text), page ?? Url);
 
-    /// <summary>
-    /// The excerpt of the page as HTML: what comes before the marker, else its <c>description</c>, else its first
-    /// paragraph. Its urls are resolved like those of <see cref="HtmlAsync"/>.
-    /// </summary>
-    public async ValueTask<string> ExcerptAsync(string? page = null)
+    // Its urls are as the page has them.
+    private async ValueTask<string> ExcerptAsync()
     {
         if (FindMarker(_text, _isMarkdown) is { } end)
         {
@@ -159,7 +209,7 @@ internal sealed partial class PageContent
                 before += "\n\n" + string.Join('\n', LinkDefinition().Matches(_text, end).Select(x => x.Value));
             }
 
-            return HtmlUrls.Resolve(await RenderAsync(before), page ?? Url).TrimEnd();
+            return (await RenderAsync(before)).TrimEnd();
         }
 
         if (Description is { } description)
@@ -167,41 +217,32 @@ internal sealed partial class PageContent
             return $"<p>{WebUtility.HtmlEncode(description)}</p>";
         }
 
-        return MarkdownFilters.FirstParagraph(await HtmlAsync(page));
+        return MarkdownFilters.FirstParagraph(await RenderAsync(_text));
     }
 
-    public string? Description => _step.Scopes.TryResolve(Data, "description", null, _step.Dependencies, out var node, out _) && node is NodeValue<string> { Value: var text } && !string.IsNullOrWhiteSpace(text) ? text.Trim() : null;
+    private string? Description => _step.Scopes.TryResolve(Data, "description", null, _step.Dependencies, out var node, out _) && node is NodeValue<string> { Value: var text } && !string.IsNullOrWhiteSpace(text) ? text.Trim() : null;
 
     /// <summary>
     /// The offset of the first marker of <paramref name="text"/>, not of one shown in a code block.
     /// </summary>
     public static int? FindMarker(string text, bool isMarkdown)
     {
+        int? first = null;
+
         foreach (var marker in Markers)
         {
-            var i = text.IndexOf(marker, StringComparison.Ordinal);
-
-            if (i < 0)
+            for (var i = text.IndexOf(marker, StringComparison.Ordinal); i >= 0 && i < (first ?? int.MaxValue); i = text.IndexOf(marker, i + 1, StringComparison.Ordinal))
             {
-                continue;
-            }
-
-            if (!isMarkdown)
-            {
-                return i;
-            }
-
-            // The text before a marker of the text has all of its fences closed: protected, the marker is still there.
-            for (; i >= 0; i = text.IndexOf(marker, i + 1, StringComparison.Ordinal))
-            {
-                if (FenceTable.Protect(text[..(i + marker.Length)], out _).EndsWith(marker, StringComparison.Ordinal))
+                // Protected, the text before a marker of the text has all of its fences closed: the marker is still there.
+                if (!isMarkdown || FenceTable.Protect(text[..(i + marker.Length)], out _).EndsWith(marker, StringComparison.Ordinal))
                 {
-                    return i;
+                    first = i;
+                    break;
                 }
             }
         }
 
-        return null;
+        return first;
     }
 
     private async ValueTask<string> RenderAsync(string text)

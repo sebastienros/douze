@@ -75,9 +75,9 @@ and archives, and shows how to set labels and descriptions.
 |---|---|
 | `pagination.items` | the items of this page |
 | `pagination.pageNumber` | the index of this page, from 0 |
-| `pagination.pages` | every page, each `{ items, pageNumber, href }` |
+| `pagination.pages` | every page, each `{ pageNumber, href }` |
 | `pagination.hrefs` | the path of every page |
-| `pagination.page.next`, `previous`, `first`, `last` | those pages, `{ items, pageNumber, href }`; `next` and `previous` are nil at the ends |
+| `pagination.page.next`, `previous`, `first`, `last` | those pages, `{ pageNumber, href }`; `next` and `previous` are nil at the ends |
 | `pagination.group` | with `by`, the group of this page: `name`, `slug`, `label`, `size` |
 | the alias | the items of this page; with `size: 1`, the item itself |
 | `url` | this page's url |

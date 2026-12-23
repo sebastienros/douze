@@ -3,8 +3,6 @@ using Douze.FileSystems;
 using Douze.Liquid;
 using Douze.Nodes;
 using Fluid;
-using Fluid.Filters;
-using Fluid.Values;
 
 namespace Douze.Workflow.Steps;
 
@@ -21,9 +19,9 @@ namespace Douze.Workflow.Steps;
 /// data (<c>by: tags</c>, see <see cref="Taxonomy"/>), or by date with a <c>format</c> (<c>by: date</c>,
 /// <c>format: "%Y/%m"</c>). Without <c>size</c>, a group is one page. The group is <c>pagination.group</c>.
 /// A page's <c>pagination</c> is <c>items</c>, <c>pageNumber</c>, <c>hrefs</c> (every page's path), <c>pages</c> and
-/// <c>page.next</c>, <c>page.previous</c>, <c>page.first</c>, <c>page.last</c>, those of its group. The pages are
-/// summaries (<c>items</c>, <c>pageNumber</c>, <c>href</c>) shared by every page: linking the full pagination objects
-/// would form cycles, which metadata hashing cannot follow.
+/// <c>page.next</c>, <c>page.previous</c>, <c>page.first</c>, <c>page.last</c>, those of its group. These pages are
+/// links (<c>pageNumber</c>, <c>href</c>) shared by every page, without their items: a page is rendered again when one
+/// of its own items changes, not one of another page.
 /// </remarks>
 internal sealed class PaginateStep : Step, IMapStep
 {
@@ -92,9 +90,15 @@ internal sealed class PaginateStep : Step, IMapStep
         var outputs = new List<VirtualFile>();
         var paths = new Dictionary<FPath, TermGroup<Node?>>();
 
-        foreach (var group in groups)
+        var pages = new List<VirtualFile>[groups.Count];
+
+        await context.Build.ForEachAsync(groups.Count, 16, async i => pages[i] = await PagesAsync(file, groups[i].Items, size, alias, groups[i].Term, context, ct));
+
+        for (var i = 0; i < pages.Length; i++)
         {
-            foreach (var page in await PagesAsync(file, group.Items, size, alias, group.Term, context, ct))
+            var group = groups[i];
+
+            foreach (var page in pages[i])
             {
                 if (!paths.TryAdd(page.Path, group) && paths[page.Path] is var other)
                 {
@@ -116,12 +120,11 @@ internal sealed class PaginateStep : Step, IMapStep
     {
         var scopes = context.Scopes;
         var deps = context.Dependencies;
-        var named = new List<(Node?, IReadOnlyList<string>, string?)>(items.Length);
-        var arguments = format == null ? null : new FilterArguments(StringValue.Create(format));
-        var templateContext = format == null ? null : new TemplateContext(context.Build.LiquidOptions);
+        var named = new (Node?, IReadOnlyList<string>, string?)[items.Length];
 
-        foreach (var item in items)
+        await context.Build.ForEachAsync(items.Length, 1024, async i =>
         {
+            var item = items[i];
             var obj = item as NodeObject;
             var metadata = (obj?[CollectStep.Data] as NodeValue<Metadata>)?.Value;
             Node? value = null;
@@ -138,11 +141,11 @@ internal sealed class PaginateStep : Step, IMapStep
             }
 
             var names = format == null ? Taxonomy.Names(value)
-                : NodeDates.TryGet(value, out var date) ? [(await MiscFilters.Date(DateTimeValue.Create(date), arguments!, templateContext!)).ToStringValue(templateContext!)]
+                : NodeDates.TryGet(value, out var date) ? [await NodeDates.FormatAsync(date, format, new TemplateContext(context.Build.LiquidOptions))]
                 : [];
 
-            named.Add((item, names, (obj?[CollectStep.InputPath] as NodeValue<string>)?.Value));
-        }
+            named[i] = (item, names, (obj?[CollectStep.InputPath] as NodeValue<string>)?.Value);
+        });
 
         scopes.TryResolve(page, Taxonomy.DataKey, null, deps, out var taxonomies, out _);
         var terms = (taxonomies as NodeObject)?[key] as NodeObject;
@@ -156,6 +159,7 @@ internal sealed class PaginateStep : Step, IMapStep
     private async ValueTask<List<VirtualFile>> PagesAsync(VirtualFile file, IReadOnlyList<Node?> items, int size, string? alias, NodeObject? group, StepContext context, CancellationToken ct)
     {
         var pageCount = (int)(((long)items.Count + size - 1) / size);
+        var pages = new NodeArray[pageCount];
         var summaries = new NodeObject[pageCount];
         var paginations = new NodeObject[pageCount];
         var pagesArray = new NodeArray();
@@ -163,8 +167,8 @@ internal sealed class PaginateStep : Step, IMapStep
 
         for (var i = 0; i < pageCount; i++)
         {
-            var pageItems = new NodeArray(items.Skip(size * i).Take(size).ToArray());
-            summaries[i] = new NodeObject { ["items"] = pageItems, ["pageNumber"] = NodeValue.Create(i) };
+            pages[i] = new NodeArray([.. items.Skip(size * i).Take(size)]);
+            summaries[i] = new NodeObject { ["pageNumber"] = NodeValue.Create(i) };
             pagesArray.Add(summaries[i]);
         }
 
@@ -172,9 +176,9 @@ internal sealed class PaginateStep : Step, IMapStep
         var paths = new FPath?[pageCount];
         var root = _root ?? context.Build.Site.ContentFolder;
 
-        for (var i = 0; i < pageCount; i++)
+        await context.Build.ForEachAsync(pageCount, 32, async i =>
         {
-            var pageItems = (NodeArray)summaries[i]["items"]!;
+            var pageItems = pages[i];
 
             paginations[i] = new NodeObject
             {
@@ -215,7 +219,7 @@ internal sealed class PaginateStep : Step, IMapStep
             {
                 paths[i] = PermalinkResolver.Grouped(path, Taxonomy.Slug(group));
             }
-        }
+        });
 
         // Pages that all resolve to one path (no permalink, or one that ignores the page) get paged paths.
         if (pageCount > 1 && paths.All(x => x == paths[0]) && paths[0] is { } shared)
@@ -259,7 +263,7 @@ internal sealed class PaginateStep : Step, IMapStep
     private static bool HasPermalink(Metadata metadata, StepContext context)
     {
         return context.Scopes.TryResolve(metadata, PermalinkResolver.Key, null, context.Dependencies, out var node, out _)
-            && node is NodeValue and not NodeValue<string> { Value: "" };
+            && node is NodeValue && !(node is NodeValue<string> { Value: var text } && string.IsNullOrWhiteSpace(text));
     }
 
     /// <summary>

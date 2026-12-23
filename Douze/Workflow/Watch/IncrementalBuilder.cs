@@ -133,6 +133,7 @@ internal sealed class IncrementalBuilder : IDisposable
             RecordWritten = true,
             Sources = _sources,
             Drafts = _options.Drafts,
+            Date = _options.Date,
             Cancellation = ct,
         };
 

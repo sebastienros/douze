@@ -97,6 +97,7 @@ internal static class SiteBuilder
             Written = written,
             Deleted = deleted,
             Sources = result.Sources,
+            LeftOut = context.LeftOut.Summary(),
         };
 
         view.BuildCompleted(buildResult);

@@ -24,7 +24,10 @@ internal static class ResultKey
     public static Hash128 Compute(StepDefinition definition, ImmutableArray<FileRef> inputs, Hash128 commandVersion, bool contents = true, IReadOnlyList<FPath?>? sources = null)
     {
         var order = Enumerable.Range(0, inputs.Length).ToArray();
-        Array.Sort(order, (a, b) => inputs[a].Path.CompareTo(inputs[b].Path));
+        if (order.Length > 1)
+        {
+            Array.Sort(order, (a, b) => inputs[a].Path.CompareTo(inputs[b].Path));
+        }
 
         var hashes = new Hash128[inputs.Length * 4 + 3];
         var i = 0;

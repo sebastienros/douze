@@ -1,5 +1,8 @@
 using System.Globalization;
 using Douze.Nodes;
+using Fluid;
+using Fluid.Filters;
+using Fluid.Values;
 
 namespace Douze.Workflow;
 
@@ -30,6 +33,14 @@ internal static class NodeDates
 
         date = default;
         return false;
+    }
+
+    /// <summary>
+    /// The date as the <c>date</c> filter formats it, in its own time zone.
+    /// </summary>
+    public static async ValueTask<string> FormatAsync(DateTimeOffset date, string format, TemplateContext context)
+    {
+        return (await MiscFilters.Date(DateTimeValue.Create(date), new FilterArguments(StringValue.Create(format)), context)).ToStringValue(context);
     }
 
     private static DateTimeOffset Of(DateTime date) => date.Kind == DateTimeKind.Unspecified ? new DateTimeOffset(date, TimeSpan.Zero) : new DateTimeOffset(date);

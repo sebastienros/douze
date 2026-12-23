@@ -897,6 +897,19 @@ internal sealed class Scheduler
             }
         }
 
+        // A build has a hundred thousand units, most with one output.
+        private static ImmutableArray<FileRef> RefsOf(FileList files)
+        {
+            var refs = new FileRef[files.Count];
+
+            for (var i = 0; i < refs.Length; i++)
+            {
+                refs[i] = files[i].Ref;
+            }
+
+            return ImmutableCollectionsMarshal.AsImmutableArray(refs);
+        }
+
         private Hash128 ComputeResultKey(IReadOnlyList<VirtualFile> inputFiles, ImmutableArray<FileRef> inputs)
         {
             return ResultKey.Compute(Node.Definition, inputs, _version, Node.Step.ReadsContent, [.. inputFiles.Select(x => x.SourcePath)]);
@@ -979,7 +992,7 @@ internal sealed class Scheduler
                 dependencies = _scheduler._dependencySets.GetOrAdd(dependencies.Hash, dependencies);
             }
 
-            Run.AddResult(new UnitResult(key, inputs, [.. files.AsEnumerable().Select(x => x.Ref)], dependencies)
+            Run.AddResult(new UnitResult(key, inputs, RefsOf(files), dependencies)
             {
                 Files = Context.Options.KeepFiles ? [.. files.AsEnumerable()] : [],
             });
@@ -1051,7 +1064,7 @@ internal sealed class Scheduler
                 }
 
                 Run.AddOut(shared.Count);
-                Run.AddResult(new UnitResult(key, [file.Ref], [.. shared.AsEnumerable().Select(x => x.Ref)], outcome.Dependencies)
+                Run.AddResult(new UnitResult(key, [file.Ref], RefsOf(shared), outcome.Dependencies)
                 {
                     Files = Context.Options.KeepFiles ? [.. shared.AsEnumerable()] : [],
                     Shared = true,
@@ -1199,7 +1212,7 @@ internal sealed class Scheduler
             Run.AddOut(outputs.Length);
             replay.Cache.Reused(resultKey, cached);
 
-            Run.AddResult(new UnitResult(key, inputs, [.. outputs.Select(x => x.Ref)], dependencies)
+            Run.AddResult(new UnitResult(key, inputs, RefsOf(FileList.Of(outputs)), dependencies)
             {
                 Files = Context.Options.KeepFiles ? [.. outputs] : [],
                 Replayed = true,
@@ -1216,15 +1229,13 @@ internal sealed class Scheduler
         {
             try
             {
-                var outputs = ImmutableArray.CreateBuilder<CachedOutput>(files.Count);
+                var outputs = new CachedOutput[files.Count];
 
-                for (var i = 0; i < files.Count; i++)
-                {
-                    outputs.Add(await replay.Cache.StoreOutputAsync(files[i], inputFiles, ct));
-                }
+                // Most units have one output; a paginated page can have thousands.
+                await Context.ForEachAsync(outputs.Length, 64, async i => outputs[i] = await replay.Cache.StoreOutputAsync(files[i], inputFiles, ct));
 
                 var scope = contributions == null ? null : replay.Cache.StoreScope(contributions);
-                replay.Cache.Put(resultKey, new CachedUnit(Name, key.Unit, dependencies.Hash, outputs.MoveToImmutable(), scope), dependencies);
+                replay.Cache.Put(resultKey, new CachedUnit(Name, key.Unit, dependencies.Hash, ImmutableCollectionsMarshal.AsImmutableArray(outputs), scope), dependencies);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {

@@ -34,6 +34,7 @@ internal sealed class CommandLine
           -p, --parallelism <n>          max parallel units (default: processor count)
               --drafts               build drafts and pages dated in the future too (the default of serve)
               --no-drafts            leave them out of serve
+              --date <date>          the date of the build, which decides what is in the future (default: now)
               --keep-going               report every error instead of stopping the failing step
               --fail-fast                stop everything on the first error
               --trace <file>             write a Chrome trace event file
@@ -68,6 +69,8 @@ internal sealed class CommandLine
     public string? CacheDirectory { get; private set; }
     public int Port { get; private set; } = 8080;
     public List<VarOverride> Vars { get; } = [];       // --var and --env, in order: the last one of a name wins
+
+    public DateTimeOffset? Date { get; private set; }   // --date; null: when the build starts
 
     private bool? _drafts;
 
@@ -117,6 +120,7 @@ internal sealed class CommandLine
                 case "-p" or "--parallelism": result.Parallelism = Positive(); break;
                 case "--drafts": result._drafts = true; break;
                 case "--no-drafts": result._drafts = false; break;
+                case "--date": result.Date = DateValue(); break;
                 case "--keep-going": result.Failure = FailurePolicy.KeepGoing; break;
                 case "--fail-fast": result.Failure = FailurePolicy.FailFast; break;
                 case "--trace": result.TracePath = Value(); break;
@@ -176,6 +180,17 @@ internal sealed class CommandLine
             }
 
             return create(value[..equals], value[(equals + 1)..]);
+        }
+
+        // Like the dates of pages: a date without a time zone is UTC.
+        DateTimeOffset DateValue()
+        {
+            var name = args[i];
+            var value = Value();
+
+            return DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var date)
+                ? date
+                : throw new CommandLineException($"option '{name}' needs a date such as 2026-01-31 or 2026-01-31T09:00:00Z, not '{value}'");
         }
 
         int Positive()

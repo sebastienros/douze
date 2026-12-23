@@ -369,6 +369,16 @@ internal sealed record DependencySet(
 
     private HashSlot _hash;
 
+    /// <summary>
+    /// A set read from the cache index, which stores its hash: it is not computed again for every unit to check.
+    /// </summary>
+    public static DependencySet WithHash(Hash128 hash, ImmutableArray<(FPath Path, Hash128 Hash)> templates, ImmutableArray<Lookup> lookups, ImmutableArray<(FPath Path, long Length, DateTime LastWriteTimeUtc)> written, ImmutableArray<(FPath Path, DateTime Date)> dates)
+    {
+        var set = new DependencySet(templates, lookups, written, dates);
+        set._hash.Set(hash);
+        return set;
+    }
+
     // 'with' expressions must not copy the cached hash.
     private DependencySet(DependencySet original)
     {

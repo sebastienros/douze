@@ -2,7 +2,6 @@ using Douze.Nodes;
 using Douze.Workflow;
 using Douze.Workflow.Steps;
 using Fluid;
-using Fluid.Filters;
 using Fluid.Values;
 
 namespace Douze.Liquid.Filters;
@@ -33,18 +32,17 @@ internal static class TaxonomyFilters
     {
         var key = FilterHelpers.AsString(arguments.At(0), context) is { Length: > 0 } text ? text : throw new DouzeException("group_by needs a key of the pages: group_by: \"tags\"");
         var format = FilterHelpers.AsString(arguments.At(1), context) ?? (key == CollectStep.Date ? "%Y" : null);
-        var formatArguments = format == null ? null : new FilterArguments(StringValue.Create(format));
         var items = new List<(FluidValue, IReadOnlyList<string>, string?)>();
 
         await foreach (var item in input.EnumerateAsync(context))
         {
             IReadOnlyList<string> names;
 
-            if (formatArguments != null)
+            if (format != null)
             {
                 // The date a collection item is sorted by, else another date of its data.
                 var value = await item.GetValueAsync(key, context) is var own && !own.IsNil() ? own : await FilterHelpers.GetPathAsync(item, $"data.{key}", context);
-                names = value.IsNil() ? [] : [(await MiscFilters.Date(value, formatArguments, context)).ToStringValue(context)];
+                names = FilterHelpers.AsDate(value, context) is { } date ? [await NodeDates.FormatAsync(date, format, context)] : [];
             }
             else
             {
@@ -122,30 +120,17 @@ internal static class TaxonomyFilters
 
         var limit = arguments.At(0).IsNil() ? DefaultRelated : (int)arguments.At(0).ToNumberValue(context);
         var url = LocaleSet.NormalizeUrl(FilterHelpers.AsString(await FilterHelpers.ResolveAsync(context, "url"), context) ?? "");
-        var found = new Dictionary<string, (NodeObject Item, int Shared)>(StringComparer.Ordinal);
+        var names = await NamesAsync(await FilterHelpers.ResolveAsync(context, "tags"), context);
 
-        foreach (var tag in await NamesAsync(await FilterHelpers.ResolveAsync(context, "tags"), context))
+        foreach (var name in names)
         {
-            if (await collections.GetValueAsync(tag, context) is not NodeArrayValue pages)
+            if (await collections.GetValueAsync(name, context) is NodeArrayValue pages)
             {
-                continue;
-            }
-
-            foreach (var node in pages.ReadAll())
-            {
-                if (node is NodeObject item && item[CollectStep.Url] is NodeValue<string> { Value: var other } && LocaleSet.NormalizeUrl(other) != url)
-                {
-                    found[other] = (item, found.TryGetValue(other, out var known) ? known.Shared + 1 : 1);
-                }
+                pages.ReadAll();
             }
         }
 
-        return ArrayValue.Create([.. found
-            .OrderByDescending(x => x.Value.Shared)
-            .ThenByDescending(x => NodeDates.TryGet(x.Value.Item[CollectStep.Date], out var date) ? date : DateTimeOffset.MinValue)
-            .ThenBy(x => x.Key, StringComparer.Ordinal)
-            .Take(limit)
-            .Select(x => (FluidValue)new NodeObjectValue(x.Value.Item))]);
+        return ArrayValue.Create([.. RelatedIndex.Of(collections.Value).Find(url, names, limit).Select(x => (FluidValue)new NodeObjectValue(x))]);
     }
 
     /// <summary>

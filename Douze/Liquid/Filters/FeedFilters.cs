@@ -105,7 +105,7 @@ internal static class FeedFilters
 
         await foreach (var item in input.EnumerateAsync(context))
         {
-            items.Add((item, Date(await item.GetValueAsync(CollectStep.Date, context), context) ?? DateTimeOffset.UnixEpoch));
+            items.Add((item, FilterHelpers.AsDate(await item.GetValueAsync(CollectStep.Date, context), context) ?? DateTimeOffset.UnixEpoch));
         }
 
         return [.. items.OrderByDescending(x => x.Date).Take(limit)];
@@ -134,15 +134,18 @@ internal static class FeedFilters
 
             if (content != "none")
             {
-                var page = await PageContent.LoadAsync(item, context, "feed");
+                var description = FilterHelpers.AsString(data.GetValueOrNil("description", context), context);
 
-                // A full feed keeps its summary short: the description, when there is one.
                 if (content == "full")
                 {
-                    full = await page.HtmlAsync(url);
+                    full = await (await PageContent.LoadAsync(item, context, "feed")).HtmlAsync(url);
                 }
 
-                summary = content == "excerpt" || page.Description != null ? await page.ExcerptAsync(url) : null;
+                // A full feed has a summary when the post has a description.
+                if (content == "excerpt" || !string.IsNullOrWhiteSpace(description))
+                {
+                    summary = await PageContent.ExcerptAsync(item, context, "feed", url);
+                }
             }
             else if (FilterHelpers.AsString(data.GetValueOrNil("description", context), context) is { Length: > 0 } description)
             {
@@ -152,14 +155,14 @@ internal static class FeedFilters
             var authors = new List<FeedAuthor>();
             var names = data.GetValueOrNil("authors", context);
 
-            foreach (var name in await NamesAsync(names.IsNil() ? data.GetValueOrNil("author", context) : names, context))
+            foreach (var name in await TaxonomyFilters.NamesAsync(names.IsNil() ? data.GetValueOrNil("author", context) : names, context))
             {
                 authors.Add(await AuthorAsync(name, context));
             }
 
             var categories = new List<string>();
 
-            foreach (var tag in await NamesAsync(data.GetValueOrNil("tags", context), context))
+            foreach (var tag in await TaxonomyFilters.NamesAsync(data.GetValueOrNil("tags", context), context))
             {
                 categories.Add(Taxonomy.Label(await TaxonomyFilters.TermAsync(tag, "tags", context)));
             }
@@ -169,7 +172,7 @@ internal static class FeedFilters
                 url,
                 FilterHelpers.AsString(data.GetValueOrNil("title", context), context) is { Length: > 0 } title ? title : url,
                 date,
-                Date(data.GetValueOrNil("updated", context), context) is { } updated && updated > date ? updated : date,
+                FilterHelpers.AsDate(data.GetValueOrNil("updated", context), context) is { } updated && updated > date ? updated : date,
                 summary is { Length: > 0 } ? summary : null,
                 full,
                 authors,
@@ -181,8 +184,6 @@ internal static class FeedFilters
 
     private static async ValueTask<string?> InputPathAsync(FluidValue item, TemplateContext context) => FilterHelpers.AsString(await item.GetValueAsync(CollectStep.InputPath, context), context);
 
-    private static async ValueTask<IReadOnlyList<string>> NamesAsync(FluidValue value, TemplateContext context) => await TaxonomyFilters.NamesAsync(value, context);
-
     /// <summary>
     /// An author by name, with the label and the <c>url</c> of <c>taxonomies.authors</c>.
     /// </summary>
@@ -191,18 +192,5 @@ internal static class FeedFilters
         var term = await TaxonomyFilters.TermAsync(name, "authors", context);
         var url = term["url"] is NodeValue<string> { Value: var text } && Uri.TryCreate(text, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" ? uri.AbsoluteUri : null;
         return new FeedAuthor(Taxonomy.Label(term), url);
-    }
-
-    /// <summary>
-    /// A date; a text without a time zone is UTC, like the dates of collections.
-    /// </summary>
-    private static DateTimeOffset? Date(FluidValue value, TemplateContext context)
-    {
-        if (value.Type == FluidValues.String)
-        {
-            return NodeDates.TryGet(NodeValue.Create(value.ToStringValue(context)), out var parsed) ? parsed : null;
-        }
-
-        return value.Type == FluidValues.DateTime && value.TryGetDateTimeInput(context, out var date) ? date : null;
     }
 }

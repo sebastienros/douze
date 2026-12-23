@@ -262,7 +262,7 @@ products: [a, b, c]
 ```
 
 Each page has `pagination.items`, `pagination.pageNumber`, `pagination.hrefs` (the path of every page),
-`pagination.pages` and `pagination.page.next`, `previous`, `first`, `last` (each one is `items`, `pageNumber` and
+`pagination.pages` and `pagination.page.next`, `previous`, `first`, `last` (each one is `pageNumber` and
 `href`). A `permalink` is rendered for each page, so it can use the alias or `pagination.pageNumber` (not the
 `href` values, which come from it); without one, pages are written to `products/index.html`,
 `products/1/index.html`... Each page has its own `url`. Collections are built before pagination, so a page can

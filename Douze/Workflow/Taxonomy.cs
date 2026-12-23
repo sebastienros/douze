@@ -50,6 +50,11 @@ internal static class Taxonomy
         return term;
     }
 
+    /// <summary>
+    /// The slug of a formatted date: its folders are kept (<c>2026/02</c>).
+    /// </summary>
+    private static string DateSlug(string name) => string.Join('/', name.Split('/').Select(SlugFilter.Slug).Where(x => x.Length > 0));
+
     public static string Slug(NodeObject term) => Text(term["slug"]) ?? "";
 
     public static string Label(NodeObject term) => Text(term["label"]) ?? "";
@@ -57,7 +62,7 @@ internal static class Taxonomy
     /// <summary>
     /// Groups items by the names of a key. An item with several names is in several groups; the items keep their order.
     /// The terms are sorted by label whatever the case, then by name; with <paramref name="terms"/> false (dates), the
-    /// groups are in the order their names first appear and their slug and label are the name.
+    /// groups are in the order their names first appear, and their label is the name.
     /// </summary>
     /// <param name="key">The key, for messages and for <paramref name="data"/>.</param>
     /// <param name="items">Each item with its names and what to call it in a message.</param>
@@ -77,7 +82,7 @@ internal static class Taxonomy
                 {
                     var term = terms
                         ? Create(name, data(name))
-                        : new NodeObject { ["name"] = NodeValue.Create(name), ["slug"] = NodeValue.Create(name), ["label"] = NodeValue.Create(name) };
+                        : new NodeObject { ["name"] = NodeValue.Create(name), ["slug"] = NodeValue.Create(DateSlug(name)), ["label"] = NodeValue.Create(name) };
 
                     groups[name] = group = new TermGroup<T>(name, term, source, []);
                     ordered.Add(group);

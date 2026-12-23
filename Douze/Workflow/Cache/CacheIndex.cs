@@ -434,7 +434,7 @@ internal sealed class CacheIndex
                 dates[d] = (new FPath(RequiredString()), Date() ?? default);
             }
 
-            index.Dependencies[hash] = new DependencySet([.. templates], [.. lookups], [.. written], [.. dates]);
+            index.Dependencies[hash] = DependencySet.WithHash(hash, [.. templates], [.. lookups], [.. written], [.. dates]);
         }
 
         var units = reader.Read7BitEncodedInt();

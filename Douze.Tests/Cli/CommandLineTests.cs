@@ -40,4 +40,12 @@ public class CommandLineTests
     {
         Assert.Equal("'--drafts' and '--no-drafts' cannot be used together", Assert.Throws<CommandLineException>(() => CommandLine.Parse(["--drafts", "--no-drafts"])).Message);
     }
+
+    [Fact]
+    public void Date()
+    {
+        Assert.Null(CommandLine.Parse([]).Date);
+        Assert.Equal(new DateTimeOffset(2026, 1, 31, 0, 0, 0, TimeSpan.Zero), CommandLine.Parse(["--date", "2026-01-31"]).Date);
+        Assert.Equal("option '--date' needs a date such as 2026-01-31 or 2026-01-31T09:00:00Z, not 'soon'", Assert.Throws<CommandLineException>(() => CommandLine.Parse(["--date", "soon"])).Message);
+    }
 }

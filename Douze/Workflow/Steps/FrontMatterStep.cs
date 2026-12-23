@@ -1,5 +1,5 @@
+using System.Globalization;
 using Douze.Nodes;
-using Douze.Progress;
 
 namespace Douze.Workflow.Steps;
 
@@ -8,16 +8,15 @@ namespace Douze.Workflow.Steps;
 /// sets <c>page.date</c> to the modification time of the source file, by reference (<see cref="FileDateNode"/>): only
 /// what reads it depends on it. <c>with.require</c> lists keys that every file
 /// it consumes must have, in its front matter or through the scopes (folder or site data). A draft (<c>draft: true</c>)
-/// and a file whose front matter <c>date</c> is in the future are dropped, unless the build includes them
-/// (<see cref="BuildOptions.Drafts"/>).
+/// and a file whose front matter <c>date</c> is after the date of the build (<see cref="BuildContext.Date"/>) are
+/// dropped, unless the build includes them (<see cref="BuildOptions.Drafts"/>); <c>future: true</c> publishes a file
+/// whatever its date.
 /// </summary>
 internal sealed class FrontMatterStep : Step, IMapStep
 {
     private static readonly GlobSet Templates = GlobSet.Parse(["**/*.{md,html,liquid}"]);
 
     private readonly IReadOnlyList<string> _require;
-    private BuildContext? _build;
-    private int _unpublished;
 
     public FrontMatterStep(StepDefinition definition) : base(definition)
     {
@@ -28,21 +27,17 @@ internal sealed class FrontMatterStep : Step, IMapStep
 
     public override GlobSet DefaultMatch => Templates;
 
+    /// <summary>
+    /// With a date of its own (<c>--date</c>), which can be before the date of the build that stored a result: a page
+    /// published then may not be anymore.
+    /// </summary>
+    public override Hash128 CacheVersion => _date is { } date ? Hash128.OfText(date.UtcTicks.ToString(CultureInfo.InvariantCulture)) : Hash128.Empty;
+
+    private DateTimeOffset? _date;
+
     public override ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
     {
-        // A watch session keeps the step across its builds.
-        _build = context;
-        _unpublished = 0;
-        return default;
-    }
-
-    public override ValueTask DisposeAsync()
-    {
-        if (_unpublished > 0)
-        {
-            _build?.View.Message(LogLevel.Info, Name, $"{_unpublished} {(_unpublished == 1 ? "page" : "pages")} not published: drafts, or dated in the future (--drafts includes them)");
-        }
-
+        _date = context.Options.Date;
         return default;
     }
 
@@ -68,14 +63,24 @@ internal sealed class FrontMatterStep : Step, IMapStep
             MergeInto(own, values);
         });
 
-        if (IsUnpublished(metadata, context))
+        var draft = IsTrue("draft");
+
+        if (draft || IsInTheFuture() && !IsTrue("future"))
         {
             // The next build may be with other options, or after the date.
             context.SkipCache = true;
 
             if (!context.Build.Options.Drafts)
             {
-                Interlocked.Increment(ref _unpublished);
+                if (draft)
+                {
+                    context.Build.LeftOut.AddDraft(file.SourcePath ?? file.Path);
+                }
+                else
+                {
+                    context.Build.LeftOut.AddFuture(file.SourcePath ?? file.Path);
+                }
+
                 return FileList.None;
             }
         }
@@ -95,16 +100,12 @@ internal sealed class FrontMatterStep : Step, IMapStep
         var newContent = ReferenceEquals(content, text) ? file.Content : FileContent.FromText(content);
 
         return FileList.Of(file.With(Name, content: newContent, metadata: metadata));
-    }
 
-    /// <summary>
-    /// Whether a file is a draft, by its front matter or its folder data, or its own <c>date</c> is after the start of the
-    /// build. Once a date is past it stays so: only the results of unpublished files are kept out of the cache.
-    /// </summary>
-    private static bool IsUnpublished(Metadata metadata, StepContext context)
-    {
-        return context.Scopes.TryResolve(metadata, "draft", null, context.Dependencies, out var draft, out _) && draft is NodeValue<bool> { Value: true }
-            || metadata.TryGetOwn("date", out var date) && date is not FileDateNode && NodeDates.TryGet(date, out var value) && value > context.Build.Options.Now;
+        // From the front matter, or the folder data.
+        bool IsTrue(string key) => context.Scopes.TryResolve(metadata, key, null, context.Dependencies, out var value, out _) && value is NodeValue<bool> { Value: true };
+
+        // The page's own date: once it is past, it stays so, and the result can be stored.
+        bool IsInTheFuture() => metadata.TryGetOwn("date", out var value) && value is not FileDateNode && NodeDates.TryGet(value, out var date) && date > context.Build.Date;
     }
 
     /// <summary>

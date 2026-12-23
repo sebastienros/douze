@@ -47,8 +47,8 @@ Each page has its own `pagination`:
 | `pagination.pageNumber` | the index of the page, from 0 |
 | `pagination.group` | with `by`, the group of the page |
 | `pagination.hrefs` | the url of every page |
-| `pagination.pages` | every page, each `{ items, pageNumber, href }` |
-| `pagination.page.next`, `previous`, `first`, `last` | the neighbor, first and last pages, each `{ items, pageNumber, href }`; `next` and `previous` are `nil` at the ends |
+| `pagination.pages` | every page, each `{ pageNumber, href }` |
+| `pagination.page.next`, `previous`, `first`, `last` | the neighbor, first and last pages, each `{ pageNumber, href }`; `next` and `previous` are `nil` at the ends |
 
 The `title` and the `description` of the page's front matter are rendered for each page when they have Liquid outputs,
 with its `pagination` and alias: `title: "Page {{ pagination.pageNumber | plus: 1 }}"`.

@@ -71,7 +71,7 @@ internal static class MarkdownFilters
 
         if (PageContent.IsItem(input))
         {
-            return StringValue.Create(await (await PageContent.LoadAsync(input, context, "excerpt")).ExcerptAsync(), encode: false);
+            return StringValue.Create(await PageContent.ExcerptAsync(input, context, "excerpt"), encode: false);
         }
 
         var markdown = input.ToStringValue(context);
@@ -111,7 +111,6 @@ internal static class MarkdownFilters
             return NumberValue.Create(1);
         }
 
-        var html = PageContent.IsItem(input) ? await (await PageContent.LoadAsync(input, context, "reading_time")).HtmlAsync() : input.ToStringValue(context);
         var speed = arguments.At(0).IsNil() ? 200 : arguments.At(0).ToNumberValue(context);
 
         if (speed <= 0)
@@ -119,7 +118,9 @@ internal static class MarkdownFilters
             throw new DouzeException("reading_time needs a positive number of words per minute");
         }
 
-        return NumberValue.Create(Math.Max(1, Math.Ceiling(CountWords(OutputFilters.StripHtml(html)) / speed)));
+        var words = PageContent.IsItem(input) ? await PageContent.CountWordsAsync(input, context, "reading_time") : CountWords(OutputFilters.StripHtml(input.ToStringValue(context)));
+
+        return NumberValue.Create(Math.Max(1, Math.Ceiling(words / speed)));
     }
 
     /// <summary>

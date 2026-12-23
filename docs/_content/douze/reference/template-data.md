@@ -96,8 +96,8 @@ Set on each page of a paginated template by the [paginate step](steps/paginate.m
 | `pagination.items` | The items of the page. |
 | `pagination.pageNumber` | The index of the page, from 0. |
 | `pagination.hrefs` | The url of every page. |
-| `pagination.pages` | Every page, each `{ items, pageNumber, href }`. |
-| `pagination.page.next`, `pagination.page.previous` | The neighbor pages, each `{ items, pageNumber, href }`; nil at the ends. |
+| `pagination.pages` | Every page, each `{ pageNumber, href }`. |
+| `pagination.page.next`, `pagination.page.previous` | The neighbor pages, each `{ pageNumber, href }`; nil at the ends. |
 | `pagination.page.first`, `pagination.page.last` | The first and last pages. |
 | `pagination.group` | With `by`, the group of the page: `name`, `slug`, `label`, `key`, `size` and the fields of its [term](liquid.md#term-and-terms). |
 | the `alias` | The items of the page under that name (the item itself when `size` is 1). |
