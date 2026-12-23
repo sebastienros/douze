@@ -47,6 +47,7 @@ the includes folder, with `.liquid` as the default extension.
 | [`nav_section`](#nav_section) | Navigation | The top-level item that contains a url. |
 | [`nav_label`](#nav_label) | Navigation | The label of an item in a locale. |
 | [`nav_link`](#nav_link) | Navigation | The link of an item in a locale. |
+| [`nav_id`](#nav_id) | Navigation | A text that identifies the content of a sidebar. |
 | [`image_url`](#image_url) | Images | The url of one variant of an image. |
 | [`image_size`](#image_size) | Images | The width and height of an image. |
 | [`social_image_url`](#social_image_url) | Images | The url of the page's social image. |
@@ -313,8 +314,8 @@ of the sidebar has one. A page that uses one depends on the whole sidebar. See
 ```
 
 `{ prev, next }`: the leaves next to the url's item in the same group (none across groups, none at the ends). With
-`across: true`, the last page of a group is followed by the first one of the next group. Nil when the url is not in the
-sidebar.
+`across: true`, the pages of the whole sidebar follow each other, and a group with a `link` counts as a page, before those
+in it. Nil when the url is not in the sidebar.
 
 ### nav_breadcrumbs
 
@@ -358,8 +359,19 @@ labels, else the default locale's, else its first one. A bare url is its own lab
 ```
 
 The link of an item, or a url, for a page in a locale (default: the page's `locale`): `/guide/` is `/ja/guide/` when that
-locale has the page, translated or as a [fallback copy](steps/localize.md#fallback-copies), otherwise the link as written.
-Links to other sites, and links that already have the prefix of a locale, are not changed.
+locale has the page, translated or as a [fallback copy](steps/localize.md#fallback-copies). Links to files, to other
+sites, to pages that the locale does not have, and links that already have the prefix of a locale, stay as written. A
+trailing `index.html` is removed.
+
+### nav_id
+
+```liquid
+{{ sidebar | nav_id }}
+```
+
+A text that is the same for two sidebars only when they have the same items, to find what was made for one of them. The
+[documentation theme](theme.md) finds the sidebar that it rendered once for every page with it. Nil when the value is not
+a list.
 
 ### image_url
 

@@ -53,15 +53,17 @@ menu?.addEventListener("click", (event) => {
 });
 matchMedia("(min-width: 60rem)").addEventListener("change", (event) => event.matches && menu && openMenu(false));
 
-const languages = $(".languages");
+// The menus of the header, such as the languages, close with a click elsewhere or Escape.
+const openedMenus = () => $$(".header details[open]");
 document.addEventListener("click", (event) => {
-  if (languages?.open && !languages.contains(event.target)) languages.open = false;
+  for (const opened of openedMenus()) if (!opened.contains(event.target)) opened.open = false;
 });
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
-  if (languages?.open) {
-    languages.open = false;
-    $("summary", languages).focus();
+  const [opened] = openedMenus();
+  if (opened) {
+    opened.open = false;
+    $("summary", opened).focus();
   } else if (root.classList.contains("menu-open")) {
     openMenu(false);
     menuButton.focus();

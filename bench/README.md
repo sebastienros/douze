@@ -905,3 +905,26 @@ time.
    |---|--:|--:|--:|
    | Before | 4.60 s | 2.32 s | 2,362 MB |
    | After | 2.95 s | 0.67 s | 1,014 MB |
+
+19. *Fixed: `Scheduler.ReadAllInputsAsync`, `FileContent.Compact`, `LinksStep`, `CheckLinksStep`.* **A barrier that reads
+   no contents held them all.** `check-links` waits for every page, and kept their bytes until then: with the same site,
+   nearly half of the peak. A step with `ReadsContent` false now receives files without their bytes. The others compact
+   what waits into blocks of its size, instead of a new buffer of 64 KB per file, which was 8% of the CPU time, and the
+   search index lets each cached page go once it is read. `check-links` checks pages in parallel (0.23 to 0.10 s of its
+   unit after an edit). The path of a site served under a folder is written by `links`, which scans the pages anyway; a
+   step of its own scanned, hashed and stored each page again. Medians of 5 runs, alternated:
+
+   | Theme, 4,000 pages, 500 items | Before | After | Peak before | Peak after |
+   |---|--:|--:|--:|--:|
+   | Clean | 2.35 s | 2.24 s | 1,052 MB | 605 MB |
+   | Clean, `-p 2` | 3.80 s | 3.76 s | 1,216 MB | 622 MB |
+   | Clean, `-p 1` | 7.00 s | 7.23 s | 1,262 MB | 563 MB |
+   | Clean, served under a folder | 2.79 s | 2.39 s | 1,214 MB | 616 MB |
+   | Nothing changed | 0.39 s | 0.36 s | 237 MB | 224 MB |
+   | One page changed | 0.76 s | 0.74 s | 615 MB | 512 MB |
+   | The sidebar changed | 1.90 s | 1.84 s | 912 MB | 439 MB |
+
+   The rebuilds of `serve` take the same time as before (0.4 s for a page, 1.4 to 1.8 s for the sidebar, which is in every
+   page), with a peak of 0.9 GB instead of 1.8. Four slots are 3.2 times as fast as one. What stays serial: listing the
+   sources, sorting the collections, the text of the search index and the index of the cache (0.11 s). `layout` is 10% of the
+   CPU time, spread over the template: its largest part, the strings of the pages, is 0.9% of the build.

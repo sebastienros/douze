@@ -70,13 +70,17 @@ kbd { padding: .1em .4em; border: 1px solid var(--border); border-radius: 4px; b
   :root:not([data-theme]) :is(.icon-sun, .only-light) { display: none; }
   :root:not([data-theme]) :is(.icon-moon, .only-dark) { display: block; }
 }
-.languages { position: relative; }
-.languages summary { list-style: none; }
-.languages summary::-webkit-details-marker { display: none; }
-.languages ul { position: absolute; inset-block-start: calc(100% + .25rem); inset-inline-end: 0; min-width: 10rem; padding: .35rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--background); box-shadow: 0 8px 24px rgb(0 0 0 / 18%); }
-.languages a { display: block; padding: .4rem .7rem; border-radius: 6px; color: var(--text); text-decoration: none; }
-.languages a:hover { background: var(--surface); }
-.languages a[aria-current] { color: var(--accent); font-weight: 600; }
+/* A menu of the header: details with a list of links, such as the languages. */
+.header details { position: relative; }
+.header summary { list-style: none; }
+.header summary::-webkit-details-marker { display: none; }
+.header summary:not(.icon-button) { padding: .4rem .7rem; border-radius: var(--radius); color: var(--muted); font-size: .95rem; }
+.header summary:not(.icon-button)::after { content: ""; display: inline-block; width: .4rem; height: .4rem; margin-inline-start: .5rem; border: solid; border-width: 0 1.5px 1.5px 0; transform: translateY(-.15rem) rotate(45deg); }
+.header summary:hover { background: var(--surface); color: var(--text); }
+.header details ul { position: absolute; inset-block-start: calc(100% + .25rem); inset-inline-end: 0; min-width: 10rem; padding: .35rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--background); box-shadow: 0 8px 24px rgb(0 0 0 / 18%); }
+.header details a { display: block; padding: .4rem .7rem; border-radius: 6px; color: var(--text); text-decoration: none; }
+.header details a:hover { background: var(--surface); }
+.header details a[aria-current] { color: var(--accent); font-weight: 600; }
 
 /* Page */
 
@@ -174,6 +178,7 @@ kbd { padding: .1em .4em; border: 1px solid var(--border); border-radius: 4px; b
 .code pre:focus-visible { outline-offset: -3px; }
 .code code { font-family: var(--font-code); }
 .code-title { font-family: var(--font-code); }
+.code-title:empty { display: none; }
 .code-copy { min-width: 1.5rem; min-height: 1.75rem; padding: .1rem .6rem; border: 1px solid var(--control); border-radius: 6px; background: var(--background); color: var(--text); font: .8rem var(--font); opacity: 1; }
 .code .code-copy:focus-visible { opacity: 1; }
 @media (hover: none) { .code:not(:hover) .code-copy { opacity: 1; } }

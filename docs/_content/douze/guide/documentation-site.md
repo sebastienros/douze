@@ -103,8 +103,8 @@ douze theme _includes/theme/footer.html > _includes/theme/footer.html
 Change it, and every page has your footer. The other templates are still those of Douze. This works for the stylesheet,
 the scripts and the 404 page too: `douze theme` lists [the files](../reference/theme.md#files).
 
-To add tags to the head of the pages, a script or a web font for instance, write `_includes/theme/head.html`, which is
-empty in the theme.
+Three files are empty in the theme, for what you add: `_includes/theme/head.html` for tags in the head, such as a script,
+`header-tools.html` for the header, and `banner.html` for a message above the title of every page.
 
 ## Publish it
 

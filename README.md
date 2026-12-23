@@ -372,7 +372,7 @@ entering files that its `match` selects, and the others pass through it unchange
 | `needs` | none | a step name or a list: the steps whose files, and data, enter this step |
 | `inputs` | none | a glob or a list: the source files that enter this step |
 | `match` | the step's own | a glob or a list: the entering files the step consumes |
-| `uses` | | a built-in step: `data`, `frontmatter`, `parse`, `dotnet-api`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `replace`, `fork`, `liquid`, `layout`, `images`, `image-map`, `pictures`, `social-image`, `hover-typescript`, `hover-csharp`, `hover-go`, `highlight`, `check-code`, `links`, `check-links`, `minisearch`, `base-path`, `write` |
+| `uses` | | a built-in step: `data`, `frontmatter`, `parse`, `dotnet-api`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `replace`, `fork`, `liquid`, `layout`, `images`, `image-map`, `pictures`, `social-image`, `hover-typescript`, `hover-csharp`, `hover-go`, `highlight`, `check-code`, `links`, `check-links`, `minisearch`, `write` |
 | `with` | none | the options of the built-in step |
 | `group-by` | none | `file`, `dir`, or a Liquid template: processes the files in groups (`liquid` with a `template`, `minisearch`) |
 | `incremental` | `true` | `false` runs the step on every build |
@@ -957,6 +957,8 @@ Two steps check the links of the built site. `links` (HTML pages after `layout`)
 - External links (`http`, `https`) are checked only with `external: true`, over the network (10 seconds per url, 8 at
   a time), and reported as warnings, never errors. The check is cached like any step: add `incremental: false` to
   check them on every build.
+- For a site served under a folder, `links` with `base-path: true` adds the path of `site.url` to the links of the pages
+  (`/guide/` is written `/my-site/guide/`), and `douze serve` serves the site under it.
 - `check-links` reads metadata only: an edit that changes no link, anchor or `page.date` of any page (a layout's) does
   not run it again. Warnings are reported again when it is replayed.
 

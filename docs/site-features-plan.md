@@ -1184,6 +1184,10 @@ comments and the raw text of `<script>`, `<style>` and `<textarea>` are skipped.
 change from the first design: the markup of a sample is escaped text, so it is never read as a tag, and the elements
 inside them (a highlighted fence's) are the page's. A `srcset` url runs to whitespace, as the HTML parser reads it.
 
+`links` has one option, `base-path: true`: it writes the path of `site.url` before the root relative urls of the pages, in
+the scan that finds them, and keeps them as written in `links`. It is there rather than in a step of its own, which read,
+hashed and stored every page once more: 0.4 s of the 2.8 s of a site of 4,000 pages (`bench/README.md`, finding 19).
+
 `uses: check-links` (reduce over every page and asset, `ReadsContent: false`: it receives metadata and paths
 without contents (2.2, metadata-only barriers), reads the `links` and `anchors` metadata, so a body edit that
 changes no link replays it; like `collect`, it emits no files and contributes nothing, so it is a terminal node of

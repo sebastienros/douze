@@ -118,11 +118,11 @@ site:
   url: https://octocat.github.io/my-site
 ```
 
-A site with the [documentation theme](../guide/documentation-site.md) needs nothing else. In a workflow of your own, add
-the [base-path](../reference/steps/base-path.md) step before `write`. Both add the path to every link of the pages, and
-`douze serve` serves the site under it. Upload the output folder as it is.
+A site with the [documentation theme](../guide/documentation-site.md) needs nothing else. In a workflow of your own, set
+[`base-path: true`](../reference/steps/check-links.md#base-path) on the `links` step, the last one before `write`. Every
+link of the pages then gets the path, and `douze serve` serves the site under it. Upload the output folder as it is.
 
-Without that step, the pages can be in a folder named after the repository, since the output path of a page follows its
+Without that option, the pages can be in a folder named after the repository, since the output path of a page follows its
 folder:
 
 ```
@@ -148,7 +148,7 @@ folder of the repository:
 documentation site is built this way.
 
 Links written by hand in layouts can also use `relative_url`, which adds the path of `site.url`. Don't use it with the
-`base-path` step, which would add the path again:
+`base-path` option, which would add the path again:
 
 ```liquid
 <link href="{{ '/assets/site.css' | relative_url }}" rel="stylesheet">

@@ -1,6 +1,6 @@
 ---
 title: check-links
-description: "Checks the links of the built site: every internal link must lead to a file of the build, and its fragment to an anchor of the page."
+description: "Checks the links of the built site: every internal link must lead to a file of the build, and its fragment to an anchor of the page. Its links step also adds the folder a site is served under."
 liquid: false
 ---
 Two steps check the links of your site. `links` reads the links and the anchors of every HTML page into its data, and
@@ -47,10 +47,57 @@ The step reads the tags of each page and sets two values in its data, without ch
 Comments and the content of `<script>`, `<style>` and `<textarea>` are not read: their text is not markup. The
 markup of a code sample is escaped text, so a link shown in a sample is not a link of the page.
 
-The step has no options.
+### base-path
+
+A site served under a folder, such as `https://octocat.github.io/my-site/`, needs that folder at the start of its links.
+With `base-path: true`, `links` adds the path of `site.url` to them:
+
+```yaml title="douze.yml"
+site:
+  url: https://octocat.github.io/my-site
+
+steps:
+  pages:
+    inputs: "_content/**"
+    uses: frontmatter
+  permalink:
+    needs: pages
+    uses: permalink
+  markdown:
+    needs: permalink
+    uses: markdown
+  links:
+    needs: markdown
+    uses: links
+    with:
+      base-path: true
+  check-links:
+    needs: links
+    uses: check-links
+  write:
+    needs: links
+    uses: write
+```
+
+`[Guide](guide.md)` in `_content/index.md` is `<a href="/my-site/guide/">Guide</a>` in `_site/index.html`. The files keep
+their place in the output folder, and `check-links` checks the links as you wrote them.
+
+The path goes before every url that starts with one slash, in the attributes above and in `data-base` (the folder of a
+script's own files). Relative urls, anchors, and urls with a host (`https://...`, `//host/...`) stay as they are. So do
+comments, scripts, styles and the text of code samples.
+
+Put `links` last, before `write`: a step after it that adds a link does not get the path. The step changes HTML files
+only, not the urls in a stylesheet (use relative ones), a feed, a sitemap, or a `<meta http-equiv="refresh">`. A search
+index has no path either: give it to the search box with [`urlPrefix`](minisearch.md#drop-in-ui). The `relative_url`
+filter adds the same path: use one or the other.
+
+[`douze serve`](../cli.md#watch-and-serve) serves such a site under its path, as its host does.
+
+### Leave an element out
 
 An element with the attribute `data-links-ignore` is skipped, with everything in it. Use it for a large menu that is the
 same in every page, and check the menu once in a page of its own: 500 links in 4,000 pages are 2 million links to check.
+Its links do not get the base path either: write them with `relative_url`.
 
 ## check-links
 
@@ -76,7 +123,13 @@ For each link of each page, the step resolves the url like a static file server:
 
 ## Options
 
-`links` has no options. The options of `check-links`:
+The option of `links`:
+
+| Option | Type | Default | Meaning |
+|---|---|---|---|
+| `base-path` | boolean | `false` | Adds the path of `site.url` to the links of the pages, see [base-path](#base-path). Does nothing when the url has no path |
+
+The options of `check-links`:
 
 | Option | Type | Default | Meaning |
 |---|---|---|---|

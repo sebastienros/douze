@@ -66,7 +66,8 @@ only when its own [command steps](command-steps.md) run Node scripts.
 
 ## When Douze is a good fit
 
-- Documentation sites, blogs and marketing sites written in Markdown, with Liquid layouts.
+- Documentation sites, with the [theme](documentation-site.md) that comes with Douze, blogs and marketing sites, written
+  in Markdown, with Liquid layouts.
 - Large sites, with thousands or tens of thousands of pages, where build time and memory matter.
 - Sites generated from data: API references, catalogs, pages built from JSON or YAML files.
 - Teams that want builds without a `node_modules` folder, or a CI image that only needs one executable.

@@ -70,8 +70,9 @@ step with `--verbose`, errors only with `--quiet`).
 - With `--trace` or `--timeline`, the files are written again after every build.
 - An invalid workflow when the session starts exits with code 2. Ctrl+C ends the session with code 0.
 
-`serve` listens on `http://localhost:<port>/` (GET and HEAD). When the workflow has a
-[base-path](steps/base-path.md) step, the site is under its path, as on its host: `http://localhost:8080/my-project/`. It serves `index.html` for folder URLs, redirects
+`serve` listens on `http://localhost:<port>/` (GET and HEAD). When the workflow
+adds the path of `site.url` to the links ([`base-path`](steps/check-links.md#base-path)), the site is under that path, as
+on its host: `http://localhost:8080/my-project/`. It serves `index.html` for folder URLs, redirects
 `/blog/a` to `/blog/a/`, serves the site's `/404.html` for missing files when there is one, and tells browsers not to
 cache anything. It adds a live reload script before `</body>` in HTML pages: after each build a page reloads when it
 changed or was deleted, or when a script changed; when only stylesheets changed, they are swapped without a reload.

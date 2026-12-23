@@ -307,6 +307,20 @@ test.describe("languages", () => {
     await expect(page.locator(".sidebar a[aria-current=page]").last()).toHaveText("الدليل");
   });
 
+  test("the menu of languages closes with Escape, or a click elsewhere", async ({ page }) => {
+    await page.goto(`${site}/fr/guide/`);
+    const list = page.locator(".languages ul");
+    await page.locator(".languages summary").click();
+    await expect(list).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(list).toBeHidden();
+    await expect(page.locator(".languages summary")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(list).toBeVisible();
+    await page.locator(".prose p").last().click();
+    await expect(list).toBeHidden();
+  });
+
   test("links stay in the language, and the switcher changes it", async ({ page }) => {
     await page.goto(`${site}/fr/guide/`);
     await expect(page.locator(".pager__next")).toHaveAttribute("href", "/project/fr/guide/long/");

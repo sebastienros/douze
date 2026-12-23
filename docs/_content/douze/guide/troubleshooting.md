@@ -85,6 +85,15 @@ douze.yml(4,3): error: unknown built-in step 'writ'; did you mean 'write'?
 the fields of the [configuration reference](../reference/configuration.md). Option names under `with` are checked the
 same way.
 
+### A broken link in theme_nav.html
+
+```
+error: check-links: /_includes/theme/theme_nav.html: broken link '/guide/instal/' (line 4)
+```
+
+The link is in a sidebar of a site with the [documentation theme](../reference/theme.md): `_data/sidebar.yml` or
+`_data/sidebars.yml`. The sidebar is in every page, so its links are checked once, in that file.
+
 ### Unknown tool
 
 ```
