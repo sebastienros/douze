@@ -63,6 +63,38 @@ public class NavigationFiltersTests : FilterTests
     }
 
     [Fact]
+    public async Task PrevNextGoesAcrossGroups()
+    {
+        const string Template = "{% assign n = sidebar | nav_prev_next: page_url, across: true %}{{ n.prev.label }}|{{ n.next.label }}";
+        var scopes = Data(Sidebar());
+
+        Assert.Equal("First app|Model", await RenderAsync(Template.Replace("page_url", "'/get-started/deploy/'"), scopes));
+        Assert.Equal("|First app", await RenderAsync(Template.Replace("page_url", "'/get-started/install/'"), scopes));
+        Assert.Equal("API|", await RenderAsync(Template.Replace("page_url", "'https://github.com/x/y'"), scopes));
+    }
+
+    [Theory]
+    [InlineData("/guide/", "ja", "/ja/guide/")]
+    [InlineData("/guide/#part", "ja", "/ja/guide/#part")]
+    [InlineData("/guide/", "en", "/guide/")]
+    [InlineData("/only-en/", "ja", "/only-en/")]
+    [InlineData("/ja/guide/", "ja", "/ja/guide/")]
+    [InlineData("https://example.org/", "ja", "https://example.org/")]
+    [InlineData("#part", "ja", "#part")]
+    public async Task LinkIsThePageOfTheLocaleWhenItHasOne(string link, string locale, string expected)
+    {
+        var urls = new NodeObject { ["/guide/"] = Item("Guide"), ["/ja/guide/"] = Item("Guide"), ["/only-en/"] = Item("English") };
+
+        Assert.Equal(expected, await RenderAsync($"{{{{ '{link}' | nav_link: '{locale}' }}}}", Data(Sidebar(), Site, urls), Site));
+    }
+
+    [Fact]
+    public async Task LinkWithoutLocalesIsTheLink()
+    {
+        Assert.Equal("/docs/", await RenderAsync("{{ sidebar[0] | nav_link }}", Data(Sidebar())));
+    }
+
+    [Fact]
     public async Task InputIsNeverChanged()
     {
         var sidebar = Sidebar();

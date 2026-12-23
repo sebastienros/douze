@@ -1,0 +1,5 @@
+api:
+  - label: API
+    items:
+      - /api/
+      - /api/types/

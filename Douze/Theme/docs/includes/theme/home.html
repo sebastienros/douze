@@ -5,7 +5,8 @@ layout: theme/base.html
   The home page: `hero` (title, text, image, actions) and `features` (title, text, link) from the front matter, then the
   Markdown of the page.
 {%- endcomment -%}
-{%- assign text = theme_text[lang] | default: theme_text[locale] | default: theme_text.en -%}
+{%- assign language = lang | default: theme.lang | default: "en" -%}
+{%- assign text = theme_text[language] | default: theme_text[locale] | default: theme_text.en -%}
 {%- assign en = theme_text.en -%}
 {%- assign page_url = url | replace: "index.html", "" -%}
 {%- assign home = "/" | nav_link -%}

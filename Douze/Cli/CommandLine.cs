@@ -4,7 +4,7 @@ using Douze.Workflow.Yaml;
 
 namespace Douze.Cli;
 
-internal enum Command { Build, Watch, Serve, Doctor, ToolsInstall, New, WorkerHelper, Help, Version }
+internal enum Command { Build, Watch, Serve, Doctor, ToolsInstall, New, Theme, WorkerHelper, Help, Version }
 
 /// <summary>
 /// A command line usage error. Exit code 2.
@@ -24,6 +24,7 @@ internal sealed class CommandLine
           douze doctor [options]           check what the steps need (libvips, tools, commands) without building
           douze tools install [options]    download the tools the steps need into the cache folder
           douze new docs <folder>          create a documentation site (never overwrites a file)
+          douze theme [<file>]             list the files of the documentation theme, or print one
           douze worker-helper              print douze-worker.mjs to stdout
 
         Options:
@@ -51,6 +52,7 @@ internal sealed class CommandLine
 
     public Command Command { get; private set; } = Command.Build;
     public string Folder { get; private set; } = "";   // new
+    public string ThemeFile { get; private set; } = "";   // theme
     public string Source { get; private set; } = ".";
     public string? Output { get; private set; }        // null: WorkflowSource.DefaultOutput (the workflow file's site.output in phase 2)
     public string? Workflow { get; private set; }
@@ -84,6 +86,7 @@ internal sealed class CommandLine
                 "doctor" => Command.Doctor,
                 "tools" => Command.ToolsInstall,
                 "new" => Command.New,
+                "theme" => Command.Theme,
                 "worker-helper" => Command.WorkerHelper,
                 var other => throw new CommandLineException($"unknown command '{other}'"),
             };
@@ -113,6 +116,11 @@ internal sealed class CommandLine
 
                 result.Folder = args[2];
                 i += 2;
+            }
+            else if (result.Command == Command.Theme && args.Count > 1 && !args[1].StartsWith('-'))
+            {
+                result.ThemeFile = args[1];
+                i++;
             }
         }
 
@@ -229,6 +237,12 @@ internal sealed class CommandLine
 
             case Command.New:
                 return NewCommand.Run(commandLine.Folder, Console.Out, Console.Error);
+
+            case Command.Theme:
+                using (var output = Console.OpenStandardOutput())
+                {
+                    return ThemeCommand.Run(commandLine.ThemeFile, output, Console.Error);
+                }
 
             case Command.WorkerHelper:
                 return WorkerHelperCommand.Run();

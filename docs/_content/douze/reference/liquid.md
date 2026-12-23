@@ -46,6 +46,7 @@ the includes folder, with `.liquid` as the default extension.
 | [`nav_flatten`](#nav_flatten) | Navigation | The leaves of the sidebar in order. |
 | [`nav_section`](#nav_section) | Navigation | The top-level item that contains a url. |
 | [`nav_label`](#nav_label) | Navigation | The label of an item in a locale. |
+| [`nav_link`](#nav_link) | Navigation | The link of an item in a locale. |
 | [`image_url`](#image_url) | Images | The url of one variant of an image. |
 | [`image_size`](#image_size) | Images | The width and height of an image. |
 | [`social_image_url`](#social_image_url) | Images | The url of the page's social image. |
@@ -311,8 +312,9 @@ of the sidebar has one. A page that uses one depends on the whole sidebar. See
 {% if pn.prev %}<a href="{{ pn.prev.link }}">{{ pn.prev | nav_label }}</a>{% endif %}
 ```
 
-`{ prev, next }`: the leaves next to the url's item in the same group (none across groups, none at the ends). Nil when
-the url is not in the sidebar.
+`{ prev, next }`: the leaves next to the url's item in the same group (none across groups, none at the ends). With
+`across: true`, the last page of a group is followed by the first one of the next group. Nil when the url is not in the
+sidebar.
 
 ### nav_breadcrumbs
 
@@ -348,6 +350,16 @@ The top-level item that contains the url's item, or nil.
 
 The label of an item in a locale (default: the page's `locale`): a string label, or the locale's member of an object of
 labels, else the default locale's, else its first one. A bare url is its own label.
+
+### nav_link
+
+```liquid
+<a href="{{ item | nav_link }}">{{ item | nav_label }}</a>
+```
+
+The link of an item, or a url, for a page in a locale (default: the page's `locale`): `/guide/` is `/ja/guide/` when that
+locale has the page, translated or as a [fallback copy](steps/localize.md#fallback-copies), otherwise the link as written.
+Links to other sites, and links that already have the prefix of a locale, are not changed.
 
 ### image_url
 

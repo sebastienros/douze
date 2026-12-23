@@ -1,0 +1,18 @@
+- label: { en: Guide, fr: Guide pratique, ar: الدليل }
+  items:
+    - /guide/
+    - /guide/long/
+    - label: Advanced
+      collapsed: true
+      link: /guide/advanced/
+      items:
+        - label: Deeper
+          collapsed: true
+          items:
+            - label: Deep page
+              link: /guide/deep/
+              badge: new
+- label: Elsewhere
+  items:
+    - label: Another site
+      link: https://example.org/

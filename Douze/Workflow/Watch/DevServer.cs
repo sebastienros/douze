@@ -22,9 +22,8 @@ internal sealed class DevServer : IAsyncDisposable
     /// <param name="port">The port to listen on.</param>
     /// <param name="reload">The live reload of the pages.</param>
     /// <param name="basePath">
-    /// The path of <c>site.url</c> (<c>/project</c>), or an empty string. The files of a site that the
-    /// <c>base-path</c> step prefixes are served under it, as on its host; a file of the output folder that has the
-    /// path of the request comes first.
+    /// The folder the site is served under, as on its host (<c>/project</c>, <see cref="Steps.BasePathStep"/>), or an
+    /// empty string: read for every request too.
     /// </param>
     public DevServer(Func<string?> root, int port, LiveReload reload, Func<string>? basePath = null)
     {
@@ -133,32 +132,29 @@ internal sealed class DevServer : IAsyncDisposable
     {
         var head = request.HttpMethod == "HEAD";
 
-        if (_root() is not { } root || Resolve(root, path) is not { } fullPath)
+        var basePath = _basePath();
+
+        if (basePath.Length > 0 && (path == "/" || path == basePath))
         {
-            await SendTextAsync(response, 400, "Bad Request", head);
+            // Not permanent: a browser would remember it for the other sites of the port.
+            response.RedirectLocation = basePath + "/" + request.Url!.Query;
+            await SendTextAsync(response, 302, "Found", head);
             return;
         }
 
-        if (_basePath() is { Length: > 0 } basePath && !File.Exists(fullPath) && !Directory.Exists(fullPath))
-        {
-            if (path == basePath)
-            {
-                response.RedirectLocation = path + "/" + request.Url!.Query;
-                await SendTextAsync(response, 301, "Moved Permanently", head);
-                return;
-            }
+        var inSite = path.StartsWith(basePath + "/", StringComparison.Ordinal);
 
-            if (path.StartsWith(basePath + "/", StringComparison.Ordinal))
-            {
-                fullPath = Resolve(root, path[basePath.Length..]) ?? fullPath;
-            }
+        if (_root() is not { } root || Resolve(root, inSite ? path[basePath.Length..] : path) is not { } fullPath)
+        {
+            await SendTextAsync(response, 400, "Bad Request", head);
+            return;
         }
 
         if (path.EndsWith('/'))
         {
             fullPath = Path.Combine(fullPath, "index.html");
         }
-        else if (Directory.Exists(fullPath))
+        else if (inSite && Directory.Exists(fullPath))
         {
             response.RedirectLocation = path + "/" + request.Url!.Query;
             await SendTextAsync(response, 301, "Moved Permanently", head);
@@ -167,7 +163,7 @@ internal sealed class DevServer : IAsyncDisposable
 
         var status = 200;
 
-        if (!File.Exists(fullPath))
+        if (!inSite || !File.Exists(fullPath))
         {
             var notFound = Path.Combine(root, "404.html");
 

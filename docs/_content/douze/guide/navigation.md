@@ -4,7 +4,8 @@ description: Describe a sidebar as data and render it, with the active page, pre
 liquid: false
 ---
 
-Douze has no built-in menu. A sidebar, a top navigation or a footer menu is site data, a YAML file of `_data`, and a
+The [documentation theme](documentation-site.md) comes with a sidebar, breadcrumbs, and previous and next links. This page
+is for the layouts of your own. In them, a sidebar, a top navigation or a footer menu is site data, a YAML file of `_data`, and a
 layout renders it. The `nav_*` filters do the work that every layout would otherwise repeat: find the current page in
 the sidebar, its previous and next pages, and the path to it.
 
@@ -65,8 +66,8 @@ contain it, so a layout can expand the current group. `nav_label` returns the la
 ```
 
 `nav_prev_next` returns `{ prev, next }`: the items next to the page's in the same group. On the last page of a group,
-`next` is empty. When the page is not in the sidebar, the result is nil. To link across groups, flatten the sidebar
-first: `sidebar | nav_flatten` lists every item with a link and no items, in order.
+`next` is empty. When the page is not in the sidebar, the result is nil. To link across groups, add `across: true`:
+`sidebar | nav_prev_next: url, across: true`.
 
 Front matter `prev: false` or `next: false` has no effect by itself; the layout reads it to hide a link:
 
@@ -91,7 +92,7 @@ returns the top-level item that contains the page, for a site with one sidebar p
 - Links and URLs are compared without `index.html`, so `url` (`/docs/install/index.html`) matches
   `/docs/install/`.
 - On a multilingual site, the locale prefix of the URL (`/ja/docs/install/`) is removed when no link of the sidebar
-  has one, so one sidebar serves every locale.
+  has one, so one sidebar serves every locale. `item | nav_link` is the link of an item in the page's locale.
 - Each sidebar is indexed once per build, however many pages render it.
 
 A page that renders a sidebar depends on all of it: editing `sidebar.yml` renders every such page again.

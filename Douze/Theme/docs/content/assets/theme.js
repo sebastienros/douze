@@ -147,6 +147,10 @@ function reachScrollers() {
 addEventListener("resize", reachScrollers);
 reachScrollers();
 
+// For screen readers: notes are notes, not one more landmark each, and the box of a task has the name of the task.
+for (const aside of $$(".prose .aside")) aside.setAttribute("role", "note");
+for (const box of $$(".task-list-item > input")) box.setAttribute("aria-label", box.parentElement.textContent.trim());
+
 // Search: the files of the minisearch step, loaded when the dialog opens for the first time.
 const dialog = $("dialog.search");
 let search;

@@ -126,6 +126,7 @@ kbd { padding: .1em .4em; border: 1px solid var(--border); border-radius: 4px; b
 .outline-menu a { padding-block: .4rem; }
 
 .page-info { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; justify-content: space-between; margin-block: 3rem 0; color: var(--muted); font-size: .9rem; }
+.page-info a { display: inline-block; min-height: 1.5rem; }
 .pager { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-block-start: 1.5rem; padding-block-start: 1.5rem; border-block-start: 1px solid var(--border); }
 .pager a { padding: .75rem 1rem; border: 1px solid var(--border); border-radius: var(--radius); font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
 .pager a:hover { border-color: var(--accent); }
@@ -192,6 +193,7 @@ kbd { padding: .1em .4em; border: 1px solid var(--border); border-radius: 4px; b
 .features { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); gap: 1rem; max-width: 70rem; margin: 4rem auto 0; }
 .features li { padding: 1.25rem 1.4rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
 .features h2 { font-size: 1.1rem; }
+.features a { display: inline-block; min-height: 1.5rem; }
 .features p { margin: .4rem 0 0; color: var(--muted); }
 .home > .prose { max-width: 70rem; margin: 3.5rem auto 0; }
 .not-found { display: grid; place-content: center; justify-items: center; text-align: center; }
@@ -216,7 +218,8 @@ kbd { padding: .1em .4em; border: 1px solid var(--border); border-radius: 4px; b
 }
 @media (max-width: 59.99rem) {
   .header { gap: .25rem; padding-inline: .5rem; }
-  .header__nav, .search-button span, .search-button kbd { display: none; }
+  .header__nav, .search-button kbd { display: none; }
+  .search-button span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .search-button { justify-content: center; width: 2.5rem; min-width: 0; margin: 0; padding: 0; border: 0; }
   .menu-button { display: grid; }
   .shell, .shell:has(> .outline):has(> .sidebar) { display: block; }

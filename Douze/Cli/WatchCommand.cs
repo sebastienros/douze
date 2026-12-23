@@ -63,7 +63,7 @@ internal static class WatchCommand
             if (serve)
             {
                 reload = new LiveReload();
-                server = new DevServer(() => builder.Site?.OutputDirectory, commandLine.Port, reload, () => BasePathStep.FromUrl(builder.Site?.Url));
+                server = new DevServer(() => builder.Site?.OutputDirectory, commandLine.Port, reload, BasePath);
 
                 try
                 {
@@ -75,7 +75,9 @@ internal static class WatchCommand
                     return ExitCodes.Usage;
                 }
 
-                sessionView.Message(LogLevel.Info, null, $"Serving {Relative(builder.Site?.OutputDirectory ?? "")} at {server.Url}");
+                sessionView.Message(LogLevel.Info, null, $"Serving {Relative(builder.Site?.OutputDirectory ?? "")} at {server.Url.TrimEnd('/')}{BasePath()}/");
+
+                string BasePath() => builder.Graph is { } graph && builder.Site is { } site ? BasePathStep.Of(graph, site) : "";
             }
 
             using var watcher = new FileWatcher(sourceDirectory, builder.IsIgnored, FileWatcher.DefaultDebounce);

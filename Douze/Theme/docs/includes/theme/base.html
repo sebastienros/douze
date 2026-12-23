@@ -2,7 +2,8 @@
   The document around every page of the theme: the head, the header, the footer and the search dialog. A page's layout
   (doc.html, home.html, not-found.html) renders what is between the header and the footer.
 {%- endcomment -%}
-{%- assign text = theme_text[lang] | default: theme_text[locale] | default: theme_text.en -%}
+{%- assign language = lang | default: theme.lang | default: "en" -%}
+{%- assign text = theme_text[language] | default: theme_text[locale] | default: theme_text.en -%}
 {%- assign en = theme_text.en -%}
 {%- assign page_url = url | replace: "index.html", "" -%}
 {%- assign home = "/" | nav_link -%}
@@ -10,7 +11,7 @@
 {%- if page_url contains "/404.html" -%}{%- assign heading = text.not_found | default: en.not_found -%}{%- endif -%}
 {%- assign site_title = theme.title | default: "Documentation" -%}
 <!doctype html>
-<html lang="{{ lang | default: theme.lang | default: 'en' }}" dir="{{ dir | default: theme.dir | default: 'ltr' }}" data-copy="{{ text.copy | default: en.copy }}" data-copied="{{ text.copied | default: en.copied }}">
+<html lang="{{ language }}" dir="{{ dir | default: theme.dir | default: 'ltr' }}" data-copy="{{ text.copy | default: en.copy }}" data-copied="{{ text.copied | default: en.copied }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -34,7 +35,9 @@
   {%- if theme.icon %}
   <link rel="icon" href="{{ theme.icon }}">
   {%- endif %}
+  {%- if content contains '<figure class="code ' %}
   <link rel="stylesheet" href="/assets/code.css">
+  {%- endif %}
   <link rel="stylesheet" href="/assets/theme.css">
   {%- for stylesheet in theme.stylesheets %}
   <link rel="stylesheet" href="{{ stylesheet }}">

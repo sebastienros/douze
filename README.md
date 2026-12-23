@@ -68,6 +68,8 @@ douze watch [options]            build, then rebuild on changes
 douze serve [options]            watch + dev server with live reload
 douze doctor [options]           check what the steps need (libvips, tools, commands) without building
 douze tools install [options]    download the tools the steps need into the cache folder
+douze new docs <folder>          create a documentation site (never overwrites a file)
+douze theme [<file>]             list the files of the documentation theme, or print one
 douze worker-helper              print douze-worker.mjs to stdout
 
 Options:
@@ -122,6 +124,25 @@ Once a build succeeds, it deletes the output files that the previous builds wrot
 or renamed sources, the pages a pagination no longer has, and the folders they leave empty. A file that something else
 changed since Douze wrote it stays, and so does everything when the build fails or runs with `--no-cache` (no record
 of the previous builds).
+
+# documentation sites
+
+`douze new docs my-docs` creates a small documentation site, and `douze serve -s my-docs` shows it. Its layouts, styles
+and scripts come with Douze, and are turned on by a line of `douze.yml`:
+
+```yaml
+site:
+  theme: docs
+```
+
+![A page of a new site: the sidebar, the text and the outline](docs/_content/douze/assets/theme/page-light.webp)
+
+The theme has a sidebar, breadcrumbs, previous and next links, an outline that follows the scroll, light and dark colors, a
+menu for phones, a search box, several languages (from right to left too), a home page and a 404 page. It is made for WCAG
+2.2 AA and loads nothing from another host. `_data/theme.yml` sets the title, the links, the colors and the fonts, a file in
+`_includes/theme/` replaces one template, and the rest is updated with Douze. See
+[Create a documentation site](https://sebastienros.github.io/douze/guide/documentation-site/) and the
+[theme reference](https://sebastienros.github.io/douze/reference/theme/).
 
 # watch and serve
 
@@ -351,7 +372,7 @@ entering files that its `match` selects, and the others pass through it unchange
 | `needs` | none | a step name or a list: the steps whose files, and data, enter this step |
 | `inputs` | none | a glob or a list: the source files that enter this step |
 | `match` | the step's own | a glob or a list: the entering files the step consumes |
-| `uses` | | a built-in step: `data`, `frontmatter`, `parse`, `dotnet-api`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `replace`, `fork`, `liquid`, `layout`, `images`, `image-map`, `pictures`, `social-image`, `hover-typescript`, `hover-csharp`, `hover-go`, `highlight`, `check-code`, `links`, `check-links`, `minisearch`, `write` |
+| `uses` | | a built-in step: `data`, `frontmatter`, `parse`, `dotnet-api`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `replace`, `fork`, `liquid`, `layout`, `images`, `image-map`, `pictures`, `social-image`, `hover-typescript`, `hover-csharp`, `hover-go`, `highlight`, `check-code`, `links`, `check-links`, `minisearch`, `base-path`, `write` |
 | `with` | none | the options of the built-in step |
 | `group-by` | none | `file`, `dir`, or a Liquid template: processes the files in groups (`liquid` with a `template`, `minisearch`) |
 | `incremental` | `true` | `false` runs the step on every build |

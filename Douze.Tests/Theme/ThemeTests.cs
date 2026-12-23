@@ -1,0 +1,343 @@
+using System.Text;
+using Douze.FileSystems;
+using Douze.Progress;
+using Douze.Tests.Workflow.Cache;
+using Douze.Tests.Workflow.Watch;
+using Douze.Workflow;
+using Douze.Workflow.Watch;
+using Douze.Workflow.Yaml;
+using Xunit;
+
+namespace Douze.Tests.Theme;
+
+/// <summary>
+/// Whole sites with <c>site.theme: docs</c>. How the pages behave in a browser is tested by
+/// <c>docs/tests/theme/theme.spec.ts</c>.
+/// </summary>
+public class ThemeTests : CacheTestBase
+{
+    private const string Locales = """
+          locales:
+            default: en
+            fallback: true
+            languages:
+              en: { label: English }
+              ar: { label: Arabic, dir: rtl }
+        """;
+
+    private string _settings = "";
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private SiteSettings Settings() => WorkflowLoader.Load("site:\n  theme: docs\n" + _settings, "douze.yml").Site;
+
+    private async Task WriteSiteAsync()
+    {
+        await Source.WriteTextFileAsync("/_data/theme.yml", "title: The site\nnav:\n  - label: Guide\n    link: /guide/\n");
+        await Source.WriteTextFileAsync("/_data/sidebar.yml", """
+            - label: Guide
+              items:
+                - /guide/
+                - label: More
+                  collapsed: true
+                  items:
+                    - /guide/deep/
+            - label: Reference
+              items:
+                - /reference/
+            """);
+        await Source.WriteTextFileAsync("/_content/index.md", "---\ntitle: Home\nlayout: theme/home.html\n---\nWelcome.");
+        await Source.WriteTextFileAsync("/_content/guide/index.md", "---\ntitle: The guide\n---\n[Deep](deep.md)\n\n## Part\n\n```js\nlet x = 1;\n```\n");
+        await Source.WriteTextFileAsync("/_content/guide/deep.md", "---\ntitle: Deep\n---\nText.");
+        await Source.WriteTextFileAsync("/_content/reference.md", "---\ntitle: Reference\n---\nText.");
+    }
+
+    /// <summary>
+    /// Builds the site into a new output folder, and fails the test on an error or a warning.
+    /// </summary>
+    private async Task<BuildResult> BuildSiteAsync(bool cache = false)
+    {
+        Output = new MemoryFileSystem();
+        return await RebuildSiteAsync(cache);
+    }
+
+    private async Task<BuildResult> RebuildSiteAsync(bool cache = true)
+    {
+        Site = await SiteOptions.DetectAsync(Source, Output, null, null, Settings());
+        var result = await BuildCachedAsync(cache: cache);
+        Assert.Empty(Messages.Where(x => x.Level >= LogLevel.Warning).Select(x => x.Message));
+        return result;
+    }
+
+    private ValueTask<string> ReadAsync(string path) => ((IFileSystem)Output).ReadAllTextAsync(path);
+
+    [Fact]
+    public async Task BuildsWithoutATemplateInTheSite()
+    {
+        await WriteSiteAsync();
+        await BuildSiteAsync();
+
+        var page = await ReadAsync("/guide/index.html");
+        Assert.Contains("<title>The guide | The site</title>", page);
+        Assert.Contains("<h1>The guide</h1>", page);
+        Assert.Contains("<a href=\"/guide/\" aria-current=\"page\">The guide</a>", page);
+        Assert.Contains("rel=\"next\" href=\"/guide/deep/\"", page);
+        Assert.Contains("<li><a href=\"#part\">Part</a></li>", page);
+        Assert.DoesNotContain("rel=\"prev\"", page);
+
+        // The next page is in another group.
+        Assert.Contains("rel=\"next\" href=\"/reference/\"", await ReadAsync("/guide/deep/index.html"));
+        Assert.Contains("Page not found", await ReadAsync("/404.html"));
+
+        foreach (var file in new[] { "/assets/theme.css", "/assets/theme.js", "/assets/code.css", "/search/index.json", "/search/search.js" })
+        {
+            Assert.True((await Output.GetFileEntryAsync(file)).Exists, file);
+        }
+
+        // The 404 page is not a result of the search.
+        Assert.DoesNotContain("404", await ReadAsync("/search/index.json"));
+    }
+
+    [Fact]
+    public async Task OutputsAreDeterministic()
+    {
+        await WriteSiteAsync();
+        await BuildSiteAsync();
+        var first = await TestSession.SnapshotAsync(Output);
+        await BuildSiteAsync();
+        Assert.Equal(first, await TestSession.SnapshotAsync(Output));
+    }
+
+    [Fact]
+    public async Task AFileOfTheSiteReplacesOneOfTheTheme()
+    {
+        await WriteSiteAsync();
+        await Source.WriteTextFileAsync("/_includes/theme/breadcrumbs.html", "<p>MINE {{ title }}</p>");
+        await Source.WriteTextFileAsync("/_content/assets/theme.js", "// mine");
+        await Source.WriteTextFileAsync("/_content/404.md", "---\ntitle: Lost\npermalink: /404.html\n---\nMy 404.");
+        await BuildSiteAsync();
+
+        var page = await ReadAsync("/guide/index.html");
+        Assert.Contains("<p>MINE The guide</p>", page);
+        Assert.Contains("class=\"pager\"", page);
+        Assert.Equal("// mine", await ReadAsync("/assets/theme.js"));
+        Assert.Contains("My 404.", await ReadAsync("/404.html"));
+    }
+
+    [Fact]
+    public async Task FoldersOfTheSiteCanMove()
+    {
+        _settings = "  content: docs\n  data: data\n  includes: templates\n";
+        await Source.WriteTextFileAsync("/data/theme.yml", "title: Moved");
+        await Source.WriteTextFileAsync("/docs/index.md", "---\ntitle: Home\nlayout: theme/home.html\n---\n");
+        await Source.WriteTextFileAsync("/docs/guide.md", "---\ntitle: The guide\n---\nText.");
+        await Source.WriteTextFileAsync("/templates/theme/footer.html", "<footer>MINE</footer>");
+        await BuildSiteAsync();
+
+        var page = await ReadAsync("/guide/index.html");
+        Assert.Contains("<title>The guide | Moved</title>", page);
+        Assert.Contains("<footer>MINE</footer>", page);
+        Assert.True((await Output.GetFileEntryAsync("/assets/theme.css")).Exists);
+    }
+
+    [Fact]
+    public async Task PagesCanBeAtTheRoot()
+    {
+        _settings = "  content: .\n";
+        await Source.WriteTextFileAsync("/douze.yml", "site:\n  theme: docs\n");
+        await Source.WriteTextFileAsync("/_data/theme.yml", "title: Root");
+        await Source.WriteTextFileAsync("/index.md", "---\ntitle: Home\nlayout: theme/home.html\n---\n");
+        await Source.WriteTextFileAsync("/guide.md", "---\ntitle: The guide\n---\nText.");
+        await BuildSiteAsync();
+
+        Assert.Contains("<title>The guide | Root</title>", await ReadAsync("/guide/index.html"));
+        Assert.True((await Output.GetFileEntryAsync("/assets/theme.css")).Exists);
+        Assert.DoesNotContain((await TestSession.SnapshotAsync(Output)).Keys, x => x.Contains("/_", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task VariablesAndTextsAreData()
+    {
+        await WriteSiteAsync();
+        await Source.WriteTextFileAsync("/_data/theme.yml", "title: A & B\nlang: pt\nvariables:\n  accent: \"light-dark(#111, #eee)\"\n");
+        await Source.WriteTextFileAsync("/_data/theme_text/pt.yml", "next: Seguinte\n");
+        await BuildSiteAsync();
+
+        var page = await ReadAsync("/guide/index.html");
+        Assert.Contains("<html lang=\"pt\" dir=\"ltr\"", page);
+        Assert.Contains("A &amp; B</title>", page);
+        Assert.Contains("<style>:root{--accent:light-dark(#111, #eee);}</style>", page);
+        Assert.Contains("<span>Seguinte</span>", page);
+
+        // A text that the language does not have is in English.
+        Assert.Contains("Skip to content", page);
+    }
+
+    [Fact]
+    public async Task APageChoosesItsSidebar()
+    {
+        await WriteSiteAsync();
+        await Source.WriteTextFileAsync("/_data/sidebars.yml", "api:\n  - label: API\n    items: [/reference/, /guide/]\n");
+        await Source.WriteTextFileAsync("/_content/reference.md", "---\ntitle: Reference\nsidebar: api\n---\nText.");
+        await Source.WriteTextFileAsync("/_content/guide/deep.md", "---\ntitle: Deep\nsidebar: false\n---\nText.");
+        await BuildSiteAsync();
+
+        var reference = await ReadAsync("/reference/index.html");
+        Assert.Contains("<summary>API</summary>", reference);
+        Assert.DoesNotContain("<summary>More</summary>", reference);
+        Assert.Contains("<a href=\"/reference/\" aria-current=\"page\">", reference);
+        Assert.Contains("rel=\"next\" href=\"/guide/\"", reference);
+        Assert.Contains("sidebar--menu-only", await ReadAsync("/guide/deep/index.html"));
+    }
+
+    [Fact]
+    public async Task WithoutTheSharedSidebarThePagesAreTheSame()
+    {
+        await WriteSiteAsync();
+        _settings = Locales;
+        await BuildSiteAsync();
+        var shared = await TestSession.SnapshotAsync(Output);
+
+        // A workflow of the site may not have the steps that render it once.
+        Output = new MemoryFileSystem();
+        Site = await SiteOptions.DetectAsync(Source, Output, null, null, Settings());
+        var workflow = DefaultWorkflow.Create(Site);
+        workflow = new WorkflowDefinition([.. workflow.Steps
+            .Where(x => !x.Name.StartsWith("theme-nav", StringComparison.Ordinal))
+            .Select(x => x with { Needs = [.. x.Needs.Select(n => n == "theme-nav" ? "collections" : n)] })], null);
+        await BuildCachedAsync(workflow, cache: false);
+
+        Assert.Equal(shared, await TestSession.SnapshotAsync(Output));
+    }
+
+    [Fact]
+    public async Task ABasePathIsOnEveryLinkAndNotInTheOutput()
+    {
+        _settings = "  url: https://example.com/project/\n";
+        await WriteSiteAsync();
+        await BuildSiteAsync();
+
+        var page = await ReadAsync("/guide/index.html");
+        Assert.Contains("<link rel=\"canonical\" href=\"https://example.com/project/guide/\">", page);
+        Assert.Contains("<a href=\"/project/guide/deep/\">Deep</a>", page);
+        Assert.Contains("href=\"/project/assets/theme.css\"", page);
+        Assert.Contains("data-base=\"/project/search/\"", page);
+        Assert.DoesNotContain("href=\"/guide", page);
+        Assert.DoesNotContain("/project/", await ReadAsync("/search/index.json"));
+    }
+
+    [Fact]
+    public async Task ABrokenLinkFailsTheBuild()
+    {
+        await WriteSiteAsync();
+        await Source.WriteTextFileAsync("/_content/reference.md", "---\ntitle: Reference\n---\n[Gone](/gone/)");
+        Site = await SiteOptions.DetectAsync(Source, Output, null, null, Settings());
+        var result = await BuildAsync(options: Options(cache: false));
+        Assert.Contains("broken link '/gone/'", Assert.Single(result.Errors).Message);
+    }
+
+    [Fact]
+    public async Task LocalesHaveTheirLinksTextsAndDirection()
+    {
+        _settings = Locales;
+        await WriteSiteAsync();
+        await Source.WriteTextFileAsync("/_content/ar/guide/index.md", "---\ntitle: الدليل\n---\nنص");
+        await BuildSiteAsync();
+
+        var translated = await ReadAsync("/ar/guide/index.html");
+        Assert.Contains("<html lang=\"ar\" dir=\"rtl\"", translated);
+        Assert.Contains("<a href=\"/ar/guide/\" aria-current=\"page\">الدليل</a>", translated);
+        Assert.Contains("rel=\"next\" href=\"/ar/guide/deep/\"", translated);
+        Assert.Contains("data-base=\"/search/ar/\"", translated);
+
+        var fallback = await ReadAsync("/ar/guide/deep/index.html");
+        Assert.Contains("class=\"notice\"", fallback);
+        Assert.Contains("<div class=\"prose\" lang=\"en\" dir=\"ltr\">", fallback);
+        Assert.True((await Output.GetFileEntryAsync("/search/ar/index.json")).Exists);
+        Assert.True((await Output.GetFileEntryAsync("/search/en/index.json")).Exists);
+    }
+
+    [Fact]
+    public async Task ASecondBuildRunsNothing()
+    {
+        await WriteSiteAsync();
+        await BuildSiteAsync(cache: true);
+        Assert.Empty(StepsThatRan(await RebuildSiteAsync()));
+
+        // A body changes one page, a template of the theme that the site replaces changes them all.
+        await Source.WriteTextFileAsync("/_content/reference.md", "---\ntitle: Reference\n---\nOther text.");
+        Assert.Equal(["/reference/index.html"], Executed(await RebuildSiteAsync(), "layout"));
+
+        await Source.WriteTextFileAsync("/_includes/theme/pager.html", "<p>MINE</p>");
+        Assert.Equal(3, Executed(await RebuildSiteAsync(), "layout").Length);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("  url: https://example.com/project\n" + Locales)]
+    public async Task IncrementalBuildsEqualCleanBuilds(string settings)
+    {
+        _settings = settings;
+        await WriteSiteAsync();
+        using var session = new TestSession(Source, settings: Settings);
+        await session.BuildSuccessfullyAsync();
+        await CompareAsync("the first build");
+
+        await EditAsync("/_content/guide/deep.md", "---\ntitle: Renamed\n---\nText.\n\n## New\n");
+        await EditAsync("/_content/new.md", "---\ntitle: New\n---\nText.");
+        await EditAsync("/_data/sidebar.yml", "- label: All\n  items: [/guide/, /new/, /guide/deep/]\n");
+        await EditAsync("/_includes/theme/header.html", "<header>MINE</header>");
+        await EditAsync("/_content/assets/theme.css", "body { color: red }");
+        await EditAsync("/_data/theme_text/en.yml", "next: After\n");
+        await EditAsync("/_data/theme.yml", "title: Other\nvariables: { radius: 0 }\n");
+        await EditAsync("/_includes/theme/header.html", null);
+        await EditAsync("/_content/assets/theme.css", null);
+        await EditAsync("/_data/theme_text/en.yml", null);
+        await EditAsync("/_data/sidebar.yml", null);
+
+        async Task EditAsync(string path, string? content)
+        {
+            var exists = (await Source.GetFileEntryAsync(path)).Exists;
+
+            if (content == null)
+            {
+                await Source.DeleteFileAsync(path);
+            }
+            else
+            {
+                await Source.WriteTextFileAsync(path, content);
+            }
+
+            await session.BuildSuccessfullyAsync(TestSession.Changes((path, content == null ? ChangeKind.Deleted : exists ? ChangeKind.Modified : ChangeKind.Added)));
+            await CompareAsync($"{path}: {content ?? "deleted"}");
+        }
+
+        async Task CompareAsync(string edit)
+        {
+            // From the disk cache, in the same output folder, then clean.
+            var cached = Output;
+            await RebuildSiteAsync();
+            await BuildSiteAsync();
+            var expected = await TestSession.SnapshotAsync(Output);
+            Output = cached;
+
+            Assert.Equal(expected, await TestSession.SnapshotAsync(cached));
+            Assert.True(expected.OrderBy(x => x.Key).SequenceEqual((await TestSession.SnapshotAsync(session.Output)).OrderBy(x => x.Key)), $"watch, after {edit}");
+        }
+    }
+
+    [Fact]
+    public void AnUnknownThemeIsAnError()
+    {
+        var error = Assert.Throws<WorkflowValidationException>(() => WorkflowLoader.Load("site:\n  theme: blog\n", "douze.yml"));
+        Assert.Contains("unknown theme 'blog'; expected 'docs'", error.Message);
+    }
+
+    [Fact]
+    public async Task WithoutAThemeNothingIsAdded()
+    {
+        await Source.WriteTextFileAsync("/_content/index.md", "# Hello");
+        await BuildSuccessfullyAsync();
+        Assert.Equal(["/index.html"], (await TestSession.SnapshotAsync(Output)).Keys);
+    }
+}

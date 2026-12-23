@@ -6,7 +6,8 @@ layout: theme/base.html
   (_data/sidebar.yml). A page or a folder chooses another one by its name in _data/sidebars.yml (`sidebar: api`), or none
   (`sidebar: false`).
 {%- endcomment -%}
-{%- assign text = theme_text[lang] | default: theme_text[locale] | default: theme_text.en -%}
+{%- assign language = lang | default: theme.lang | default: "en" -%}
+{%- assign text = theme_text[language] | default: theme_text[locale] | default: theme_text.en -%}
 {%- assign en = theme_text.en -%}
 {%- assign page_url = url | replace: "index.html", "" -%}
 {%- assign home = "/" | nav_link -%}

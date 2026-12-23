@@ -24,7 +24,7 @@ aliases); in Douze some of them are templates or command steps, and some are mis
 | `assets/`, Hugo Pipes | files in the content folder; processing with [command steps](../guide/command-steps.md), `tool: lightningcss` |
 | `i18n/en.toml` | `_data/i18n/en.yml` and the `t` filter ([Internationalization](../guide/internationalization.md)) |
 | `archetypes/`, `hugo new` | none |
-| `themes/`, modules | none: copy the theme's files into the site |
+| `themes/`, modules | `site.theme: docs`, the [documentation theme](../guide/documentation-site.md) that comes with Douze; for another one, copy its files into the site |
 | `public/` | `-o public` or `site.output: public` (default `_site`) |
 | `hugo server` (port 1313) | `douze serve` (port 8080, `--port`) |
 | TOML (`+++`) or JSON front matter | YAML (`---`) only |

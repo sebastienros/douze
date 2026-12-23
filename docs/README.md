@@ -21,6 +21,15 @@ npm run check-links   # every internal link and anchor of docs/_site/douze
 npm run test:e2e      # Playwright, against docs/_site served by a small static server
 ```
 
+The documentation theme (`Douze/Theme/`) has its own tests, on the site of `douze new docs` and on `tests/theme/site`:
+
+```bash
+dotnet run --project Douze -- new docs docs/tests/theme/_starter   # from the repository root
+dotnet run --project Douze -- -s docs/tests/theme/_starter
+dotnet run --project Douze -- -s docs/tests/theme/site
+cd docs && npm run test:theme
+```
+
 ## Folders
 
 | Folder | Contains |
@@ -34,7 +43,7 @@ npm run test:e2e      # Playwright, against docs/_site served by a small static 
 | `_content/douze/assets/` | The theme's stylesheet, script and icons; `code.css` is written by the `highlight` step |
 | `_includes/` | Layouts (`base.html`, `doc.html`), partials, and shortcodes (`shortcodes/tabs.liquid`, `tab.liquid`) |
 | `_data/` | `sidebar.yml` (the navigation), `meta.yml`, `layout.yml` (the default layout) |
-| `tests/` | Playwright tests (`e2e/`) and the Docker validation of the install page and the tutorial (`docker/`) |
+| `tests/` | Playwright tests (`e2e/`, and `theme/` for the documentation theme) and the Docker validation of the install page and the tutorial (`docker/`) |
 
 ## Writing
 

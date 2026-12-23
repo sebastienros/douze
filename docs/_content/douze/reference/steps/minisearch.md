@@ -84,9 +84,10 @@ Load `search.css` and `search.js` in a layout, or inject them lazily when openin
 
 `DouzeSearchUI` options: `element` (selector or element), `base` (search folder, defaults to the script's folder or
 `data-base`), `indexUrl`, `placeholder`, `showSubResults` (`true`), `maxResults` (`12`), `maxSubResults` (`3`),
-`debounce` (`80`), `onSelect` (called when a result link is activated), `emptyMessage` and `errorMessage`. Users can
-move through results with `ArrowUp` and `ArrowDown`, and open the active item with `Enter` (`Cmd/Ctrl+Enter` for a new
-tab).
+`debounce` (`80`), `onSelect` (called when a result link is activated), `urlPrefix` (added before the urls of the
+results, for a site served under a folder), and the texts `clearLabel`, `resultsMessage` (with `{count}` and `{query}`),
+`emptyMessage` (with `{query}`) and `errorMessage`. `ArrowDown` and `ArrowUp` move the focus from the input to the results
+and back, and `Enter` in the input opens the first result (`Cmd/Ctrl+Enter` in a new tab).
 
 Override any of these CSS custom properties on an ancestor element to theme the UI:
 
