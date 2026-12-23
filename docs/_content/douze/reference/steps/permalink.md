@@ -106,7 +106,7 @@ reads the items of each page, which the [`paginate`](paginate.md) step computes 
 
 | Option | Type | Default | Meaning |
 |---|---|---|---|
-| `root` | folder | the content folder | The folder removed from the start of output paths (`_content/blog/a.md` is `/blog/a/index.md`). Paths outside it are kept as they are |
+| `root` | folder | the content folder | The folder removed from the start of output paths (`_content/blog/a.md` is `/blog/a/index.md`). Paths outside it are kept as they are. `.md` links follow it |
 | `index` | string or list of strings | `[index, README]` | The names, without extension and in any case, of the pages that are the index of their folder |
 
 ## Caching

@@ -6,8 +6,8 @@ liquid: false
 
 The `permalink` step writes each file to an output path and sets its `url`. Without a `permalink`, the path follows the
 source file: `blog/post.md` is written to `blog/post/index.html`, `index.md` and `README.md` are the `index.html` of
-their folder, and `feed.xml.liquid` is `feed.xml`. A `permalink` value overrides that path. It is a Liquid template rendered with the
-page's data, and it can come from front matter, from folder data, or from site data.
+their folder, and `feed.xml.liquid` is `feed.xml`. A `permalink` value overrides that path. It is a Liquid template
+rendered with the page's data, and it can come from front matter, from folder data, or from site data.
 
 ## Set the path of one page
 
