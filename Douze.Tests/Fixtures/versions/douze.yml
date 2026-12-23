@@ -57,23 +57,11 @@ steps:
     group-by: "{{ data.page_versions[data.url].prefix | default: '/site' }}"
     with:
       output: "{group}/search"
-  redirects:
+  aliases:
     needs: layout
-    uses: fork
-    match: "**/*.html"
-    with:
-      each: page_versions[url].aliases
-      permalink: "{{ item }}"
-      content: "{% include 'redirect' %}"
-  downloads:
-    needs: redirects
-    uses: fork
-    match: "!**/*.html"
-    with:
-      each: page_versions[url].aliases
-      permalink: "{{ item }}"
+    uses: version-aliases
   links:
-    needs: [downloads, search]
+    needs: [aliases, search]
     uses: links
   check-links:
     needs: links

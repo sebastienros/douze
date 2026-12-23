@@ -278,28 +278,23 @@ internal static class NavigationFilters
         var index = Indexes.GetValue(root, static x => new SidebarIndex(x));
 
         var locales = await FilterHelpers.GetLocalesAsync(context);
-        var prefix = "";
+        // The caller can know the prefix: that of the version of the page, with its locale's.
+        var given = FilterHelpers.AsString(arguments["prefix"], context);
+        var prefix = given ?? "";
         string? normalized = null;
 
         if (FilterHelpers.AsString(url, context) is { } text)
         {
             normalized = LocaleSet.NormalizeUrl(text);
 
-            // The caller knows the prefix: that of the version of the page, with its locale's.
-            if (FilterHelpers.AsString(arguments["prefix"], context) is { } given)
+            if (given == null && locales.IsEnabled && !index.HasLocalePrefixes(locales))
             {
-                prefix = given;
-                normalized = LocaleSet.HasPrefix(normalized, prefix) ? normalized[prefix.Length..] : normalized;
+                prefix = locales.LocaleOfUrl(normalized).Prefix;
             }
-            else if (locales.IsEnabled && !index.HasLocalePrefixes(locales))
-            {
-                var locale = locales.LocaleOfUrl(normalized);
 
-                if (!locale.IsDefault)
-                {
-                    prefix = locale.Prefix;
-                    normalized = normalized[prefix.Length..];
-                }
+            if (LocaleSet.HasPrefix(normalized, prefix))
+            {
+                normalized = normalized[prefix.Length..];
             }
         }
 

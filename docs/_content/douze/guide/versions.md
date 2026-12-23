@@ -6,7 +6,7 @@ liquid: false
 
 A site with several versions keeps each one in a folder: `_content/3.0/install.md` is a page of 3.0, and its URL is
 `/3.0/install/`. One data file lists the versions, the [`versions`](../reference/steps/versions.md) step finds the same
-page in every version, and four short templates show a picker, a banner and the right canonical link.
+page in every version, and three includes that come with Douze show a picker, a banner and the right canonical link.
 
 This page takes a site from one version to three, in two languages. A site in one language leaves out what is about
 locales. The files below are a complete site: Douze's own tests build it.
@@ -22,8 +22,8 @@ locales. The files below are a complete site: Douze's own tests build it.
    mv _content/install.md _content/guide _content/images _content/next/
    ```
 
-2. **List the version** in `_data/versions.yml`, `- name: next` with `status: unreleased`, and add the step and the
-   templates of this page.
+2. **List the version** in `_data/versions.yml`, `- name: next` with `status: unreleased`, and add the steps and the
+   includes of this page.
 
 3. **Copy the docs when you release them:**
 
@@ -126,23 +126,11 @@ steps:
     group-by: "{{ data.page_versions[data.url].prefix | default: '/site' }}"
     with:
       output: "{group}/search"
-  redirects:
+  aliases:
     needs: layout
-    uses: fork
-    match: "**/*.html"
-    with:
-      each: page_versions[url].aliases
-      permalink: "{{ item }}"
-      content: "{% include 'redirect' %}"
-  downloads:
-    needs: redirects
-    uses: fork
-    match: "!**/*.html"
-    with:
-      each: page_versions[url].aliases
-      permalink: "{{ item }}"
+    uses: version-aliases
   links:
-    needs: [downloads, search]
+    needs: [aliases, search]
     uses: links
   check-links:
     needs: links
@@ -153,7 +141,8 @@ steps:
     uses: write
 ```
 
-`versions` runs after `localize`, and before the steps whose templates read `page_versions`. `page_versions[url]`
+`versions` runs after `localize` (after `permalink` on a site in one language), and before the steps whose templates read
+`page_versions`. `page_versions[url]`
 describes the current page: its `version`, its `prefix` (`/ja/3.0`), its `path` in the version, its `canonical` page and
 the `links` to the other versions. The [reference](../reference/steps/versions.md#what-it-does) lists all of it.
 
@@ -226,33 +215,20 @@ after the version it copies, so `sidebars/next.yml` becomes `sidebars/3.1.yml`.
 
 ## The version picker
 
-```liquid title="_includes/version-picker.liquid"
-{%- assign v = page_versions[url] %}
-{%- if v %}
-<details class="version-picker">
-  <summary aria-label="Version: {{ v.version.label }}">{{ v.version.label }}</summary>
-  <ul>
-  {%- for link in v.links %}
-    <li><a href="{{ link.url }}"{% if link.current %} aria-current="true"{% endif %}{% if link.exact %} data-same-page{% endif %}>{{ link.version.label }}
-      {%- if link.version.status != "maintained" %} <small>{{ link.version.status }}</small>{% endif %}</a></li>
-  {%- endfor %}
-  </ul>
-</details>
-<script>
-  // The same page keeps the query and the anchor.
-  document.querySelector(".version-picker").addEventListener("toggle", e => {
-    for (const link of e.target.querySelectorAll("a[data-same-page]")) {
-      link.search = location.search;
-      link.hash = location.hash;
-    }
-  });
-</script>
-{%- endif %}
-```
+`{% include 'version-picker' %}` is a `<details>` menu of the versions. It opens the same page in the other version, with
+the query and the anchor of the current URL. When that version has no such page, it opens the closest folder above it
+that has one, then the home of the version. On a translated page, it stays in the language when the other version has the
+page in it.
 
-The picker opens the same page in the other version, with the query and the anchor of the current URL. When that
-version has no such page, it opens the closest folder above it that has one, then the home of the version. On a
-translated page, it stays in the language when the other version has the page in it.
+Its look is yours. This is enough to start:
+
+```css
+.version-picker { position: relative; }
+.version-picker ul { position: absolute; z-index: 1; margin: 0; padding: .5rem; list-style: none; background: Canvas; border: 1px solid; }
+.version-picker li a { display: flex; justify-content: space-between; gap: 1rem; }
+.version-picker [aria-current] { font-weight: bold; }
+.version-banner { padding: .75rem 1rem; border: 1px solid; }
+```
 
 A page that moved names its earlier path, from the version folder:
 
@@ -268,59 +244,40 @@ and can keep it. A page that replaces several others lists all their paths.
 
 ## Banners, canonical links and robots
 
-```liquid title="_includes/version-banner.liquid"
-{%- assign v = page_versions[url] %}
-{%- if v and v.version.status != "stable" %}
-{%- for link in v.links %}{% if link.version.status == "stable" %}{% assign stable = link %}{% endif %}{% endfor %}
-<aside class="version-banner version-banner--{{ v.version.status }}" data-search-ignore>
-  {%- case v.version.status %}
-  {%- when "unreleased" %} These are the docs of a version in development.
-  {%- when "unmaintained" %} Version {{ v.version.label }} is no longer maintained.
-  {%- else %} These are the docs of version {{ v.version.label }}.
-  {%- endcase %}
-  {%- if stable %} <a href="{{ stable.url }}">{% if stable.exact %}See this page{% else %}See the docs{% endif %} in {{ stable.version.label }}, the current version</a>.{% endif %}
-</aside>
-{%- endif %}
-```
+`{% include 'version-banner' %}` writes nothing on the stable version. On the others, it says that the version is in
+development, no longer maintained, or not the current one, with a link to the page in the stable version.
 
 ![The home page of the version in development on a phone, in dark mode, with its banner](/douze/assets/versions/banner-phone-dark.png)
 
-```liquid title="_includes/version-head.liquid"
-{%- assign v = page_versions[url] %}
-{%- if v.version.noindex %}
-<meta name="robots" content="noindex">
-{%- else %}
-<link rel="canonical" href="{{ v.canonical | default: url | replace: 'index.html', '' | absolute_url }}">
-{%- endif %}
+`{% include 'version-head' %}` writes the canonical link of every page, so remove yours. An old page tells search engines
+that the page of the stable version is the one to show, when it exists. A version with `noindex: true` is left out of
+their results instead: the two don't go together, since one says that the page is a copy and the other that it must not
+be shown.
+
+The texts are in English. A site in other languages adds its own to the [UI strings](internationalization.md) of the
+`i18n` data, under `versions`:
+
+```yaml title="_data/i18n/ja.yml"
+versions:
+  unreleased: 開発中のバージョンのドキュメントです。
+  unmaintained: バージョン {version} はメンテナンスされていません。
+  same_page: 現在のバージョン {version} のこのページを見る
+  other_page: 現在のバージョン {version} のドキュメントを見る
+  status: { unreleased: 開発中, stable: 安定版, unmaintained: 終了 }
 ```
 
-An old page tells search engines that the page of the stable version is the one to show, when it exists. A version with
-`noindex: true` is left out of their results instead: the two don't go together, since one says that the page is a copy
-and the other that it must not be shown.
+To change the markup of an include, add a file with its name to `_includes`. The
+[reference](../reference/steps/versions.md#includes) has their source to start from.
 
 ## Several addresses for a version
 
-`aliases: [stable, v3.0.0]` serves 3.0 at `/stable/` and `/v3.0.0/` too. In the workflow above, `redirects` writes a
-page at each address of a page, which opens the real one and keeps the query and the anchor:
+`aliases: [stable, v3.0.0]` lists other folders for 3.0, and the [`version-aliases`](../reference/steps/version-aliases.md)
+step serves them: a page there opens the real one and keeps the query and the anchor, and any other file is a copy, so
+that links from other sites to `/stable/files/sample.txt` get the file itself.
 
-```liquid title="_includes/redirect.liquid"
-{%- assign target = page_versions[url].url -%}
-<!doctype html>
-<html lang="{{ lang }}">
-<head>
-  <meta charset="utf-8">
-  <title>{{ title | escape }}</title>
-  <meta name="robots" content="noindex">
-  <link rel="canonical" href="{{ target | absolute_url }}">
-  <script>location.replace("{{ target }}" + location.search + location.hash)</script>
-  <meta http-equiv="refresh" content="0; url={{ target }}">
-</head>
-<body><a href="{{ target }}">{{ title | escape }}</a></body>
-</html>
-```
-
-`downloads` copies every other file, so that links from other sites to `/stable/files/sample.txt` get the file itself.
-Files that a later step creates, such as resized images, have the address of their version only.
+This works on every host, with nothing to configure. A host that applies redirect rules can do it with a single rule
+(`/stable/*` to `/3.0/*`), images and downloads included, and without the extra files: use the rule there, and leave out
+`aliases` and the step. Don't use both for one folder, since the host may serve the files instead of applying the rule.
 
 ## Search in one version
 
@@ -355,9 +312,18 @@ left out.
 An edit renders only the pages it changes: the text of a page of 3.0 runs nothing for the other versions, and adding or
 moving a page also renders the pages that the picker links to it.
 
+## Limits
+
+- Every version is built from the files in the content folder. Douze does not read other branches or tags of the
+  repository.
+- All the versions use the same layouts and the same workflow.
+- Every version adds its pages to a full build and to the output. Delete the folder of a version, and its line in the
+  list, when its docs are no longer worth it.
+- Links in a page that `versions add` copied are not changed.
+
 ## See also
 
-- [versions step](../reference/steps/versions.md)
+- [versions step](../reference/steps/versions.md) and [version-aliases step](../reference/steps/version-aliases.md)
 - [`douze versions add`](../reference/cli.md#versions-add)
 - [Internationalization](internationalization.md)
 - [Navigation and sidebars](navigation.md)

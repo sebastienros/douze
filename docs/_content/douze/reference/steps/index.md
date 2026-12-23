@@ -35,6 +35,7 @@ steps:
 | [collect](collect.md) | reduce | `**/*.html`, `**/*.md` | `collections` | Builds `collections.all`, `collections.<tag>` and `collections.urls`. |
 | [localize](localize.md) | map | `**/*.html`, `**/*.md` | | Sets `locale`, `lang`, `dir`, `alternates`, and makes fallback copies. |
 | [versions](versions.md) | reduce | every file | | Finds each page in the other versions of the docs, and publishes `page_versions`. |
+| [version-aliases](version-aliases.md) | map | every file | | Serves the versions of the docs at other addresses. |
 | [paginate](paginate.md) | map | `**/*.{html,md,json,liquid,xml,txt}` | `paginate` | Expands a paginated page into one page per chunk. |
 | [liquid](liquid.md) | map, or group with `template` | `**/*.{html,md,json,liquid,xml,txt}` | `render` | Renders files as Liquid templates, or renders a template per file or group. |
 | [fork](fork.md) | map | every file | | Passes each file through and adds a copy at another path. |

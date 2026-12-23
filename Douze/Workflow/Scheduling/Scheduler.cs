@@ -753,19 +753,26 @@ internal sealed class Scheduler
             DependencyTracker.Current = partition;
             var groups = new Dictionary<string, List<VirtualFile>>(StringComparer.Ordinal);
 
-            foreach (var file in files)
+            var keys = new string?[files.Count];
+            var options = new ParallelOptions { MaxDegreeOfParallelism = Context.MaxDegreeOfParallelism, CancellationToken = token };
+
+            // A template per file: in parallel, then grouped in the order of the files.
+            await Parallel.ForAsync(0, keys.Length, options, async (i, ct) =>
             {
-                token.ThrowIfCancellationRequested();
-
-                string key;
-
                 try
                 {
-                    key = await resolver.GetKeyAsync(file, Run.Scopes, partition, token);
+                    keys[i] = await resolver.GetKeyAsync(files[i], Run.Scopes, partition, ct);
                 }
                 catch (Exception e) when (e is not OperationCanceledException)
                 {
-                    ReportFailure(BuildError.FromException(Name, file.Path, e));
+                    ReportFailure(BuildError.FromException(Name, files[i].Path, e));
+                }
+            });
+
+            for (var i = 0; i < keys.Length; i++)
+            {
+                if (keys[i] is not { } key)
+                {
                     continue;
                 }
 
@@ -774,27 +781,18 @@ internal sealed class Scheduler
                     groups[key] = group = [];
                 }
 
-                group.Add(file);
+                group.Add(files[i]);
             }
 
             var ordered = groups.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => new FileGroup(x.Key, x.Value)).ToArray();
-            var partitionDependencies = partition.ToSet();
             DependencyTracker.Current = null;
 
             Run.AddUnits(ordered.Length);
             Run.UnitsFinal = true;
 
-            var options = new ParallelOptions { MaxDegreeOfParallelism = Context.MaxDegreeOfParallelism, CancellationToken = token };
-
             await Parallel.ForEachAsync(ordered, options, async (group, ct) =>
             {
-                await RunUnitAsync(new UnitKey(Name, group.Key), group.Files, Refs(group.Files), (context, ct) =>
-                {
-                    // The partition depends on what the group keys read.
-                    context.Dependencies.Add(partitionDependencies);
-
-                    return step.ProcessGroupAsync(group, context, ct);
-                }, null, ct);
+                await RunUnitAsync(new UnitKey(Name, group.Key), group.Files, Refs(group.Files), (context, ct) => step.ProcessGroupAsync(group, context, ct), null, ct);
             });
         }
 
@@ -1160,7 +1158,7 @@ internal sealed class Scheduler
 
             var dependencies = replay.Cache.GetDependencies(cached);
 
-            if (!await replay.IsUnchangedAsync(Name, Run.Scopes, dependencies, ct))
+            if (!await replay.IsUnchangedAsync(Name, Run.Scopes, cached.Dependencies, dependencies, ct))
             {
                 return (false, null);
             }

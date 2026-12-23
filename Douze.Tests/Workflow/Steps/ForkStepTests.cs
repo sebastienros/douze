@@ -67,23 +67,6 @@ public class ForkStepTests : StepTestBase
     }
 
     [Fact]
-    public async Task ACopyPerValueOfAList()
-    {
-        await Source.WriteTextFileAsync("/a.md", "---\ntitle: A\nold: [/b.md, /c/d.md]\n---\nA");
-        await Source.WriteTextFileAsync("/e.md", "---\ntitle: E\nold: /f.md\n---\nE");
-        await Source.WriteTextFileAsync("/g.md", "---\ntitle: G\n---\nG");
-
-        var with = With(("each", NodeValue.Create("old")), ("permalink", NodeValue.Create("{{ item }}")), ("content", NodeValue.Create("{{ item }} is {{ title }}")));
-        var result = await BuildSuccessfullyAsync(Workflow(Step("pages", "frontmatter", inputs: ["**"]), Step("copies", "fork", needs: ["pages"], with: with)));
-
-        // A list, one value, none.
-        var outputs = Outputs(result["copies"]);
-        Assert.Equal(["/a.md", "/b.md", "/c/d.md", "/e.md", "/f.md", "/g.md"], outputs.Select(x => x.Path.FullName));
-        Assert.Equal("/c/d.md is A", await TextAsync(outputs[2]));
-        Assert.Equal("/c/d.md", outputs[2].Metadata.Own["url"]!.GetValue<string>());
-    }
-
-    [Fact]
     public async Task TwinIsWrittenAsMarkdownNextToThePage()
     {
         await Source.WriteTextFileAsync("/docs/a.md", "---\ntitle: A\n---\n# {{ title }}");

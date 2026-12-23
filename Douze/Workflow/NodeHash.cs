@@ -71,6 +71,13 @@ internal static class NodeHash
             hash.Append([0]);
 
             var (child, childSize) = Measure(property.Value);
+
+            // Stored as a reference (NodeSerializer).
+            if (property.Value is NodeObject { IsShared: true })
+            {
+                childSize = 17;
+            }
+
             child.WriteTo(buffer);
             hash.Append(buffer);
             size += property.Key.Length + childSize + 2;

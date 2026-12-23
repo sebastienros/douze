@@ -352,7 +352,7 @@ entering files that its `match` selects, and the others pass through it unchange
 | `needs` | none | a step name or a list: the steps whose files, and data, enter this step |
 | `inputs` | none | a glob or a list: the source files that enter this step; `{{ vars.<name> }}` is rendered when the file is loaded |
 | `match` | the step's own | a glob or a list: the entering files the step consumes |
-| `uses` | | a built-in step: `data`, `frontmatter`, `parse`, `dotnet-api`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `versions`, `replace`, `fork`, `liquid`, `layout`, `images`, `image-map`, `pictures`, `social-image`, `hover-typescript`, `hover-csharp`, `hover-go`, `highlight`, `check-code`, `links`, `check-links`, `minisearch`, `write` |
+| `uses` | | a built-in step: `data`, `frontmatter`, `parse`, `dotnet-api`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `versions`, `version-aliases`, `replace`, `fork`, `liquid`, `layout`, `images`, `image-map`, `pictures`, `social-image`, `hover-typescript`, `hover-csharp`, `hover-go`, `highlight`, `check-code`, `links`, `check-links`, `minisearch`, `write` |
 | `with` | none | the options of the built-in step |
 | `group-by` | none | `file`, `dir`, or a Liquid template: processes the files in groups (`liquid` with a `template`, `minisearch`) |
 | `incremental` | `true` | `false` runs the step on every build |
@@ -503,7 +503,6 @@ markdown: { needs: twins, uses: markdown, match: ["**/*.md", "!**/page.md"] }
 | `data` | none | merged over the copy's data; the copy's `url` is its path |
 | `content` | the file's | a template over the file's data, with the file's text as `content` |
 | `strip-regions` | `true` | removes the lines that are a single U+001E character (the markers of raw HTML regions) |
-| `each` | none | an expression over the file's data: a copy per value of the list, `item` in the templates |
 
 `uses: replace` replaces literal tokens everywhere in a page, code blocks included, before Liquid:
 
@@ -602,9 +601,12 @@ Docs published in several versions keep each one in a folder, and list them in `
 closest one when it does not exist there. A page that moved names its earlier path: `moved_from: /setup/`.
 `douze versions add 3.1` copies the first version of the list to a new one and registers it.
 
-The [guide](https://sebastienros.github.io/douze/guide/versions/) has the templates and the workflow of a complete site:
-version picker, banners, canonical links, aliases, a sidebar and a search index per version, one version only while
-writing.
+A layout uses the includes that come with Douze, `{% include 'version-head' %}`, `version-picker` and `version-banner`; a
+file with the same name in `_includes` replaces one. `uses: version-aliases`, after `layout`, serves the `aliases`: pages
+that redirect, copies of the other files.
+
+The [guide](https://sebastienros.github.io/douze/guide/versions/) has the workflow of a complete site, with a sidebar and
+a search index per version, and one version only while writing.
 
 # shortcodes
 

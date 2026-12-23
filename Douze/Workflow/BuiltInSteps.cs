@@ -28,6 +28,7 @@ internal static class BuiltInSteps
             ["write"] = static d => new WriteStep(d),
             ["localize"] = static d => new LocalizeStep(d),
             ["versions"] = static d => new VersionsStep(d),
+            ["version-aliases"] = static d => new VersionAliasesStep(d),
             ["replace"] = static d => new ReplaceStep(d),
             ["fork"] = static d => new ForkStep(d),
             ["hover-typescript"] = static d => new TwoslashStep(d),

@@ -11,7 +11,8 @@ Douze renders templates with [Fluid](https://github.com/sebastienros/fluid), a .
 This page lists what Douze adds or changes.
 
 The values templates see are on the [template data](template-data.md) page. `include` and `render` load files from
-the includes folder, with `.liquid` as the default extension.
+the includes folder, with `.liquid` as the default extension. `version-head`, `version-picker` and `version-banner` come
+with Douze, for [versioned docs](steps/versions.md#includes), unless the folder has a file with that name.
 
 ## Filters
 

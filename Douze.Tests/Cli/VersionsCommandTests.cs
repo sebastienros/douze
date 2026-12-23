@@ -39,7 +39,7 @@ public class VersionsCommandTests : IDisposable
         Write("_content/index.md", "site");
     }
 
-    private const string Versions = "# Newest first.\n- name: next\n  status: unreleased\n\n# The current one.\n- name: \"3.0\"\n  status: stable\n";
+    private const string Versions = "# Newest first.\n- name: next\n  status: unreleased\n\n# The current one.\n- name: \"3.0\"\n  status: stable\n  aliases: [stable, v3]\n";
 
     [Fact]
     public async Task CopiesEveryLocaleAndTheDataAndRegistersTheVersion()
@@ -55,7 +55,7 @@ public class VersionsCommandTests : IDisposable
         Assert.Equal(["_content/3.1/images/a.png", "_content/3.1/index.md", "_content/ja/3.1/index.md", "_data/sidebars/3.1.yml"], Files().Except(before));
 
         // The comments stay.
-        Assert.Equal("# Newest first.\n- name: next\n  status: unreleased\n- name: \"3.1\"\n  status: unreleased\n\n# The current one.\n- name: \"3.0\"\n  status: stable\n", Read("_data/versions.yml"));
+        Assert.Equal("# Newest first.\n- name: next\n  status: unreleased\n- name: \"3.1\"\n  status: unreleased\n\n# The current one.\n- name: \"3.0\"\n  status: stable\n  aliases: [stable, v3]\n", Read("_data/versions.yml"));
     }
 
     [Fact]
@@ -72,10 +72,55 @@ public class VersionsCommandTests : IDisposable
         Assert.Equal(["_content/docs/3.1/a.md"], Files().Where(x => x.StartsWith("_content/docs/3.1/", StringComparison.Ordinal)));
     }
 
+    [Fact]
+    public async Task WarnsAboutEveryAbsoluteLink()
+    {
+        WriteSite(Versions);
+        Write("_content/ja/next/index.md", "[a](/ja/next/a/)\n[b]: /next/b/\n<a href='/next/c/'>c</a>\n[d](/next.html)\n[e](a/next/e/)");
+
+        var (_, _, error) = await AddAsync("3.1");
+
+        Assert.Equal(["_content/ja/next/index.md(1)", "_content/ja/next/index.md(2)", "_content/ja/next/index.md(3)", "_content/next/index.md(2)"],
+            error.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(x => x.Split(": ")[1]).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task DoesNotCopyTheSourceFolderItself()
+    {
+        Write("versions.yml", "- name: next\n  folder: .\n");
+        Write("index.md", "home");
+        Write(".git/config", "x");
+        var before = Files();
+
+        var (exitCode, _, error) = await AddAsync("1.0");
+
+        Assert.Equal(ExitCodes.Usage, exitCode);
+        Assert.Equal("error: version 'next' is the whole source folder: move its pages to a folder before you copy it\n", error);
+        Assert.Equal(before, Files());
+    }
+
+    [Fact]
+    public async Task AFailedWriteKeepsTheListAndDeletesTheCopies()
+    {
+        WriteSite(Versions);
+        // The list is written there first: a folder makes the write fail.
+        Directory.CreateDirectory(Path.Combine(_root, "_data/versions.yml.tmp"));
+        var before = Files();
+
+        var (exitCode, _, error) = await AddAsync("3.1");
+
+        Assert.Equal(ExitCodes.BuildErrors, exitCode);
+        Assert.StartsWith("error: cannot copy the version: ", error);
+        Assert.Equal(before, Files());
+        Assert.False(Directory.Exists(Path.Combine(_root, "_content/3.1")));
+        Assert.Equal(Versions, Read("_data/versions.yml"));
+    }
+
     [Theory]
     [InlineData("3.0", null, "error: version '3.0' already exists in '_data/versions.yml'")]
     [InlineData("4.0", null, "error: '_content/ja/4.0' already exists: nothing was copied")]
     [InlineData("5.0", null, "error: '_data/sidebars/5.0.yml' already exists: nothing was copied")]
+    [InlineData("v3", null, "error: 'v3' is already a folder or an alias of version '3.0'")]
     [InlineData("3.1", "nxt", "error: unknown version 'nxt'; did you mean 'next'?")]
     [InlineData("3.1", "3.0", "error: version '3.0' has no folder '_content/3.0'")]
     [InlineData("../x", null, "error: '../x' is not a version name: use letters, digits, '.', '-' and '_'")]

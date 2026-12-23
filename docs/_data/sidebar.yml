@@ -113,6 +113,7 @@
         - { label: collect, link: /douze/reference/steps/collect/ }
         - { label: localize, link: /douze/reference/steps/localize/ }
         - { label: versions, link: /douze/reference/steps/versions/ }
+        - { label: version-aliases, link: /douze/reference/steps/version-aliases/ }
         - { label: paginate, link: /douze/reference/steps/paginate/ }
         - { label: liquid, link: /douze/reference/steps/liquid/ }
         - { label: fork, link: /douze/reference/steps/fork/ }

@@ -5,8 +5,7 @@ namespace Douze.Workflow.Steps;
 
 /// <summary>
 /// <c>uses: versions</c>. For docs published in several versions, each in a folder: reads the list of versions from the
-/// site data <c>versions</c> (<c>with.data</c>), emits no files, and contributes <c>page_versions</c> (<c>with.name</c>)
-/// to the site scope: by <c>url</c>, the version of each page, its place in that version and the page to open in every
+/// site data <c>versions</c>, emits no files, and contributes <c>page_versions</c> to the site scope: by <c>url</c>, the version of each page, its place in that version and the page to open in every
 /// other version. A version is <c>{ name, label, folder, status, aliases }</c>, the newest first.
 /// </summary>
 /// <remarks>
@@ -21,20 +20,26 @@ internal sealed class VersionsStep : Step, IReduceStep
 {
     public const string MovedFromKey = "moved_from";
 
+    /// <summary>
+    /// The site data that lists the versions.
+    /// </summary>
+    public const string Versions = "versions";
+
+    /// <summary>
+    /// The site value the step contributes.
+    /// </summary>
+    public const string PageVersions = "page_versions";
+
     private const string Stable = "stable";
     private const string Maintained = "maintained";
 
     private static readonly string[] Statuses = [Stable, Maintained, "unreleased", "unmaintained"];
 
-    private readonly string _data;
-    private readonly string _name;
     private LocaleSet _locales = LocaleSet.None;
 
     public VersionsStep(StepDefinition definition) : base(definition)
     {
-        var options = new WithOptions(definition, "data", "name");
-        _data = options.GetString("data", "versions")!;
-        _name = options.GetString("name", "page_versions")!;
+        _ = new WithOptions(definition);
     }
 
     public override StepShape NativeShape => StepShape.Reduce;
@@ -52,7 +57,7 @@ internal sealed class VersionsStep : Step, IReduceStep
 
     public ValueTask<StepOutput> ProcessAllAsync(IReadOnlyList<VirtualFile> files, StepContext context, CancellationToken ct)
     {
-        context.Scopes.TryResolve(Metadata.Empty, _data, null, context.Dependencies, out var list, out _);
+        context.Scopes.TryResolve(Metadata.Empty, Versions, null, context.Dependencies, out var list, out _);
 
         var versions = ReadVersions(list);
         var pages = new List<Page>(files.Count);
@@ -88,12 +93,22 @@ internal sealed class VersionsStep : Step, IReduceStep
 
         var index = new PageIndex(versions, _locales, pages);
 
-        foreach (var page in pages)
+        // Each page looks its counterparts up in the finished index: in parallel, added in the order of the files. The
+        // entries are hashed here too, which the scope would otherwise do one at a time.
+        var built = new NodeObject[pages.Count];
+
+        Parallel.For(0, built.Length, new ParallelOptions { MaxDegreeOfParallelism = context.Build.MaxDegreeOfParallelism, CancellationToken = ct }, i =>
         {
-            entries[page.Url] = Entry(page, versions, index);
+            built[i] = Entry(pages[i], versions, index);
+            NodeHash.Of(built[i]);
+        });
+
+        for (var i = 0; i < built.Length; i++)
+        {
+            entries[pages[i].Url] = built[i];
         }
 
-        return new(new StepOutput(FileList.None, new SiteScope($"step:{Name}", new NodeObject { [_name] = entries })));
+        return new(new StepOutput(FileList.None, new SiteScope($"step:{Name}", new NodeObject { [PageVersions] = entries })));
     }
 
     private static NodeObject Entry(Page page, ImmutableArray<DocVersion> versions, PageIndex index)
@@ -187,7 +202,9 @@ internal sealed class VersionsStep : Step, IReduceStep
         static string Normalize(string path)
         {
             path = LocaleSet.NormalizeUrl("/" + path.TrimStart('/'));
-            return path.EndsWith('/') || System.IO.Path.HasExtension(path) ? path : path + "/";
+
+            // Not Path.HasExtension: /releases/2.1 is the page /releases/2.1/.
+            return path.EndsWith('/') || path.EndsWith(".html", StringComparison.Ordinal) ? path : path + "/";
         }
     }
 
@@ -195,7 +212,7 @@ internal sealed class VersionsStep : Step, IReduceStep
     {
         if (list is not NodeArray { Count: > 0 } items)
         {
-            throw new DouzeException($"step '{Name}' needs the site data '{_data}', a list of versions with the newest first");
+            throw new DouzeException($"step '{Name}' needs the site data '{Versions}', a list of versions with the newest first");
         }
 
         var versions = ImmutableArray.CreateBuilder<DocVersion>(items.Count);
@@ -206,12 +223,12 @@ internal sealed class VersionsStep : Step, IReduceStep
         {
             if (items[i] is not NodeObject item || item["name"] is not NodeValue<string> { Value: { Length: > 0 } name })
             {
-                throw new DouzeException($"item {i + 1} of the site data '{_data}' needs a 'name' that is a string; write a number in quotes: name: \"3.0\"");
+                throw new DouzeException($"item {i + 1} of the site data '{Versions}' needs a 'name' that is a string; write a number in quotes: name: \"3.0\"");
             }
 
             if (!names.Add(name))
             {
-                throw new DouzeException($"two versions of the site data '{_data}' are named '{name}'");
+                throw new DouzeException($"two versions of the site data '{Versions}' are named '{name}'");
             }
 
             var folder = Text("folder") ?? name;
@@ -244,8 +261,8 @@ internal sealed class VersionsStep : Step, IReduceStep
                 }
             }
 
-            // What templates see: the item with its defaults.
-            var node = item.ShallowClone();
+            // What templates see: the item with its defaults, one object for every page.
+            var node = new NodeObject(item) { IsShared = true };
             node["label"] = NodeValue.Create(Text("label") ?? name);
             node["folder"] = NodeValue.Create(prefix.TrimStart('/'));
             node["status"] = NodeValue.Create(status);
@@ -407,7 +424,13 @@ internal sealed class VersionsStep : Step, IReduceStep
     /// </summary>
     private sealed class PageHistory
     {
+        private static readonly (ImmutableArray<int> Ids, ImmutableArray<string> MovedFrom) Nothing = ([], []);
+
+        // By path, the page of the nearest version processed so far, and the moves that led to it.
         private readonly Dictionary<string, (ImmutableArray<int> Ids, ImmutableArray<string> MovedFrom)> _latest = new(StringComparer.Ordinal);
+
+        // The path of each identity in the nearest version that has it.
+        private readonly Dictionary<int, string> _paths = [];
         private int _next;
 
         /// <param name="moves">The paths of a version, with the paths each one moved from, sorted.</param>
@@ -415,36 +438,34 @@ internal sealed class VersionsStep : Step, IReduceStep
         {
             var result = new PageIdentities(new(StringComparer.Ordinal), []);
 
-            // The moves first: a new page at the old path is another page.
+            // The identities that a page of this version names as its own: a new page at the old path is another page.
+            var claimed = new HashSet<int>();
+            var moved = new Dictionary<string, ImmutableArray<int>>(StringComparer.Ordinal);
+            var consumed = new Dictionary<string, ImmutableArray<string>>(StringComparer.Ordinal);
+
             foreach (var (path, movedFrom) in moves.Where(x => x.Value.Length > 0))
             {
-                var before = _latest.GetValueOrDefault(path, ([], []));
-                var ids = movedFrom
-                    .SelectMany(x => before.MovedFrom.Contains(x) ? before.Ids : _latest.GetValueOrDefault(x, ([], [])).Ids)
-                    .Distinct()
-                    .ToImmutableArray();
+                // Moves that this page, or the ones it moved from, made in an older version.
+                var known = movedFrom.Append(path).SelectMany(x => _latest.GetValueOrDefault(x, Nothing).MovedFrom).ToHashSet(StringComparer.Ordinal);
+                var ids = movedFrom.Where(x => x != path && !known.Contains(x)).SelectMany(x => _latest.GetValueOrDefault(x, Nothing).Ids).Distinct().ToImmutableArray();
 
-                if (ids.Length > 0)
+                moved[path] = ids;
+                consumed[path] = [.. known.Union(movedFrom, StringComparer.Ordinal)];
+                claimed.UnionWith(ids);
+            }
+
+            foreach (var path in moves.Keys)
+            {
+                // The page that had the path first: a page can keep its path and take in others.
+                var own = _latest.GetValueOrDefault(path, Nothing).Ids;
+                var others = moved.GetValueOrDefault(path, []);
+                ImmutableArray<int> ids = [.. own.Where(x => others.Contains(x) || !claimed.Contains(x) && !IsElsewhere(x, path)), .. others.Except(own)];
+
+                if (ids.IsEmpty)
                 {
-                    Set(path, ids);
+                    ids = [_next++];
                 }
-            }
 
-            foreach (var path in moves.Keys.Where(x => !result.ByPath.ContainsKey(x)))
-            {
-                var ids = _latest.GetValueOrDefault(path, ([], [])).Ids.RemoveAll(result.Paths.ContainsKey);
-                Set(path, ids.Length > 0 ? ids : [_next++]);
-            }
-
-            foreach (var (path, ids) in result.ByPath)
-            {
-                _latest[path] = (ids, moves[path]);
-            }
-
-            return result;
-
-            void Set(string path, ImmutableArray<int> ids)
-            {
                 result.ByPath[path] = ids;
 
                 foreach (var id in ids)
@@ -452,6 +473,21 @@ internal sealed class VersionsStep : Step, IReduceStep
                     result.Paths.TryAdd(id, path);
                 }
             }
+
+            foreach (var (path, ids) in result.ByPath)
+            {
+                _latest[path] = (ids, consumed.GetValueOrDefault(path, []));
+            }
+
+            foreach (var (id, path) in result.Paths)
+            {
+                _paths[id] = path;
+            }
+
+            return result;
+
+            // The page left the path in an older version, and this version still has it where it went.
+            bool IsElsewhere(int id, string path) => _paths[id] != path && moves.ContainsKey(_paths[id]);
         }
     }
 }

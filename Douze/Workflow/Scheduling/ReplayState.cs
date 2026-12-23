@@ -33,7 +33,12 @@ internal sealed class ReplayState
     /// same value in <paramref name="scopes"/> (or the same part of it, for what a template read), each written file is
     /// in the output folder as it was written, each source file whose date was read still has that date.
     /// </summary>
-    public async ValueTask<bool> IsUnchangedAsync(string step, ScopeSet scopes, DependencySet dependencies, CancellationToken ct)
+    /// <param name="step">The step of the result.</param>
+    /// <param name="scopes">The scopes of the step.</param>
+    /// <param name="hash">The hash of <paramref name="dependencies"/>, which the index has: computing it again costs more than the check.</param>
+    /// <param name="dependencies">What the result depends on.</param>
+    /// <param name="ct">Stops waiting.</param>
+    public async ValueTask<bool> IsUnchangedAsync(string step, ScopeSet scopes, Hash128 hash, DependencySet dependencies, CancellationToken ct)
     {
         if (dependencies.IsEmpty)
         {
@@ -45,7 +50,7 @@ internal sealed class ReplayState
             return await CheckAsync(scopes, dependencies).WaitAsync(ct);
         }
 
-        return await _checked.GetOrAdd((step, dependencies.Hash), static (_, state) => state.This.CheckAsync(state.Scopes, state.Dependencies), (This: this, Scopes: scopes, Dependencies: dependencies)).WaitAsync(ct);
+        return await _checked.GetOrAdd((step, hash), static (_, state) => state.This.CheckAsync(state.Scopes, state.Dependencies), (This: this, Scopes: scopes, Dependencies: dependencies)).WaitAsync(ct);
     }
 
     private async Task<bool> CheckAsync(ScopeSet scopes, DependencySet dependencies)

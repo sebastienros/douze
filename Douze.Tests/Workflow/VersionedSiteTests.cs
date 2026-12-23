@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Douze.FileSystems;
+using Douze.Liquid;
 using Douze.Tests.Workflow.Cache;
 using Douze.Tests.Workflow.Watch;
 using Douze.Workflow;
@@ -104,7 +105,7 @@ public partial class VersionedSiteTests : CacheTestBase
         {
             var redirect = await ReadAsync($"/{alias}/guide/deploy/index.html");
             Assert.Contains("url=/3.0/guide/deploy/\"", redirect);
-            Assert.Contains("location.replace(\"/3.0/guide/deploy/\" + location.search + location.hash)", redirect);
+            Assert.Contains("<script data-to=\"/3.0/guide/deploy/\">", redirect);
             Assert.Contains("<link rel=\"canonical\" href=\"https://example.com/3.0/guide/deploy/\">", redirect);
             Assert.Contains("url=/ja/3.0/install/\"", await ReadAsync($"/ja/{alias}/install/index.html"));
 
@@ -146,7 +147,7 @@ public partial class VersionedSiteTests : CacheTestBase
 
         // Removed since: its own canonical page.
         var removed = await ReadAsync("/2.1/guide/ftp/index.html");
-        Assert.Contains("<a href=\"/3.0/guide/\">See the docs in 3.0", removed);
+        Assert.Contains("<a href=\"/3.0/guide/\">See the docs of 3.0, the current version</a>", removed);
         Assert.Contains("<link rel=\"canonical\" href=\"https://example.com/2.1/guide/ftp/\">", removed);
 
         var stable = await ReadAsync("/3.0/install/index.html");
@@ -159,7 +160,11 @@ public partial class VersionedSiteTests : CacheTestBase
         Assert.Contains("<meta name=\"robots\" content=\"noindex\">", next);
         Assert.DoesNotContain("rel=\"canonical\"", next);
 
-        Assert.Contains("<link rel=\"canonical\" href=\"https://example.com/ja/3.0/install/\">", await ReadAsync("/ja/2.1/setup/index.html"));
+        // The strings of the locale, when the site has them.
+        var ja = await ReadAsync("/ja/2.1/setup/index.html");
+        Assert.Contains("<link rel=\"canonical\" href=\"https://example.com/ja/3.0/install/\">", ja);
+        Assert.Contains("バージョン 2.1 はメンテナンスされていません。 <a href=\"/ja/3.0/install/\">現在のバージョン 3.0 のこのページを見る</a>.", ja);
+        Assert.Contains("<small>安定版</small>", ja);
     }
 
     [Fact]
@@ -222,6 +227,29 @@ public partial class VersionedSiteTests : CacheTestBase
             ["/2.1/guide/deploy/index.html", "/3.0/guide/deploy/index.html", "/ja/2.1/guide/deploy/index.html", "/ja/3.0/guide/deploy/index.html", "/ja/next/guide/deploy/index.html", "/next/guide/deploy/index.html"],
             Executed(result, "layout"));
         Assert.Equal("/next/guide/deploy/ /3.0/guide/deploy/* /2.1/guide/deploy/", await PickerAsync("/3.0/guide/deploy/index.html"));
+
+        // A page that no other version has: the indexes of its version only.
+        await WriteAsync("/_content/2.1/new.md", "---\ntitle: New\n---\nNew.");
+        result = await BuildSiteAsync(cache: true);
+        Assert.Equal(["/2.1/new/index.html", "/ja/2.1/new/index.html"], Executed(result, "layout"));
+        Assert.Equal(["/2.1", "/ja/2.1"], Executed(result, "search"));
+    }
+
+    [Fact]
+    public async Task ASiteReplacesABuiltInInclude()
+    {
+        await CopyFixtureAsync();
+        await BuildSiteAsync(cache: true);
+        Assert.Contains("version-picker", await ReadAsync("/3.0/index.html"));
+
+        // Added after a cached build: the pages that used the include of Douze are rendered again, and back.
+        await WriteAsync("/_includes/version-picker.liquid", "mine: {{ page_versions[url].version.name }}");
+        await BuildSiteAsync(cache: true);
+        Assert.Contains("mine: 3.0", await ReadAsync("/3.0/index.html"));
+
+        await Source.DeleteFileAsync("/_includes/version-picker.liquid");
+        await BuildSiteAsync(cache: true);
+        Assert.Contains("version-picker", await ReadAsync("/3.0/index.html"));
     }
 
     [Fact]
@@ -243,6 +271,8 @@ public partial class VersionedSiteTests : CacheTestBase
             ("/_content/ja/next/install.md", "---\ntitle: 次\n---\nx"),
             ("/_content/3.0/images/logo.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>"),
             ("/_data/sidebars/3.0.yml", "- label: Only\n  items: [/install/]"),
+            ("/_includes/version-banner.liquid", "banner of {{ page_versions[url].version.label }}"),
+            ("/_includes/version-banner.liquid", null),
             ("/_data/versions.yml", "- { name: next, status: unreleased }\n- { name: \"3.0\", status: maintained, aliases: v3.0.0 }\n- { name: \"2.1\", status: stable, aliases: stable }"),
         ];
 
@@ -278,18 +308,22 @@ public partial class VersionedSiteTests : CacheTestBase
     }
 
     /// <summary>
-    /// The samples of the guide are the files of this site.
+    /// The samples of the guide are the files of this site, and those of the reference the includes of Douze.
     /// </summary>
-    [Fact]
-    public async Task TheGuideShowsTheFixture()
+    [Theory]
+    [InlineData("versions-guide.md", "douze.yml", "_data/versions.yml", "_data/i18n/ja.yml", "_includes/doc.liquid")]
+    [InlineData("versions-reference.md", "version-picker.liquid", "version-banner.liquid")]
+    public async Task TheDocsShowTheFiles(string page, params string[] names)
     {
-        var guide = (await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Fixtures", "versions-guide.md"), TestContext.Current.CancellationToken)).ReplaceLineEndings("\n");
-        var samples = Sample().Matches(guide).ToDictionary(x => x.Groups[1].Value, x => x.Groups[2].Value);
+        var text = (await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Fixtures", page), TestContext.Current.CancellationToken)).ReplaceLineEndings("\n");
+        var samples = Sample().Matches(text).GroupBy(x => x.Groups[1].Value).ToDictionary(x => x.Key, x => x.First().Groups[2].Value);
 
-        foreach (var name in new[] { "douze.yml", "_data/versions.yml", "_includes/doc.liquid", "_includes/redirect.liquid", "_includes/version-head.liquid", "_includes/version-picker.liquid", "_includes/version-banner.liquid" })
+        foreach (var name in names)
         {
+            var bytes = BuiltInIncludes.TryGet(name) ?? await File.ReadAllBytesAsync(Path.Combine(Fixture, name), TestContext.Current.CancellationToken);
+
             Assert.True(samples.ContainsKey(name), $"no sample '{name}'");
-            Assert.Equal((await File.ReadAllTextAsync(Path.Combine(Fixture, name), TestContext.Current.CancellationToken)).ReplaceLineEndings("\n"), samples[name]);
+            Assert.Equal(System.Text.Encoding.UTF8.GetString(bytes).ReplaceLineEndings("\n"), samples[name]);
         }
     }
 

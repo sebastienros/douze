@@ -81,10 +81,20 @@ internal static partial class VersionsCommand
         var origin = from == null ? items[0] : items.FirstOrDefault(x => x.Name == from)
             ?? throw new DouzeException($"unknown version '{from}'{WorkflowValidationException.Suggest(from, items.Select(x => x.Name))}");
 
+        if (VersionsStep.Prefix(origin.Folder).Length == 0 && Disk(source, site.ContentFolder.FullName) == source)
+        {
+            throw new DouzeException($"version '{origin.Name}' is the whole source folder: move its pages to a folder before you copy it");
+        }
+
         // Next to the folder it comes from: 'docs/next' gives 'docs/3.1', and the folder 'docs' itself 'docs/3.1' too.
         var prefix = VersionsStep.Prefix(origin.Folder);
         var parent = prefix.EndsWith("/" + origin.Name, StringComparison.Ordinal) ? prefix[..^(origin.Name.Length + 1)] : prefix;
         var folder = $"{parent}/{name}";
+
+        if (items.FirstOrDefault(x => x.Addresses.Contains(folder)) is { } user)
+        {
+            throw new DouzeException($"'{folder.TrimStart('/')}' is already a folder or an alias of version '{user.Name}'");
+        }
 
         // The pages of the default locale, then those of each locale, whose folders are under the locale root.
         var locales = site.Locales;
@@ -99,7 +109,7 @@ internal static partial class VersionsCommand
         }
 
         // A sidebar of the version: _data/sidebars/next.yml.
-        foreach (var file in Directory.EnumerateFiles(data, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+        foreach (var file in Directory.EnumerateFiles(data, "*", data == source ? SearchOption.TopDirectoryOnly : SearchOption.AllDirectories).Order(StringComparer.Ordinal))
         {
             if (Path.GetFileNameWithoutExtension(file) == origin.Name && Path.GetExtension(file) is ".yml" or ".yaml" or ".json" or ".xml")
             {
@@ -125,6 +135,9 @@ internal static partial class VersionsCommand
 
         if (prefix.Length > 0)
         {
+            // In Markdown, reference definitions included, and in HTML; with or without the prefix of a locale.
+            var absolute = new Regex($"""(?:[("'<=]|\]:\s*)(?:{string.Join('|', locales.Languages.Select(x => Regex.Escape(x.Prefix)).Append(""))}){Regex.Escape(prefix)}/""", RegexOptions.CultureInvariant);
+
             foreach (var file in copies.Where(x => Directory.Exists(x.From)).SelectMany(x => Files(x.From, excluded)).Where(x => Path.GetExtension(x) is ".md" or ".html" or ".liquid"))
             {
                 var number = 0;
@@ -133,7 +146,7 @@ internal static partial class VersionsCommand
                 {
                     number++;
 
-                    if (line.Contains($"({prefix}/", StringComparison.Ordinal) || line.Contains($"\"{prefix}/", StringComparison.Ordinal))
+                    if (absolute.IsMatch(line))
                     {
                         links.Add($"{Path.GetRelativePath(source, file)}({number})");
                     }
@@ -147,6 +160,7 @@ internal static partial class VersionsCommand
     private static async Task<int> RunAsync(Plan plan)
     {
         var count = 0;
+        var temporary = plan.DataFile + ".tmp";
 
         try
         {
@@ -170,7 +184,9 @@ internal static partial class VersionsCommand
             }
 
             // Registered last: the version exists once it is complete.
-            await File.WriteAllTextAsync(plan.DataFile, plan.Data);
+            // Written apart, then moved: a failed write leaves the list as it was.
+            await File.WriteAllTextAsync(temporary, plan.Data);
+            File.Move(temporary, plan.DataFile, overwrite: true);
             return count;
         }
         catch
@@ -186,6 +202,11 @@ internal static partial class VersionsCommand
                 {
                     File.Delete(to);
                 }
+            }
+
+            if (File.Exists(temporary))
+            {
+                File.Delete(temporary);
             }
 
             throw;
@@ -211,7 +232,8 @@ internal static partial class VersionsCommand
     private static string Disk(string root, string path) => path.Trim('/') is { Length: > 0 } relative ? Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar)) : root;
 
     // Line: The 0 based line of the item's dash.
-    private sealed record Item(string Name, string Folder, bool Unreleased, int Line);
+    // Addresses: the url prefixes of the folder and of the aliases.
+    private sealed record Item(string Name, string Folder, bool Unreleased, int Line, string[] Addresses);
 
     private static List<Item> ReadItems(string text, string file)
     {
@@ -247,7 +269,10 @@ internal static partial class VersionsCommand
                 throw new DouzeException($"'{file}' must have one '- name: ...' item per version, on its own lines, for a version to be added");
             }
 
-            items.Add(new Item(name, Value("folder") ?? name, Value("status") == "unreleased", mapping.Line - 1));
+            var folder = Value("folder") ?? name;
+            var aliases = mapping.Where(x => YamlSource.Scalar(x.Key) == "aliases").SelectMany(x => x.Value is YamlSequence list ? list : (IEnumerable<YamlElement>)[x.Value]).Select(YamlSource.Scalar).OfType<string>();
+
+            items.Add(new Item(name, folder, Value("status") == "unreleased", mapping.Line - 1, [.. aliases.Where(x => x.Length > 0).Prepend(folder).Select(VersionsStep.Prefix)]));
 
             string? Value(string key) => mapping.Where(x => YamlSource.Scalar(x.Key) == key).Select(x => YamlSource.Scalar(x.Value)).FirstOrDefault();
         }

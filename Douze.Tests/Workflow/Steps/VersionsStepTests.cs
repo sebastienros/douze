@@ -103,6 +103,39 @@ public class VersionsStepTests : StepTestBase
     }
 
     [Fact]
+    public async Task APageThatTakesInAnotherOneStaysTheSamePage()
+    {
+        var entries = await EntriesAsync(Three, "3.0/a.md < /b/", "3.0/index.md", "2.1/a.md", "2.1/b.md", "2.1/index.md");
+
+        Assert.Equal("/3.0/a/ /2.1/a/*", Links(entries, "/2.1/a/index.html"));
+        Assert.Equal("/3.0/a/ /2.1/b/*", Links(entries, "/2.1/b/index.html"));
+        Assert.Equal("/3.0/a/* /2.1/a/", Links(entries, "/3.0/a/index.html"));
+        Assert.Equal("/3.0/a/", entries["/2.1/a/index.html"]!["canonical"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task AMoveCountsOnceWhenThePageMovesAgain()
+    {
+        // In 2, a is b, and another page is a. In 3, b is c and lists both paths.
+        var entries = await EntriesAsync("- { name: '3' }\n- { name: '2' }\n- { name: '1' }",
+            "1/a.md", "1/index.md",
+            "2/b.md < /a/", "2/a.md", "2/index.md",
+            "3/c.md < /a/, /b/", "3/a.md", "3/index.md");
+
+        Assert.Equal("/3/a/ /2/a/* /1/~", Links(entries, "/2/a/index.html"));
+        Assert.Equal("/3/c/ /2/b/ /1/a/*", Links(entries, "/1/a/index.html"));
+        Assert.Equal("/3/c/* /2/b/ /1/a/", Links(entries, "/3/c/index.html"));
+    }
+
+    [Fact]
+    public async Task MovedFromWithADotInItsName()
+    {
+        var entries = await EntriesAsync(Three, "3.0/news/2.1.md < /releases/2.1", "3.0/index.md", "2.1/releases/2.1.md", "2.1/index.md");
+
+        Assert.Equal("/3.0/news/2.1/ /2.1/releases/2.1/*", Links(entries, "/2.1/releases/2.1/index.html"));
+    }
+
+    [Fact]
     public async Task AVersionWithoutPagesIsNotListedAndOneWithoutHomeOpensItsFirstPage()
     {
         var entries = await EntriesAsync(Three, "3.0/zz.md", "3.0/b/c.md", "2.1/a.md");
