@@ -107,7 +107,7 @@ internal sealed class WorkerProcess
     /// Starts the process, sends <paramref name="hello"/>, and waits for <c>ready</c>.
     /// </summary>
     /// <exception cref="DouzeException">The process cannot start, or the handshake fails; the process is then killed.</exception>
-    public static async Task<WorkerProcess> StartAsync(ProcessStartInfo info, ReadOnlyMemory<byte> hello, int maxConcurrency, StderrPolicy stderrPolicy, Action<LogLevel, string> log, CancellationToken ct)
+    public static async Task<WorkerProcess> StartAsync(ProcessStartInfo info, ReadOnlyMemory<byte> hello, bool groups, int maxConcurrency, StderrPolicy stderrPolicy, Action<LogLevel, string> log, CancellationToken ct)
     {
         var worker = new WorkerProcess(ProcessRunner.Start(info, ""), stderrPolicy, log);
 
@@ -126,9 +126,9 @@ internal sealed class WorkerProcess
                 throw worker.Fail($"worker did not answer 'hello' within {ProcessRunner.FormatDuration(HandshakeTimeout)}");
             }
 
-            if (ready.Protocol != WorkerProtocol.Version)
+            if (ready.Protocol != WorkerProtocol.Version && (groups || ready.Protocol != WorkerProtocol.VersionWithoutGroups))
             {
-                throw worker.Fail($"worker speaks protocol {ready.Protocol}, Douze speaks protocol {WorkerProtocol.Version}: write its helper again with 'douze worker-helper'");
+                throw worker.Fail($"worker speaks protocol {ready.Protocol}, {(ready.Protocol == WorkerProtocol.VersionWithoutGroups ? "and 'group-by' needs" : "Douze speaks")} protocol {WorkerProtocol.Version}: write its helper again with 'douze worker-helper'");
             }
 
             worker.Name = ready.Name;
@@ -343,6 +343,12 @@ internal sealed class WorkerProcess
 
             while (await lines.ReadAsync() is { } line)
             {
+                // Some runtimes start their output with a byte order mark.
+                if (!_ready.Task.IsCompleted && line.Span.StartsWith("\uFEFF"u8))
+                {
+                    line = line[3..];
+                }
+
                 if (line.Length == 0)
                 {
                     continue;
@@ -416,6 +422,12 @@ internal sealed class WorkerProcess
         }
         catch (Exception e) when (e is IOException or ObjectDisposedException)
         {
+        }
+        catch (Exception e)
+        {
+            // Nobody reads the answers anymore: the requests must not wait for them.
+            Fail($"cannot read what the worker wrote: {e.Message}");
+            return;
         }
 
         if (_shuttingDown)

@@ -260,7 +260,7 @@ internal sealed class WorkerCommandStep : CommandStep, IMapStep, IGroupStep, IRe
         span.AddArg("step", Name);
         span.AddArg("worker", "start");
 
-        var worker = await WorkerProcess.StartAsync(info, hello, concurrency, Definition.Stderr, log, ct);
+        var worker = await WorkerProcess.StartAsync(info, hello, Definition.GroupBy != null, concurrency, Definition.Stderr, log, ct);
 
         Build.View.Message(LogLevel.Debug, Name, $"worker{(worker.Name is { } name ? $" '{name}'" : "")} ready, {worker.Concurrency} request(s) at once");
         return worker;
@@ -283,7 +283,7 @@ internal sealed class WorkerCommandStep : CommandStep, IMapStep, IGroupStep, IRe
             {
                 foreach (var property in changed)
                 {
-                    own[property.Key] = property.Value;
+                    own[property.Key] = property is { Key: "page", Value: NodeObject page } ? WithDate(page, input) : property.Value;
                 }
             })
             : null;
@@ -295,6 +295,17 @@ internal sealed class WorkerCommandStep : CommandStep, IMapStep, IGroupStep, IRe
         return path == input.Path && output.Content == null && metadata == null && contentType == null
             ? input
             : input.With(Name, path, output.Content, metadata, contentType);
+    }
+
+    // The date of the source file, which the worker did not get, stays unless it set another one.
+    private static NodeObject WithDate(NodeObject page, VirtualFile input)
+    {
+        if (!page.ContainsKey("date") && input.Metadata.Own["page"] is NodeObject own && own["date"] is FileDateNode date)
+        {
+            page["date"] = date;
+        }
+
+        return page;
     }
 
     // Whether a value of a file and the one a worker returned are the same in JSON.

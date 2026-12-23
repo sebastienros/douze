@@ -384,20 +384,26 @@ internal sealed class ToolInstaller
     /// integrity of the registry, and returns the url of its tarball. The first folder of the entries
     /// (<c>package/</c>) is left out, as npm does. No script of the package runs.
     /// </summary>
-    /// <exception cref="DouzeException">The version does not exist, its content does not match, or an entry is not a
-    /// plain file of the folder.</exception>
-    public async Task<string> DownloadPackageAsync(string package, string version, string folder, CancellationToken ct)
+    /// <exception cref="DouzeException">The version does not exist, its content does not match, it is not on the host of
+    /// the registry, it is larger than <paramref name="limits"/>, or an entry is not a plain file of the folder.</exception>
+    public async Task<string> DownloadPackageAsync(string package, string version, string folder, ArchiveLimits limits, CancellationToken ct)
     {
         var (url, integrity) = await ResolveAsync(package, version, ct);
+
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != _registry.Scheme || uri.Authority != _registry.Authority)
+        {
+            throw new DouzeException($"the registry {_registry} says that {package}@{version} is at '{url}', on another host");
+        }
+
         var archive = folder + ".tgz";
 
         try
         {
-            await DownloadAsync(url, archive, integrity, ct);
+            await DownloadAsync(url, archive, integrity, ct, limits.DownloadBytes);
 
             await using var file = File.OpenRead(archive);
             await using var gzip = new GZipStream(file, CompressionMode.Decompress);
-            Extract(gzip, folder, strict: true, skipSegments: 1);
+            Extract(gzip, folder, limits, skipSegments: 1);
             return url;
         }
         finally
@@ -482,7 +488,7 @@ internal sealed class ToolInstaller
         }
     }
 
-    private async Task DownloadAsync(string url, string path, string integrity, CancellationToken ct)
+    private async Task DownloadAsync(string url, string path, string integrity, CancellationToken ct, long maxBytes = long.MaxValue)
     {
         var (algorithm, expected) = Integrity.Parse(integrity);
         using var hash = IncrementalHash.CreateHash(algorithm);
@@ -500,9 +506,15 @@ internal sealed class ToolInstaller
             await using var target = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16, useAsync: true);
             var buffer = new byte[1 << 16];
             int read;
+            long total = 0;
 
             while ((read = await source.ReadAsync(buffer, ct)) > 0)
             {
+                if ((total += read) > maxBytes)
+                {
+                    throw new DouzeException($"the download {url} is larger than {maxBytes >> 20} MB");
+                }
+
                 hash.AppendData(buffer, 0, read);
                 await target.WriteAsync(buffer.AsMemory(0, read), ct);
             }
@@ -527,7 +539,7 @@ internal sealed class ToolInstaller
     {
         using var file = File.OpenRead(archive);
         using var gzip = new GZipStream(file, CompressionMode.Decompress);
-        Extract(gzip, folder, strict: false, skipSegments: 0);
+        Extract(gzip, folder, limits: null, skipSegments: 0);
     }
 
     /// <summary>
@@ -535,12 +547,18 @@ internal sealed class ToolInstaller
     /// </summary>
     /// <param name="tar">The tarball.</param>
     /// <param name="folder">The folder, created.</param>
-    /// <param name="strict">Whether an entry that is neither a file nor a folder (a link), or whose name another system
-    /// would read as another path (<c>\</c>, <c>:</c>), is an error; links are skipped otherwise.</param>
+    /// <param name="limits">For an archive that nobody vouches for: its limits. Every entry must then be a file or a
+    /// folder, whose name is the same path on every system, and the files get the current date: archives give many
+    /// contents one date, and the cache knows a file by its size and its date. Null for a tool, whose archive is pinned:
+    /// links are skipped.</param>
     /// <param name="skipSegments">How many folders to remove from the start of the names.</param>
-    internal static void Extract(Stream tar, string folder, bool strict, int skipSegments)
+    internal static void Extract(Stream tar, string folder, ArchiveLimits? limits, int skipSegments)
     {
         var root = Path.GetFullPath(folder) + Path.DirectorySeparatorChar;
+        var spellings = limits == null ? null : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var date = DateTime.UtcNow;
+        long total = 0;
+        var count = 0;
         Directory.CreateDirectory(root);
 
         try
@@ -554,9 +572,14 @@ internal sealed class ToolInstaller
                     continue;
                 }
 
+                if (limits != null && ((total += entry.Length) > limits.ContentBytes || ++count > limits.Entries))
+                {
+                    throw new DouzeException($"the archive has more than {limits.ContentBytes >> 20} MB or {limits.Entries} files");
+                }
+
                 if (entry.EntryType is not (TarEntryType.RegularFile or TarEntryType.V7RegularFile or TarEntryType.Directory))
                 {
-                    if (strict)
+                    if (limits != null)
                     {
                         throw new DouzeException($"the archive has an entry that is neither a file nor a folder: '{entry.Name}'");
                     }
@@ -566,7 +589,7 @@ internal sealed class ToolInstaller
 
                 var name = entry.Name.TrimStart('/', '\\');
 
-                if (strict && (name.IndexOfAny(['\\', ':']) >= 0 || name.Split('/').Contains("..")))
+                if (limits != null && (name.IndexOfAny(['\\', ':']) >= 0 || name.Split('/').Contains("..")))
                 {
                     throw new DouzeException($"the archive has an entry outside its folder: '{entry.Name}'");
                 }
@@ -579,6 +602,11 @@ internal sealed class ToolInstaller
                 if (name.Length == 0)
                 {
                     continue;
+                }
+
+                if (spellings != null)
+                {
+                    CheckPortable(name.TrimEnd('/'), entry.Name, spellings);
                 }
 
                 var path = Path.GetFullPath(Path.Combine(root, name));
@@ -596,12 +624,46 @@ internal sealed class ToolInstaller
 
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 entry.ExtractToFile(path, overwrite: true);
+
+                if (limits != null)
+                {
+                    File.SetLastWriteTimeUtc(path, date);
+                }
             }
         }
         catch (Exception e) when (e is InvalidDataException or FormatException or EndOfStreamException)
         {
             throw new DouzeException($"cannot extract the package: {e.Message}");
         }
+    }
+
+    /// <summary>
+    /// Refuses a name that is another path on another system: Windows and macOS have one file for two names that differ
+    /// by case (or by how an accent is encoded), and Windows drops a final dot or space and has device names.
+    /// </summary>
+    private static void CheckPortable(string name, string entryName, Dictionary<string, string> spellings)
+    {
+        var end = -1;
+
+        do
+        {
+            end = name.IndexOf('/', end + 1);
+            var path = end < 0 ? name : name[..end];
+            var segment = path[(path.LastIndexOf('/') + 1)..];
+            var stem = segment.Split('.')[0].ToUpperInvariant();
+
+            if (segment is "" or "." || segment[^1] is '.' or ' ' || segment.Any(char.IsControl)
+                || stem is "CON" or "PRN" or "AUX" or "NUL" || stem.Length == 4 && (stem.StartsWith("COM", StringComparison.Ordinal) || stem.StartsWith("LPT", StringComparison.Ordinal)) && char.IsAsciiDigit(stem[3]))
+            {
+                throw new DouzeException($"the archive has an entry whose name is not valid on every system: '{entryName}'");
+            }
+
+            if (!spellings.TryAdd(path.Normalize(), path) && spellings[path.Normalize()] != path)
+            {
+                throw new DouzeException($"the archive has '{spellings[path.Normalize()]}' and '{path}', which are one file on some systems");
+            }
+        }
+        while (end >= 0);
     }
 
     /// <summary>
@@ -659,6 +721,11 @@ internal sealed class ToolInstaller
         }
     }
 }
+
+/// <summary>
+/// How large an archive that nobody vouches for can be: what is downloaded, what it extracts to, and its entries.
+/// </summary>
+internal sealed record ArchiveLimits(long DownloadBytes, long ContentBytes, int Entries);
 
 /// <summary>
 /// Subresource integrity strings (<c>sha512-&lt;base64&gt;</c>), as npm writes them.

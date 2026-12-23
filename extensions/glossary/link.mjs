@@ -18,7 +18,9 @@ serve((file, ctx) => {
   let html = '';
 
   const text = (value) => depth > 0 ? value : value.replace(pattern, (match) => {
-    const term = terms.get(match.toLowerCase());
+    const term = terms.get(match.toLowerCase().replace(/\s+/g, ' '));
+    // A character reference, whose inside is not a word.
+    if (!term) return match;
     if (found.has(term.name) && !ctx.options.every) return match;
     found.add(term.name);
     return `<a class="glossary-term" href="${url}#${term.id}" title="${escape(term.definition)}">${match}</a>`;
@@ -37,8 +39,8 @@ serve((file, ctx) => {
 }, { concurrency: 8, name: 'glossary-link' });
 
 function prepare(definitions) {
-  const terms = new Map(Object.entries(definitions).map(([name, definition]) => [escape(name).toLowerCase(), { name, definition, id: idOf(name) }]));
+  const terms = new Map(Object.entries(definitions).map(([name, definition]) => [escape(name).toLowerCase().replace(/\s+/g, ' '), { name, definition, id: idOf(name) }]));
   // The longest first: "static site generator" before "static site".
-  const names = [...terms.keys()].sort((a, b) => b.length - a.length).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-  return { terms, pattern: new RegExp(`(?<![\\p{L}\\p{N}_])(?:${names.join('|')})(?![\\p{L}\\p{N}_])`, 'giu') };
+  const names = [...terms.keys()].sort((a, b) => b.length - a.length).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+'));
+  return { terms, pattern: new RegExp(`(?<![\\p{L}\\p{N}_])(?:${names.join('|')})(?![\\p{L}\\p{N}_])|&(?:#\\w+|\\w+);`, 'giu') };
 }

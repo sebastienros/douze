@@ -25,6 +25,7 @@ switch (args[0])
     case "env": return Env(rest);
     case "worker-echo": return await Worker(rest.Length > 0 ? int.Parse(rest[0]) : 1, slowShutdown: false);
     case "worker-noisy": Console.WriteLine("compiling..."); return await Worker(1, slowShutdown: false);
+    case "worker-v1": return await Worker(1, slowShutdown: false, protocol: 1);
     case "worker-deaf": return Deaf();
     case "worker-slow": return await Worker(1, slowShutdown: true);
     default: return Usage();
@@ -157,7 +158,7 @@ static int Deaf()
 // A worker (protocol 2) that announces <concurrency>, handles requests concurrently after the delay of their 'delay'
 // metadata, and upper cases text unless the content asks for something else (see Handle). It reads stdin to its end,
 // so it exits once Douze closes stdin after 'shutdown'; worker-slow never exits after 'shutdown'.
-static async Task<int> Worker(int concurrency, bool slowShutdown)
+static async Task<int> Worker(int concurrency, bool slowShutdown, int protocol = 2)
 {
     var stdin = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
     var stdout = Console.OpenStandardOutput();
@@ -167,6 +168,9 @@ static async Task<int> Worker(int concurrency, bool slowShutdown)
     var maxInflight = 0;
     var sequence = 0;
     string? hello = null;
+
+    // Some runtimes do it.
+    stdout.Write([0xEF, 0xBB, 0xBF]);
     var groups = new Dictionary<string, (JsonObject Start, List<JsonObject> Files)>();
 
     while (await stdin.ReadLineAsync() is { } line)
@@ -177,7 +181,7 @@ static async Task<int> Worker(int concurrency, bool slowShutdown)
         {
             case "hello":
                 hello = line;
-                Send(new JsonObject { ["type"] = "ready", ["protocol"] = 2, ["concurrency"] = concurrency, ["name"] = "fake" });
+                Send(new JsonObject { ["type"] = "ready", ["protocol"] = protocol, ["concurrency"] = concurrency, ["name"] = "fake" });
                 break;
 
             case "group":
@@ -312,6 +316,17 @@ static async Task<int> Worker(int concurrency, bool slowShutdown)
                         Send(new JsonObject { ["type"] = "log", ["id"] = id, ["level"] = "warn", ["message"] = "careful", ["file"] = path, ["line"] = 3, ["column"] = 5 });
                         files = [File("WARNED")];
                         break;
+                    case "PAGE":
+                        files = [new JsonObject { ["metadata"] = new JsonObject { ["page"] = new JsonObject { ["extra"] = 1 } } }];
+                        break;
+                    case "BADUTF8":
+                        lock (writeLock)
+                        {
+                            stdout.Write([.. "{\"type\":\"result\",\"id\":\"1\",\"files\":[{\"content\":\""u8, 0xED, 0xA0, 0xBD, .. "\"}]}\n"u8]);
+                            stdout.Flush();
+                        }
+
+                        return;
                     case "ESCAPE":
                         files = [File("x", "/../../escape.txt")];
                         break;

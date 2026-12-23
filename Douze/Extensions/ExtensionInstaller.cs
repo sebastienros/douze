@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net;
 using System.Text;
 using Douze.Tools;
 using Douze.Tracing;
@@ -15,9 +16,17 @@ namespace Douze.Extensions;
 /// <param name="cacheRoot">The cache folder of the site (<c>.douze</c>).</param>
 /// <param name="log">Where the downloads are reported.</param>
 /// <param name="registry">The npm registry (tests); the public one when null.</param>
-internal sealed class ExtensionInstaller(string cacheRoot, Action<string> log, Uri? registry = null)
+/// <param name="limits">The limits of an extension (tests); <see cref="DefaultLimits"/> when null.</param>
+internal sealed class ExtensionInstaller(string cacheRoot, Action<string> log, Uri? registry = null, ArchiveLimits? limits = null)
 {
-    private static readonly TimeSpan GitTimeout = TimeSpan.FromMinutes(5);
+    public static readonly ArchiveLimits DefaultLimits = new(100 << 20, 500 << 20, 20_000);
+
+    private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(5);
+
+    // No redirection: the registry answers itself, and what another host gives is not what 'from' says.
+    private static readonly HttpClient Client = new(new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.All, AllowAutoRedirect = false }) { Timeout = Timeout, MaxResponseContentBufferSize = 16 << 20 };
+
+    private readonly ArchiveLimits _limits = limits ?? DefaultLimits;
 
     /// <summary>
     /// The folder of the content of a lock entry, installed or not.
@@ -68,7 +77,10 @@ internal sealed class ExtensionInstaller(string cacheRoot, Action<string> log, U
     {
         var root = Path.Combine(Path.GetFullPath(cacheRoot), "extensions", name);
         var temporary = Path.Combine(root, "." + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(root);
+
+        // A download that never ends stops too.
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(Timeout);
 
         try
         {
@@ -80,11 +92,11 @@ internal sealed class ExtensionInstaller(string cacheRoot, Action<string> log, U
 
             if (source.Kind == ExtensionSourceKind.Git)
             {
-                resolved = await DownloadGitAsync(source, entry?.Resolved, temporary, content, ct);
+                resolved = await DownloadGitAsync(source, entry?.Resolved, temporary, content, timeout.Token);
             }
             else
             {
-                resolved = await new ToolInstaller(root, registry, (_, _) => { }).DownloadPackageAsync(source.Location, source.Version, content, ct);
+                resolved = await new ToolInstaller(root, registry, (_, _) => { }, Client).DownloadPackageAsync(source.Location, source.Version, content, _limits, timeout.Token);
 
                 if (source.Folder.Length > 0)
                 {
@@ -126,6 +138,14 @@ internal sealed class ExtensionInstaller(string cacheRoot, Action<string> log, U
 
             return (folder, new ExtensionLockEntry(source.From, source.Folder, entry?.Resolved ?? resolved, integrity));
         }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new DouzeException($"downloading {source.From} took more than {ProcessRunner.FormatDuration(Timeout)}");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            throw new DouzeException($"cannot download {source.From}: {e.Message}");
+        }
         finally
         {
             Delete(temporary);
@@ -147,7 +167,7 @@ internal sealed class ExtensionInstaller(string cacheRoot, Action<string> log, U
     /// <summary>
     /// Writes the files of a commit to <paramref name="content"/> and returns its id.
     /// </summary>
-    private static async Task<string> DownloadGitAsync(ExtensionSource source, string? locked, string temporary, string content, CancellationToken ct)
+    private async Task<string> DownloadGitAsync(ExtensionSource source, string? locked, string temporary, string content, CancellationToken ct)
     {
         var repository = Path.Combine(temporary, "git");
         var archive = Path.Combine(temporary, "content.tar");
@@ -204,7 +224,7 @@ internal sealed class ExtensionInstaller(string cacheRoot, Action<string> log, U
 
         await using (var tar = File.OpenRead(archive))
         {
-            ToolInstaller.Extract(tar, content, strict: true, skipSegments: 0);
+            ToolInstaller.Extract(tar, content, _limits, skipSegments: 0);
         }
 
         return commit;
@@ -221,7 +241,7 @@ internal sealed class ExtensionInstaller(string cacheRoot, Action<string> log, U
         var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
 
         // The redirections of the user's configuration (url.<base>.insteadOf) cannot reach the transports that run commands.
-        var info = new ProcessStartInfo(git, ["-c", "protocol.ext.allow=never", "-c", "protocol.fd.allow=never", .. arguments])
+        var info = new ProcessStartInfo(git, ["-c", "protocol.ext.allow=never", "-c", "protocol.fd.allow=never", "-c", "http.followRedirects=false", .. arguments])
         {
             WorkingDirectory = folder,
             UseShellExecute = false,
@@ -251,7 +271,7 @@ internal sealed class ExtensionInstaller(string cacheRoot, Action<string> log, U
         }
 
         var command = arguments.First(x => x[0] != '-' && !x.Contains('=', StringComparison.Ordinal));
-        var result = await ProcessRunner.RunAsync(info, null, captureOutput: true, null, GitTimeout, NullTraceRecorder.Instance, "extensions", $" (git {command})", ct);
+        var result = await ProcessRunner.RunAsync(info, null, captureOutput: true, null, Timeout, NullTraceRecorder.Instance, "extensions", $" (git {command})", ct);
 
         return result.ExitCode == 0
             ? Encoding.UTF8.GetString(result.Stdout.Span)

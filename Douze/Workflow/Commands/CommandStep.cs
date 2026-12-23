@@ -94,22 +94,38 @@ internal abstract class CommandStep : Step
         var sources = GlobSet.Parse(Definition.Sources);
         var files = await SourceSnapshot.ListAsync(context.Source, SourceScope.Of([sources]), context.ExcludedSourceFolders);
 
-        foreach (var path in files.Where(x => SourceScope.Reads(sources, x)).Order())
-        {
-            ct.ThrowIfCancellationRequested();
+        var paths = files.Where(x => SourceScope.Reads(sources, x)).Order().ToArray();
+        var contents = new Hash128?[paths.Length];
 
+        // Like the source files of the roots: a file with the size and the date it had is not read again.
+        await Parallel.ForAsync(0, paths.Length, new ParallelOptions { MaxDegreeOfParallelism = context.MaxDegreeOfParallelism, CancellationToken = ct }, async (i, _) =>
+        {
+            var path = paths[i];
+
+            // A file a pattern names, which may not be there.
             if (!(await context.Source.GetFileEntryAsync(path)).Exists)
             {
-                // A file a pattern names, which is not there.
-                continue;
+                return;
             }
 
-            await using var stream = await context.Source.OpenFileAsync(path);
-            using var memory = new MemoryStream();
-            await stream.CopyToAsync(memory, ct);
+            var info = await context.Source.GetFileMetadataAsync(path);
 
-            hashes.Add(Hash128.OfText(path.FullName));
-            hashes.Add(Hash128.Of(memory.GetBuffer().AsSpan(0, (int)memory.Length)));
+            if (context.Cache?.TryGetSourceHash(path, info.Length, info.LastWriteTimeUtc, out var known) != true)
+            {
+                known = Hash128.Of(await context.Source.ReadFileAsync(path));
+            }
+
+            context.Cache?.PutSource(path, info.Length, info.LastWriteTimeUtc, known);
+            contents[i] = known;
+        });
+
+        for (var i = 0; i < paths.Length; i++)
+        {
+            if (contents[i] is { } content)
+            {
+                hashes.Add(Hash128.OfText(paths[i].FullName));
+                hashes.Add(content);
+            }
         }
 
         return Hash128.Combine([.. hashes]);

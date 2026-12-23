@@ -68,7 +68,7 @@ def _run(kind, handler, concurrency, name):
     stdin, stdout, lock = sys.stdin.buffer, sys.stdout.buffer, threading.Lock()
 
     def out(message):
-        line = json.dumps(message, ensure_ascii=False, separators=(",", ":"), default=str).encode("utf-8", "surrogatepass") + b"\n"
+        line = json.dumps(message, ensure_ascii=False, separators=(",", ":"), default=str).encode("utf-8", "replace") + b"\n"
         with lock:
             stdout.write(line)
             stdout.flush()

@@ -74,13 +74,13 @@ internal sealed class FileWatcher : IDisposable
 
         lock (_lock)
         {
-            if ((fullPath + Path.DirectorySeparatorChar).StartsWith(_root + Path.DirectorySeparatorChar, StringComparison.Ordinal) || !_folders.Add(fullPath))
+            if (!Directory.Exists(fullPath) || (fullPath + Path.DirectorySeparatorChar).StartsWith(_root + Path.DirectorySeparatorChar, StringComparison.Ordinal) || !_folders.Add(fullPath))
             {
                 return;
             }
         }
 
-        if (_start && Directory.Exists(fullPath))
+        if (_start)
         {
             Watch(fullPath, filter: null);
         }
@@ -235,7 +235,8 @@ internal sealed class FileWatcher : IDisposable
                     watched = _files.Contains(fullPath) || _folders.Any(x => fullPath.StartsWith(x + Path.DirectorySeparatorChar, StringComparison.Ordinal));
                 }
 
-                if (watched)
+                // Git writes to its folder all the time.
+                if (watched && !fullPath.Replace(Path.DirectorySeparatorChar, '/').Contains("/.git/", StringComparison.Ordinal) && Path.GetFileName(fullPath) != ".git")
                 {
                     path = new FPath(fullPath.Replace(Path.DirectorySeparatorChar, '/'));
                 }

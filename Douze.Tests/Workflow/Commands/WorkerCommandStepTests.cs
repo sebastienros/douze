@@ -141,6 +141,34 @@ public class WorkerCommandStepTests : CommandTestBase
     }
 
     [Fact]
+    public async Task AWorkerOfProtocol1WorksWithoutGroups()
+    {
+        await Source.WriteTextFileAsync("/a.txt", "a");
+        Assert.Equal("A", await OutputTextAsync((await RunSuccessfullyAsync(Worker("worker-v1")))["work"], "/a.txt"));
+
+        var workflow = Workflow(Command("work", Tool("worker-v1"), CommandMode.Worker, inputs: ["**"], groupBy: "all"));
+        Assert.Equal("worker speaks protocol 1, and 'group-by' needs protocol 2: write its helper again with 'douze worker-helper'", Assert.Single((await RunAsync(workflow)).Errors).Message);
+    }
+
+    [Fact]
+    public async Task InvalidUtf8FailsTheStep()
+    {
+        await Source.WriteTextFileAsync("/a.txt", "BADUTF8");
+        var error = Assert.Single((await RunAsync(Worker(timeout: TimeSpan.FromSeconds(20)))).Errors);
+        Assert.StartsWith("worker wrote a line that is not valid UTF-8: ", error.Message);
+    }
+
+    [Fact]
+    public async Task AWorkerThatChangesThePageKeepsItsDate()
+    {
+        await Source.WriteTextFileAsync("/a.md", "PAGE");
+        var file = Assert.Single(Outputs((await RunSuccessfullyAsync(Worker()))["work"]));
+        var page = (NodeObject)file.Metadata.Own["page"]!;
+        Assert.IsType<FileDateNode>(page["date"]);
+        Assert.NotNull(page["extra"]);
+    }
+
+    [Fact]
     public async Task WhatStartsAWorkerMayWriteBeforeIt()
     {
         await Source.WriteTextFileAsync("/a.txt", "a");

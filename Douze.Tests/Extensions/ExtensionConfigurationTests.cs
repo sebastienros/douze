@@ -234,8 +234,8 @@ public class ExtensionConfigurationTests : ExtensionTestBase
               html:       { needs: move, uses: markdown }
               one-first:  { needs: html, uses: replace, with: { tokens: { "${{ options.token }}": x, y: "is @@ false" }, skip: ["c/**", "a/**", "b/**"] } }
               one-second: { needs: one-first, uses: headings }
-              two-last:   { needs: one-second, run: tr a b, mode: filter, sources: ["/extension:two/**", "!/extension:two/extension.yml", "!**/node_modules/**", "!**/__pycache__/**", _data/x.yml], version: 1.0.0, cwd: ../ext/two, timeout: 5m }
-              one-assets: { inputs: "/extension:one/assets/**", uses: permalink, with: { root: "/extension:one/assets", prefix: /static/one } }
+              two-last:   { needs: one-second, run: tr a b, mode: filter, sources: ["/extension:two/**", "!/extension:two/extension.yml", "!**/{node_modules,__pycache__,.git}/**", _data/x.yml], version: 1.0.0, cwd: ../ext/two, timeout: 5m }
+              one-assets: { inputs: "/extension:one/assets/**", uses: permalink, with: { root: "/extension:one/assets", move-to: /static/one } }
               write:      { needs: [two-last, one-assets], uses: write }
 
             """.ReplaceLineEndings("\n"), await PrintAsync());
@@ -292,6 +292,73 @@ public class ExtensionConfigurationTests : ExtensionTestBase
 
         Write("site/douze.yml", "extensions:\n  x: { from: ../ext/x, at: { markdown: a, layout: b } }\n" + workflow);
         Assert.Equal(["site/douze.yml(2,3): error: 'at' of extension 'x' has 'layout', which is not a position of the extension; expected 'markdown'"], await ErrorsAsync());
+    }
+
+    private const string Steps = """
+        steps:
+          pages: { inputs: "**", uses: frontmatter }
+          md: { needs: pages, uses: markdown }
+          page: { needs: md, uses: layout }
+          write: { needs: page, uses: write }
+
+        """;
+
+    private async Task<Dictionary<string, string>> NeedsAsync(string manifestX, string? manifestY = null, string with = "")
+    {
+        Write("ext/x/extension.yml", Manifest("x", manifestX));
+        Write("ext/y/extension.yml", Manifest("y", manifestY ?? ""));
+        Write("site/douze.yml", $"extensions:\n  x: {{ from: ../ext/x, with: {{ {with} }} }}\n  y: ../ext/y\n" + Steps);
+        return WorkflowGraph.Build((await LoadAsync()).Workflow).Nodes.ToDictionary(x => x.Definition.Name, x => string.Join(' ', x.Definition.Needs));
+    }
+
+    [Fact]
+    public async Task BeforeIsBeforeTheStepWhateverComesAfterIt()
+    {
+        var needs = await NeedsAsync("steps:\n  a: { after: layout, uses: links }\n", "steps:\n  b: { before: layout, uses: headings }\n  c: { inputs: \"x/**\", uses: frontmatter, into: layout }\n");
+        Assert.Equal(("md", "y-b y-c", "page", "x-a"), (needs["y-b"], needs["page"], needs["x-a"], needs["write"]));
+    }
+
+    [Fact]
+    public async Task AStepThatNeedsAReaderOfItsTargetIsNoCycle()
+    {
+        var needs = await NeedsAsync("steps:\n  index: { needs: markdown, uses: links }\n  link: { after: markdown, needs: index, uses: headings }\n");
+        Assert.Equal(("md", "md x-index", "x-link"), (needs["x-index"], needs["x-link"], needs["page"]));
+    }
+
+    [Fact]
+    public async Task AStepAfterADisabledFirstStepIsFirst()
+    {
+        const string manifest = "options: { clean: { description: x, type: boolean } }\nsteps:\n  clean: { before: frontmatter, uses: replace, enabled: \"${{ options.clean }}\", with: { tokens: { a: b } } }\n  stamp: { after: clean, uses: replace, with: { tokens: { c: d } } }\n";
+
+        // Without a value and without a default, the option enables nothing.
+        var needs = await NeedsAsync(manifest);
+        Assert.False(needs.ContainsKey("x-clean"));
+        Assert.Equal("x-stamp", needs["pages"]);
+
+        needs = await NeedsAsync(manifest, with: "clean: true");
+        Assert.Equal(("x-clean", "x-stamp"), (needs["x-stamp"], needs["pages"]));
+    }
+
+    [Fact]
+    public async Task EnvironmentVariablesHaveTheTextOfOptions()
+    {
+        var culture = System.Globalization.CultureInfo.CurrentCulture;
+
+        try
+        {
+            // The text of a number does not depend on the machine.
+            System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo("de-DE");
+            await NeedsAsync("options: { a: { description: x, type: string }, b: { description: x, type: string }, r: { description: x, type: number }, n: { description: x, type: boolean } }\nsteps:\n  s: { after: markdown, run: x, match: [\"**/*.html\", \"${{ options.a }}\"], env: { A: \"${{ options.a }}\", B: \"<${{ options.b }}>\", R: \"${{ options.r }}\", N: \"${{ options.n }}\" } }\n", with: "b: '{{ title }} {% x', r: 0.5, n: true");
+            var step = (await LoadAsync()).Workflow.Steps.Single(x => x.Name == "x-s");
+            Assert.Equal(["**/*.html"], step.Match);
+
+            var env = await Douze.Workflow.Commands.CommandTemplate.Parse(step).RenderEnvAsync(new("s", "/", null), new Fluid.TemplateOptionsBuilder().Build(), Ct);
+            Assert.Equal(["A=", "B=<{{ title }} {% x>", "N=true", "R=0.5"], env.Select(x => $"{x.Key}={x.Value}"));
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = culture;
+        }
     }
 
     [Fact]

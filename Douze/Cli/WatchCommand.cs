@@ -85,7 +85,7 @@ internal static class WatchCommand
                 watcher.WatchFile(workflowPath);
             }
 
-            WatchExtensions(watcher, builder.Site);
+            await WatchExtensionsAsync(watcher, commandLine, sourceDirectory);
             sessionView.Message(LogLevel.Info, null, $"Watching {Relative(sourceDirectory)} for changes (Ctrl+C to stop)");
 
             while (true)
@@ -104,7 +104,7 @@ internal static class WatchCommand
                 using var view = RebuildView(commandLine, changes);
                 var rebuilt = await BuildAsync(builder, changes, view, token);
 
-                WatchExtensions(watcher, builder.Site);
+                await WatchExtensionsAsync(watcher, commandLine, sourceDirectory);
 
                 if (rebuilt == null)
                 {
@@ -132,16 +132,26 @@ internal static class WatchCommand
     }
 
     /// <summary>
-    /// Watches the folders of the local extensions that are outside the source folder.
+    /// Watches the folders of the local extensions that are outside the source folder: those that the workflow file
+    /// lists, since one that is invalid is fixed by editing it.
     /// </summary>
-    private static void WatchExtensions(FileWatcher watcher, SiteOptions? site)
+    private static async Task WatchExtensionsAsync(FileWatcher watcher, CommandLine commandLine, string sourceDirectory)
     {
-        foreach (var extension in site?.Extensions ?? [])
+        try
         {
-            if (!extension.Reference.Source.IsRemote)
+            var (references, _) = await WorkflowSource.LoadExtensionReferencesAsync(commandLine, sourceDirectory);
+
+            foreach (var reference in references)
             {
-                watcher.WatchFolder(extension.Folder);
+                if (!reference.Source.IsRemote)
+                {
+                    watcher.WatchFolder(Path.GetFullPath(reference.Source.Location, sourceDirectory));
+                }
             }
+        }
+        catch (Exception e) when (e is WorkflowValidationException or IOException or UnauthorizedAccessException)
+        {
+            // No workflow file, or an invalid one, which the build reported.
         }
     }
 

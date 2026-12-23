@@ -85,6 +85,9 @@ internal sealed class IncrementalBuilder : IDisposable
     {
         if (!await LoadAsync(view))
         {
+            // The changes of this batch are not known to the next build, which reads everything again.
+            _sources = null;
+            _templates?.InvalidateAll();
             return null;
         }
 

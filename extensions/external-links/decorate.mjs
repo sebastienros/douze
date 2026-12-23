@@ -3,8 +3,7 @@ import { serve } from './douze-worker.mjs';
 // The start tags of links; comments, scripts and styles are skipped, and code is escaped, so it has no tags.
 const links = /<!--[\s\S]*?-->|<(script|style)\b[\s\S]*?<\/\1\s*>|<a\b((?:[^>"']|"[^"]*"|'[^']*')*)>/gi;
 
-const attribute = (name) => new RegExp(`(\\s${name}\\s*=\\s*)(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, 'i');
-const patterns = { href: attribute('href'), class: attribute('class'), rel: attribute('rel'), target: attribute('target') };
+const attributePattern = /([^\s"'>\/=]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"'>]+))?/g;
 
 serve((file, ctx) => {
   const { hosts, rel, insecure, 'new-tab': newTab } = ctx.options;
@@ -34,17 +33,22 @@ function parse(href) {
   try { return new URL(href.startsWith('//') ? `https:${href}` : href); } catch { return undefined; }
 }
 
+// The attribute with a name, read in order: the text of a quoted value is not an attribute.
+function find(attributes, name) {
+  return [...attributes.matchAll(attributePattern)].find((x) => x[1].toLowerCase() === name);
+}
+
 function value(attributes, name) {
-  const match = patterns[name].exec(attributes);
-  return match ? match[2] ?? match[3] ?? match[4] : undefined;
+  const match = find(attributes, name);
+  return match && (match[2] ?? '').replace(/^(["'])(.*)\1$/s, '$2');
 }
 
 // Adds words to an attribute that holds a list of words, keeping those it has.
 function add(attributes, name, words) {
-  const current = value(attributes, name);
-  if (current === undefined) return `${attributes} ${name}="${escape(words)}"`;
-  const list = [...new Set([...current.split(/\s+/), ...escape(words).split(/\s+/)])].filter(Boolean).join(' ');
-  return attributes.replace(patterns[name], (_, start) => `${start}"${list}"`);
+  const match = find(attributes, name);
+  const list = [...new Set([...(value(attributes, name) ?? '').split(/\s+/), ...escape(words).split(/\s+/)])].filter(Boolean).join(' ');
+  const text = `${name}="${list.replace(/"/g, '&quot;')}"`;
+  return match ? attributes.slice(0, match.index) + text + attributes.slice(match.index + match[0].length) : `${attributes} ${text}`;
 }
 
 function escape(text) {

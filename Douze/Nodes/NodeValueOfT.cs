@@ -87,6 +87,6 @@ internal partial class NodeValue<TValue> : NodeValue, IFormattable
 
     public string ToString(string? format, IFormatProvider? formatProvider)
     {
-        return _value?.ToString() ?? "";
+        return (_value is IFormattable formattable ? formattable.ToString(format, formatProvider) : _value?.ToString()) ?? "";
     }
 }

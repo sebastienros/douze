@@ -106,7 +106,9 @@ internal sealed class SourceScope
     /// </summary>
     public bool Contains(FPath path)
     {
-        return Folders.Any(x => path.FullName.StartsWith(x.FullName, StringComparison.Ordinal)) || Files.Contains(path);
+        // The files of an extension are not listed with the root.
+        var mounted = MountedFileSystem.IsMounted(path.FullName);
+        return Folders.Any(x => path.FullName.StartsWith(x.FullName, StringComparison.Ordinal) && mounted == MountedFileSystem.IsMounted(x.FullName)) || Files.Contains(path);
     }
 
     /// <summary>

@@ -5,6 +5,7 @@ using System.Text;
 using Douze.Cli;
 using Douze.Extensions;
 using Douze.Tests.Tools;
+using Douze.Tools;
 using Douze.Workflow;
 using Xunit;
 
@@ -335,6 +336,57 @@ public class ExtensionInstallTests : ExtensionTestBase
 
         var error = await Assert.ThrowsAsync<DouzeException>(() => Installer(registry).DownloadAsync("x", Npm, null, Ct));
         Assert.Equal("the archive has an entry that is neither a file nor a folder: 'package/link'", error.Message);
+    }
+
+    [Theory]
+    [InlineData("a.txt", "A.txt", "the archive has 'a.txt' and 'A.txt', which are one file on some systems")]
+    [InlineData("lib/a.txt", "Lib/b.txt", "the archive has 'lib' and 'Lib', which are one file on some systems")]
+    [InlineData("a.txt", "b.", "the archive has an entry whose name is not valid on every system: 'package/b.'")]
+    [InlineData("a.txt", "lib/nul.txt", "the archive has an entry whose name is not valid on every system: 'package/lib/nul.txt'")]
+    public async Task NamesThatDependOnTheSystemAreRefused(string first, string second, string error)
+    {
+        using var registry = new FakeRegistry();
+        registry.Publish("@scope/x", "1.0.0", Package("1.0.0", ("package/" + first, "1"), ("package/" + second, "2")));
+        Assert.Equal(error, (await Assert.ThrowsAsync<DouzeException>(() => Installer(registry).DownloadAsync("x", Npm, null, Ct))).Message);
+    }
+
+    [Fact]
+    public async Task ALargeDownloadIsRefused()
+    {
+        using var registry = new FakeRegistry();
+        registry.Publish("@scope/x", "1.0.0", Package("1.0.0", ("package/zeros.txt", new string('0', 3 << 20))));
+        ExtensionInstaller Limited(ArchiveLimits limits) => new(Path.Combine(Root, "cache"), _ => { }, registry.Url, limits);
+        async Task<string> ErrorAsync(ArchiveLimits limits) => (await Assert.ThrowsAsync<DouzeException>(() => Limited(limits).DownloadAsync("x", Npm, null, Ct))).Message;
+
+        Assert.Contains("is larger than 0 MB", await ErrorAsync(new(1000, 10 << 20, 100)));
+
+        // A small archive can have a large content.
+        Assert.Equal("the archive has more than 2 MB or 100 files", await ErrorAsync(new(1 << 20, 2 << 20, 100)));
+        Assert.Equal("the archive has more than 10 MB or 1 files", await ErrorAsync(new(1 << 20, 10 << 20, 1)));
+        Assert.Empty(Directory.GetFileSystemEntries(Path.Combine(Root, "cache", "extensions", "x")));
+    }
+
+    [Fact]
+    public async Task AnotherHostIsNotFollowed()
+    {
+        using var registry = new FakeRegistry();
+        registry.Serve("/registry/@scope%2Fx/1.0.0", 200, "{ \"dist\": { \"tarball\": \"http://other.test/x.tgz\", \"integrity\": \"sha512-AAAA\" } }"u8.ToArray());
+        var error = await Assert.ThrowsAsync<DouzeException>(() => Installer(registry).DownloadAsync("x", Npm, null, Ct));
+        Assert.EndsWith("says that @scope/x@1.0.0 is at 'http://other.test/x.tgz', on another host", error.Message);
+
+        registry.Serve("/registry/@scope%2Fx/1.0.0", 302, []);
+        error = await Assert.ThrowsAsync<DouzeException>(() => Installer(registry).DownloadAsync("x", Npm, null, Ct));
+        Assert.Contains("302", error.Message);
+    }
+
+    [Fact]
+    public async Task FilesHaveTheDateOfTheirInstallation()
+    {
+        // The cache knows a file by its size and its date, and packages give all their files the same one.
+        using var registry = new FakeRegistry();
+        registry.Publish("@scope/x", "1.0.0", Package(new UstarTarEntry(TarEntryType.RegularFile, "package/a.css") { DataStream = new MemoryStream([1]), ModificationTime = new DateTimeOffset(1985, 10, 26, 8, 15, 0, TimeSpan.Zero) }));
+        var (folder, _) = await Installer(registry).DownloadAsync("x", Npm, null, Ct);
+        Assert.InRange(File.GetLastWriteTimeUtc(Path.Combine(folder, "a.css")), DateTime.UtcNow.AddMinutes(-5), DateTime.UtcNow.AddMinutes(1));
     }
 
     [Fact]

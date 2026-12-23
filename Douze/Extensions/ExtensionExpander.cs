@@ -78,6 +78,7 @@ internal sealed partial class ExtensionExpander
         // The site's steps that each built-in position can mean: not those that extensions added.
         var names = new List<string>();
         var skipped = new Dictionary<string, ImmutableArray<string>>(StringComparer.Ordinal);
+        var skippedBefore = new Dictionary<string, string>(StringComparer.Ordinal);
         var used = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var (localName, nameNode, fields) in extension.Manifest.Steps)
@@ -90,10 +91,18 @@ internal sealed partial class ExtensionExpander
                 continue;
             }
 
-            string[] Resolve(string anchor) => ResolveAnchor(extension, names, skipped, used, anchor, step.Location);
+            // After a step that is not enabled and goes before another one: before that one.
+            if (position == "after" && skippedBefore.TryGetValue(target!, out var next))
+            {
+                (position, target) = ("before", next);
+            }
 
-            var needed = needs.SelectMany(Resolve).ToList();
-            var targets = target == null ? [] : Resolve(target);
+            string[] Resolve(string anchor, bool tail) => ResolveAnchor(extension, names, skipped, used, anchor, tail, step.Location);
+
+            var needed = needs.SelectMany(x => Resolve(x, tail: true)).ToList();
+
+            // 'before' and 'into' are the step itself, whatever other extensions put after it.
+            var targets = target == null ? [] : Resolve(target, tail: position == "after");
 
             if (_errors.Count > count)
             {
@@ -109,6 +118,11 @@ internal sealed partial class ExtensionExpander
             if (!step.Enabled)
             {
                 // What followed it follows what it followed.
+                if (position == "before")
+                {
+                    skippedBefore[localName] = target!;
+                }
+
                 skipped[localName] = position switch
                 {
                     "after" => [.. targets],
@@ -131,13 +145,13 @@ internal sealed partial class ExtensionExpander
                 Name = $"{extension.Name}-{ExtensionManifest.AssetsStep}",
                 Inputs = [root + "/**"],
                 Uses = "permalink",
-                With = new NodeObject { ["root"] = NodeValue.Create(root), ["prefix"] = NodeValue.Create(assets) },
+                With = new NodeObject { ["root"] = NodeValue.Create(root), ["move-to"] = NodeValue.Create(assets) },
                 Location = extension.Reference.Location,
                 Extension = extension.Name,
             };
 
             var count = _errors.Count;
-            var write = ResolveAnchor(extension, names, skipped, used, "write", extension.Reference.Location);
+            var write = ResolveAnchor(extension, names, skipped, used, "write", tail: false, extension.Reference.Location);
 
             if (_errors.Count == count)
             {
@@ -176,9 +190,12 @@ internal sealed partial class ExtensionExpander
         switch (position)
         {
             case "after":
+                // What the step needs besides its target stays before it.
+                var upstream = Upstream(needed);
+
                 for (var i = 0; i < _steps.Count; i++)
                 {
-                    if (_steps[i].Needs.Any(targets.Contains))
+                    if (!upstream.Contains(_steps[i].Name) && _steps[i].Needs.Any(targets.Contains))
                     {
                         _steps[i] = _steps[i] with { Needs = [.. _steps[i].Needs.Select(x => targets.Contains(x) ? step.Name : x).Distinct()] };
                     }
@@ -213,15 +230,40 @@ internal sealed partial class ExtensionExpander
         }
     }
 
+    /// <summary>
+    /// <paramref name="names"/> and every step they need, directly or not.
+    /// </summary>
+    private HashSet<string> Upstream(IEnumerable<string> names)
+    {
+        var result = new HashSet<string>(StringComparer.Ordinal);
+        var pending = new Stack<string>(names);
+
+        while (pending.TryPop(out var name))
+        {
+            // A need that does not exist is reported with the graph.
+            if (result.Add(name) && _steps.Find(x => x.Name == name) is { } step)
+            {
+                foreach (var need in step.Needs)
+                {
+                    pending.Push(need);
+                }
+            }
+        }
+
+        return result;
+    }
+
     private int IndexOf(string name) => _steps.FindIndex(x => x.Name == name);
 
     /// <summary>
     /// The steps that a position means: an earlier step of the extension, or the step of the site that uses the built-in
-    /// step, and what extensions already inserted after it. Several only for a step of the extension that is not
+    /// step, and with <paramref name="tail"/> what extensions already inserted after it. Several only for a step of the extension that is not
     /// enabled and had several needs. Empty after adding an error.
     /// </summary>
-    private string[] ResolveAnchor(SiteExtension extension, List<string> names, Dictionary<string, ImmutableArray<string>> skipped, HashSet<string> used, string anchor, SourceLocation? location)
+    private string[] ResolveAnchor(SiteExtension extension, List<string> names, Dictionary<string, ImmutableArray<string>> skipped, HashSet<string> used, string anchor, bool tail, SourceLocation? location)
     {
+        string Tail(string name) => tail ? LastAfter(name) : name;
+
         if (skipped.TryGetValue(anchor, out var instead))
         {
             return [.. instead.Select(Tail)];
@@ -266,7 +308,7 @@ internal sealed partial class ExtensionExpander
         return [];
     }
 
-    private string Tail(string name)
+    private string LastAfter(string name)
     {
         while (_tails.TryGetValue(name, out var next))
         {
@@ -333,9 +375,17 @@ internal sealed partial class ExtensionExpander
                     needs = [.. items.Select(x => YamlSource.Scalar(x)!)];
                 }
             }
+            else if (field == "env" && value is YamlMapping variables)
+            {
+                // Text for the command: without a value it is empty, and Liquid markup in it is not a template.
+                kept.Add(new(key, new YamlMapping([.. variables.Select(x => new KeyValuePair<YamlElement, YamlElement>(x.Key, Substitute(extension, x.Value, env: true)))], value.Line, value.Column)));
+            }
             else
             {
-                kept.Add(new(key, Substitute(extension, value)));
+                var substituted = Substitute(extension, value);
+
+                // Without a value, an option that enables a step does not.
+                kept.Add(new(key, field == "enabled" && !YamlSource.IsNull(value) && YamlSource.IsNull(substituted) ? new YamlValue("false", isPlain: true, value.Line, value.Column) : substituted));
             }
         }
 
@@ -366,7 +416,7 @@ internal sealed partial class ExtensionExpander
                 Timeout = step.Timeout ?? DefaultTimeout,
 
                 // Every file of the extension: its command can read any of them.
-                Sources = [$"{extension.Mount.FullName}**", $"!{extension.Mount.FullName}{ExtensionManifest.FileName}", "!**/node_modules/**", "!**/__pycache__/**", .. step.Sources],
+                Sources = [$"{extension.Mount.FullName}**", $"!{extension.Mount.FullName}{ExtensionManifest.FileName}", "!**/{node_modules,__pycache__,.git}/**", .. step.Sources],
                 With = step.Mode == CommandMode.Worker && step.With.Count == 0 ? extension.Options : step.With,
             };
         }
@@ -376,9 +426,10 @@ internal sealed partial class ExtensionExpander
 
     /// <summary>
     /// Replaces the references of a node: a scalar that is a reference becomes the value of the option, with its type (a
-    /// list in a list adds its items), and a reference inside a text its text.
+    /// list in a list adds its items, nothing adds none), and a reference inside a text its text. With
+    /// <paramref name="env"/>, always text, in which Liquid markup is escaped.
     /// </summary>
-    private YamlElement Substitute(SiteExtension extension, YamlElement node)
+    private YamlElement Substitute(SiteExtension extension, YamlElement node, bool env = false)
     {
         switch (node)
         {
@@ -396,6 +447,10 @@ internal sealed partial class ExtensionExpander
                     {
                         items.AddRange(list);
                     }
+                    else if (YamlSource.IsNull(value) && !YamlSource.IsNull(item))
+                    {
+                        continue;
+                    }
                     else
                     {
                         items.Add(value);
@@ -407,7 +462,7 @@ internal sealed partial class ExtensionExpander
             case YamlValue { Value: var text } scalar when text.Contains("${{", StringComparison.Ordinal):
                 var match = Reference().Match(text);
 
-                if (match.Success && match.Length == text.Length)
+                if (!env && match.Success && match.Length == text.Length)
                 {
                     return TryResolve(extension, match.Groups[1].Value, node, out var whole) ? ToElement(whole, node.Line, node.Column) : node;
                 }
@@ -425,7 +480,7 @@ internal sealed partial class ExtensionExpander
                         return "";
                     }
 
-                    return Text(value);
+                    return env ? Markup().Replace(Text(value), "{{ '$0' }}") : Text(value);
                 });
 
                 if (Reference().Replace(text, "").Contains("${{", StringComparison.Ordinal))
@@ -433,7 +488,7 @@ internal sealed partial class ExtensionExpander
                     _errors.Add(new($"invalid reference in '{text}'; use ${{{{ options.<name> }}}}, ${{{{ extension.path }}}} or ${{{{ extension.assets }}}}", extension.Manifest.Yaml.Location(node)));
                 }
 
-                return new YamlValue(replaced, scalar.IsPlain && replaced.Length > 0, node.Line, node.Column);
+                return new YamlValue(replaced, !env && scalar.IsPlain && replaced.Length > 0, node.Line, node.Column);
 
             default:
                 return node;
@@ -499,4 +554,7 @@ internal sealed partial class ExtensionExpander
 
     [GeneratedRegex(@"\$\{\{\s*([A-Za-z0-9_.-]+)\s*\}\}")]
     private static partial Regex Reference();
+
+    [GeneratedRegex(@"\{[{%]")]
+    private static partial Regex Markup();
 }

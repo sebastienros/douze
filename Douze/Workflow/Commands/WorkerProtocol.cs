@@ -18,6 +18,11 @@ internal static class WorkerProtocol
 {
     public const int Version = 2;
 
+    /// <summary>
+    /// The version that has everything but groups.
+    /// </summary>
+    public const int VersionWithoutGroups = 1;
+
     private static readonly JsonWriterOptions WriterOptions = new()
     {
         // Text content goes as it is: only what JSON requires is escaped.
@@ -153,10 +158,11 @@ internal static class WorkerProtocol
                 throw new JsonException();
             }
         }
-        catch (JsonException)
+        catch (Exception e) when (e is JsonException or InvalidOperationException)
         {
+            // InvalidOperationException: a string that is not valid UTF-8, or has half a surrogate pair.
             var text = Encoding.UTF8.GetString(line);
-            throw new DouzeException($"worker wrote a line that is not JSON: {(text.Length > 200 ? text[..200] : text)}");
+            throw new DouzeException($"worker wrote a line that is not {(e is JsonException ? "JSON" : "valid UTF-8")}: {(text.Length > 200 ? text[..200] : text)}");
         }
 
         switch (message.Type)

@@ -192,7 +192,7 @@ public class ExtensionSiteTests : ExtensionTestBase
 
     private IncrementalBuilder Session() => new(LoadAsync, Options(), new MessageView(Messages));
 
-    private async Task<RebuildResult> RebuildAsync(IncrementalBuilder session, params string[] changed)
+    private ChangeSet? Changed(params string[] changed)
     {
         ChangeSet? changes = null;
 
@@ -202,8 +202,13 @@ public class ExtensionSiteTests : ExtensionTestBase
             (changes ??= new ChangeSet()).Add(new FPath(path.StartsWith("site/", StringComparison.Ordinal) ? path["site".Length..] : Path.Combine(Root, path)), ChangeKind.Modified);
         }
 
+        return changes;
+    }
+
+    private async Task<RebuildResult> RebuildAsync(IncrementalBuilder session, params string[] changed)
+    {
         Messages.Clear();
-        var result = await session.BuildAsync(changes, new MessageView(Messages), Ct);
+        var result = await session.BuildAsync(Changed(changed), new MessageView(Messages), Ct);
         Assert.NotNull(result);
         Assert.True(result.Build.Succeeded, string.Join(Environment.NewLine, result.Build.Errors));
         return result;
@@ -294,6 +299,58 @@ public class ExtensionSiteTests : ExtensionTestBase
         while (!(await watcher.WaitAsync(timeout.Token)).Changes.Any(x => x.Path == expected))
         {
         }
+    }
+
+    [Fact]
+    public async Task ChangesMadeWhileAnExtensionIsInvalidAreNotLost()
+    {
+        WriteKit();
+        WriteSite();
+        using var session = Session();
+        await RebuildAsync(session);
+        var manifest = File.ReadAllText(Path.Combine(Root, "ext/kit/extension.yml"));
+
+        Write("ext/kit/extension.yml", "name: [");
+        Assert.Null(await session.BuildAsync(Changed("ext/kit/extension.yml"), new MessageView(Messages), Ct));
+        Write("site/_content/plain.md", "changed");
+        Assert.Null(await session.BuildAsync(Changed("site/_content/plain.md"), new MessageView(Messages), Ct));
+
+        Write("ext/kit/extension.yml", manifest);
+        await RebuildAsync(session, "ext/kit/extension.yml");
+        Assert.Equal("<P>CHANGED</P>\n", Read("plain/index.html"));
+    }
+
+    [Fact]
+    public async Task AWatchSessionReadsAFolderThatAManifestStartsToName()
+    {
+        // The whole source folder is read: a site without a content folder.
+        Write("ext/x/extension.yml", Manifest("x"));
+        Write("ext/x/pages/more.md", "more");
+        Write("site/douze.yml", "extensions:\n  x: ../ext/x\n");
+        Write("site/index.md", "home");
+        using var session = Session();
+        await RebuildAsync(session);
+
+        Write("ext/x/extension.yml", Manifest("x", "steps:\n  pages: { inputs: \"${{ extension.path }}/pages/**\", uses: frontmatter, into: markdown }\n"));
+        await RebuildAsync(session, "ext/x/extension.yml");
+        Assert.Contains(Snapshot(), x => x.Value.Contains("<p>more</p>", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task TheRepositoryOfAnExtensionIsNotPartOfIt()
+    {
+        WriteKit();
+        WriteSite();
+        await BuildSuccessfullyAsync();
+        Write("ext/kit/.git/index", "x");
+        Assert.Equal(0, (await BuildSuccessfullyAsync()).UnitsExecuted);
+
+        var reported = new List<string>();
+        using var watcher = new FileWatcher(Source, _ => false, TimeSpan.FromMilliseconds(1), start: false);
+        watcher.WatchFolder(Path.Combine(Root, "ext", "kit"));
+        watcher.Report(ChangeKind.Modified, Path.Combine(Root, "ext", "kit", ".git", "index"));
+        watcher.Report(ChangeKind.Modified, Path.Combine(Root, "ext", "kit", "extension.yml"));
+        Assert.EndsWith("/ext/kit/extension.yml", Assert.Single((await watcher.WaitAsync(Ct)).Changes).Path.FullName);
     }
 
     [Fact]
@@ -405,6 +462,21 @@ public class RepositoryExtensionTests : ExtensionTestBase
 
         Write("site/_content/notes.md", "{% figure \"/a.png\" %}\n");
         Assert.Contains("figure needs an alt text", Assert.Single((await BuildAsync()).Errors).Message);
+    }
+
+    [Fact]
+    public async Task HtmlThatLooksLikeATermOrAnAttributeIsKept()
+    {
+        CopyExample();
+        Write("site/_data/glossary.yml", "AMP: x\nR&D: y\nFront matter: z\n");
+        Write("site/_content/notes.html", "<p>Salt &amp; pepper, R&amp;D, front\nmatter.</p><a href=\"https://x.test/\" title=\"a class=b rel=c\">x</a><a title='href=\"/y\"' CLASS='q' href='https://y.test/'>y</a>");
+        File.Delete(Path.Combine(Source, "_content", "notes.md"));
+        await BuildSuccessfullyAsync();
+
+        var page = Read("notes/index.html");
+        Assert.Contains("<p>Salt &amp; pepper, <a class=\"glossary-term\" href=\"/glossary/#r-d\" title=\"y\">R&amp;D</a>, <a class=\"glossary-term\" href=\"/glossary/#front-matter\" title=\"z\">front\nmatter</a>.</p>", page);
+        Assert.Contains("<a href=\"https://x.test/\" title=\"a class=b rel=c\" class=\"external\" rel=\"noopener\">x</a>", page);
+        Assert.Contains("<a title='href=\"/y\"' class=\"q external\" href='https://y.test/' rel=\"noopener\">y</a>", page);
     }
 
     [Fact]
