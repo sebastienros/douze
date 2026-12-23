@@ -366,7 +366,7 @@ public sealed class GitStepTests : IDisposable
         Assert.Equal("Zoe 0", Authors(page));
 
         git.With = "required: true";
-        var result = await git.TryBuildAsync();
+        var result = await git.TryBuildAsync(cache: false);
         Assert.Contains("the site is not in a Git repository", Assert.Single(result.Errors).Message, StringComparison.Ordinal);
     }
 
@@ -485,6 +485,22 @@ public sealed class GitStepTests : IDisposable
         _git.Site = _git.FullPath("my site");
 
         Assert.Equal("Ada 1, Grace 1", Authors(await _git.PageAsync("/_content/a.md")));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheContentFolderCanBeARepositoryOfItsOwn(bool cache)
+    {
+        using var git = new GitSandbox(init: false);
+        Directory.CreateDirectory(git.FullPath("_content"));
+        git.GitIn(git.FullPath("_content"), "init", "--quiet", "--initial-branch=main");
+        git.Write(A, "1");
+        git.Commit(name: "Grace", folder: git.FullPath("_content"));
+        git.With = "required: true";
+
+        Assert.Equal("Grace 1", Authors(await git.PageAsync("/_content/a.md", cache)));
+        Assert.Empty(git.Messages);
     }
 
     [Fact]

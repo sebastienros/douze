@@ -24,6 +24,55 @@ public class BackpressureTests : CacheTestBase
 
     private static FakeMapStep Identity(StepDefinition d) => new(d) { Process = (f, _, _) => new(FileList.Of(f.With(d.Name))) };
 
+    /// <summary>
+    /// The first units of a versioned step may wait for what it reads outside the build: they hold neither the work slots
+    /// nor the producer meanwhile.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AVersionedStepThatWaitsDoesNotHoldBackItsProducer(bool cache)
+    {
+        const int Count = 200;
+        var site = await new FakeSite().WithFilesAsync(Files(Count));
+        var produced = 0;
+        var all = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var graph = new FakeWorkflow()
+            .Add("pages", d => new FakeMapStep(d)
+            {
+                Process = (f, _, _) =>
+                {
+                    if (Interlocked.Increment(ref produced) == Count)
+                    {
+                        all.SetResult();
+                    }
+
+                    return new(FileList.Of(f.With(d.Name)));
+                },
+            }, inputs: ["**"])
+            .Add("versioned", d => new VersionedStep(d, all.Task), needs: ["pages"])
+            .Build();
+
+        var result = await WithinTimeout(SiteBuilder.BuildAsync(graph, site.Options, Options(cache)));
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(Count, result["versioned"].FilesOut);
+    }
+
+    private sealed class VersionedStep(StepDefinition definition, Task ready) : Step(definition), IVersionedMapStep
+    {
+        public override StepShape NativeShape => StepShape.Map;
+
+        public async ValueTask<Hash128> GetVersionAsync(VirtualFile file, CancellationToken ct)
+        {
+            await ready.WaitAsync(ct);
+            return Hash128.Empty;
+        }
+
+        public ValueTask<FileList> ProcessAsync(VirtualFile file, StepContext context, CancellationToken ct) => new(FileList.Of(file.With(Name)));
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(4)]

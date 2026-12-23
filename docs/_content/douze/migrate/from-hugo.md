@@ -33,7 +33,8 @@ aliases); in Douze some of them are templates or command steps, and some are mis
 | `.Site.Data.x` | `x` |
 | `.Content` in `single.html` | `content` in a layout |
 | `.Permalink`, `.RelPermalink` | `url \| replace: 'index.html', '' \| absolute_url`, `url` (with `index.html`) |
-| `.Date`, `.Lastmod` | `date` (front matter), `page.date` (the file's modification time) |
+| `.Date`, `.Lastmod` | `date` (front matter), `page.updated` with the [`git` step](../reference/steps/git.md), `page.date` (the file's modification time) |
+| `enableGitInfo`, `.GitInfo` | the [`git` step](../reference/steps/git.md): `page.updated`, `page.commit`, and `page.authors`, every author of the page |
 | `baseof.html` with `block` and `define` | a layout chain: a layout's front matter names its own layout, which receives `content` |
 | `partial "header.html" .` | `{% include 'header.html' %}` (the page's variables are visible) |
 | `{{< figure src="x.png" >}}`, `{{% note %}}` | `{% figure src: "x.png" %}`, `{% note %}...{% endnote %}` with shortcode files |

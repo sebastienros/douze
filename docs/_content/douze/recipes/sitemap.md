@@ -25,7 +25,7 @@ site:
 {%- for p in pages %}
   <url>
     <loc>{{ p.data.url | replace: 'index.html', '' | absolute_url }}</loc>
-    <lastmod>{{ p.data.page.date | date_to_xmlschema }}</lastmod>
+    <lastmod>{{ p.data.page.updated | default: p.data.page.date | date_to_xmlschema }}</lastmod>
   </url>
 {%- endfor %}
 </urlset>
@@ -48,9 +48,10 @@ Save it as `_content/sitemap.xml.liquid`. The build writes `_site/sitemap.xml`:
 ```
 
 - `url` is the output path of a page (`/docs/a/index.html`); removing `index.html` gives the folder URL.
-- `page.date` is the modification time of the source file. In a CI checkout every file has the time of the checkout:
-  [Add last modified time](modified-time.md) sets it from Git instead. Use `p.data.date` to list the front matter
-  date of the pages that have one.
+- `page.updated` is the date of the last commit of the page, set by the [`git` step](../reference/steps/git.md): see
+  [Show the last update and the authors](modified-time.md). Without that step, the template uses `page.date`, the
+  modification time of the source file, which in a CI checkout is the time of the checkout. Use `p.data.date` to list
+  the front matter date of the pages that have one.
 - The `liquid` step encodes the outputs of an XML file for XML: a `&` in a URL is written `&amp;`, and the `+` of a
   time offset stays as it is.
 

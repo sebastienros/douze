@@ -86,20 +86,25 @@ internal sealed class GitStep : Step, IVersionedMapStep
         }
     }
 
-    public override ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
+    public override async ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
     {
         _build = context;
         _cancellation = ct;
         _loaded = new(StringComparer.Ordinal);
         _pages = new();
 
-        // Read while the first pages are on their way; the units wait for it.
+        // Read while the first pages are on their way; the units wait for it. From the content folder, which can be the
+        // clone of another repository than the one of the site, if any.
         if (context.Site.SourceDirectory is { } source)
         {
-            _ = FindRepositoryAsync(Path.TrimEndingDirectorySeparator(Path.GetFullPath(source)));
-        }
+            var loading = FindRepositoryAsync(Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Combine(source, context.Site.ContentFolder.ToRelative().FullName))));
 
-        return default;
+            // One error for the step rather than one per page.
+            if (_required)
+            {
+                await loading;
+            }
+        }
     }
 
     public async ValueTask<Hash128> GetVersionAsync(VirtualFile file, CancellationToken ct)

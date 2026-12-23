@@ -58,6 +58,10 @@ new date, runs only those units again; everything else comes from the cache.
 The collections are sorted again when a date they sort by changes. The pages that list them render again only when the
 order changed.
 
+The dates and authors of the [`git` step](../reference/steps/git.md) depend on the commits instead: a new commit runs
+again only what reads those of the pages it changed. The commits read are in the cache too, so that the next build
+reads the new ones only.
+
 ## The write step
 
 `write` writes a file again when it is missing from the output folder, or when its content there changed since Douze
@@ -90,7 +94,7 @@ Restoring the cache folder between CI runs saves the downloads of tools and the 
 change. A fresh checkout gives every file a new date, which runs again only what reads the dates (see
 [File dates](#file-dates)). Collections sort a page without a front matter `date` by its file date, so in a fresh
 checkout their order can change, and so can the pages that list them: give dated content a `date`, or set the dates from
-Git (see [Add last modified time](../recipes/modified-time.md)).
+Git (see [Show the last update and the authors](../recipes/modified-time.md)).
 
 ```yaml title=".github/workflows/site.yml"
       - uses: actions/cache@v4

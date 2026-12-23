@@ -175,6 +175,8 @@ public sealed class GitHistoryTests : IDisposable
         var changes = await watcher.WaitAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
         Assert.EndsWith(".git/logs/HEAD", Assert.Single(changes.Changes).Path.FullName, StringComparison.Ordinal);
 
+        Assert.Equal("HEAD changed", changes.ToString());
+
         var rebuilt = await BuildAsync(changes);
         Assert.Equal(["/_content/b.md"], Executed(rebuilt.Build, "git"));
         Assert.Equal(["/b/index.md"], rebuilt.Changed.Select(x => x.FullName));

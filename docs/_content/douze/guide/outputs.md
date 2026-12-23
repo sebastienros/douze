@@ -67,12 +67,13 @@ The items of `collections` have the data of the pages, not their content. For fu
 <?xml version="1.0" encoding="utf-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 {%- for p in collections.all %}
-  <url><loc>{{ p.data.url | replace: 'index.html', '' | absolute_url }}</loc><lastmod>{{ p.data.page.date | date_to_xmlschema }}</lastmod></url>
+  <url><loc>{{ p.data.url | replace: 'index.html', '' | absolute_url }}</loc><lastmod>{{ p.data.page.updated | default: p.data.page.date | date_to_xmlschema }}</lastmod></url>
 {%- endfor %}
 </urlset>
 ```
 
-`page.date` is the file's modification time, and `date` the front matter date when the page has one. On a
+`page.updated` is the date of the last commit with the [`git` step](../reference/steps/git.md), `page.date` the file's
+modification time, and `date` the front matter date when the page has one. On a
 multilingual site, `collections.all | locale_pages` lists the pages of every locale, fallback copies included. See
 [Add a sitemap](../recipes/sitemap.md).
 

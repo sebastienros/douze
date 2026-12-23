@@ -105,6 +105,7 @@
         - /douze/reference/steps/
         - { label: data, link: /douze/reference/steps/data/ }
         - { label: frontmatter, link: /douze/reference/steps/frontmatter/ }
+        - { label: git, link: /douze/reference/steps/git/ }
         - { label: parse, link: /douze/reference/steps/parse/ }
         - { label: dotnet-api, link: /douze/reference/steps/dotnet-api/ }
         - { label: replace, link: /douze/reference/steps/replace/ }

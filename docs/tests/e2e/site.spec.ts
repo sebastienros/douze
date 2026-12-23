@@ -92,6 +92,13 @@ test.describe("documentation layout", () => {
     await expect(page.locator(".pager__link--next")).toHaveAttribute("href", "/douze/tutorial/3-includes-and-shortcodes/");
   });
 
+  test("shows the last update and the contributors from Git", async ({ page }) => {
+    await page.goto("/douze/guide/collections/");
+    await expect(page.locator(".doc__meta")).toContainText(/Last updated on|Not committed/);
+    await expect(page.locator(".doc__authors")).toContainText(/Contributors?:\s+\S/);
+    await expect(page.locator(".doc__authors")).not.toContainText("@");
+  });
+
   test("highlights code and copies it", async ({ page }) => {
     await stubClipboard(page);
     await page.goto("/douze/guide/configuration/");

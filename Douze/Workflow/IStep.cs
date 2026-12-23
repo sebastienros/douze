@@ -106,7 +106,8 @@ internal interface IMapStep
 internal interface IVersionedMapStep : IMapStep
 {
     /// <summary>
-    /// The version of the unit of <paramref name="file"/>, part of its result key.
+    /// The version of the unit of <paramref name="file"/>, part of its result key. Called before the unit takes a work
+    /// slot, with or without the cache: waiting here does not hold back the units of other steps.
     /// </summary>
     ValueTask<Hash128> GetVersionAsync(VirtualFile file, CancellationToken ct);
 }

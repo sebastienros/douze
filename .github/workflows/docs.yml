@@ -28,7 +28,10 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+    # The whole history: the pages of docs/ show the date and the authors of their commits.
     - uses: actions/checkout@v7
+      with:
+        fetch-depth: 0
     - uses: actions/setup-dotnet@v6
       with:
         global-json-file: global.json

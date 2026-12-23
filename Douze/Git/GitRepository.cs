@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using Douze.Tracing;
@@ -49,6 +50,9 @@ internal sealed class GitRepository
     private (long Length, DateTime Written) _indexStat;
     private Mailmap _mailmap = Mailmap.Empty;
     private (string Name, string Email)[] _people = [];
+
+    // For each of them, everyone with the same name.
+    private int[][] _namesakes = [];
     private HashSet<int> _ignored = [];
 
     private GitRepository(string root, string gitDirectory)
@@ -170,6 +174,18 @@ internal sealed class GitRepository
 
         _mailmap = ReadText(Path.Combine(Root, ".mailmap")) is { } mailmap ? Mailmap.Parse(mailmap) : Mailmap.Empty;
         _people = [.. _history!.People.Select(x => _mailmap.Map(x.Name, x.Email))];
+        _namesakes = new int[_people.Length][];
+
+        foreach (var group in Enumerable.Range(0, _people.Length).GroupBy(x => _people[x].Name, StringComparer.Ordinal))
+        {
+            var members = group.ToArray();
+
+            foreach (var member in members)
+            {
+                _namesakes[member] = members;
+            }
+        }
+
         _ignored = FindIgnored(options.IgnoreCommits);
     }
 
@@ -380,38 +396,41 @@ internal sealed class GitRepository
         }
 
         // By date rather than by position: commits of parallel branches have no order.
-        var last = _history!.Commits[commits.OrderByDescending(x => _history.Commits[x].Date).ThenBy(x => x).First()];
-        var first = commits.Min(x => _history.Commits[x].Date);
-        var people = new Dictionary<string, (int Commits, Dictionary<string, int> Emails)>(StringComparer.Ordinal);
-        var names = new HashSet<string>(StringComparer.Ordinal);
+        var last = _history!.Commits[commits[0]];
+        var lastIndex = commits[0];
+        var first = last.Date;
+        var counts = new Dictionary<int, int>();
 
         foreach (var i in commits)
         {
             var commit = _history.Commits[i];
 
-            names.Clear();
-
-            foreach (var person in commit.People)
+            if (commit.Date > last.Date || (commit.Date == last.Date && i < lastIndex))
             {
-                var (name, email) = _people[person];
+                (last, lastIndex) = (commit, i);
+            }
+
+            first = Math.Min(first, commit.Date);
+
+            for (var p = 0; p < commit.People.Length; p++)
+            {
+                var person = commit.People[p];
 
                 // The author is sometimes also listed as a co-author.
-                if (!names.Add(name))
+                if (p == 0 || !commit.People.AsSpan(0, p).ContainsAny(_namesakes[person]))
                 {
-                    continue;
+                    CollectionsMarshal.GetValueRefOrAddDefault(counts, person, out _)++;
                 }
-
-                var (count, emails) = people.TryGetValue(name, out var known) ? known : (0, new Dictionary<string, int>(StringComparer.Ordinal));
-                emails[email] = emails.GetValueOrDefault(email) + 1;
-                people[name] = (count + 1, emails);
             }
         }
 
-        return new GitFile(ToDate(last.Date), ToDate(first), last.Id,
-            [.. people
-                .Select(x => new GitAuthor(x.Key, x.Value.Commits, x.Value.Emails.OrderByDescending(e => e.Value).ThenBy(e => e.Key, StringComparer.Ordinal).First().Key))
-                .OrderByDescending(x => x.Commits)
-                .ThenBy(x => x.Name, StringComparer.Ordinal)]);
+        var authors = counts
+            .GroupBy(x => _people[x.Key].Name, StringComparer.Ordinal)
+            .Select(x => new GitAuthor(x.Key, x.Sum(p => p.Value), x.OrderByDescending(p => p.Value).ThenBy(p => _people[p.Key].Email, StringComparer.Ordinal).Select(p => _people[p.Key].Email).First()))
+            .OrderByDescending(x => x.Commits)
+            .ThenBy(x => x.Name, StringComparer.Ordinal);
+
+        return new GitFile(ToDate(last.Date), ToDate(first), last.Id, [.. authors]);
 
         static DateTime ToDate(long seconds) => DateTimeOffset.FromUnixTimeSeconds(seconds).UtcDateTime;
     }

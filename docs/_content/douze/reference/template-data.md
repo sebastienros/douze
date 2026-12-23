@@ -37,6 +37,10 @@ template reads them. The keys that steps read are listed in [Keys steps read](#k
 | Name | Set by | Value |
 |---|---|---|
 | `page.date` | [frontmatter](steps/frontmatter.md) | The last write time of the source file, in UTC. |
+| `page.updated`, `page.created` | [git](steps/git.md) | The date of the last and of the first commit of the source file, in UTC. |
+| `page.commit` | [git](steps/git.md) | The hash of its last commit. |
+| `page.authors` | [git](steps/git.md) | Its authors, `{ name, commits }`, the one with the most commits first. |
+| `page.uncommitted` | [git](steps/git.md) | Whether the file changed since its last commit; `page.updated` is then its last write time. |
 | `page.heading` | [headings](steps/headings.md) | The text of the page's first `h1`. |
 
 A `page:` object in front matter is merged into `page` rather than replacing it.

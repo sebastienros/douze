@@ -33,8 +33,11 @@ steps:
     uses: frontmatter
     with:
       require: [title]
-  permalink:
+  git:
     needs: pages
+    uses: git
+  permalink:
+    needs: git
     uses: permalink
     with:
       root: _content

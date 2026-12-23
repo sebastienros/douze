@@ -138,7 +138,7 @@ douze serve -s Sample
   it, editing a data file the pages that read what changed. Each rebuild prints one line:
   `_content/index.md changed: 1 file written in 0.01 s, 8 units executed, 64 cached`.
 - Changes are collected until none came for 150 ms, so saving several files, or a checkout, is one rebuild. The output
-  folder, the `.douze` folder and `.git` are not watched.
+  folder, the `.douze` folder and `.git` are not watched (with the `git` step, a new commit is a change).
 - An edited workflow file (`douze.yml`, or the file of `--workflow`) takes effect at the next rebuild; while it is
   invalid, its errors are printed and the session waits for the next change. A build that fails prints its errors
   and the session goes on.
@@ -351,7 +351,7 @@ entering files that its `match` selects, and the others pass through it unchange
 | `needs` | none | a step name or a list: the steps whose files, and data, enter this step |
 | `inputs` | none | a glob or a list: the source files that enter this step |
 | `match` | the step's own | a glob or a list: the entering files the step consumes |
-| `uses` | | a built-in step: `data`, `frontmatter`, `parse`, `dotnet-api`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `replace`, `fork`, `liquid`, `layout`, `images`, `image-map`, `pictures`, `social-image`, `hover-typescript`, `hover-csharp`, `hover-go`, `highlight`, `check-code`, `links`, `check-links`, `minisearch`, `write` |
+| `uses` | | a built-in step: `data`, `frontmatter`, `git`, `parse`, `dotnet-api`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `replace`, `fork`, `liquid`, `layout`, `images`, `image-map`, `pictures`, `social-image`, `hover-typescript`, `hover-csharp`, `hover-go`, `highlight`, `check-code`, `links`, `check-links`, `minisearch`, `write` |
 | `with` | none | the options of the built-in step |
 | `group-by` | none | `file`, `dir`, or a Liquid template: processes the files in groups (`liquid` with a `template`, `minisearch`) |
 | `incremental` | `true` | `false` runs the step on every build |
@@ -454,7 +454,7 @@ permalink: /sitemap.xml
 <?xml version="1.0" encoding="utf-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 {%- for p in collections.all %}
-  <url><loc>{{ p.data.url | replace: 'index.html', '' | absolute_url }}</loc><lastmod>{{ p.data.page.date | date_to_xmlschema }}</lastmod></url>
+  <url><loc>{{ p.data.url | replace: 'index.html', '' | absolute_url }}</loc><lastmod>{{ p.data.page.updated | default: p.data.page.date | date_to_xmlschema }}</lastmod></url>
 {%- endfor %}
 </urlset>
 ```
@@ -502,6 +502,22 @@ markdown: { needs: twins, uses: markdown, match: ["**/*.md", "!**/page.md"] }
 | `data` | none | merged over the copy's data; the copy's `url` is its path |
 | `content` | the file's | a template over the file's data, with the file's text as `content` |
 | `strip-regions` | `true` | removes the lines that are a single U+001E character (the markers of raw HTML regions) |
+
+`uses: git` sets the dates and the authors of pages from the history of their files, following renames, with one `git`
+process per build:
+
+```yaml
+git: { needs: pages, uses: git }   # after frontmatter, before collect
+```
+
+```liquid
+Updated on {{ page.updated | date: "%B %-d, %Y" }} by {{ page.authors | map: "name" | join: ", " }}
+```
+
+It sets `page.updated`, `page.created`, `page.commit`, `page.authors` (`{ name, commits }`, co-authors included, never
+an email address) and `page.uncommitted`. `.mailmap` and `.git-blame-ignore-revs` apply. In CI, fetch the whole history
+(`fetch-depth: 0`). The options are on the
+[git step](https://sebastienros.github.io/douze/reference/steps/git/) page.
 
 `uses: replace` replaces literal tokens everywhere in a page, code blocks included, before Liquid:
 

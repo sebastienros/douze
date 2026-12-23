@@ -23,6 +23,11 @@ dotnet build bench/Douze.Bench -c Release -o bench/out/bin
 # (size 20) and 200 assets. --nav index loops over collections.all[0..49] instead of 'limit: 50', --nav none drops it.
 bench/out/bin/Douze.Bench synthetic --pages 32000 --out bench/synthetic/data/32000
 
+# The same site as a Git repository of 20,000 commits (60 authors, merges, co-authors, renames), and the default workflow
+# with the git step in douze-git.yml.
+bench/out/bin/Douze.Bench synthetic --pages 32000 --commits 20000 --out bench/synthetic/data/git-32000
+bench/out/bin/Douze.Bench run --site bench/synthetic/data/git-32000 --out bench/out/site -- --workflow $PWD/bench/synthetic/data/git-32000/douze-git.yml
+
 # A real-world API reference data set: the JSON folders of a documentation repository (per-package .NET API files in
 # pkgs, per-module TypeScript API files in ts-modules) at origin/main, read from git objects (the checkout's branch and
 # working tree are left alone), then a site rendering its API pages.
@@ -889,3 +894,21 @@ time.
    posts in Docker (0.330 to 0.325 s), within noise on macOS. Left: opening 4000 sources still takes most of the 45 to
    130 ms before the first page renders, on macOS especially; the scan could read them with fewer threads too, which
    was not measured.
+
+18. **The `git` step costs one `git log`, once.** The synthetic sites as repositories of 20,000 commits (`--commits`),
+   Linux container with 4 cores, native AOT, median of 2 to 7 runs, wall seconds:
+
+   | Pages | Build | Without the step | With the step |
+   |---:|---|---:|---:|
+   | 4,000 | clean | 1.2 | 4.2 |
+   | 4,000 | warm | 0.19 | 0.30 |
+   | 4,000 | edit | 0.24 | 0.33 |
+   | 32,000 | clean | 9.3 | 13.0 |
+   | 32,000 | warm | 1.7 | 1.9 |
+   | 32,000 | edit | 2.2 | 2.4 |
+
+   `git log` alone takes 3 to 4 s on these repositories, even when it only lists names: it is the clean build's
+   whole difference. The next builds read the commits from the cache (1.7 MB, 17 ms) and start no process; a build
+   after a commit runs `git log` for that commit only. Limiting the log to the content folder is slower (4.1 against
+   2.9 s) and loses the renames from other folders. The steps before `git` do not wait for the log (`IVersionedMapStep`):
+   that took the clean build of 32,000 pages from 16.0 to 13.0 s, and its peak memory from 2.2 to 2.7 GB.
