@@ -351,7 +351,7 @@ entering files that its `match` selects, and the others pass through it unchange
 | `needs` | none | a step name or a list: the steps whose files, and data, enter this step |
 | `inputs` | none | a glob or a list: the source files that enter this step |
 | `match` | the step's own | a glob or a list: the entering files the step consumes |
-| `uses` | | a built-in step: `data`, `frontmatter`, `parse`, `dotnet-api`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `replace`, `fork`, `liquid`, `layout`, `images`, `image-map`, `pictures`, `social-image`, `hover-typescript`, `hover-csharp`, `hover-go`, `highlight`, `check-code`, `links`, `check-links`, `minisearch`, `write` |
+| `uses` | | a built-in step: `data`, `frontmatter`, `parse`, `dotnet-api`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `replace`, `fork`, `liquid`, `layout`, `images`, `image-map`, `pictures`, `social-image`, `hover-typescript`, `hover-csharp`, `hover-go`, `highlight`, `check-code`, `links`, `redirects`, `check-links`, `minisearch`, `write` |
 | `with` | none | the options of the built-in step |
 | `group-by` | none | `file`, `dir`, or a Liquid template: processes the files in groups (`liquid` with a `template`, `minisearch`) |
 | `incremental` | `true` | `false` runs the step on every build |
@@ -910,6 +910,31 @@ The `check-code` step checks that code is well formed, with parsers built into D
 CSS, Markdown and HTML have no validator: their parsers recover from any text, so a parse catches nothing. A linter
 (stylelint, html-validate) runs as a `run:` step on a branch of the workflow (a step no other step needs), and fails the
 build by its exit code or its stderr.
+
+# redirects
+
+The `redirects` step keeps old addresses working. It reads them from a data file and from the `aliases` of the pages that
+replace them, and writes a page at each one, which leads to the new address with its `?query` and `#fragment`:
+
+````yaml
+  redirects:   { needs: links, uses: redirects, with: { data: _data/redirects.yml, lists: { _redirects: true } } }
+  check-links: { needs: [links, redirects], uses: check-links }
+  write:       { needs: [links, redirects], uses: write }
+````
+
+````yaml
+# _data/redirects.yml
+/old/: /new/
+/blog/: https://blog.example.com/
+/en/stable/*: /en/3.0/*      # a page for each page under /en/3.0/, a single rule in the lists
+````
+
+- It also writes `redirects.json` and the `lists`, for hosts that send real redirects: `_redirects` (Netlify, Cloudflare
+  Pages) is built in, and [the recipe](docs/_content/douze/recipes/redirects.md) has templates for nginx, Apache and Azure
+  Static Web Apps. `stubs: false` leaves the pages out.
+- A list of `{ from, to, status }` sets a status: `301`, `302`, `307` or `308`.
+- Duplicates, addresses in use, loops and redirects to redirects are errors with their file and line; `check-links` checks
+  the targets.
 
 # check-links
 

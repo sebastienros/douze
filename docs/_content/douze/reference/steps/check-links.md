@@ -84,6 +84,9 @@ For each link of each page, the step resolves the url like a static file server:
 | `external` | boolean | `false` | Checks `http` and `https` links over the network; failures are warnings |
 | `errors` | `fail` or `warn` | `fail` | `warn` reports broken links as warnings and the build succeeds |
 
+With [redirects](redirects.md) in its `needs`, the step also checks the targets of the redirects, and reports them with
+the line of the data file.
+
 ## Caching
 
 `check-links` reads the data of the files, not their content, so it runs again only when a link, an anchor or the

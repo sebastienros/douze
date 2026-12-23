@@ -1171,8 +1171,7 @@ internal sealed class Scheduler
             var provenance = new Provenance(Name, inputs);
             var outputs = new VirtualFile[cached.Outputs.Length];
 
-            // Each output is matched against the inputs: indexed when both are many, scanned otherwise.
-            var index = inputFiles.Count > 16 && outputs.Length > 16 ? new BuildCache.RestoreIndex(inputFiles) : null;
+            var index = IndexInputs(inputFiles, outputs.Length);
 
             for (var i = 0; i < outputs.Length; i++)
             {
@@ -1210,6 +1209,14 @@ internal sealed class Scheduler
         }
 
         /// <summary>
+        /// Each output of a unit is matched against its inputs: indexed when both are many, scanned otherwise (null).
+        /// </summary>
+        private static BuildCache.InputIndex? IndexInputs(IReadOnlyList<VirtualFile> inputs, int outputs)
+        {
+            return inputs.Count > 16 && outputs > 16 ? new BuildCache.InputIndex(inputs) : null;
+        }
+
+        /// <summary>
         /// Stores the result of a unit that ran. A failure to write the cache is a warning: the build goes on.
         /// </summary>
         private async ValueTask StoreAsync(ReplayState replay, Hash128 resultKey, UnitKey key, IReadOnlyList<VirtualFile> inputFiles, FileList files, DependencySet dependencies, ScopeSet? contributions, CancellationToken ct)
@@ -1217,10 +1224,11 @@ internal sealed class Scheduler
             try
             {
                 var outputs = ImmutableArray.CreateBuilder<CachedOutput>(files.Count);
+                var index = IndexInputs(inputFiles, files.Count);
 
                 for (var i = 0; i < files.Count; i++)
                 {
-                    outputs.Add(await replay.Cache.StoreOutputAsync(files[i], inputFiles, ct));
+                    outputs.Add(index != null ? await replay.Cache.StoreOutputAsync(files[i], index, ct) : await replay.Cache.StoreOutputAsync(files[i], inputFiles, ct));
                 }
 
                 var scope = contributions == null ? null : replay.Cache.StoreScope(contributions);

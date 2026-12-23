@@ -128,6 +128,11 @@ error: write: /products/index.html: output '/products/index.html' is produced by
 
 It usually means a `permalink` that does not use a value that differs per page.
 
+## Moved pages
+
+A page that moves keeps its old addresses with `aliases` in its front matter and the
+[`redirects` step](../recipes/redirects.md), which also reads them from a data file.
+
 ## See also
 
 - [Pages](pages.md)

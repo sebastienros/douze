@@ -70,8 +70,15 @@ steps:
   links:
     needs: layout
     uses: links
+  # The short addresses of _data/redirects.yml.
+  redirects:
+    needs: [links, search]
+    uses: redirects
+    with:
+      data: _data/redirects.yml
+      manifest: douze/redirects.json
   check-links:
-    needs: links
+    needs: [links, redirects]
     uses: check-links
   search:
     needs: links
@@ -80,5 +87,5 @@ steps:
       output: douze/search
       skip: ["douze/index.html", "douze/404.html"]
   write:
-    needs: [links, search]
+    needs: [links, search, redirects]
     uses: write

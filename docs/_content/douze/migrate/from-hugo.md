@@ -46,7 +46,7 @@ aliases); in Douze some of them are templates or command steps, and some are mis
 | `.Paginate` | `pagination` front matter ([Pagination](../guide/pagination.md)) |
 | `[permalinks]` | a `permalink` template in the folder's data file ([Routing](../guide/routing.md)) |
 | `slug`, `url` front matter | `permalink` |
-| `aliases` | none |
+| `aliases` | the same, with the [`redirects` step](../reference/steps/redirects.md) |
 | `draft: true` (skipped unless `-D`) | `permalink: false` |
 | `.Summary`, `<!--more-->` | `{{ content \| excerpt }}` |
 | `.TableOfContents` | the `headings` step and the `toc` filter |
@@ -207,8 +207,8 @@ douze -o public --plain
 diff -r old public
 ```
 
-Hugo writes feeds, a sitemap and taxonomy pages that Douze does not: add the templates you need, and set redirects for
-`aliases` on the web server.
+Hugo writes feeds, a sitemap and taxonomy pages that Douze does not: add the templates you need. The
+[`redirects` step](../recipes/redirects.md) writes the pages of `aliases`, or the redirects of your web server.
 
 ## See also
 
