@@ -14,6 +14,12 @@ internal static class PermalinkResolver
 {
     public const string Key = "permalink";
 
+    /// <summary>
+    /// The own key by which the <c>permalink</c> step tells the <c>paginate</c> and <c>collect</c> steps the root and the
+    /// prefix (a list of two) of the pages of a paginated file, whose path it already resolved. No template can name it.
+    /// </summary>
+    public const string Base = "permalink:base";
+
     private const string Html = ".html";
     private const string Markdown = ".md";
     private const string Liquid = ".liquid";
@@ -37,11 +43,23 @@ internal static class PermalinkResolver
     /// </remarks>
     public static async ValueTask<FPath?> ResolveAsync(VirtualFile file, Metadata metadata, StepContext context, FPath root, CancellationToken ct)
     {
-        root = EffectiveRoot(file.Path, root, context.Build.Locales);
+        var prefix = FPath.Root;
+        var isResolved = false;
+
+        if (metadata.Own[Base] is NodeArray { Count: 2 } settled)
+        {
+            root = new FPath(settled[0]!.GetValue<string>());
+            prefix = new FPath(settled[1]!.GetValue<string>());
+            isResolved = true;
+        }
+        else
+        {
+            root = EffectiveRoot(file.Path, root, context.Build.Locales);
+        }
 
         if (!context.Scopes.TryResolve(metadata, Key, null, context.Dependencies, out var node, out _))
         {
-            return Default(file.Path, root, context.Build.Urls.IndexNames);
+            return isResolved ? file.Path : Default(file.Path, root, context.Build.Urls.IndexNames);
         }
 
         string? text;
@@ -63,7 +81,7 @@ internal static class PermalinkResolver
 
         if (string.IsNullOrWhiteSpace(text))
         {
-            return Default(file.Path, root, context.Build.Urls.IndexNames);
+            return isResolved ? file.Path : Default(file.Path, root, context.Build.Urls.IndexNames);
         }
 
         var isMarkdown = file.Path.GetExtensionWithDot() == Markdown;
@@ -85,7 +103,7 @@ internal static class PermalinkResolver
             path = new FPath(Path.ChangeExtension(path.FullName, Markdown));
         }
 
-        return StepPaths.StripRoot(path, root);
+        return StepPaths.AddPrefix(StepPaths.StripRoot(path, root), prefix);
     }
 
     /// <summary>

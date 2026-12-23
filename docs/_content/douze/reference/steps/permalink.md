@@ -54,7 +54,7 @@ permalink:
 - The order of the names does not matter: a folder with two index pages is an error of the [`write`](write.md) step,
   which names both files. Set `permalink: false` in the one that is not a page of the site, or leave it out of the
   `inputs`.
-- A page's own `permalink` wins over its name. The links to it still go to the folder: see
+- A page's own `permalink` wins over its name, and the links to it follow it: see
   [Links to other pages](../../guide/markdown.md#links-to-other-pages).
 - An upgrade moves the pages named `README`: see
   [Sites that had README pages](../../guide/routing.md#sites-that-had-readme-pages).
@@ -97,16 +97,28 @@ With [`site.locales`](../configuration.md#sitelocales), a file under the locale 
 root removed instead of `root`, when the locale root is inside `root`: `docs/ja/guide.md` with `root: docs` is
 `/ja/guide/index.md`.
 
+### A prefix
+
+`prefix` is a folder added to the start of every output path, after `root` is removed and after `permalink`: with
+`root: src/docs` and `prefix: en/latest`, `src/docs/guide/install.md` is written to
+`en/latest/guide/install/index.html`, `src/docs/logo.png` to `en/latest/logo.png`, and a page that sets
+`permalink: /start/` to `en/latest/start/index.html`. The links between the `.md` files follow. See
+[Publish a source folder under another path](../../recipes/source-folder.md).
+
+`prefix` cannot be used with `site.locales`, whose urls start with the locale.
+
 ### Paginated files
 
 A file whose `pagination` is an object gets its default path, without its `permalink` being rendered: its permalink
-reads the items of each page, which the [`paginate`](paginate.md) step computes later.
+reads the items of each page, which the [`paginate`](paginate.md) step computes later, with the `root` and the `prefix`
+of this step.
 
 ## Options
 
 | Option | Type | Default | Meaning |
 |---|---|---|---|
-| `root` | folder | the content folder | The folder removed from the start of output paths (`_content/blog/a.md` is `/blog/a/index.md`). Paths outside it are kept as they are. `.md` links follow it |
+| `root` | folder | the content folder | The folder removed from the start of output paths (`_content/blog/a.md` is `/blog/a/index.md`). Paths outside it are kept as they are |
+| `prefix` | folder | none | A folder added to the start of every output path |
 | `index` | string or list of strings | `[index, README]` | The names, without extension and in any case, of the pages that are the index of their folder |
 
 ## Caching
@@ -119,6 +131,7 @@ names.
 ```
 option 'index' of step 'permalink' must list file names without folder and extension, not 'README.md'
 option 'index' of step 'api' differs from the one of step 'permalink': links to pages follow one list of names
+option 'prefix' of step 'permalink' cannot be used with 'site.locales', whose urls start with the locale
 ```
 
 ## Example

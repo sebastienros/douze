@@ -50,7 +50,7 @@ internal static class MarkdownFilters
             return StringValue.Empty;
         }
 
-        var html = await TagRendering.RenderMarkdownAsync(input.ToStringValue(context), context, inline: false, "strip_markdown");
+        var html = await TagRendering.RenderMarkdownAsync(input.ToStringValue(context), context, inline: false, "strip_markdown", reportsLinks: false);
 
         return StringValue.Create(StripTags(html).Trim());
     }
@@ -71,10 +71,10 @@ internal static class MarkdownFilters
 
         if (more >= 0)
         {
-            return StringValue.Create(await TagRendering.RenderMarkdownAsync(markdown[..more], context, inline: false, "excerpt"), encode: false);
+            return StringValue.Create(await TagRendering.RenderMarkdownAsync(markdown[..more], context, inline: false, "excerpt", reportsLinks: false), encode: false);
         }
 
-        var html = await TagRendering.RenderMarkdownAsync(markdown, context, inline: false, "excerpt");
+        var html = await TagRendering.RenderMarkdownAsync(markdown, context, inline: false, "excerpt", reportsLinks: false);
 
         return StringValue.Create(FirstParagraph(html), encode: false);
     }

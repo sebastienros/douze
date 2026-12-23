@@ -114,24 +114,38 @@ Braces in prose are safe. Only `{#id}`, `{.class}`, `{key=value}` and combinatio
 
 ## Links to other pages
 
-A relative link to a `.md` file of the content folder becomes the url of its page, with the default permalinks:
+A relative link to a `.md` file becomes the url of the page, wherever that page is written:
 
 ```md
 See [the setup](setup.md#install) and [the guide](../guide/index.md).
 ```
 
 From `/docs/index.md`, `setup.md#install` is `/docs/setup/#install`. A link to `guide/README.md` is the url of the
-folder, `/docs/guide/`, like a link to `guide/index.md`. Links work in your editor and on GitHub, and on the site. A link
-to a file that does not exist is left as it is, and the page renders again when the file is
-created, renamed or deleted.
-Absolute urls, root-relative paths, `mailto:` and anchors are left alone. `links: false` in the `markdown` section
-turns the rewriting off, for images and files too.
+folder, `/docs/guide/`, like a link to `guide/index.md`. Links work in your editor and on GitHub, and on the site. When `setup.md` sets `permalink: /start/`, or its folder's data does, the same link is `/start/#install`, and
+the pages that link to it render again when the permalink changes. In a [locale](internationalization.md), a link leads
+to the translation of the page, or to its fallback copy.
+
+A link to a file that does not exist, or to a page with `permalink: false`, is left as it is and reported:
+
+```txt
+warning: markdown: /_content/docs/index.md: broken link 'instal.md': '/_content/docs/instal.md' does not exist
+```
+
+To fail the build instead, for instance on a CI server, set `broken-links`:
+
+```yaml title="douze.yml"
+markdown:
+  broken-links: fail # warn (the default), fail or ignore
+```
+
+Absolute urls, root-relative paths, `mailto:` and anchors are left alone. `links: false` in the
+`markdown` section turns the rewriting off, for images and files too. The
+[check-links step](../reference/steps/check-links.md) checks every link of the built site, anchors included.
 
 :::caution
-The rewritten links, to pages and to files, are computed from the source path. They do not follow a `permalink` that the
-target page sets, and they do not add the path of `site.url`. A site served under a path, such as a GitHub Pages project
-site, keeps its pages under a folder of that name in the content folder (`_content/my-repo/`): see
-[Deploy to GitHub Pages](../recipes/github-pages.md#sites-served-under-a-path).
+The rewritten links, to pages and to files, do not include the path of `site.url`. A site served under a path, such as a GitHub Pages project
+site, writes its pages under that path: see
+[Publish a source folder under another path](../recipes/source-folder.md).
 :::
 
 ## Images and files next to a page
@@ -168,8 +182,8 @@ The images show in your editor, on GitHub and on the site, whatever the output p
 pages of a paginated list, or the copies of a page in other locales. The same holds for reference links, and for the
 `href`, `src`, `srcset` and `poster` of raw HTML.
 
-A link to a file that does not exist is left as you wrote it. Add the
-[check-links step](../reference/steps/check-links.md) to fail the build on it:
+A link to an image or a file that does not exist is left as you wrote it, without the warning of the links to pages. Add
+the [check-links step](../reference/steps/check-links.md) to fail the build on it:
 
 ```txt
 error: check-links: /docs/setup/index.html (/_content/docs/setup.md): broken link 'screen.pgn' (line 4)
@@ -179,7 +193,7 @@ The HTML of shortcodes and includes, and the Markdown of `include_markdown`, res
 from their own file. An image that a partial shows on pages of several folders needs a path from the root
 (`/images/logo.png`). The HTML of HTML pages and layouts is not rewritten: write root-relative urls there.
 
-The rules are in the [markdown step reference](../reference/steps/markdown.md#relative-links).
+The rules are in the [markdown step reference](../reference/steps/markdown.md#images-and-other-files).
 
 ## Code fences
 

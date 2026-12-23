@@ -25,6 +25,8 @@ internal sealed class MarkdownStep : Step, IMapStep
 
     private readonly ImmutableArray<string>? _extensions;
     private MarkdownRenderer? _renderer;
+    private Hash128 _version;
+    private bool _warns;
 
     public MarkdownStep(StepDefinition definition) : base(definition)
     {
@@ -63,11 +65,13 @@ internal sealed class MarkdownStep : Step, IMapStep
     /// <summary>
     /// The Markdown options and the url rules: a result rendered with others is not reused.
     /// </summary>
-    public override Hash128 CacheVersion => _renderer?.Hash ?? Hash128.Empty;
+    public override Hash128 CacheVersion => _version;
 
     public override ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
     {
         _renderer = _extensions is { } extensions ? context.Markdown.WithExtensions(extensions) : context.Markdown;
+        _version = context.MarkdownVersion(Name, _renderer);
+        _warns = context.WarnsOfBrokenLinks(Name);
         return default;
     }
 
@@ -82,9 +86,9 @@ internal sealed class MarkdownStep : Step, IMapStep
         var markdown = await file.Content.ReadTextAsync(ct);
         var source = file.SourcePath ?? file.Path;
 
-        var html = await renderer.RenderAsync(markdown, file.Metadata.Directory, context.Dependencies,
-            warn: warning => context.Log(LogLevel.Warning, $"{source}({warning.Line},{warning.Column}): {warning.Message}"),
-            page: file.Metadata);
+        var html = await renderer.RenderAsync(markdown,
+            new LinkContext(file.Metadata, context.Scopes, context.Dependencies, source, Warn: _warns ? message => context.Build.WarnOnce(Name, message) : null),
+            warn: warning => context.Log(LogLevel.Warning, $"{source}({warning.Line},{warning.Column}): {warning.Message}"));
 
         var path = new FPath(Path.ChangeExtension(file.Path.FullName, ".html"));
 

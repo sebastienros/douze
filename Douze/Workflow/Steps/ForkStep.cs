@@ -59,7 +59,7 @@ internal sealed class ForkStep : Step, IMapStep
 
     public override ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
     {
-        _renderOptions = context.Markdown.Hash;
+        _renderOptions = context.MarkdownVersion(Name);
         return default;
     }
 

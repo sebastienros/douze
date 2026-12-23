@@ -10,6 +10,14 @@ internal partial class NodeObject : Node
     public NodeObject() { }
 
     /// <summary>
+    /// Initializes an empty object with room for <paramref name="capacity"/> properties.
+    /// </summary>
+    public NodeObject(int capacity)
+    {
+        _dictionary = new Dictionary<string, Node?>(capacity);
+    }
+
+    /// <summary>
     ///   Initializes a new instance of the <see cref="NodeObject"/> class that contains the specified <paramref name="properties"/>.
     /// </summary>
     /// <param name="properties">The properties to be added.</param>

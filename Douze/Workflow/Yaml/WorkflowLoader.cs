@@ -259,6 +259,17 @@ internal static partial class WorkflowLoader
 
                     break;
 
+                case "broken-links":
+                    switch (YamlSource.Scalar(value))
+                    {
+                        case "warn": options = options with { BrokenLinks = BrokenLinks.Warn }; break;
+                        case "fail": options = options with { BrokenLinks = BrokenLinks.Fail }; break;
+                        case "ignore": options = options with { BrokenLinks = BrokenLinks.Ignore }; break;
+                        default: errors.Add(new("'broken-links' must be warn, fail or ignore", yaml.Location(value))); break;
+                    }
+
+                    break;
+
                 case "code":
                     foreach (var (codeKey, _, codeValue) in Section(yaml, value, "markdown.code", WorkflowSchema.CodeKeys, errors))
                     {

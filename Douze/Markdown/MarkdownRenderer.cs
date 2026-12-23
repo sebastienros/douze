@@ -40,8 +40,8 @@ internal sealed class MarkdownRenderer
     public MarkdownPipeline Pipeline { get; }
 
     /// <summary>
-    /// The hash of everything a render depends on besides its source and the existence of the link targets: the options,
-    /// and the settings that the urls of links depend on.
+    /// The hash of everything a render depends on besides its source and what it records: the options, and the settings
+    /// that the urls of links depend on. Part of the cache version of every step that renders Markdown.
     /// </summary>
     public Hash128 Hash { get; }
 
@@ -54,18 +54,26 @@ internal sealed class MarkdownRenderer
     }
 
     /// <param name="markdown">The Markdown source.</param>
-    /// <param name="directory">The source folder of the page, which relative links start from; <c>null</c> leaves links as they are.</param>
-    /// <param name="deps">Records the link targets, and the url of the page when a link depends on it.</param>
+    /// <param name="links">The page, which relative links start from; <c>null</c> leaves links as they are.</param>
     /// <param name="asideTitles">Titles of aside kinds that replace the configured ones (localized titles).</param>
     /// <param name="warn">Receives the warnings of the render: unknown aside kinds.</param>
-    /// <param name="page">The metadata of the page when the HTML is written at its url: the links that are right as they are written are kept. Without it, every link to a file is rewritten.</param>
-    public async ValueTask<string> RenderAsync(string markdown, FPath? directory, DependencyTracker? deps, IReadOnlyDictionary<string, string>? asideTitles = null, Action<MarkdownWarning>? warn = null, Metadata? page = null)
+    /// <exception cref="DouzeException">A link is broken, with <see cref="BrokenLinks.Fail"/>.</exception>
+    public async ValueTask<string> RenderAsync(string markdown, LinkContext? links, IReadOnlyDictionary<string, string>? asideTitles = null, Action<MarkdownWarning>? warn = null)
     {
         var document = Markdig.Markdown.Parse(markdown, Pipeline);
 
-        if (_links != null && directory is { } folder)
+        if (_links != null && links != null && await _links.RewriteAsync(document, links) is { } broken)
         {
-            await _links.RewriteAsync(document, folder, page, deps);
+            if (Options.BrokenLinks == BrokenLinks.Fail && links.Reports)
+            {
+                throw new DouzeException(string.Join(Environment.NewLine, broken.Distinct().Select(links.Describe)));
+            }
+
+            if (links.Warn is { } report)
+            {
+                broken.ForEach(x => report(links.Describe(x)));
+                links.Dependencies?.DoNotReuse();
+            }
         }
 
         if (!_pool.TryTake(out var renderer))

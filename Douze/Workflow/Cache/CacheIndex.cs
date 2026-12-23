@@ -351,14 +351,16 @@ internal sealed class CacheIndex
                 return null;
             }
 
-            var members = new (string, ValueAccess)[reader.Read7BitEncodedInt()];
+            var memberCount = reader.Read7BitEncodedInt();
+            (string, ValueAccess)[] members = memberCount == 0 ? [] : new (string, ValueAccess)[memberCount];
 
             for (var m = 0; m < members.Length; m++)
             {
                 members[m] = (RequiredString(), Access() ?? throw new InvalidDataException("A member access is missing"));
             }
 
-            var items = new (int, ValueAccess)[reader.Read7BitEncodedInt()];
+            var itemCount = reader.Read7BitEncodedInt();
+            (int, ValueAccess)[] items = itemCount == 0 ? [] : new (int, ValueAccess)[itemCount];
 
             for (var i = 0; i < items.Length; i++)
             {
@@ -370,7 +372,7 @@ internal sealed class CacheIndex
                 return ValueAccess.Whole;
             }
 
-            return (flags & 4) == 0 && members.Length == 0 && items.Length == 0 ? ValueAccess.Untouched : new ValueAccess(false, (flags & 4) != 0, [.. members], [.. items]);
+            return (flags & 4) == 0 && members.Length == 0 && items.Length == 0 ? ValueAccess.Untouched : new ValueAccess(false, (flags & 4) != 0, ImmutableCollectionsMarshal.AsImmutableArray(members), ImmutableCollectionsMarshal.AsImmutableArray(items));
         }
 
         DateTime? Date()

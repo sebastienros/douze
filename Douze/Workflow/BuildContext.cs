@@ -23,7 +23,7 @@ internal sealed class BuildContext : IAsyncDisposable
     /// the source files (<see cref="Urls"/>).
     /// </summary>
     /// <exception cref="WorkflowValidationException">A shortcode is invalid: the build does not start.</exception>
-    public static async Task<BuildContext> CreateAsync(SiteOptions site, BuildOptions options, IProgressView view, ITraceRecorder trace, CancellationToken ct = default, WorkflowGraph? graph = null)
+    public static async Task<BuildContext> CreateAsync(SiteOptions site, BuildOptions options, IProgressView view, ITraceRecorder trace, WorkflowGraph? graph = null, CancellationToken ct = default)
     {
         // Watch mode reuses a template loader across rebuilds: the shortcodes are registered on its parser, and what it
         // parsed with other shortcodes is parsed again.
@@ -37,6 +37,7 @@ internal sealed class BuildContext : IAsyncDisposable
     private BuildContext(SiteOptions site, BuildOptions options, IProgressView view, ITraceRecorder trace, WorkflowGraph? graph, DouzeParser parser, ShortcodeRegistry shortcodes)
     {
         Site = site;
+        Graph = graph;
         Options = options;
         View = view;
         Trace = trace;
@@ -137,6 +138,7 @@ internal sealed class BuildContext : IAsyncDisposable
 
     public SiteOptions Site { get; }
     public BuildOptions Options { get; }
+    public WorkflowGraph? Graph { get; }            // the workflow of the build, for a step that depends on the others; null in some tests
     public IFileSystem Source => Site.Source;
     public IFileSystem Output => Site.Output;
     public TemplateLoader Templates { get; }        // shared parsed template cache + include file provider
@@ -166,6 +168,24 @@ internal sealed class BuildContext : IAsyncDisposable
     public string ToolsRoot => Path.Combine(CacheRoot ?? Path.Combine(Path.GetTempPath(), DefaultCacheFolder), "tools");  // the tools Douze downloads (ToolInstaller)
     public BuildCache? Cache { get; }               // the disk cache in <cache root>/cache/; null with --no-cache or when another build holds it
     public bool OwnsCache { get; }                  // opened by this build, which saves it; false for BuildOptions.Cache, which the build commits
+
+    /// <summary>
+    /// Whether <paramref name="step"/> logs the broken links of the Markdown it renders (<see cref="BrokenLinks.Warn"/>):
+    /// not when a <c>check-links</c> step after it reports them, so that a link is reported once.
+    /// </summary>
+    public bool WarnsOfBrokenLinks(string step)
+    {
+        return Site.Markdown.BrokenLinks == BrokenLinks.Warn
+            && Graph?.Nodes.Any(x => x.Step is Steps.CheckLinksStep && Graph.Ancestors(x.Definition.Name).Contains(step)) != true;
+    }
+
+    /// <summary>
+    /// The cache version of a step that renders Markdown with the site's renderer, or with <paramref name="renderer"/>.
+    /// </summary>
+    public Hash128 MarkdownVersion(string step, MarkdownRenderer? renderer = null)
+    {
+        return Hash128.Combine((renderer ?? Markdown).Hash, new Hash128(WarnsOfBrokenLinks(step) ? 1u : 0u, 0));
+    }
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _warned = new(StringComparer.Ordinal);
 

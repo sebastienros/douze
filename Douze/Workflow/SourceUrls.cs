@@ -5,28 +5,63 @@ using Douze.Workflow.Steps;
 namespace Douze.Workflow;
 
 /// <summary>
+/// The folder that a <c>permalink</c> step removes from the paths of its files, and the one it adds instead.
+/// </summary>
+/// <param name="Folder">The <c>root</c> of the step.</param>
+/// <param name="Prefix">The <c>prefix</c> of the step, the root folder without one.</param>
+internal readonly record struct UrlRoot(FPath Folder, FPath Prefix)
+{
+    /// <summary>
+    /// A root relative url without the prefix, null when it is not under it.
+    /// </summary>
+    public string? Strip(string url)
+    {
+        return Prefix == FPath.Root ? url
+            : url.StartsWith(Prefix.FullName, StringComparison.Ordinal) ? url[(Prefix.FullName.Length - 1)..]
+            : null;
+    }
+}
+
+/// <summary>
 /// The urls of the source files of a build with the default permalink rules (<see cref="PermalinkResolver.Default"/>):
-/// where a relative link to a file leads. A <c>permalink</c> of the target is not followed.
+/// where a relative link to a file leads. A <c>permalink</c> of the target is not followed here: the
+/// <c>collections</c> step records the urls of the <c>.md</c> pages, whatever set them
+/// (<see cref="CollectStep.Sources"/>), and links ask it first.
 /// </summary>
 internal sealed class SourceUrls
 {
-    private readonly FPath _contentFolder;
-    private readonly LocaleSet _locales;
+    // The folders of the files that a relative link can lead to: the content folder, and the roots of the permalink steps,
+    // which say where the files of other folders are published (but the source folder itself, whose files are not all
+    // published).
+    private readonly ImmutableArray<FPath> _published;
 
-    // The folders the permalink steps remove, the longest first; empty when no step moves files.
-    private readonly ImmutableArray<FPath> _permalinkRoots;
+    // What the permalink steps remove and add, the longest folder first; empty when no step moves files.
+    private readonly ImmutableArray<UrlRoot> _permalinkRoots;
 
     // Every folder a root relative url can start from.
-    private readonly ImmutableArray<FPath> _roots;
+    private readonly ImmutableArray<UrlRoot> _roots;
 
-    public SourceUrls(FPath contentFolder, LocaleSet locales, ImmutableArray<FPath> permalinkRoots, IndexNames indexNames)
+    public SourceUrls(FPath contentFolder, LocaleSet locales, ImmutableArray<UrlRoot> permalinkRoots, IndexNames indexNames)
     {
-        _contentFolder = contentFolder;
-        _locales = locales;
-        _permalinkRoots = [.. permalinkRoots.Distinct().OrderByDescending(x => x.FullName.Length).ThenBy(x => x.FullName, StringComparer.Ordinal)];
-        _roots = [.. new[] { contentFolder }.Concat(locales.IsEnabled ? [locales.Root] : []).Concat(_permalinkRoots).Append(FPath.Root).Distinct()];
+        _published = [.. permalinkRoots.Select(x => x.Folder).Where(x => x != FPath.Root).Prepend(contentFolder).Distinct()];
+        Locales = locales;
         IndexNames = indexNames;
-        Hash = Hash128.Combine(Hash128.OfText($"{contentFolder}|{(locales.IsEnabled ? locales.Root : "")}|{string.Join('|', _permalinkRoots)}"), indexNames.Hash);
+
+        _permalinkRoots = [.. permalinkRoots.Distinct()
+            .OrderByDescending(x => x.Folder.FullName.Length)
+            .ThenBy(x => x.Folder.FullName, StringComparer.Ordinal)
+            .ThenBy(x => x.Prefix.FullName, StringComparer.Ordinal)];
+
+        _roots = [.. new[] { Unprefixed(contentFolder) }
+            .Concat(locales.IsEnabled ? [Unprefixed(locales.Root)] : [])
+            .Concat(_permalinkRoots)
+            .Append(Unprefixed(FPath.Root))
+            .Distinct()];
+
+        Hash = Hash128.Combine(
+            Hash128.OfText($"{contentFolder}|{string.Join('|', _permalinkRoots.Select(x => $"{x.Folder}>{x.Prefix}"))}"),
+            locales.Hash,
+            indexNames.Hash);
     }
 
     /// <summary>
@@ -36,8 +71,8 @@ internal sealed class SourceUrls
     public static SourceUrls Create(SiteOptions site, WorkflowGraph? graph)
     {
         var roots = graph == null
-            ? [site.ContentFolder]
-            : graph.Nodes.Select(x => x.Step).OfType<PermalinkStep>().Select(x => x.Root ?? site.ContentFolder).ToImmutableArray();
+            ? [Unprefixed(site.ContentFolder)]
+            : graph.Nodes.Select(x => x.Step).OfType<PermalinkStep>().Select(x => new UrlRoot(x.Root ?? site.ContentFolder, x.Prefix)).ToImmutableArray();
 
         return new SourceUrls(site.ContentFolder, site.Locales, roots, graph?.IndexNames ?? IndexNames.Default);
     }
@@ -47,12 +82,14 @@ internal sealed class SourceUrls
     /// </summary>
     public IndexNames IndexNames { get; }
 
+    public LocaleSet Locales { get; }
+
     /// <summary>
     /// The folders that a root relative url in a page of <paramref name="directory"/> can start from, the first one that
     /// has the file being the right one: the folder removed from the url of the page itself, the content folder, the
     /// locale root, the roots of the <c>permalink</c> steps, the source folder.
     /// </summary>
-    public IEnumerable<FPath> RootsFrom(FPath directory)
+    public IEnumerable<UrlRoot> RootsFrom(FPath directory)
     {
         var own = RootOf(directory);
         return _roots.Where(x => x != own).Prepend(own);
@@ -63,7 +100,21 @@ internal sealed class SourceUrls
     /// </summary>
     public Hash128 Hash { get; }
 
-    public bool IsContent(FPath source) => source.FullName.StartsWith(_contentFolder.FullName, StringComparison.Ordinal);
+    /// <summary>
+    /// Whether a file is in the content folder, or in the <c>root</c> of a <c>permalink</c> step.
+    /// </summary>
+    public bool IsContent(FPath source)
+    {
+        foreach (var folder in _published)
+        {
+            if (source.FullName.StartsWith(folder.FullName, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>
     /// The url of a source file, not encoded: <c>/_content/a/pic.png</c> is <c>/a/pic.png</c>, <c>/_content/a/b.md</c>
@@ -76,22 +127,25 @@ internal sealed class SourceUrls
             return PermalinkResolver.Url(source);
         }
 
-        return LocaleSet.NormalizeUrl(PermalinkResolver.Url(PermalinkResolver.Default(source, RootOf(source), IndexNames)));
+        var root = RootOf(source);
+        return LocaleSet.NormalizeUrl(PermalinkResolver.Url(StepPaths.AddPrefix(PermalinkResolver.Default(source, root.Folder, IndexNames), root.Prefix)));
     }
 
     /// <summary>
-    /// The folder that the <c>permalink</c> step removes from a source path, the source folder when it removes none.
+    /// What the <c>permalink</c> step removes from a source path and adds to it, nothing when no step moves it.
     /// </summary>
-    private FPath RootOf(FPath source)
+    private UrlRoot RootOf(FPath source)
     {
         foreach (var root in _permalinkRoots)
         {
-            if (source.FullName.StartsWith(root.FullName, StringComparison.Ordinal))
+            if (source.FullName.StartsWith(root.Folder.FullName, StringComparison.Ordinal))
             {
-                return PermalinkResolver.EffectiveRoot(source, root, _locales);
+                return root with { Folder = PermalinkResolver.EffectiveRoot(source, root.Folder, Locales) };
             }
         }
 
-        return FPath.Root;
+        return Unprefixed(FPath.Root);
     }
+
+    private static UrlRoot Unprefixed(FPath folder) => new(folder, FPath.Root);
 }

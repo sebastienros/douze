@@ -180,6 +180,7 @@ markdown:
     titles:
       note: Note
   links: true
+  broken-links: warn
   code:
     class-prefix: language-
     passthrough: [mermaid]
@@ -195,7 +196,8 @@ markdown:
 |---|---|---|---|
 | `extensions` | string or list | `[pipetables, footnotes, tasklists, definitionlists, attributes, autolinks, alerts, customcontainers]` | Markdig extensions, applied in order but `attributes` last. |
 | `aside` | mapping | see below | How `:::note` containers and `> [!NOTE]` alerts render. |
-| `links` | `true` or `false` | `true` | Relative links to `.md` files become the urls of their pages (`a/README.md` is `/a/`, with the `index` names of the [`permalink` step](steps/permalink.md#index-pages)), and relative images and links to other files lead to the file next to the page's source ([Markdown](../guide/markdown.md#links-to-other-pages)). |
+| `links` | `true` or `false` | `true` | Relative links to `.md` files become the urls of their pages, and relative images and links to other files lead to the file next to the page's source: see [Links](steps/markdown.md#links). |
+| `broken-links` | `warn`, `fail` or `ignore` | `warn` | What a link to a `.md` file that does not exist, or is not published (`permalink: false`), does: log a warning in every build (unless a [`check-links`](steps/check-links.md) step reports it), fail the build, or nothing. |
 | `code.class-prefix` | string | `language-` | The prefix of the language class of a fence's `code` element. |
 | `code.passthrough` | string or list | `[mermaid]` | Fence languages rendered as `<pre class="mermaid">` without `code`, for a client script. |
 | `images` | mapping | see below | The defaults of the image features. |

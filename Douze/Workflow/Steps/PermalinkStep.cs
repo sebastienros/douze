@@ -6,15 +6,18 @@ namespace Douze.Workflow.Steps;
 /// <summary>
 /// <c>uses: permalink</c>. Moves each file to its output path (see <see cref="PermalinkResolver"/>), without
 /// <c>with.root</c> (default: the content folder), and sets <c>url</c> to it (the HTML path of a Markdown page). A
-/// <c>permalink: false</c> file is dropped. <c>with.index</c> lists the names of the pages that are the index of their
-/// folder (<see cref="IndexNames"/>, default <c>index</c> and <c>README</c>).
+/// <c>permalink: false</c> file is dropped. <c>with.prefix</c> is a folder added to the start of every output path, so
+/// that a source folder is published under another path (<c>root: src/docs</c>, <c>prefix: en/latest</c>).
+/// <c>with.index</c> lists the names of the pages that are the index of their folder (<see cref="IndexNames"/>, default
+/// <c>index</c> and <c>README</c>).
 /// </summary>
 internal sealed class PermalinkStep : Step, IMapStep
 {
     public PermalinkStep(StepDefinition definition) : base(definition)
     {
-        var options = new WithOptions(definition, "root", "index");
+        var options = new WithOptions(definition, "root", "prefix", "index");
         Root = options.GetString("root") is { } root ? StepPaths.Directory(root) : (FPath?)null;
+        Prefix = StepPaths.Directory(options.GetString("prefix") ?? "");
 
         if (!options.Has("index"))
         {
@@ -40,6 +43,11 @@ internal sealed class PermalinkStep : Step, IMapStep
     public FPath? Root { get; }
 
     /// <summary>
+    /// The <c>prefix</c> option, a directory; the root folder when it is not set.
+    /// </summary>
+    public FPath Prefix { get; }
+
+    /// <summary>
     /// The <c>index</c> option, null when it is not set. The step uses the names of the build
     /// (<see cref="WorkflowGraph.IndexNames"/>), which are these, or the ones of another <c>permalink</c> step.
     /// </summary>
@@ -53,6 +61,11 @@ internal sealed class PermalinkStep : Step, IMapStep
 
     public override ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
     {
+        if (Prefix != FPath.Root && context.Locales.IsEnabled)
+        {
+            throw new DouzeException($"option 'prefix' of step '{Name}' cannot be used with 'site.locales', whose urls start with the locale");
+        }
+
         _index = context.Urls.IndexNames;
         return default;
     }
@@ -61,9 +74,11 @@ internal sealed class PermalinkStep : Step, IMapStep
     {
         // A paginated file gets one path per page from the paginate step: its permalink template reads the page's
         // alias, which does not exist yet, so it is not resolved here.
-        var root = Root ?? context.Build.Site.ContentFolder;
+        var root = PermalinkResolver.EffectiveRoot(file.Path, Root ?? context.Build.Site.ContentFolder, context.Build.Locales);
 
-        var path = context.Scopes.TryResolve(file.Metadata, "pagination", null, context.Dependencies, out var pagination, out _) && pagination is NodeObject
+        var paginated = context.Scopes.TryResolve(file.Metadata, PaginateStep.Key, null, context.Dependencies, out var pagination, out _) && pagination is NodeObject;
+
+        var path = paginated
             ? PermalinkResolver.Default(file.Path, root, _index)
             : await PermalinkResolver.ResolveAsync(file, file.Metadata, context, root, ct);
 
@@ -72,7 +87,18 @@ internal sealed class PermalinkStep : Step, IMapStep
             return FileList.None;
         }
 
-        var metadata = file.Metadata.With(own => own["url"] = NodeValue.Create(PermalinkResolver.Url(output)));
+        output = StepPaths.AddPrefix(output, Prefix);
+
+        var metadata = file.Metadata.With(own =>
+        {
+            own["url"] = NodeValue.Create(PermalinkResolver.Url(output));
+
+            if (paginated)
+            {
+                // The paginate step renders the permalink of each page, with the root and the prefix of this step.
+                own[PermalinkResolver.Base] = new NodeArray(NodeValue.Create(root.FullName), NodeValue.Create(Prefix.FullName));
+            }
+        });
 
         return FileList.Of(file.With(Name, path: output, metadata: metadata));
     }

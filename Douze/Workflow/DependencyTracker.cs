@@ -124,7 +124,11 @@ internal sealed class DependencyTracker
 
         lock (_lock)
         {
-            _lookups[(directory, key)] = LookupRecord.Whole(scopes);
+            // A reduce step resolves the same keys of the same folders for every file.
+            if (!_lookups.TryGetValue((directory, key), out var existing) || !existing.IsWhole(scopes))
+            {
+                _lookups[(directory, key)] = LookupRecord.Whole(scopes);
+            }
         }
     }
 
@@ -238,6 +242,23 @@ internal sealed class DependencyTracker
         lock (_lock)
         {
             return new OwnReads(_ownReads == null ? [] : [.. _ownReads], _readsPath, _readsAllOwn);
+        }
+    }
+
+    /// <summary>
+    /// Whether the result of the unit can be replayed by a later build.
+    /// </summary>
+    public bool IsReusable { get; private set; } = true;
+
+    /// <summary>
+    /// Keeps the result of the unit out of the cache: the next build runs it again, to report the same warnings. The
+    /// steps after it are replayed when its outputs are the same.
+    /// </summary>
+    public void DoNotReuse()
+    {
+        if (_enabled)
+        {
+            IsReusable = false;
         }
     }
 
@@ -365,6 +386,8 @@ internal sealed class DependencyTracker
         public ScopeSet? Scopes { get; private init; }
 
         public AccessRecorder? Recorder { get; private init; }
+
+        public bool IsWhole(ScopeSet scopes) => ReferenceEquals(Scopes, scopes) && Recorder == null;
 
         public static LookupRecord Whole(ScopeSet scopes) => new() { Scopes = scopes };
 

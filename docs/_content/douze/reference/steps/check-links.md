@@ -57,7 +57,7 @@ For each link of each page, the step resolves the url like a static file server:
 |---|---|
 | `/docs/setup/` | `/docs/setup/index.html` |
 | `../setup/` | `/docs/setup/index.html` |
-| `images/a.png` | `/docs/guide/images/a.png`; in Markdown, the [markdown step](markdown.md#relative-links) already made it the url of the file next to the source |
+| `images/a.png` | `/docs/guide/images/a.png`; in Markdown, the [markdown step](markdown.md#images-and-other-files) already made it the url of the file next to the source |
 | `/docs/setup/?tab=2` | `/docs/setup/index.html`: queries are ignored |
 | `/docs/setup` | the file `/docs/setup`; with `extensionless: true`, `/docs/setup/index.html` or `/docs/setup.html` too |
 | `/docs/setup/#install` | `/docs/setup/index.html`, with an anchor `install` |
@@ -70,6 +70,10 @@ For each link of each page, the step resolves the url like a static file server:
 - External links (`https://`, `http://`, `//host/`) are checked only with `external: true`, over the network: once per
   url, 8 at a time, 10 seconds each, with a `HEAD` request (then `GET` when the server refuses `HEAD`). A failure is a
   warning, never an error, since the network changes from one build to the next.
+
+Relative links between `.md` files are resolved [when the Markdown is rendered](markdown.md#links). With `check-links`
+in the workflow, a broken one is reported here only, not as a warning of the `markdown` step too, unless
+`broken-links: fail` stops the build there.
 
 ## Options
 

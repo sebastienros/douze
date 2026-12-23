@@ -51,7 +51,7 @@ aliases); in Douze some of them are templates or command steps, and some are mis
 | `.Summary`, `<!--more-->` | `{{ content \| excerpt }}` |
 | `.TableOfContents` | the `headings` step and the `toc` filter |
 | `.WordCount`, `.ReadingTime` | Liquid ([reading time](../recipes/reading-time.md)) |
-| `ref`, `relref` | relative links to `.md` files, rewritten to the page's url |
+| `ref`, `relref` | relative links to `.md` files, rewritten to the page's url, `permalink` included; `broken-links: fail` for `refLinksErrorLevel` |
 | `relURL`, `absURL` | `relative_url`, `absolute_url` |
 | Menus | a sidebar data file and the `nav_*` filters ([Navigation](../guide/navigation.md)) |
 | Image processing (`.Resize`, `.Fill`) | the `image` tag, `image_url` ([Images](../guide/images.md)) |

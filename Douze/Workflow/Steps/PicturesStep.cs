@@ -55,7 +55,7 @@ internal sealed class PicturesStep : Step, IMapStep
         var lookedUp = false;
         Nodes.NodeObject? images = null;
         AccessRecorder? recorder = null;
-        FPath[]? roots = null;
+        UrlRoot[]? roots = null;
 
         var builder = new StringBuilder(html.Length);
         var position = 0;
@@ -119,11 +119,11 @@ internal sealed class PicturesStep : Step, IMapStep
     /// url, from the folder removed from the urls of the site (<see cref="SourceUrls.RootsFrom"/>), or a path of the
     /// content folder.
     /// </summary>
-    private static ImageSet? Find(string src, FPath directory, FPath[] roots, FPath contentFolder, Nodes.NodeObject images, AccessRecorder? recorder)
+    private static ImageSet? Find(string src, FPath directory, UrlRoot[] roots, FPath contentFolder, Nodes.NodeObject images, AccessRecorder? recorder)
     {
         foreach (var root in roots)
         {
-            if (ImageSources.Resolve(src, directory, root) is { } path)
+            if ((src.StartsWith('/') ? root.Strip(src) : src) is { } relative && ImageSources.Resolve(relative, directory, root.Folder) is { } path)
             {
                 var url = ImageSources.Url(path, contentFolder);
                 recorder?.Member(url).ReadWhole();

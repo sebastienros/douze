@@ -555,16 +555,31 @@ an indented code block renders as `<pre><code>`. A language in `PassthroughLangu
 highlighter contract of 3.7 is this markup.
 
 **Links.** `LinkRewriter` is a pass over the parsed document, between parsing and rendering, since the source file system
-is asynchronous. It rewrites the relative urls of links and images (reference ones included), and those of raw HTML and
-raw regions (`href`, `src`, `srcset`, `poster`, `data-src`, found by `LinkScanner`), that lead to a file of the content
-folder, resolved from the page's source directory, to the root relative url of the file with the default permalink rules
-(`SourceUrls`), without `index.html`, keeping `?query` and `#fragment` (`other.md` -> `/docs/other/`, `index.md` and
-`README.md` -> `/docs/`, `../a/b.md` -> `/a/b/`, `pic.png` -> `/docs/pic.png`). A url whose target does not exist is left as is, so that
-`check-links` reports what the author wrote; whether each target exists is recorded (`RecordExistence`), so creating or
-deleting it renders the page again, and changing it does not. A target's own `permalink` is not followed: a link to an
-HTML page that has one is left as is. In the page's own Markdown, a url that is right from the page's url as written
-(`pic.png` in `index.md`) is kept, and the unit records that it read `url`: only then do the locale copies of the page
-render on their own. Absolute and root relative urls, other schemes and anchors are untouched.
+is asynchronous. It resolves the relative urls of links and images (reference ones included), and those of raw HTML and
+raw regions (`href`, `src`, `srcset`, `poster`, `data-src`, found by `LinkScanner`), against the page's source directory,
+and rewrites them to the root relative url of the file, without `index.html`, keeping `?query` and `#fragment`
+(`other.md` -> `/docs/other/`, `index.md` and `README.md` -> `/docs/`, `../a/b.md` -> `/a/b/`, `pic.png` ->
+`/docs/pic.png`). Absolute and root relative urls, other schemes and anchors are untouched.
+
+*Pages.* The url of a `.md` file is the one `collect` recorded for the source path under the site key
+`collections:sources` (`CollectStep.Sources`), read with an `AccessRecorder`, so that a page depends on the entries of its
+targets only; the default permalink rules (`SourceUrls`) apply without a `collect` step upstream, or for what its `match`
+left out. `collect` is the barrier that sites already have: no step was added. A paginated file has the url of its first
+page, computed by `collect` with `PaginateStep.FirstUrlAsync` once the collections are built, with the root and prefix
+that `permalink` left in the metadata of the file (`PermalinkResolver.Base`), which `paginate` uses too. In a locale, the
+target's translation, then its fallback copy, are used. A target missing from the map is not published when `collect`
+needs every `permalink` step of the graph (`BuildContext.Graph`), unknown otherwise. A Markdown link to a file that does
+not exist or is not published is left as is and reported (`MarkdownOptions.BrokenLinks`), by `check-links` when it runs
+after the render (`BuildContext.WarnsOfBrokenLinks`), else as a warning; the result of a unit that warned is not cached
+(`DependencyTracker.DoNotReuse`), so that every build reports it. A broken link in HTML is not reported: the HTML may come
+from a tag, which reported its own links, or from an excerpt.
+
+*Files.* The url of any other file is the one of the default permalink rules (`SourceUrls`: the root, the prefix and the
+index names of the `permalink` steps). A url whose target does not exist is left as is, so that `check-links` reports what
+the author wrote; whether each target exists is recorded (`RecordExistence`), so creating or deleting it renders the page
+again, and changing it does not. An HTML page that sets a `permalink` is not followed: the link is left as is. In the
+page's own Markdown, a url that is right from the page's url as written (`pic.png` in `index.md`) is kept, and the unit
+records that it read `url`: only then do the locale copies of the page render on their own.
 
 `Douze/Markdown/MarkdownRenderer.cs`
 
@@ -577,7 +592,7 @@ internal sealed class MarkdownRenderer
     public MarkdownRenderer WithExtensions(ImmutableArray<string> extensions);   // the override of a markdown step
     // Pooled HtmlRenderer; raw regions written as they are; U+001E left after parsing (not delimiting a region) removed
     // from the output. Async because the link pass reads the source file system.
-    public ValueTask<string> RenderAsync(string markdown, FPath? directory, DependencyTracker? deps, IReadOnlyDictionary<string, string>? asideTitles = null, Action<MarkdownWarning>? warn = null, Metadata? page = null);
+    public ValueTask<string> RenderAsync(string markdown, LinkContext? links, IReadOnlyDictionary<string, string>? asideTitles = null, Action<MarkdownWarning>? warn = null);
 }
 ```
 

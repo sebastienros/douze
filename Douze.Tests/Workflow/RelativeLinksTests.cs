@@ -136,7 +136,8 @@ public class RelativeLinksTests : CacheTestBase
         Assert.Equal(Pic, await PageAsync("/a/page/index.html"));
         Assert.Equal(Pic, await PageAsync("/ja/a/page/index.html"));
         Assert.Equal(Pic, await PageAsync("/de/a/page/index.html"));
-        Assert.Equal("<p><img src=\"/ja/a/local.png\" alt=\"L\" /> <img src=\"/a/pic.png\" alt=\"Pic\" /> <a href=\"/a/page/\">p</a></p>\n", await PageAsync("/ja/a/only/index.html"));
+        // A file leads to where it is, a page to its copy in the locale.
+        Assert.Equal("<p><img src=\"/ja/a/local.png\" alt=\"L\" /> <img src=\"/a/pic.png\" alt=\"Pic\" /> <a href=\"/ja/a/page/\">p</a></p>\n", await PageAsync("/ja/a/only/index.html"));
 
         // The index page keeps its link, its copies cannot.
         Assert.Equal("<p><img src=\"pic.png\" alt=\"Pic\" /></p>\n", await PageAsync("/a/index.html"));

@@ -13,9 +13,9 @@ public partial class AttributesExtensionTests
     private static readonly MarkdownRenderer Renderer = Create(new MarkdownOptions());
     private static readonly MarkdownRenderer Plain = Create(new MarkdownOptions { Extensions = MarkdownOptions.DefaultExtensions.Remove("attributes") });
 
-    private static MarkdownRenderer Create(MarkdownOptions options) => new(options, new MemoryFileSystem(), new SourceUrls("/_content/", LocaleSet.None, ["/_content/"], IndexNames.Default));
+    private static MarkdownRenderer Create(MarkdownOptions options) => new(options, new MemoryFileSystem(), new SourceUrls("/_content/", LocaleSet.None, [new UrlRoot("/_content/", FPath.Root)], IndexNames.Default));
 
-    private static Task<string> RenderAsync(string markdown) => Renderer.RenderAsync(markdown, null, null).AsTask();
+    private static Task<string> RenderAsync(string markdown) => Renderer.RenderAsync(markdown, null).AsTask();
 
     private static async Task AssertAsync(string markdown, string expected) => Assert.Equal(expected, (await RenderAsync(markdown)).TrimEnd());
 

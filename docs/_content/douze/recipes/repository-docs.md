@@ -198,7 +198,7 @@ steps:
 ```
 
 `README.md` is the home page, and `packages/core/README.md` is `/packages/core/`. A link to a `.md` file that the
-`inputs` leave out leads to a page that does not exist, which `check-links` reports.
+`inputs` leave out stays as it is written, and `check-links` reports it.
 
 ## Write links that work in both places
 

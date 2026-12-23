@@ -19,7 +19,7 @@ For each `<img src="...">` of a page:
 
 - The source is resolved like a Markdown link: relative to the page's source folder, or to the content folder when it
   starts with `/`. The `markdown` step already made relative images root-relative
-  ([Relative links](markdown.md#relative-links)): a url whose `permalink` root or locale root was removed is found too.
+  ([Images and other files](markdown.md#images-and-other-files)): a url whose `permalink` root or locale root was removed is found too.
   When two images have the same url then, the one under the root of the page is used. A query or a fragment is ignored.
   External urls (`https:`, `data:`, `//`) are left alone.
 - When the resolved url is a key of `images`, the element is replaced by the markup of its variants: a `<picture>`

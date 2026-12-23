@@ -401,6 +401,7 @@ markdown:
   extensions: [pipetables, footnotes, tasklists, definitionlists, attributes, autolinks, alerts, customcontainers]
   aside: { tag: aside, class: aside, kinds: [note, tip, caution, danger], titles: { note: Note }, icons: { note: "<svg>...</svg>" } }
   links: true                                   # .md links to page urls
+  broken-links: warn                            # or fail, ignore: a link to a missing or unpublished .md file
   code: { class-prefix: language-, passthrough: [mermaid] }
   images: { widths: [640, 1280], formats: [webp], quality: 80, output: assets/images, loading: lazy }   # defaults of the image features
 ```
@@ -421,11 +422,11 @@ step's). An unknown name is an error (`unknown Markdown extension 'tabels'; did 
   paragraph, a list, a table, a link, an image, a fence or an aside. Any other group (`/api/{name}`, `{id:int}`,
   `{download}`) is text, like a group that no element can have; `\{#id}` is too, and an attribute without a value is
   `{hidden=""}`.
-- Links: a relative link to a `.md` file of the content folder becomes the url of its page with the default
-  permalinks (`other.md` is `/docs/other/`, `index.md` and `README.md` are `/docs/`, `#fragment` kept). Relative images
-  and links to other files, raw HTML included, lead to the file next to the page's source: `![](pic.png)` in
-  `_content/docs/a.md` is `/docs/pic.png`. A `permalink` of the target is not followed. A link to a file that does not
-  exist is left as it is, and the page renders again when the file is created or deleted. `links: false` turns this off.
+- Links: a relative link to a `.md` file becomes the url where its page is written, `permalink` included (`other.md` is
+  `/docs/other/`, `index.md` and `README.md` are `/docs/`, `#fragment` kept), in the page's locale. A link to a file that
+  does not exist or is not published is left as it is, with a warning (`broken-links`), or an error of `check-links` when
+  the workflow has it. Relative images and links to other files lead to the file next to the page's source:
+  `![](pic.png)` in `_content/docs/a.md` is `/docs/pic.png`. Raw HTML is rewritten too. `links: false` turns this off.
 - Raw regions: a line that starts and ends with the U+001E character is HTML written as it is, its U+001D characters
   being newlines, for tags that produce block HTML (shortcodes).
 

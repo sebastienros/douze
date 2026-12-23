@@ -13,23 +13,54 @@ using Markdig.Syntax.Inlines;
 namespace Douze.Markdown;
 
 /// <summary>
-/// Rewrites the relative links and images of a parsed document to the urls of the files they lead to
-/// (<see cref="SourceUrls"/>), resolved from the source folder of the page: from a page of <c>/_content/docs/</c>,
-/// <c>other.md</c> is <c>/docs/other/</c>, <c>README.md</c> is <c>/docs/</c>, <c>../a/b.md#usage</c> is
-/// <c>/a/b/#usage</c>, <c>pic.png</c> is <c>/docs/pic.png</c>. Inline and reference links and images are rewritten, and the url attributes of raw HTML
-/// (<see cref="LinkScanner.IsLink"/>), the HTML that tags and shortcodes wrote in the page included. A link whose target
-/// is not a file of the content folder is left as it is, and so is a link to an HTML page whose front matter sets a
-/// <c>permalink</c>, which is not followed. Absolute urls, root relative paths, <c>mailto:</c>,
-/// <c>data:</c> and anchors are left as they are.
+/// The page whose Markdown is rendered, for its links: they start from its source folder, stay in its locale, and are
+/// looked up in the scopes of the step.
+/// </summary>
+/// <param name="Page">The metadata of the page.</param>
+/// <param name="Scopes">The scopes of the step.</param>
+/// <param name="Dependencies">Records what the links depend on.</param>
+/// <param name="Source">The source file of the page, for the messages.</param>
+/// <param name="Tag">The tag or filter that renders the Markdown, for the messages; null for the page itself, whose HTML is written at its url.</param>
+/// <param name="Warn">Receives the broken links, which every build then reports again; null when another step reports them.</param>
+/// <param name="Reports">False for a text that is not a page of its own, whose broken links are not an error.</param>
+internal sealed record LinkContext(Metadata Page, ScopeSet Scopes, DependencyTracker? Dependencies, FPath? Source = null, string? Tag = null, Action<string>? Warn = null, bool Reports = true)
+{
+    /// <summary>
+    /// <paramref name="message"/> after the name of the source file and of the tag.
+    /// </summary>
+    public string Describe(string message) => $"{(Source is { } source ? $"{source}: " : "")}{(Tag != null ? $"{Tag}: " : "")}{message}";
+}
+
+/// <summary>
+/// Rewrites the relative links and images of a parsed document to the urls of the files they lead to, resolved from the
+/// source folder of the page: from a page of <c>/_content/docs/</c>, <c>other.md</c> is <c>/docs/other/</c>,
+/// <c>README.md</c> is <c>/docs/</c>, <c>../a/b.md#usage</c> is <c>/a/b/#usage</c>, <c>pic.png</c> is
+/// <c>/docs/pic.png</c>. Inline and reference links and images are rewritten, and the url attributes of raw HTML
+/// (<see cref="LinkScanner.IsLink"/>), the HTML that tags and shortcodes wrote in the page included. Absolute urls, root
+/// relative paths, <c>mailto:</c>, <c>data:</c> and anchors are left as they are.
+/// <para>
+/// The url of a <c>.md</c> file is the one the <c>collections</c> step upstream recorded for it
+/// (<see cref="CollectStep.Sources"/>), whatever set it; in a locale, the url of the translation of the target, or of its
+/// fallback copy. Without that step (or for a file it was not given, <see cref="CollectStep.Partial"/>), and for any
+/// other file, it is the url of the default permalink rules (<see cref="SourceUrls"/>), for the files of the content
+/// folder and of the roots of the <c>permalink</c> steps. An HTML page whose front matter sets a <c>permalink</c> is not
+/// followed: the link is left as it is.
+/// </para>
+/// <para>
+/// A Markdown link to a <c>.md</c> file that does not exist or is not published is left as it is and reported. One in
+/// HTML is left as it is only: the HTML may be the one of a tag, which reported its links, or of an excerpt, whose page
+/// does.
+/// </para>
 /// </summary>
 /// <remarks>
 /// A pass over the document between parsing and rendering rather than a Markdig extension: the existence of a target is
-/// read from the source file system, which is asynchronous. It is recorded, present or not
-/// (<see cref="DependencyTracker.RecordExistence"/>), so that creating or deleting
-/// the file renders the page again. The urls are root relative, so they do not depend on the output path of the page: a
-/// page and its locale copies share them (<see cref="Workflow.Scheduling.VariantSharing"/>). The exception, in the
-/// Markdown of the page itself, is a link to a file that is right as it is written, because the page is written to the
-/// folder of its source (<c>index.md</c>): it is kept, and the unit then depends on the url of the page.
+/// read from the source file system, which is asynchronous. A unit depends on the recorded urls of the pages it links to
+/// only (<see cref="ValueAccess"/>), on whether the other targets exist (<see cref="DependencyTracker.RecordExistence"/>),
+/// so that creating or deleting one renders the page again, and on nothing without relative links. The urls are root
+/// relative, so they do not depend on the output path of the page: a page and its locale copies share them
+/// (<see cref="Workflow.Scheduling.VariantSharing"/>). The exception, in the Markdown of the page itself, is a link to a
+/// file that is right as it is written, because the page is written to the folder of its source (<c>index.md</c>): it is
+/// kept, and the unit then depends on the url of the page.
 /// </remarks>
 internal sealed class LinkRewriter
 {
@@ -54,20 +85,19 @@ internal sealed class LinkRewriter
         _urls = urls;
     }
 
-    /// <param name="document">The parsed document; its links are changed.</param>
-    /// <param name="directory">The source folder of the page, which relative links start from.</param>
-    /// <param name="metadata">The metadata of the page when the document is written at its url, null otherwise.</param>
-    /// <param name="deps">Records what the targets are, and the url of the page when a link depends on it.</param>
-    public async ValueTask RewriteAsync(MarkdownDocument document, FPath directory, Metadata? metadata, DependencyTracker? deps)
+    /// <summary>
+    /// Changes the links of <paramref name="document"/>. Returns a message per broken link, null without any.
+    /// </summary>
+    public async ValueTask<List<string>?> RewriteAsync(MarkdownDocument document, LinkContext context)
     {
-        var page = new LinkedPage(directory, metadata, deps);
+        var page = new LinkedPage(context, _urls.Locales);
 
         foreach (var node in document.Descendants())
         {
             switch (node)
             {
                 case LinkInline { Url: { Length: > 0 } url } link:
-                    link.Url = await RewriteUrlAsync(url, canBePage: !link.IsImage, page) ?? url;
+                    link.Url = await RewriteUrlAsync(url, canBePage: !link.IsImage, page, reports: true) ?? url;
                     break;
 
                 case HtmlInline inline when HasLinks(inline.Tag):
@@ -87,6 +117,8 @@ internal sealed class LinkRewriter
                     break;
             }
         }
+
+        return page.Broken;
     }
 
     private static bool HasLinks(ReadOnlySpan<char> html) => html.ContainsAny(LinkAttributes);
@@ -107,12 +139,82 @@ internal sealed class LinkRewriter
     /// <summary>
     /// The url of the file that <paramref name="url"/> leads to, or null to leave it as it is.
     /// </summary>
-    private async ValueTask<string?> RewriteUrlAsync(string url, bool canBePage, LinkedPage page)
+    private async ValueTask<string?> RewriteUrlAsync(string url, bool canBePage, LinkedPage page, bool reports = false)
     {
-        if (!TrySplit(url, out var path, out var suffix)
-            || !canBePage && path.EndsWith(MarkdownExtension, StringComparison.Ordinal)
-            || Resolve(page.Directory, path) is not { } file
-            || !_urls.IsContent(file))
+        if (!TrySplit(url, out var path, out var suffix))
+        {
+            return null;
+        }
+
+        var isPage = path.EndsWith(MarkdownExtension, StringComparison.Ordinal);
+
+        if (isPage && !canBePage)
+        {
+            return null;
+        }
+
+        string? broken = null;
+        string? rewritten = null;
+
+        if (Resolve(page.Directory, path) is not { } file)
+        {
+            broken = "it leads outside the source folder";
+        }
+        else if (isPage)
+        {
+            (rewritten, broken) = await PageUrlAsync(file, page);
+        }
+        else
+        {
+            rewritten = await FileUrlAsync(file, path, page);
+        }
+
+        if (isPage && reports && broken != null)
+        {
+            (page.Broken ??= []).Add($"broken link '{url}': {broken}");
+        }
+
+        return rewritten == null ? null : rewritten + suffix;
+    }
+
+    /// <summary>
+    /// The url of the page of a Markdown file, or why there is none; neither for a file that is not known to be a page.
+    /// </summary>
+    private async ValueTask<(string? Url, string? Broken)> PageUrlAsync(FPath file, LinkedPage page)
+    {
+        if (page.Urls.Find(file) is { } published)
+        {
+            return (Encode(published), null);
+        }
+
+        var target = await GetTargetAsync(file);
+
+        if (!target.Exists)
+        {
+            page.Dependencies?.RecordExistence(target.Path, exists: false);
+            return (null, $"'{file}' does not exist");
+        }
+
+        if (page.Urls.IsComplete())
+        {
+            return (null, $"'{file}' is not published ('permalink: false', or not an input of the workflow)");
+        }
+
+        if (!_urls.IsContent(file))
+        {
+            return default;
+        }
+
+        page.Dependencies?.RecordExistence(target.Path, exists: true);
+        return (target.EncodedUrl, null);
+    }
+
+    /// <summary>
+    /// The url of a file that is not Markdown, null to leave the link as it is.
+    /// </summary>
+    private async ValueTask<string?> FileUrlAsync(FPath file, string path, LinkedPage page)
+    {
+        if (!_urls.IsContent(file))
         {
             return null;
         }
@@ -128,7 +230,7 @@ internal sealed class LinkRewriter
             page.Dependencies?.RecordExistence(target.Path, target.Exists);
         }
 
-        return target.Url == null || page.IsRightAsWritten(path, target.Url) ? null : target.EncodedUrl + suffix;
+        return target.Url == null || page.IsRightAsWritten(path, target.Url) ? null : target.EncodedUrl;
     }
 
     private async ValueTask<Target> GetTargetAsync(FPath file)
@@ -150,8 +252,7 @@ internal sealed class LinkRewriter
 
         Hash128? content = null;
 
-        // An HTML page can have a permalink of its own. That of a Markdown page is not followed either, but a link to an
-        // .md file is never right as it is written.
+        // An HTML page can have a permalink of its own, which the collections step does not record.
         if (file.GetExtensionWithDot() is ".html" or ".liquid")
         {
             var bytes = await _source.ReadFileAsync(file);
@@ -311,48 +412,201 @@ internal sealed class LinkRewriter
     private readonly record struct Target(FPath Path, bool Exists, string? Url, string? EncodedUrl, Hash128? Content);
 
     /// <summary>
-    /// The page a document is rendered for: where its links start from, and what the render depends on.
+    /// The page a document is rendered for: where its links start from, what the render depends on, and its broken links.
     /// </summary>
-    private sealed class LinkedPage
+    private sealed class LinkedPage(LinkContext context, LocaleSet locales)
     {
-        private readonly Metadata? _metadata;
+        private PageUrls? _urls;
+        private bool _hasUrlFolder;
+        private FPath? _urlFolder;
+        private bool _isCopy;
 
-        // The folder of the url of the page, or null when the output is not at a url known now.
-        private readonly FPath? _urlFolder;
-        private readonly bool _isCopy;
+        public FPath Directory => context.Page.Directory;
 
-        public LinkedPage(FPath directory, Metadata? metadata, DependencyTracker? dependencies)
-        {
-            Directory = directory;
-            Dependencies = dependencies;
-            _metadata = metadata;
+        public DependencyTracker? Dependencies => context.Dependencies;
 
-            // A locale copy and its page decide from the url of the page, whichever renders for the others: they differ
-            // only when a link is right from there.
-            _isCopy = metadata?.Own["original_url"] is NodeValue<string>;
+        /// <summary>
+        /// The urls of the pages, looked up for the first link to one: a unit without such links depends on nothing.
+        /// </summary>
+        public PageUrls Urls => _urls ??= new PageUrls(context, locales);
 
-            if (metadata?.Own[_isCopy ? "original_url" : "url"] is NodeValue<string> { Value: ['/', ..] url })
-            {
-                _urlFolder = new FPath(url[..(url.LastIndexOf('/') + 1)]);
-            }
-        }
-
-        public FPath Directory { get; }
-
-        public DependencyTracker? Dependencies { get; }
+        public List<string>? Broken { get; set; }
 
         /// <summary>
         /// Whether a browser resolves <paramref name="path"/> to <paramref name="targetUrl"/> from the url of the page.
         /// </summary>
         public bool IsRightAsWritten(string path, string targetUrl)
         {
-            if (_urlFolder is not { } folder || !LeadsTo(folder, path, targetUrl))
+            if (UrlFolder() is not { } folder || !LeadsTo(folder, path, targetUrl))
             {
                 return false;
             }
 
-            Dependencies?.RecordOwn(_metadata!, "url");
+            Dependencies?.RecordOwn(context.Page, "url");
             return !_isCopy;
+        }
+
+        /// <summary>
+        /// The folder of the url of the page, or null when the output is not at a url known now: what a tag renders can
+        /// be written to another page.
+        /// </summary>
+        private FPath? UrlFolder()
+        {
+            if (!_hasUrlFolder && context.Tag == null)
+            {
+                // A locale copy and its page decide from the url of the page, whichever renders for the others: they
+                // differ only when a link is right from there.
+                var own = context.Page.Own;
+                _isCopy = own["original_url"] is NodeValue<string>;
+
+                if (own[_isCopy ? "original_url" : "url"] is NodeValue<string> { Value: ['/', ..] url })
+                {
+                    _urlFolder = new FPath(url[..(url.LastIndexOf('/') + 1)]);
+                }
+            }
+
+            _hasUrlFolder = true;
+            return _urlFolder;
+        }
+    }
+
+    /// <summary>
+    /// The urls of the source files as one page sees them, from the map of the <c>collections</c> step.
+    /// </summary>
+    private sealed class PageUrls
+    {
+        private readonly LinkContext _context;
+        private readonly LocaleSet _locales;
+        private readonly NodeObject? _sources;
+        private readonly AccessRecorder? _recorder;
+
+        // The locale of the page when it is not the default one, and whether the default locale's pages have a copy in it.
+        private readonly Locale? _locale;
+        private readonly bool _fallback;
+
+        public PageUrls(LinkContext context, LocaleSet locales)
+        {
+            _context = context;
+            _locales = locales;
+
+            if (!context.Scopes.TryResolveTracked(context.Page, CollectStep.Sources, null, context.Dependencies, out var node, out _recorder) || node is not NodeObject sources)
+            {
+                return;
+            }
+
+            _sources = sources;
+
+            if (!locales.IsEnabled)
+            {
+                return;
+            }
+
+            // A fallback copy is in the source folder of the page it copies: only its own locale tells them apart.
+            context.Dependencies?.RecordOwn(context.Page, "locale");
+            Locale? locale = null;
+
+            if (context.Page.Own["locale"] is NodeValue<string> { Value: var key } && locales.TryGet(key, out locale))
+            {
+                _fallback = locales.Fallback;
+            }
+            else if (locales.Contains(context.Page.Directory))
+            {
+                locale = locales.LocaleOfDirectory(context.Page.Directory);
+            }
+
+            _locale = locale is { IsDefault: false } ? locale : null;
+        }
+
+        /// <summary>
+        /// Whether a source file that is not in the map is not published: the step saw every page.
+        /// </summary>
+        public bool IsComplete()
+        {
+            return _sources != null && Entry(CollectStep.Partial) == null;
+        }
+
+        /// <summary>
+        /// The url a link of the page to <paramref name="target"/> leads to, or null when the map does not have it.
+        /// </summary>
+        public string? Find(FPath target)
+        {
+            if (_sources == null)
+            {
+                return null;
+            }
+
+            if (_locale is not { } locale || !_locales.Contains(target.GetDirectory()))
+            {
+                return Url(Entry(target.FullName));
+            }
+
+            var root = _locales.Root.FullName;
+            var folder = root + locale.Key + "/";
+            var targetLocale = _locales.LocaleOfDirectory(target.GetDirectory());
+            var original = target.FullName;
+
+            if (!targetLocale.IsDefault)
+            {
+                // A file of a locale folder is meant as it is; one the page's locale does not have is the original page.
+                if (Url(Entry(target.FullName)) is { } own)
+                {
+                    return own;
+                }
+
+                if (targetLocale != locale)
+                {
+                    return null;
+                }
+
+                original = root + target.FullName[folder.Length..];
+            }
+            else if (Url(Entry(folder + target.FullName[root.Length..])) is { } translation)
+            {
+                return translation;
+            }
+
+            var entry = Entry(original);
+
+            if (Url(entry) is not { } url)
+            {
+                return null;
+            }
+
+            // A copy exists for the pages only, unless they opted out of the locales.
+            if (_fallback)
+            {
+                return entry is NodeValue && (url.EndsWith('/') || url.EndsWith(".html", StringComparison.Ordinal)) ? locale.Prefix + url : url;
+            }
+
+            return HasPage(locale.Prefix + url) ? locale.Prefix + url : url;
+        }
+
+        private Node? Entry(string source)
+        {
+            // Recorded when absent too: the page is rendered again when the entry appears.
+            _recorder?.Member(source).ReadWhole();
+            return _sources!.TryGetItem(source, out var entry) ? entry : null;
+        }
+
+        private static string? Url(Node? entry)
+        {
+            // [url] for a page out of the locales.
+            return (entry is NodeArray { Count: 1 } array ? array[0] : entry) is NodeValue<string> { Value: var url } ? LocaleSet.NormalizeUrl(url) : null;
+        }
+
+        /// <summary>
+        /// Whether a page has <paramref name="url"/>: a translation with another file name.
+        /// </summary>
+        private bool HasPage(string url)
+        {
+            if (!_context.Scopes.TryResolveTracked(_context.Page, CollectStep.Collections, null, _context.Dependencies, out var node, out var recorder)
+                || node is not NodeObject collections || collections[CollectStep.Urls] is not NodeObject urls)
+            {
+                return false;
+            }
+
+            recorder?.Member(CollectStep.Urls).Member(url);
+            return urls.ContainsKey(url);
         }
     }
 

@@ -204,7 +204,7 @@ opens the file system stream directly when the bytes are not loaded yet). Text d
 internal readonly record struct Hash128(ulong Low, ulong High) : IComparable<Hash128>
 {
     public static Hash128 Of(ReadOnlySpan<byte> data);
-    public static Hash128 OfText(string text);                      // UTF-8, streamed
+    public static Hash128 OfText(string text);                      // UTF-8, in a stack buffer (HashWriter), streamed when longer
     public static Hash128 Combine(params ReadOnlySpan<Hash128> hashes);   // XxHash128 over the concatenated 16-byte values, order sensitive
     public static Hash128 OfStrings(IEnumerable<string> values);    // hashes each string's UTF-8 bytes separated by a 0 byte
     public static Hash128 Parse(string hex);
