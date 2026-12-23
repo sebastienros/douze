@@ -447,7 +447,8 @@ A layout renders the tree with the `toc` filter, as nested lists: `{{ toc | toc:
 `site.llms: true` publishes the site for language models: `llms.txt` (https://llmstxt.org), with a section per item of
 the `sidebar` data, `llms-full.txt`, the content of every page, and a Markdown twin of each page at its url followed by
 `.md`, which the page advertises with `<link rel="alternate" type="text/markdown">`. `llms: false` or `llms: optional` in
-front matter or folder data leaves pages out or marks them optional. The settings (`title`, `description`, `sidebar`,
+front matter or folder data leaves pages out or marks them optional. A full file of more than 25 MB is not written, with a
+warning. The settings (`title`, `description`, `sidebar`,
 `output`, `full`, `max-size`) are in the [reference](https://sebastienros.github.io/douze/reference/configuration/#sitellms).
 
 Feeds, sitemaps and text exports are templates: `sitemap.xml.liquid`, `feed.xml.liquid` or `robots.txt` in the
@@ -508,7 +509,7 @@ markdown: { needs: twins, uses: markdown, match: ["**/*.md", "!**/page.md"] }
 | `permalink` | | the copy's path, a template over the file's data; without an extension, a folder (`index.html` is added) |
 | `data` | none | merged over the copy's data; the copy's `url` is its path |
 | `content` | the file's | a template over the file's data, with the file's text as `content` |
-| `strip-regions` | `true` | removes the lines that are a single U+001E character (the markers of raw HTML regions) |
+| `strip-regions` | `true` | writes raw regions as plain HTML, without the control characters of their encoding |
 
 `uses: replace` replaces literal tokens everywhere in a page, code blocks included, before Liquid:
 

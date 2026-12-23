@@ -23,8 +23,8 @@ The build then writes three things next to your pages:
 
 ![The start of the llms.txt of this site: its title, its summary, and the pages of the Tutorial section with their descriptions](/douze/assets/llms-txt.png)
 
-A twin is the page's Markdown with variables, includes and shortcodes resolved, links that lead to other twins, and
-no markup for highlighters. See [what it keeps and changes](../reference/steps/llms.md#markdown-twins).
+A twin is the page's Markdown with variables, includes and shortcodes resolved, HTML converted, links that lead to
+other twins, and no markup for highlighters. See [what it keeps and changes](../reference/steps/llms.md#markdown-twins).
 
 ## Settings
 
@@ -33,7 +33,8 @@ no markup for highlighters. See [what it keeps and changes](../reference/steps/l
   `llms: true` includes a page that is left out by default.
 - **Sections** are the top-level items of the site data `sidebar`, which [your navigation](navigation.md) can share, or
   your folders without it.
-- **Large sites.** `llms-full.txt` stops at 25 MB, with a warning. `full: sections` writes a file per section.
+- **Large sites.** An `llms-full.txt` of more than 25 MB is not written, and the build says so. `full: sections` writes a
+  file per section instead, and `full: false` none.
 
 ```yaml title="douze.yml"
 site:

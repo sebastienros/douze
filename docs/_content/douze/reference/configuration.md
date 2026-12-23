@@ -148,7 +148,7 @@ site:
 | `sidebar` | string | `sidebar` | The site data whose top-level items are the sections of `llms.txt`. Without that data, folders are. |
 | `output` | folder | the output folder | The folder of `llms.txt` and the full files, for a site that is not at the root of the output folder. |
 | `full` | `true`, `false` or `sections` | `true` | One `llms-full.txt`, none, or a file per section in `llms-full/`. |
-| `max-size` | size or `none` | `25MB` | The largest size of a full file: bytes, or a number followed by `KB`, `MB` or `GB` (powers of 1024). |
+| `max-size` | size or `none` | `25MB` | A full file that would be larger is not written, with a warning. Bytes, or a number followed by `KB`, `MB` or `GB` (powers of 1024). |
 
 The setting adds the [markdown-twins and llms steps](steps/llms.md) to the workflow, the default one or the one of
 `steps`. See [Build with AI](../guide/build-with-ai.md).

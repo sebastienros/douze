@@ -6,7 +6,7 @@ The content of these pages in one file: [llms-full.txt](https://example.com/docs
 
 ## Guide
 
-- [Start: here](https://example.com/docs/guide/start/index.html.md): First steps with {{ x }} & <b>.
+- [Start: here](https://example.com/docs/guide/start/index.html.md): First steps with {{ x }} & \<b>.
 
 ## Site
 

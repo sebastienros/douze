@@ -14,7 +14,11 @@ what they write and how they connect. For how to use the setting, see [Build wit
 | Default `match` | `**/*.md`, `**/*.html` | `**/*.md` |
 | Default workflow | with `site.llms` | with `site.llms` |
 
-The steps have no options of their own: the settings are those of [`site.llms`](../configuration.md#sitellms).
+The settings are those of [`site.llms`](../configuration.md#sitellms). The steps have one option each:
+
+| Option | Type | Default | Meaning |
+|---|---|---|---|
+| `links` | boolean | `false` | Gives the emitted files a `links` value for [check-links](check-links.md). The setting turns it on when the workflow has a `check-links` step. |
 
 ## Which pages
 
@@ -45,7 +49,8 @@ includes and shortcodes are resolved, and the text of the author stays as it was
 | Front matter | `title`, `description` and `url` only |
 | No `h1` | The title, as an `h1` |
 | `:::tip[Before you start]` | A quote that starts with `**Tip: Before you start**` |
-| The output of a shortcode, an HTML block | Converted to Markdown |
+| The output of a shortcode or an include, an HTML block | Converted to Markdown |
+| HTML in the text of a paragraph | Converted, see [HTML in a page](#html-in-a-page) |
 | A fence's info string | The language, and the `title` when there is one |
 | Twoslash notations (`// ---cut---`, `// ^?`) | Removed, with the code they hide |
 | A link to a page (`setup.md`, `/guide/setup/`) | The absolute url of its twin, or of the page when it has none |
@@ -92,10 +97,27 @@ Version 2.0 needs the [command line](https://example.com/guide/install/index.htm
 > ```
 ````
 
-An HTML page is converted whole, or its `<main>` element when it has one. The conversion keeps headings, paragraphs,
-lists, tables, quotes, code with its language, links and images. It drops scripts, styles, `<nav>`, buttons,
-`<svg>`, and elements that are `hidden` or `aria-hidden="true"`. Tabs are the content of each tab after its label, when
-the label is in the markup.
+### HTML in a page
+
+Blocks of HTML, the output of shortcodes and whole HTML pages (their `<main>` element when they have one) are
+converted. Headings, paragraphs, lists, tables, quotes, code with its language, links and images are kept. Scripts,
+styles, `<nav>`, buttons, `<svg>`, and elements that are `hidden` or `aria-hidden="true"` are dropped. Tabs are the
+content of each tab after its label, when the label is in the markup. A table cell is one line, and merged cells
+(`colspan`, `rowspan`) are not repeated.
+
+HTML inside the text of a paragraph follows these rules:
+
+| HTML | In the twin |
+|---|---|
+| `<b>`, `<strong>`, `<i>`, `<em>`, `<del>`, `<s>`, `<code>`, `<a href>`, `<img>` | Markdown: `<b>Note </b>that` is `**Note** that` |
+| `<kbd>`, `<sub>`, `<sup>`, `<br>`, and names that are not HTML (`List<T>`) | Kept |
+| `<span>`, `<mark>`, `<small>` and other elements without a Markdown form | The tags are removed, the content is kept |
+| Comments, `<svg>`, `<button>`, hidden elements | Removed |
+
+An element that Markdown could not hold, such as `<code>` around emphasis or `<b>` in the middle of a word next to
+punctuation, stays as HTML. Attributes in braces (`## Title {#id}`) stay as they are written.
+
+### Links
 
 Links find the pages in `collections.urls`: without a [collect step](collect.md) before this one, they lead to the HTML
 pages. With `site.url: https://example.com/docs`, a link may or may not start with `/docs`.
@@ -106,26 +128,28 @@ From the twins, the step writes, in the folder `output` of the settings:
 
 - `llms.txt`, in the format of [llmstxt.org](https://llmstxt.org): the title, the description as a quote, then a
   section per top-level item of the sidebar with a link to the twin of each page and its description;
-- `llms-full.txt`, the twins one after the other in the same order, or with `full: sections`,
-  `llms-full/<section>.txt`.
+- `llms-full.txt`, the twins one after the other in the same order, without the optional pages, or with
+  `full: sections`, `llms-full/<section>.txt`.
 
 | Part | Where it comes from |
 |---|---|
 | Title | `title` of the settings, `site.title` of the site data, the title of the home page, then the host of `site.url` |
 | Description | `description` of the settings, `site.description` of the site data, then the description of the home page |
-| Sections | The site data named by `sidebar`: each top-level item with `items` is a section, with the pages under it at any depth. An item is a url, or a mapping with `link` (or `href`) |
+| Sections | The site data named by `sidebar`: each top-level item with `items` is a section, with the pages under it at any depth. An item is a url, or a mapping with `link` (or `href`). Links to other sites are ignored |
 | `Pages` | The top-level items that are pages, before the other sections |
 | `Other pages` | The pages that the sidebar does not have |
 
 Without a sidebar, each first folder with several pages is a section, named by the title of its index page or by the
 folder, and the other pages are in `Pages`.
 
-A full file never exceeds `max-size`: it holds whole pages, ends with a note and a link to `llms.txt` when some
-did not fit, and the build reports it:
+A full file larger than `max-size` (25 MB by default) is not written, `llms.txt` does not link to it, and the build
+says so:
 
 ```txt
-warning: llms: /llms-full.txt is limited to 25 MB: 312 of 9000 pages are not in it; set 'full: sections' for a file per section, or raise 'max-size' in 'site.llms', or mark pages 'llms: optional'
+warning: llms: /llms-full.txt is not written: its 32001 pages are 151.8 MB, more than 25 MB; set 'full' to 'sections' (a file per section) or false, or raise 'max-size' in 'site.llms', or mark pages 'llms: optional'
 ```
+
+`full: false` writes no full file and no warning. With `sections`, the limit applies to each file.
 
 With [`site.locales`](../configuration.md#sitelocales), each locale that has pages gets its own files, with its url
 prefix (`/ja/llms.txt`). A link to a page that the locale does not translate leads to the twin of the default locale.
@@ -145,9 +169,8 @@ The link is relative, so it works on any host and in any folder. Layouts also se
 ## Where the steps go
 
 `markdown-twins` receives what the `markdown` step receives (or `layout`, on a site without Markdown). `llms` receives the
-twins. The first `write` step and every `check-links` step receive the files of both, so
-[check-links](check-links.md) also checks the links of the twins and of `llms.txt`. `douze --print-workflow` prints the
-result.
+twins. `markdown-twins` writes its files itself; the first `write` step needs `llms`, so a step after `write` finds every
+file in the output folder. Every `check-links` step receives the files of both. `douze --print-workflow` prints the result.
 
 Unlike other steps, these two do not pass on the files they do not consume: the pages and the assets reach `write` by
 the other steps.
@@ -185,22 +208,28 @@ steps:
     needs: markdown
     uses: layout
   write:
-    needs: [layout, docs-twins, llms]
+    needs: [layout, llms]
     uses: write
 ```
 
-A page that such a workflow leaves out this way still advertises a twin: set `llms: false` in its data too.
+A page that such a workflow leaves out this way still advertises a twin: set `llms: false` in its data too. Set `links: true`
+on both steps, and add them to the `needs` of `check-links`, to check their links.
 
 ## Caching
 
-A twin is written again when its page, the data it reads or the front matter of a page it links to changes. `llms.txt`
-and the full files depend on the twins; a full file whose pages did not change is not written again. Both steps write
-the twins and the full files as they go and do not keep them in memory.
+A twin is written again when its page, the data it reads or the front matter of a page it links to changes, or when a
+data file changes `llms`, `draft` or `markdown` for a folder. `llms.txt` and the full files depend on the twins. A full
+file is changed in place: only the twins that changed are read, and a file whose pages did not change is not touched.
+Neither the twins nor the full files are kept in memory.
+
+On a large site, the twins add about as many files as there are pages, and to a clean build about a quarter of its
+time.
 
 ## Errors
 
 ```
 'llms' of '/_content/a.md' must be true, false or 'optional'
+output '/a/index.html.md' is produced by both '/_content/a/index.html.md' and step 'markdown-twins' (from '/_content/a.md')
 step 'docs-twins' needs the setting 'site.llms'
 'site.llms' adds a step named 'llms': rename this one
 'site.llms' needs a 'write' step in 'steps'

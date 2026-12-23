@@ -36,7 +36,8 @@ steps:
 wait for. A broken link fails the build all the same, with exit code 1.
 
 With [`site.llms`](../configuration.md#sitellms), `check-links` also receives the Markdown twins, `llms.txt` and the full
-files, with their links: a broken link of a page is then reported for the page and for its twin.
+files. It checks the links from `llms.txt` and those between twins; the other links of a twin are links of its page, and
+a broken one is reported once, for the page.
 
 ## links
 

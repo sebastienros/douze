@@ -1231,7 +1231,7 @@ knowledge without crawling. The split in two steps keeps the barrier metadata-on
 ### 3.12 Outputs from collections: feeds, sitemaps, text exports, Markdown twins
 
 **Since then:** `site.llms` writes `llms.txt`, the full files and clean twins (`docs/_content/douze/reference/steps/llms.md`);
-`fork` stays for other copies.
+`fork` stays for other copies, and its `strip-regions` writes the one-line regions of 3.1 as plain HTML.
 
 **What the site needs.** A sitemap with every locale and fallback page, an RSS feed of the articles with their
 rendered descriptions, text exports for language models (an index of pages with descriptions, a full export with

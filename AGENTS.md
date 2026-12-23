@@ -28,13 +28,15 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
 - `Douze/Workflow/Steps/`: the built-in steps (`uses:` ids `data`, `frontmatter`, `parse`, `dotnet-api`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `replace`, `fork`, `liquid`, `layout`, `check-code`, `links`, `check-links`, `minisearch`, `write`). `links` extracts links and anchors with `Markdown/LinkScanner`; `check-links` is a metadata-only reduce that emits nothing, a branch `write` does not wait for (`docs/site-features-plan.md` 3.11).
 - `Douze/Search/`: the `minisearch` step's engine (`Workflow/Steps/MiniSearchStep.cs`): `HtmlSearchExtractor` extracts heading-delimited prose and code sections in one forward scan, `SearchIndexWriter` writes `index.json` with `Utf8JsonWriter`, and `SearchAssets` loads the embedded `minisearch.js` (updated by `scripts/update-minisearch.cs`), `search.js` (`DouzeSearch` / `DouzeSearchUI`) and `search.css`.
 - `site.llms` (`Douze/Workflow/LlmsOptions.cs`): output for language models. `LlmsWorkflow` adds the `markdown-twins` and
-  `llms` steps to any workflow; `MarkdownTwins` decides which pages have a twin (the twins step and `layout` both ask it)
-  and resolves links; `Markdown/MarkdownCleaner` edits the Markdown source at the positions Markdig gives (it never
-  writes Markdown from the parsed document) and `Markdown/HtmlToMarkdown` converts the HTML of shortcodes and pages.
+  `llms` steps to any workflow. `MarkdownTwins` decides which pages have a twin (the twins step and `layout` both ask it),
+  `TwinLinks` resolves links. `Markdown/MarkdownCleaner` edits the Markdown source at the positions Markdig gives (it never
+  writes Markdown from the parsed document), `Markdown/HtmlToMarkdown` converts HTML. The `markdown` and `markdown-twins`
+  steps share one parsed document per page (`MarkdownRenderer.ParseAsync`): never change a document after it is parsed.
   Both steps write to the output folder themselves and emit `FileContent.FromWritten`, which the cache does not store
-  (`CachedOutput.Written`): the twins of a large site never stay in memory, and the full file is written as a stream. A
-  step that does this calls `WriteStep.RecordWrittenAsync`, so that its result is replayed only while the file is there.
-  They are a side branch before `write`: `Step.PassesThrough` is false, so that files they do not consume reach `write` once.
+  (`CachedOutput.Written`). `FullFileWriter` reads the parts of a full file in parallel and updates the file in place. A
+  step that writes its files calls `WriteStep.RecordWrittenAsync` (its result is replayed only while the file is there)
+  and `OutputClaims.Direct` (a path that `write` writes too is an error). `Step.PassesThrough` is false for both steps: they
+  are a side branch, and files they do not consume reach `write` once.
 - `Douze/Workflow/LocaleSet.cs`: `site.locales` (`BuildContext.Locales`, `LocaleSet.None` without the section), also exposed to templates as `site.locales` in the settings scope.
 - `Douze/Workflow/Steps/`: the built-in steps (`uses:` ids `data`, `frontmatter`, `parse`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `liquid`, `layout`, `images`, `image-map`, `pictures`, `social-image`, `write`). A step or a tag that produces a file besides what its unit returns (an image variant) adds it with `StepContext.AddOutput`: it is stored and replayed with the unit, and `write` accepts identical files (same `FileRef`) for one path, written once.
 - `Douze/Cli/`: the command line (`CommandLine`, `BuildCommand`, `WatchCommand` for `watch` and `serve`, `DoctorCommand`, `ToolsCommand` for `tools install`), `WorkflowSource` (finds the site options and the workflow), `ViewSelector`.

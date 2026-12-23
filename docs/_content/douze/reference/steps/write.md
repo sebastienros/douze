@@ -20,7 +20,8 @@ run after it (a search indexer that reads the whole site, for instance).
   files that went through no step that moves them.
 - Two files with the same output path are an error, unless they are the same file (same path, content and data): an
   image variant produced for two pages is written once.
-- A file already written to that path by an earlier `write` step is not written again.
+- A file already written to that path by an earlier `write` step, or by a step that writes its files itself
+  ([markdown-twins and llms](llms.md)), is not written again.
 - Passes each file on with its content read back from the output folder rather than kept in memory.
 - Reads no data: it does not wait for the steps that collect data across pages.
 

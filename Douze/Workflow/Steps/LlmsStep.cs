@@ -216,7 +216,7 @@ internal sealed class LlmsStep : Step, IReduceStep, IReplayObserver
 
                 if (page.Description != null)
                 {
-                    index.Append(": ").Append(page.Description);
+                    index.Append(": ").Append(HtmlToMarkdown.Escape(page.Description));
                 }
 
                 index.Append('\n');
@@ -227,6 +227,7 @@ internal sealed class LlmsStep : Step, IReduceStep, IReplayObserver
         {
             path = MarkdownTwins.Escape(path);
             var url = MarkdownTwins.Absolute(path, context);
+
             if (_links)
             {
                 links.Add((url, path));
