@@ -1,0 +1,7 @@
+a.external::after {
+  content: "\2197";
+  display: inline-block;
+  margin-inline-start: 0.15em;
+  font-size: 0.8em;
+  text-decoration: none;
+}

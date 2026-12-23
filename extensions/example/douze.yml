@@ -1,0 +1,8 @@
+# A site with the default workflow and the three extensions of this repository.
+site:
+  url: https://example.com
+
+extensions:
+  captions: ../captions
+  glossary: { from: ../glossary, with: { terms: _data/glossary.yml } }
+  external-links: { from: ../external-links, with: { hosts: [example.com], insecure: warn } }

@@ -99,7 +99,7 @@ public class NodeHelperTests : CommandTestBase
 
         var error = Assert.Single(result.Errors);
         Assert.Equal("/a.md", error.File?.FullName);
-        Assert.Equal("cannot handle /a.md (line 2, column 5)", error.Message);
+        Assert.Equal("error: node: /a.md(2,5): cannot handle /a.md", error.ToString());
         Assert.Equal("FINE!", await OutputTextAsync(result["node"], "/b.md"));
 
         // The stack trace is a debug message.
@@ -113,7 +113,7 @@ public class NodeHelperTests : CommandTestBase
         WorkerHelperCommand.Write(stream);
 
         var helper = System.Text.Encoding.UTF8.GetString(stream.ToArray());
-        Assert.StartsWith("// douze-worker.mjs: helper for Douze worker steps (protocol 1).", helper);
+        Assert.StartsWith("// douze-worker.mjs: helper for Douze worker steps (protocol 2).", helper);
         Assert.Contains("export function serve(handler", helper);
     }
 

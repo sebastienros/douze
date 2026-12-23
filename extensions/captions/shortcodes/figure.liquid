@@ -1,0 +1,15 @@
+---
+display: block
+args: [src, caption]
+params: [alt, width, height]
+---
+{%- if src == blank %}{% error "figure needs the url of an image" %}{% endif -%}
+{%- if alt == nil %}{% error "figure needs an alt text; write alt: '' for a decorative image" %}{% endif -%}
+{%- assign extension = site.extensions.captions -%}
+{%- assign language = lang | default: "en" -%}
+<figure class="{{ extension.options.class }}">
+<img src="{{ src }}" alt="{{ alt }}"{% if width %} width="{{ width }}"{% endif %}{% if height %} height="{{ height }}"{% endif %} loading="lazy">
+{%- if caption %}
+<figcaption data-label="{{ extension.options.label | default: extension.data.labels[language] | default: extension.data.labels.en }}">{{ caption | markdownify | remove: "<p>" | remove: "</p>" | strip | raw }}</figcaption>
+{%- endif %}
+</figure>

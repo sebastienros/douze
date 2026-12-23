@@ -20,6 +20,7 @@ internal sealed class TemplateLoader : ITemplateFileProvider, ITemplateCache
 {
     private readonly IFileSystem _source;
     private readonly IReadOnlyList<FPath> _includesFolders;
+    private readonly IReadOnlyList<(string Prefix, FPath Folder)> _namedFolders;
     private readonly FluidParser _parser;
 
     // Parsed templates by content hash: identical templates (paginated pages, layouts) are parsed once while they are in
@@ -35,8 +36,14 @@ internal sealed class TemplateLoader : ITemplateFileProvider, ITemplateCache
     // GetFileInfoAsync returns as the key of its source.
     private readonly ConcurrentDictionary<string, IFluidTemplate> _includeTemplates = new(StringComparer.Ordinal);
 
-    public TemplateLoader(IFileSystem source, IReadOnlyList<FPath> includesFolders, FluidParser parser)
+    /// <param name="source">The source folder.</param>
+    /// <param name="includesFolders">The includes folders, the first one with a file wins.</param>
+    /// <param name="parser">The parser of the build.</param>
+    /// <param name="namedFolders">Folders whose files are named with a prefix (<c>glossary/</c>, the includes of an
+    /// extension), looked for after the includes folders, where a site can so replace one of their files.</param>
+    public TemplateLoader(IFileSystem source, IReadOnlyList<FPath> includesFolders, FluidParser parser, IReadOnlyList<(string Prefix, FPath Folder)>? namedFolders = null)
     {
+        _namedFolders = namedFolders ?? [];
         _source = source;
         _includesFolders = includesFolders;
         _parser = parser;
@@ -319,9 +326,12 @@ internal sealed class TemplateLoader : ITemplateFileProvider, ITemplateCache
     {
         var missing = ImmutableArray.CreateBuilder<FPath>();
 
-        foreach (var folder in _includesFolders)
+        var paths = _includesFolders.Select(x => FPath.Combine(x, relativePath))
+            .Concat(_namedFolders.Where(x => relativePath.FullName.StartsWith(x.Prefix, StringComparison.Ordinal) && relativePath.FullName.Length > x.Prefix.Length)
+                .Select(x => FPath.Combine(x.Folder, new FPath(relativePath.FullName[x.Prefix.Length..]))));
+
+        foreach (var path in paths)
         {
-            var path = FPath.Combine(folder, relativePath);
 
             if (!(await _source.GetFileEntryAsync(path)).Exists)
             {

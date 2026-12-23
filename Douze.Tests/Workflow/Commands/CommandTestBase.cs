@@ -33,6 +33,8 @@ public abstract class CommandTestBase : StepTestBase, IDisposable
     /// </summary>
     internal ConcurrentQueue<(LogLevel Level, string? Step, string Message)> Messages { get; } = new();
 
+    internal static string FakeTool => FakeToolPath;
+
     /// <summary>
     /// The path of the fake tool, built next to the tests: <c>Douze.Tests.FakeTool/bin/&lt;Configuration&gt;/&lt;TargetFramework&gt;/</c>.
     /// </summary>

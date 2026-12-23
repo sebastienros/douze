@@ -4,7 +4,7 @@ using Douze.Workflow.Yaml;
 
 namespace Douze.Cli;
 
-internal enum Command { Build, Watch, Serve, Doctor, ToolsInstall, WorkerHelper, Help, Version }
+internal enum Command { Build, Watch, Serve, Doctor, ToolsInstall, ExtensionsInstall, WorkerHelper, Help, Version }
 
 /// <summary>
 /// A command line usage error. Exit code 2.
@@ -21,9 +21,10 @@ internal sealed class CommandLine
           douze [build] [options]          build once (default command)
           douze watch [options]            build, then rebuild on changes
           douze serve [options]            watch + dev server with live reload
-          douze doctor [options]           check what the steps need (libvips, tools, commands) without building
+          douze doctor [options]           list the extensions and what the steps need (libvips, tools, commands)
           douze tools install [options]    download the tools the steps need into the cache folder
-          douze worker-helper              print douze-worker.mjs to stdout
+          douze extensions install         download the extensions of the workflow file and lock their content
+          douze worker-helper [language]   print the worker helper of node (default), python or csharp to stdout
 
         Options:
           -s, --source <dir>             source folder (default: .)
@@ -63,6 +64,7 @@ internal sealed class CommandLine
     public bool PrintWorkflow { get; private set; }
     public bool NoCache { get; private set; }
     public string? CacheDirectory { get; private set; }
+    public string HelperLanguage { get; private set; } = WorkerHelperCommand.DefaultLanguage;   // worker-helper
     public int Port { get; private set; } = 8080;
     public List<VarOverride> Vars { get; } = [];       // --var and --env, in order: the last one of a name wins
 
@@ -81,19 +83,27 @@ internal sealed class CommandLine
                 "serve" => Command.Serve,
                 "doctor" => Command.Doctor,
                 "tools" => Command.ToolsInstall,
+                "extensions" => Command.ExtensionsInstall,
                 "worker-helper" => Command.WorkerHelper,
                 var other => throw new CommandLineException($"unknown command '{other}'"),
             };
 
             i++;
 
-            if (result.Command == Command.ToolsInstall)
+            if (result.Command is Command.ToolsInstall or Command.ExtensionsInstall)
             {
                 if (args.Count < 2 || args[1] != "install")
                 {
-                    throw new CommandLineException(args.Count < 2 || args[1].StartsWith('-') ? "'tools' needs a subcommand: 'tools install'" : $"unknown tools subcommand '{args[1]}'");
+                    throw new CommandLineException(args.Count < 2 || args[1].StartsWith('-') ? $"'{args[0]}' needs a subcommand: '{args[0]} install'" : $"unknown {args[0]} subcommand '{args[1]}'");
                 }
 
+                i++;
+            }
+            else if (result.Command == Command.WorkerHelper && args.Count > 1 && !args[1].StartsWith('-'))
+            {
+                result.HelperLanguage = WorkerHelperCommand.Languages.Contains(args[1])
+                    ? args[1]
+                    : throw new CommandLineException($"no worker helper for '{args[1]}'; expected {WorkflowSchema.Expected([.. WorkerHelperCommand.Languages])}");
                 i++;
             }
         }
@@ -210,13 +220,16 @@ internal sealed class CommandLine
                 return ExitCodes.Success;
 
             case Command.WorkerHelper:
-                return WorkerHelperCommand.Run();
+                return WorkerHelperCommand.Run(commandLine.HelperLanguage);
 
             case Command.Doctor:
                 return await DoctorCommand.RunAsync(commandLine, Console.Out);
 
             case Command.ToolsInstall:
                 return await ToolsCommand.InstallAsync(commandLine, Console.Out, Console.Error);
+
+            case Command.ExtensionsInstall:
+                return await ExtensionsCommand.InstallAsync(commandLine, Console.Out, Console.Error);
 
             case Command.Watch or Command.Serve:
                 return await WatchCommand.RunAsync(commandLine);

@@ -22,6 +22,7 @@ internal sealed class FileWatcher : IDisposable
     private readonly bool _start;
     private readonly List<FileSystemWatcher> _watchers = [];
     private readonly HashSet<string> _files = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _folders = new(StringComparer.Ordinal);
     private readonly Lock _lock = new();
     private readonly Timer _timer;
     private readonly Channel<ChangeSet> _batches = Channel.CreateUnbounded<ChangeSet>(new UnboundedChannelOptions { SingleReader = true });
@@ -60,6 +61,28 @@ internal sealed class FileWatcher : IDisposable
         if (_start)
         {
             Watch(Path.GetDirectoryName(fullPath)!, Path.GetFileName(fullPath));
+        }
+    }
+
+    /// <summary>
+    /// Also watches a folder outside the source folder (a local extension), whose files are reported by their full
+    /// path. A folder inside the source folder, or watched already, changes nothing.
+    /// </summary>
+    public void WatchFolder(string path)
+    {
+        var fullPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+
+        lock (_lock)
+        {
+            if ((fullPath + Path.DirectorySeparatorChar).StartsWith(_root + Path.DirectorySeparatorChar, StringComparison.Ordinal) || !_folders.Add(fullPath))
+            {
+                return;
+            }
+        }
+
+        if (_start && Directory.Exists(fullPath))
+        {
+            Watch(fullPath, filter: null);
         }
     }
 
@@ -209,7 +232,7 @@ internal sealed class FileWatcher : IDisposable
 
                 lock (_lock)
                 {
-                    watched = _files.Contains(fullPath);
+                    watched = _files.Contains(fullPath) || _folders.Any(x => fullPath.StartsWith(x + Path.DirectorySeparatorChar, StringComparison.Ordinal));
                 }
 
                 if (watched)

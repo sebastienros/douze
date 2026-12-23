@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+using Douze.Extensions;
 using Douze.FileSystems;
 using Douze.Markdown;
 using Douze.Nodes;
@@ -11,7 +13,8 @@ namespace Douze.Workflow.Yaml;
 /// <param name="Markdown">The <c>markdown</c> section, or <c>null</c> when it is absent.</param>
 /// <param name="Workflow">The <c>steps</c> section, or <c>null</c> when it is absent (the default workflow applies).</param>
 /// <param name="Vars">The <c>vars</c> section, with the values set by the environment and the command line.</param>
-internal sealed record WorkflowFile(SiteSettings Site, MarkdownOptions? Markdown, WorkflowDefinition? Workflow, NodeObject Vars);
+/// <param name="Extensions">The <c>extensions</c> section, in the order of the file.</param>
+internal sealed record WorkflowFile(SiteSettings Site, MarkdownOptions? Markdown, WorkflowDefinition? Workflow, NodeObject Vars, ImmutableArray<ExtensionReference> Extensions);
 
 /// <summary>
 /// The <c>site</c> section of a workflow file. A null value is not set.

@@ -1,4 +1,5 @@
 using System.Text;
+using Douze.Extensions;
 using Douze.Progress;
 using Douze.Tracing;
 using Douze.Workflow;
@@ -6,22 +7,28 @@ using Douze.Workflow;
 namespace Douze.Cli;
 
 /// <summary>
-/// <c>douze doctor</c>: checks the requirements of every step of the workflow (<see cref="Step.Requirements"/>) without
+/// <c>douze doctor</c>: lists the extensions of the site (<see cref="ExtensionsCommand.Format"/>), then checks the requirements of every step of the workflow (<see cref="Step.Requirements"/>) without
 /// building, and prints them as a table with the hint of each missing one. Exits with 1 when one is missing.
 /// </summary>
 internal static class DoctorCommand
 {
     public static async Task<int> RunAsync(CommandLine commandLine, TextWriter output)
     {
+        using var cancellation = new CancellationTokenSource();
+        using var _ = BuildCommand.HandleCancelKey(cancellation);
+
+        // The extensions first: the steps of one that is not installed are not known.
+        if (await CheckExtensionsAsync(commandLine, output, cancellation.Token) is { } exitCode)
+        {
+            return exitCode;
+        }
+
         if (await BuildCommand.LoadAsync(commandLine) is not { } loaded)
         {
             return ExitCodes.Usage;
         }
 
         var (_, graph, site) = loaded;
-
-        using var cancellation = new CancellationTokenSource();
-        using var _ = BuildCommand.HandleCancelKey(cancellation);
 
         await using var context = await CreateContextAsync(commandLine, site, SilentProgressView.Discard, cancellation.Token);
 
@@ -34,6 +41,44 @@ internal static class DoctorCommand
         output.Write(Format(results));
 
         return results.Any(x => x.IsMissing) ? ExitCodes.BuildErrors : ExitCodes.Success;
+    }
+
+    /// <summary>
+    /// Prints the extensions of the site. Returns the exit code when one is not ready, null to go on.
+    /// </summary>
+    private static async Task<int?> CheckExtensionsAsync(CommandLine commandLine, TextWriter output, CancellationToken ct)
+    {
+        IReadOnlyList<ExtensionLoadResult> extensions;
+
+        try
+        {
+            extensions = await WorkflowSource.CheckExtensionsAsync(commandLine, Path.GetFullPath(commandLine.Source), ct);
+        }
+        catch (WorkflowValidationException)
+        {
+            // Reported when the workflow is loaded.
+            return null;
+        }
+
+        if (extensions.Count == 0)
+        {
+            return null;
+        }
+
+        output.Write(ExtensionsCommand.Format(extensions));
+
+        // An invalid manifest or option is an error of the workflow, reported like the others.
+        if (extensions.Any(x => x.State == ExtensionState.Invalid))
+        {
+            foreach (var error in extensions.SelectMany(x => x.Errors))
+            {
+                Console.Error.WriteLine(error);
+            }
+
+            return ExitCodes.Usage;
+        }
+
+        return extensions.All(x => x.State == ExtensionState.Ready) ? null : ExitCodes.BuildErrors;
     }
 
     /// <summary>

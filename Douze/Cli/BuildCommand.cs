@@ -21,7 +21,7 @@ internal static class BuildCommand
 
         if (commandLine.PrintWorkflow)
         {
-            Console.Write(graph.ToYaml());
+            Console.Write(ToYaml(graph, site));
             return ExitCodes.Success;
         }
 
@@ -50,6 +50,15 @@ internal static class BuildCommand
         var traced = WriteTraceFiles(commandLine, view, result, sourceDirectory);
 
         return result.Cancelled ? ExitCodes.Cancelled : result.Succeeded && traced ? ExitCodes.Success : ExitCodes.BuildErrors;
+    }
+
+    /// <summary>
+    /// The workflow as YAML, after a comment for each extension that says which steps it added.
+    /// </summary>
+    internal static string ToYaml(WorkflowGraph graph, SiteOptions site)
+    {
+        var comments = site.Extensions.Select(x => $"# extension {x.Name} {x.Manifest.Version} ({x.Reference.Source.From}): {(x.Steps.IsEmpty ? "no steps" : string.Join(", ", x.Steps))}\n");
+        return string.Concat(comments) + graph.ToYaml();
     }
 
     /// <summary>

@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Text.RegularExpressions;
+using Douze.Extensions;
 using Douze.Markdown;
 using Douze.FileSystems;
 using Douze.Nodes;
@@ -38,15 +39,16 @@ internal static partial class WorkflowLoader
         var site = SiteSettings.None;
         MarkdownOptions? markdown = null;
         WorkflowDefinition? workflow = null;
+        ImmutableArray<ExtensionReference> extensions = [];
 
         if (YamlSource.IsNull(yaml.Root))
         {
-            return new WorkflowFile(site, null, null, ResolveVars(environment, new NodeObject()));
+            return new WorkflowFile(site, null, null, ResolveVars(environment, new NodeObject()), []);
         }
 
         if (yaml.Root is not YamlMapping root)
         {
-            throw new WorkflowValidationException("a workflow file must be a mapping with 'site', 'vars', 'markdown' and 'steps'", yaml.Location(yaml.Root!));
+            throw new WorkflowValidationException("a workflow file must be a mapping with 'site', 'vars', 'markdown', 'extensions' and 'steps'", yaml.Location(yaml.Root!));
         }
 
         var entries = yaml.Entries(root, errors).ToList();
@@ -77,6 +79,10 @@ internal static partial class WorkflowLoader
                     markdown = ReadMarkdown(yaml, value, errors);
                     break;
 
+                case "extensions":
+                    extensions = ReadExtensions(yaml, value, errors);
+                    break;
+
                 case "steps":
                     workflow = ReadSteps(yaml, value, environment, errors) is { } steps ? new WorkflowDefinition(steps, sourceFile ?? fileName) : null;
                     break;
@@ -93,7 +99,7 @@ internal static partial class WorkflowLoader
             throw new WorkflowValidationException([.. errors.OrderBy(x => x.Location?.Line).ThenBy(x => x.Location?.Column)]);
         }
 
-        return new WorkflowFile(site, markdown, workflow, vars);
+        return new WorkflowFile(site, markdown, workflow, vars, extensions);
     }
 
     /// <summary>
@@ -790,7 +796,10 @@ internal static partial class WorkflowLoader
         return [.. steps.Where(x => x.Enabled).Select(x => x with { Needs = [.. x.Needs.SelectMany(n => Resolve(n, [])).Distinct(StringComparer.Ordinal)] })];
     }
 
-    private static StepDefinition ReadStep(YamlSource yaml, string name, YamlElement nameNode, YamlElement? node, WorkflowEnvironment environment, List<WorkflowValidationError> errors)
+    /// <summary>
+    /// Reads the fields of a step.
+    /// </summary>
+    internal static StepDefinition ReadStep(YamlSource yaml, string name, YamlElement nameNode, YamlElement? node, WorkflowEnvironment environment, List<WorkflowValidationError> errors)
     {
         var location = yaml.Location(nameNode);
         var step = new StepDefinition { Name = name, Location = location };

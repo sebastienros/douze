@@ -1,0 +1,24 @@
+body {
+  counter-reset: figure;
+}
+
+figure:has(> figcaption[data-label]) {
+  margin: 2em 0;
+  counter-increment: figure;
+}
+
+figure:has(> figcaption[data-label]) img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+figcaption[data-label] {
+  margin-top: 0.75em;
+  font-size: 0.9em;
+}
+
+figcaption[data-label]::before {
+  content: attr(data-label) " " counter(figure) ". ";
+  font-weight: 600;
+}

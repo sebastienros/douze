@@ -54,19 +54,25 @@ internal sealed class DataStep : Step, IReduceStep
             values[i] = await ParseStep.ParseAsync(files[i], ct);
         });
 
-        return _site ? Site(files, values, root) : Folders(files, values);
+        return _site
+            ? new StepOutput(FileList.None, new SiteScope($"step:{Name}", Tree([.. files.Select(x => x.Path)], values, root)))
+            : Folders(files, values);
     }
 
-    private StepOutput Site(IReadOnlyList<VirtualFile> files, Node?[] values, FPath root)
+    /// <summary>
+    /// The values of data files as one object, each under its path relative to <paramref name="root"/>.
+    /// </summary>
+    /// <exception cref="DouzeException">Two files define the same key.</exception>
+    internal static NodeObject Tree(IReadOnlyList<FPath> paths, Node?[] values, FPath root)
     {
         var site = new NodeObject();
 
         // Which file or folder defined each key, for the duplicate error.
         var definedBy = new Dictionary<string, FPath>(StringComparer.Ordinal);
 
-        for (var i = 0; i < files.Count; i++)
+        for (var i = 0; i < paths.Count; i++)
         {
-            var path = files[i].Path;
+            var path = paths[i];
             var relative = path.FullName[root.FullName.Length..];
             var segments = relative.Split('/');
             segments[^1] = Path.GetFileNameWithoutExtension(segments[^1]);
@@ -102,7 +108,7 @@ internal sealed class DataStep : Step, IReduceStep
             }
         }
 
-        return new StepOutput(FileList.None, new SiteScope($"step:{Name}", site));
+        return site;
     }
 
     private static StepOutput Folders(IReadOnlyList<VirtualFile> files, Node?[] values)

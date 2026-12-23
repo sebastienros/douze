@@ -24,6 +24,8 @@ switch (args[0])
     case "args": return Args(rest);
     case "env": return Env(rest);
     case "worker-echo": return await Worker(rest.Length > 0 ? int.Parse(rest[0]) : 1, slowShutdown: false);
+    case "worker-noisy": Console.WriteLine("compiling..."); return await Worker(1, slowShutdown: false);
+    case "worker-deaf": return Deaf();
     case "worker-slow": return await Worker(1, slowShutdown: true);
     default: return Usage();
 }
@@ -143,7 +145,16 @@ static int Env(string[] names)
     return 0;
 }
 
-// A worker (protocol 1) that announces <concurrency>, handles requests concurrently after the delay of their 'delay'
+// A worker that answers 'hello' and reads nothing after it.
+static int Deaf()
+{
+    Console.In.ReadLine();
+    WriteStdout("{\"type\":\"ready\",\"protocol\":2}\n");
+    Thread.Sleep(Timeout.Infinite);
+    return 0;
+}
+
+// A worker (protocol 2) that announces <concurrency>, handles requests concurrently after the delay of their 'delay'
 // metadata, and upper cases text unless the content asks for something else (see Handle). It reads stdin to its end,
 // so it exits once Douze closes stdin after 'shutdown'; worker-slow never exits after 'shutdown'.
 static async Task<int> Worker(int concurrency, bool slowShutdown)
@@ -156,6 +167,7 @@ static async Task<int> Worker(int concurrency, bool slowShutdown)
     var maxInflight = 0;
     var sequence = 0;
     string? hello = null;
+    var groups = new Dictionary<string, (JsonObject Start, List<JsonObject> Files)>();
 
     while (await stdin.ReadLineAsync() is { } line)
     {
@@ -165,7 +177,21 @@ static async Task<int> Worker(int concurrency, bool slowShutdown)
         {
             case "hello":
                 hello = line;
-                Send(new JsonObject { ["type"] = "ready", ["protocol"] = 1, ["concurrency"] = concurrency, ["name"] = "fake" });
+                Send(new JsonObject { ["type"] = "ready", ["protocol"] = 2, ["concurrency"] = concurrency, ["name"] = "fake" });
+                break;
+
+            case "group":
+                groups[(string)message["id"]!] = (message, []);
+                break;
+
+            case "file" when groups.TryGetValue((string)message["id"]!, out var group):
+                group.Files.Add(message);
+
+                if (group.Files.Count == (int)group.Start["count"]!)
+                {
+                    HandleGroup(group.Start, group.Files);
+                }
+
                 break;
 
             case "file":
@@ -180,6 +206,28 @@ static async Task<int> Worker(int concurrency, bool slowShutdown)
 
     await Task.WhenAll(tasks);
     return 0;
+
+    // The files of a group in reverse order, upper cased, one 'output' each, but 'KEEP' (kept) and 'DROP' (dropped), then
+    // /<key>.txt, which lists them.
+    void HandleGroup(JsonObject start, List<JsonObject> files)
+    {
+        var id = (string)start["id"]!;
+
+        foreach (var file in Enumerable.Reverse(files).Where(x => (string?)x["content"] != "DROP"))
+        {
+            var output = new JsonObject { ["path"] = (string)file["path"]! };
+
+            if ((string?)file["content"] is { } text && text != "KEEP")
+            {
+                output["content"] = text.ToUpperInvariant();
+            }
+
+            Send(new JsonObject { ["type"] = "output", ["id"] = id, ["files"] = new JsonArray(output) });
+        }
+
+        var list = string.Join(' ', files.Select(x => $"{x["path"]}:{x["content"]?.ToString() ?? "none"}"));
+        Send(new JsonObject { ["type"] = "result", ["id"] = id, ["files"] = new JsonArray(new JsonObject { ["path"] = $"/{((string)start["key"]!).Trim('/')}.txt", ["content"] = list, ["metadata"] = new JsonObject { ["count"] = files.Count } }) });
+    }
 
     void Send(JsonNode message) => Write(message.ToJsonString() + "\n");
 
@@ -252,6 +300,21 @@ static async Task<int> Worker(int concurrency, bool slowShutdown)
                     case "ERROR":
                         Reply(new JsonObject { ["type"] = "error", ["id"] = id, ["message"] = "TS2304: Cannot find name 'foo'", ["file"] = path, ["line"] = 12, ["column"] = 3 });
                         return;
+                    case "ERRORS":
+                        var first = new JsonObject { ["message"] = "first", ["file"] = path, ["line"] = 1 };
+                        var second = new JsonObject { ["message"] = "second", ["file"] = "/other.md", ["line"] = 4, ["column"] = 2 };
+                        Reply(new JsonObject { ["type"] = "error", ["id"] = id, ["errors"] = new JsonArray(first, second) });
+                        return;
+                    case "ELSEWHERE":
+                        Reply(new JsonObject { ["type"] = "error", ["id"] = id, ["message"] = "bad data", ["file"] = "/_data/x.yml", ["line"] = 7 });
+                        return;
+                    case "WARN":
+                        Send(new JsonObject { ["type"] = "log", ["id"] = id, ["level"] = "warn", ["message"] = "careful", ["file"] = path, ["line"] = 3, ["column"] = 5 });
+                        files = [File("WARNED")];
+                        break;
+                    case "ESCAPE":
+                        files = [File("x", "/../../escape.txt")];
+                        break;
                     case "LOG":
                         Send(new JsonObject { ["type"] = "log", ["level"] = "info", ["message"] = $"log from {path}" });
                         files = [File("LOGGED")];

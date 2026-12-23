@@ -17,7 +17,8 @@ internal sealed record RebuildResult(BuildResult Build, IReadOnlyList<FPath> Cha
 /// scheduler, which replays each unit whose result key and dependencies did not change and runs the others; early
 /// cutoff stops the propagation of a change whose outputs are the same. Across builds the session keeps the disk cache
 /// open (its results are committed in memory after each build and written once, when the session ends), and the
-/// template loader, from which the changed files are invalidated. The workflow and the site options are loaded again
+/// template loader, from which the changed files are invalidated, and the processes of the worker steps
+/// (<see cref="Commands.WorkerPool"/>). The workflow and the site options are loaded again
 /// for every build: an edited workflow file, or a site folder that appeared, takes effect at once.
 /// </summary>
 internal sealed class IncrementalBuilder : IDisposable
@@ -34,6 +35,7 @@ internal sealed class IncrementalBuilder : IDisposable
     private bool _cacheOpened;
     private IReadOnlyList<(FPath Path, long Length, DateTime LastWriteTimeUtc)>? _previousWritten;
     private SourceSnapshot? _sources;
+    private readonly Commands.WorkerPool _workers = new();
 
     /// <param name="load">Loads the workflow and the site options.</param>
     /// <param name="options">The options of every build; its view, cache, templates and cancellation are replaced.</param>
@@ -90,6 +92,7 @@ internal sealed class IncrementalBuilder : IDisposable
 
         if (changes != null)
         {
+            AddExtensionChanges(changes, site);
             Invalidate(changes);
 
             // The source files that did not change keep their stats; after lost events, the build scans them all.
@@ -132,6 +135,7 @@ internal sealed class IncrementalBuilder : IDisposable
             PreviousWritten = _cache == null ? _previousWritten : null,
             RecordWritten = true,
             Sources = _sources,
+            Workers = _workers,
             Cancellation = ct,
         };
 
@@ -176,9 +180,9 @@ internal sealed class IncrementalBuilder : IDisposable
             return true;
         }
 
-        if (_site == null || _templates == null || site.IncludesFolder != _site.IncludesFolder)
+        if (_site == null || _templates == null || site.IncludesFolder != _site.IncludesFolder || !SameExtensions(site, _site))
         {
-            _templates = new TemplateLoader(site.Source, [site.IncludesFolder], LiquidOptions.CreateParser());
+            _templates = new TemplateLoader(site.Source, [site.IncludesFolder], LiquidOptions.CreateParser(), site.ExtensionIncludes);
         }
 
         // Another site (a folder moved): its sources are scanned again.
@@ -188,6 +192,7 @@ internal sealed class IncrementalBuilder : IDisposable
         }
 
         _graph = graph;
+        _workers.Keep(graph.Nodes.Select(x => x.Definition.Name));
         _workflowYaml = yaml;
         _site = site;
         return true;
@@ -197,7 +202,29 @@ internal sealed class IncrementalBuilder : IDisposable
     {
         return a.SourceDirectory == b.SourceDirectory && a.OutputDirectory == b.OutputDirectory
             && a.ContentFolder == b.ContentFolder && a.DataFolder == b.DataFolder && a.IncludesFolder == b.IncludesFolder
-            && a.Url == b.Url && a.Parallelism == b.Parallelism;
+            && a.Url == b.Url && a.Parallelism == b.Parallelism && SameExtensions(a, b);
+    }
+
+    private static bool SameExtensions(SiteOptions a, SiteOptions b) => a.Extensions.Select(x => x.Hash).SequenceEqual(b.Extensions.Select(x => x.Hash));
+
+    /// <summary>
+    /// Adds the changes of the files of the local extensions under their virtual folders, which is how the build reads
+    /// them. The watcher reports them where they are: in the source folder, or by their disk path outside it.
+    /// </summary>
+    private static void AddExtensionChanges(ChangeSet changes, SiteOptions site)
+    {
+        foreach (var extension in site.Extensions)
+        {
+            var folder = (BuildContext.InsideSource(site, extension.Folder)?.FullName ?? extension.Folder.Replace(Path.DirectorySeparatorChar, '/')).TrimEnd('/') + "/";
+
+            foreach (var (path, kind) in changes.Changes)
+            {
+                if (path.FullName.StartsWith(folder, StringComparison.Ordinal))
+                {
+                    changes.Add(new FPath(extension.Mount.FullName + path.FullName[folder.Length..]), kind);
+                }
+            }
+        }
     }
 
     /// <summary>
@@ -274,10 +301,12 @@ internal sealed class IncrementalBuilder : IDisposable
     }
 
     /// <summary>
-    /// Writes the cache index and releases the cache.
+    /// Stops the workers, writes the cache index and releases the cache.
     /// </summary>
     public void Dispose()
     {
+        _workers.DisposeAsync().AsTask().GetAwaiter().GetResult();
+
         if (_cache != null)
         {
             _cache.Persist();

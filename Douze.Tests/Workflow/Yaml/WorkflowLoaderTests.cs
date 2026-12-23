@@ -50,7 +50,7 @@ public class WorkflowLoaderTests
             steps:
               write: { inputs: "**", uses: write }
             jobs: {}
-            """, "unknown key 'jobs'; expected 'site', 'vars', 'markdown' or 'steps'", 3, 1);
+            """, "unknown key 'jobs'; expected 'site', 'vars', 'markdown', 'extensions' or 'steps'", 3, 1);
     }
 
     [Fact]
@@ -170,7 +170,7 @@ public class WorkflowLoaderTests
     [Fact]
     public void RootMustBeAMapping()
     {
-        AssertError("- a\n- b\n", "a workflow file must be a mapping with 'site', 'vars', 'markdown' and 'steps'", 1, 1);
+        AssertError("- a\n- b\n", "a workflow file must be a mapping with 'site', 'vars', 'markdown', 'extensions' and 'steps'", 1, 1);
     }
 
     [Fact]
@@ -477,7 +477,7 @@ public class WorkflowLoaderTests
 
         Assert.Equal(
             [
-                "douze.yml(1,1): error: unknown key 'jobs'; expected 'site', 'vars', 'markdown' or 'steps'",
+                "douze.yml(1,1): error: unknown key 'jobs'; expected 'site', 'vars', 'markdown', 'extensions' or 'steps'",
                 "douze.yml(3,22): error: 'mode' is only valid with 'run'",
                 "douze.yml(4,3): error: invalid step name 'B': use lowercase letters, digits and dashes",
             ],

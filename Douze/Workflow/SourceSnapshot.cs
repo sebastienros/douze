@@ -37,15 +37,25 @@ internal sealed class SourceScope
     {
         var folders = new List<string>();
         var files = new List<string>();
+        var mounted = new List<string>();
+        var everything = false;
 
         foreach (var set in sets)
         {
-            if (set.CanMatchAnything)
+            // The files of an extension are read by the patterns that name its folder only, and are not listed with
+            // the root.
+            if (set.Globs.Any(IsMounted))
             {
-                return Everything;
+                mounted.AddRange(set.Globs.Where(x => !x.Negated && IsMounted(x)).Select(x => x.FixedPrefix));
             }
 
-            foreach (var glob in set.Globs.Where(x => !x.Negated))
+            if (set.CanMatchAnything)
+            {
+                everything = true;
+                continue;
+            }
+
+            foreach (var glob in set.Globs.Where(x => !x.Negated && !IsMounted(x)))
             {
                 if (glob.LiteralPath is { } literal)
                 {
@@ -58,10 +68,12 @@ internal sealed class SourceScope
             }
         }
 
-        if (folders.Contains("/"))
+        if (everything || folders.Contains("/"))
         {
-            return Everything;
+            return mounted.Count == 0 ? Everything : new([FPath.Root, .. mounted.Distinct().Order(StringComparer.Ordinal).Select(x => new FPath(x))], []);
         }
+
+        folders.AddRange(mounted);
 
         var kept = new List<string>();
 
@@ -76,6 +88,17 @@ internal sealed class SourceScope
         var keptFiles = files.Distinct().Where(x => !kept.Any(f => x.StartsWith(f, StringComparison.Ordinal))).Order(StringComparer.Ordinal);
 
         return new([.. kept.Select(x => new FPath(x))], [.. keptFiles.Select(x => new FPath(x))]);
+    }
+
+    private static bool IsMounted(Glob glob) => MountedFileSystem.IsMounted(glob.FixedPrefix);
+
+    /// <summary>
+    /// Whether <paramref name="inputs"/> reads the source file <paramref name="path"/>: a file of an extension is only
+    /// read by a pattern that names its folder, never by <c>**</c>.
+    /// </summary>
+    public static bool Reads(GlobSet inputs, FPath path)
+    {
+        return (!MountedFileSystem.IsMounted(path.FullName) || inputs.Globs.Any(x => !x.Negated && IsMounted(x) && path.FullName.StartsWith(x.FixedPrefix, StringComparison.Ordinal))) && inputs.IsMatch(path);
     }
 
     /// <summary>
@@ -357,7 +380,7 @@ internal sealed class SourceSnapshot
 
             for (var i = 0; i < roots.Count; i++)
             {
-                if (roots[i].Inputs!.IsMatch(path))
+                if (SourceScope.Reads(roots[i].Inputs!, path))
                 {
                     indexes.Add(i);
                 }

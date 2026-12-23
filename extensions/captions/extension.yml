@@ -1,0 +1,12 @@
+name: captions
+version: 1.0.0
+description: "The figure tag: an image with a numbered caption."
+
+options:
+  label:
+    description: The word before the number, instead of the one of the page's language.
+    type: string
+  class:
+    description: The class of the figure element.
+    type: string
+    default: figure

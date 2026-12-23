@@ -1,0 +1,34 @@
+name: external-links
+version: 1.0.0
+description: Marks the links that leave the site with an icon, a class, rel and target.
+
+options:
+  hosts:
+    description: The hosts of the site itself, whose absolute links are not external.
+    type: list
+    default: []
+  class:
+    description: The class added to external links.
+    type: string
+    default: external
+  rel:
+    description: The rel values added to external links.
+    type: string
+    default: noopener
+  new-tab:
+    description: Whether external links open in a new tab.
+    type: boolean
+    default: false
+  insecure:
+    description: What an http:// link is.
+    type: string
+    values: [ignore, warn, error]
+    default: ignore
+
+steps:
+  decorate:
+    after: markdown
+    match: "**/*.html"
+    run: node decorate.mjs
+    mode: worker
+    timeout: 30s

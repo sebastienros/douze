@@ -23,7 +23,8 @@ internal enum ShortcodeDisplay { Block, Inline }
 internal sealed record ShortcodeDefinition(string Name, FPath Path, bool Block, ShortcodeDisplay Display, ImmutableArray<string> ArgNames, ImmutableArray<string> Params, ParsedTemplate Template, Hash128 ContentHash, int LineOffset);
 
 /// <summary>
-/// The shortcodes of a site (<c>site.shortcodes</c>, default <c>&lt;includes&gt;/shortcodes/</c>). <see cref="ScanAsync"/>
+/// The shortcodes of a site (<c>site.shortcodes</c>, default <c>&lt;includes&gt;/shortcodes/</c>), and those
+/// of its extensions. <see cref="ScanAsync"/>
 /// reads the front matter of every file, registers every name on the parser, then parses the templates (a shortcode
 /// can use another one), so it runs before any other template of the build is parsed.
 /// </summary>
@@ -36,17 +37,11 @@ internal sealed class ShortcodeRegistry
 
     private FrozenDictionary<string, ShortcodeDefinition> _byName = FrozenDictionary<string, ShortcodeDefinition>.Empty;
 
-    private ShortcodeRegistry(FPath folder)
+    private ShortcodeRegistry()
     {
-        Folder = folder;
     }
 
-    public static ShortcodeRegistry Empty { get; } = new(FPath.Empty);
-
-    /// <summary>
-    /// The folder the shortcodes were read from.
-    /// </summary>
-    public FPath Folder { get; }
+    public static ShortcodeRegistry Empty { get; } = new();
 
     /// <summary>
     /// Every shortcode, sorted by name.
@@ -62,14 +57,14 @@ internal sealed class ShortcodeRegistry
     public ShortcodeDefinition? Find(string name) => _byName.GetValueOrDefault(name);
 
     /// <summary>
-    /// Reads the shortcodes of <paramref name="folder"/> (its <c>.liquid</c> and <c>.html</c> files, not its
+    /// Reads the shortcodes of <paramref name="folders"/> (their <c>.liquid</c> and <c>.html</c> files, not its
     /// subfolders) and registers them on <paramref name="parser"/>.
     /// </summary>
     /// <exception cref="WorkflowValidationException">A file name, a front matter or a template is invalid, or a name
     /// hides a built-in tag; every error is reported with its file.</exception>
-    public static async Task<ShortcodeRegistry> ScanAsync(IFileSystem source, FPath folder, DouzeParser parser, CancellationToken ct)
+    public static async Task<ShortcodeRegistry> ScanAsync(IFileSystem source, IReadOnlyList<FPath> folders, DouzeParser parser, CancellationToken ct)
     {
-        var registry = new ShortcodeRegistry(folder);
+        var registry = new ShortcodeRegistry();
 
         foreach (var name in parser.ShortcodeTags)
         {
@@ -78,16 +73,25 @@ internal sealed class ShortcodeRegistry
 
         parser.ShortcodeTags.Clear();
 
-        if (folder.IsEmpty || !(await source.GetDirectoryEntryAsync(folder)).Exists)
+        var files = new List<FPath>();
+
+        foreach (var folder in folders)
+        {
+            if (folder.IsEmpty || !(await source.GetDirectoryEntryAsync(folder)).Exists)
+            {
+                continue;
+            }
+
+            files.AddRange((await source.EnumerateFileSystemEntriesAsync(folder, recursive: false, filter: null))
+                .Where(x => !x.IsDirectory && x.Path.GetExtensionWithDot() is ".liquid" or ".html" && IsDirectChild(folder, x.Path))
+                .Select(x => x.Path)
+                .Order());
+        }
+
+        if (files.Count == 0)
         {
             return registry;
         }
-
-        var files = (await source.EnumerateFileSystemEntriesAsync(folder, recursive: false, filter: null))
-            .Where(x => !x.IsDirectory && x.Path.GetExtensionWithDot() is ".liquid" or ".html" && IsDirectChild(folder, x.Path))
-            .Select(x => x.Path)
-            .Order()
-            .ToList();
 
         var errors = new List<WorkflowValidationError>();
         var builtIns = parser.RegisteredTags.Keys.ToFrozenSet(StringComparer.Ordinal);
@@ -112,9 +116,9 @@ internal sealed class ShortcodeRegistry
                 continue;
             }
 
-            if (pending.Any(x => x.Name == name))
+            if (pending.FirstOrDefault(x => x.Name == name) is { Name: not null } existing)
             {
-                errors.Add(new($"shortcode '{name}' is defined twice", location));
+                errors.Add(new($"shortcode '{name}' is defined twice{(existing.Path.GetDirectory() == path.GetDirectory() ? "" : $": '{existing.Path}' has it too")}", location));
                 continue;
             }
 

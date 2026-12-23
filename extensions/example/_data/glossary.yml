@@ -1,0 +1,4 @@
+Front matter: The YAML block at the top of a page, which holds its data.
+Layout: A template that wraps the content of a page.
+Static site: A site whose pages are files, written before anyone visits them.
+Workflow: The graph of steps that files go through, from the source folder to the site.

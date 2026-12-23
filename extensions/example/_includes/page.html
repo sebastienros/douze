@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="{{ lang | default: 'en' }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title }}</title>
+  <link rel="stylesheet" href="/site.css">
+  {% include "captions/head" %}
+  {% include "glossary/head" %}
+  {% include "external-links/head" %}
+</head>
+<body>
+<nav><a href="/">Home</a> <a href="/notes/">Field notes</a> <a href="/glossary/">Glossary</a></nav>
+<main>
+{{ content }}
+</main>
+</body>
+</html>

@@ -31,7 +31,7 @@ public class WorkerCommandStepTests : CommandTestBase
 
         var hello = JsonNode.Parse(await OutputTextAsync(result["work"], "/a.txt"))!;
         Assert.Equal("hello", (string?)hello["type"]);
-        Assert.Equal(1, (int?)hello["protocol"]);
+        Assert.Equal(2, (int?)hello["protocol"]);
         Assert.Equal("work", (string?)hello["step"]);
         Assert.Equal(4, (int?)hello["concurrency"]);
         Assert.Equal("!", (string?)hello["options"]!["suffix"]);
@@ -62,6 +62,115 @@ public class WorkerCommandStepTests : CommandTestBase
         var third = await RunAsync(Worker(), cache: true);
         Assert.True(third.Succeeded, string.Join(Environment.NewLine, third.Errors));
         Assert.Contains(Messages, Started);
+    }
+
+    private static WorkflowDefinition Grouped(string groupBy, bool content = true) => Workflow(
+        Step("pages", "frontmatter", inputs: ["**"]),
+        Command("work", Tool("worker-echo"), CommandMode.Worker, needs: ["pages"], groupBy: groupBy) with { SendsContent = content });
+
+    [Fact]
+    public async Task AGroupIsSentAndAnsweredAMessagePerFile()
+    {
+        await Source.WriteTextFileAsync("/a.md", "---\ntitle: A\n---\nKEEP");
+        await Source.WriteTextFileAsync("/b.md", "text");
+        await Source.WriteTextFileAsync("/c.md", "DROP");
+
+        var run = (await RunSuccessfullyAsync(Grouped("all")))["work"];
+        Assert.Equal(["/a.md", "/all.txt", "/b.md"], Outputs(run).Select(x => x.Path.FullName));
+        Assert.Equal("/a.md:KEEP /b.md:text /c.md:DROP", await OutputTextAsync(run, "/all.txt"));
+        Assert.Equal("KEEP", await OutputTextAsync(run, "/a.md"));
+        Assert.Equal("TEXT", await OutputTextAsync(run, "/b.md"));
+
+        // A file of the group stays that file; a new one comes from all of them.
+        var a = Outputs(run).Single(x => x.Path == "/a.md");
+        Assert.Equal(("A", new FPath("/a.md")), (a.Metadata.Own["title"]!.GetValue<string>(), a.SourcePath));
+        var all = Outputs(run).Single(x => x.Path == "/all.txt");
+        Assert.Equal((3, "text/plain", 3), ((int)Stat(all, "count"), all.EffectiveContentType, all.Provenance.Inputs.Length));
+    }
+
+    [Fact]
+    public async Task GroupsAreUnitsOfTheirOwn()
+    {
+        await Source.WriteTextFileAsync("/x/a.md", "a");
+        await Source.WriteTextFileAsync("/x/b.md", "b");
+        await Source.WriteTextFileAsync("/y/c.md", "c");
+
+        var first = await RunAsync(Grouped("dir"), cache: true);
+        Assert.Equal("/x/a.md:a /x/b.md:b", await OutputTextAsync(first["work"], "/x.txt"));
+        Assert.Equal("/y/c.md:c", await OutputTextAsync(first["work"], "/y.txt"));
+
+        await Source.WriteTextFileAsync("/y/c.md", "d");
+        var second = await RunAsync(Grouped("dir"), cache: true);
+        Assert.Equal(["/y/"], second["work"].Results.Where(x => !x.Replayed).Select(x => x.Key.Unit));
+    }
+
+    [Fact]
+    public async Task WithoutContentAnEditRunsNothing()
+    {
+        // The worker returns the files of the group too, which it cannot keep without their contents.
+        await Source.WriteTextFileAsync("/a.md", "a");
+        var error = Assert.Single((await RunAsync(Grouped("all", content: false))).Errors);
+        Assert.Equal("worker returned '/a.md' without content, which a step with 'content: false' cannot keep; return only new files, on a branch or with 'into'", error.Message);
+    }
+
+    [Fact]
+    public async Task DiagnosticsHaveTheirPositionAndWarningsAreReplayed()
+    {
+        await Source.WriteTextFileAsync("/a.md", "ERRORS");
+        await Source.WriteTextFileAsync("/b.md", "ELSEWHERE");
+        await Source.WriteTextFileAsync("/c.md", "WARN");
+        await Source.WriteTextFileAsync("/d.md", "ESCAPE");
+
+        var result = await RunAsync(Worker(), failure: FailurePolicy.KeepGoing, cache: true);
+        Assert.Equal(
+        [
+            $"error: work: /_data/x.yml(7,1): bad data (processing '/b.md')",
+            $"error: work: /a.md: /a.md(1,1): first{Environment.NewLine}/other.md(4,2): second",
+            $"error: work: /d.md: worker returned '/../../escape.txt', which is not a file path, for '/d.md'",
+        ], result.Errors.Select(x => x.ToString()).Order(StringComparer.Ordinal));
+        Assert.Contains(Messages, x => x is { Level: LogLevel.Warning, Message: "/c.md(3,5): careful" });
+
+        foreach (var path in (string[])["/a.md", "/b.md", "/d.md"])
+        {
+            await Source.DeleteFileAsync(path);
+        }
+
+        result = await RunAsync(Worker(), cache: true);
+        Assert.Equal(0, result["work"].UnitsExecuted);
+        Assert.Contains(Messages, x => x is { Level: LogLevel.Warning, Message: "/c.md(3,5): careful" });
+    }
+
+    [Fact]
+    public async Task WhatStartsAWorkerMayWriteBeforeIt()
+    {
+        await Source.WriteTextFileAsync("/a.txt", "a");
+
+        var result = await RunSuccessfullyAsync(Worker("worker-noisy"));
+        Assert.Equal("A", await OutputTextAsync(result["work"], "/a.txt"));
+        Assert.Contains(Messages, x => x is { Level: LogLevel.Debug, Message: "compiling..." });
+    }
+
+    [Fact]
+    public async Task AWorkerThatDoesNotReadItsInputTimesOut()
+    {
+        // More than a pipe holds: the request is never sent to its end.
+        await Source.WriteTextFileAsync("/a.txt", new string('a', 4 << 20));
+
+        var stopwatch = Stopwatch.StartNew();
+        var error = Assert.Single((await RunAsync(Worker("worker-deaf", timeout: TimeSpan.FromSeconds(1)))).Errors);
+        Assert.Equal("worker timed out after 1 s for '/a.txt'", error.Message);
+        Assert.InRange(stopwatch.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(20));
+    }
+
+    [Fact]
+    public async Task TheDateOfTheSourceFileIsNotSent()
+    {
+        await Source.WriteTextFileAsync("/a.txt", "HELLO");
+        await RunAsync(Worker(), cache: true);
+
+        // A checkout writes the same content with another date.
+        Source.SetLastWriteTimeUtc("/a.txt", new DateTime(2031, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        Assert.Equal(0, (await RunAsync(Worker(), cache: true))["work"].UnitsExecuted);
     }
 
     [Theory]
@@ -109,7 +218,8 @@ public class WorkerCommandStepTests : CommandTestBase
 
         var error = Assert.Single(result.Errors);
         Assert.Equal("/a.txt", error.File?.FullName);
-        Assert.Equal("TS2304: Cannot find name 'foo' (line 12, column 3)", error.Message);
+        Assert.Equal("TS2304: Cannot find name 'foo'", error.Message);
+        Assert.Equal("error: work: /a.txt(12,3): TS2304: Cannot find name 'foo'", error.ToString());
         Assert.Equal("B", await OutputTextAsync(result["work"], "/b.txt"));
     }
 

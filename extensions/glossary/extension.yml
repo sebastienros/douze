@@ -1,0 +1,40 @@
+name: glossary
+version: 1.0.0
+description: Links the terms of a glossary in pages to their definitions, and writes the page that lists them.
+
+options:
+  terms:
+    description: "The definitions by term: a data file of the site, or the mapping itself."
+    type: data
+    required: true
+  page:
+    description: The folder of the glossary page.
+    type: string
+    default: glossary
+  title:
+    description: The title of the glossary page.
+    type: string
+    default: Glossary
+  every:
+    description: Whether every occurrence of a term is linked, rather than the first one of each page.
+    type: boolean
+    default: false
+
+steps:
+  # A file at a time: a page is processed again when it changes, or when the terms do.
+  link:
+    after: markdown
+    match: "**/*.html"
+    run: node link.mjs
+    mode: worker
+    timeout: 30s
+  # Every page at once, without their contents: only the terms that they use matter.
+  index:
+    needs: link
+    into: layout
+    match: "**/*.html"
+    run: node index.mjs
+    mode: worker
+    group-by: all
+    content: false
+    timeout: 1m

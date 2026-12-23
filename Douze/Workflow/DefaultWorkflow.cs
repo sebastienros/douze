@@ -100,6 +100,11 @@ internal static class DefaultWorkflow
 
         yield return "!douze.yml";
 
+        if (!site.Extensions.IsEmpty)
+        {
+            yield return "!douze.lock";
+        }
+
         if (OutputFolder(site) is { } output)
         {
             yield return $"!{output}**";

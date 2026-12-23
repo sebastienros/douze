@@ -251,6 +251,11 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
     }
 
     /// <summary>
+    /// Whether a previous build stored memos, so that a step can skip computing their keys.
+    /// </summary>
+    public bool HasMemos => _previous.Memos.Count > 0;
+
+    /// <summary>
     /// The value that step <paramref name="owner"/> stored with <see cref="PutMemo"/> under <paramref name="key"/> in
     /// this build or a previous one, such as the result of a code snippet that a unit of many snippets computed: the
     /// next run of the unit reuses the snippets that did not change. Once a step reads or stores a memo in a build, the

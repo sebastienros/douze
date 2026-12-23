@@ -1,0 +1,30 @@
+:root {
+  color-scheme: light dark;
+  --text: light-dark(#1f2328, #e6e6e6);
+  --page: light-dark(#ffffff, #16181d);
+  --link: light-dark(#0a58ca, #7ab0ff);
+}
+
+body {
+  max-width: 42rem;
+  margin: 0 auto;
+  padding: 1.5rem;
+  background: var(--page);
+  color: var(--text);
+  font: 1.0625rem/1.65 system-ui, sans-serif;
+}
+
+nav {
+  display: flex;
+  gap: 1.25rem;
+  margin-bottom: 2.5rem;
+  font-size: 0.9375rem;
+}
+
+a {
+  color: var(--link);
+}
+
+code {
+  font-size: 0.9em;
+}

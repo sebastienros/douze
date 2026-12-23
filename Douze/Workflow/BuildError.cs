@@ -61,6 +61,12 @@ internal sealed record BuildError(string Step, FPath? File, string Message, Sour
             case TemplateRenderException render when render.Path == null || file == null || render.Path == file.Value.FullName:
                 return new BuildError(step, file ?? (render.Path is { } path ? new FPath(path) : (FPath?)null), render.Reason, new SourceLocation(render.Path ?? file?.FullName ?? "", render.Line, render.Column), null);
 
+            // An error that a worker reported, with the position it gave: in the file of the unit, or in another one.
+            case PositionedException positioned:
+                var errorFile = positioned.File ?? file;
+                var suffix = file != null && errorFile != file ? $" (processing '{file}')" : "";
+                return new BuildError(step, errorFile, positioned.Message + suffix, positioned.Line is { } errorLine ? new SourceLocation(errorFile?.FullName ?? "", errorLine, positioned.Column ?? 1) : null, null);
+
             case TemplateParseException or TemplateRenderException or DouzeException or WorkflowValidationException:
                 return new BuildError(step, file, exception.Message, null, null);
 

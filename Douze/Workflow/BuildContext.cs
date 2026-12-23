@@ -27,7 +27,7 @@ internal sealed class BuildContext : IAsyncDisposable
         // Watch mode reuses a template loader across rebuilds: the shortcodes are registered on its parser, and what it
         // parsed with other shortcodes is parsed again.
         var parser = options.Templates?.Parser as DouzeParser ?? Liquid.LiquidOptions.CreateParser();
-        var shortcodes = await ShortcodeRegistry.ScanAsync(site.Source, site.ShortcodesFolder, parser, ct);
+        var shortcodes = await ShortcodeRegistry.ScanAsync(site.Source, site.ShortcodesFolders, parser, ct);
         options.Templates?.UseShortcodes(shortcodes.Hash);
 
         return new BuildContext(site, options, view, trace, parser, shortcodes);
@@ -47,7 +47,7 @@ internal sealed class BuildContext : IAsyncDisposable
         ProcessSlots = new SemaphoreSlim(parallelism, parallelism);
 
         Shortcodes = shortcodes;
-        Templates = options.Templates ?? new TemplateLoader(site.Source, [site.IncludesFolder], parser);
+        Templates = options.Templates ?? new TemplateLoader(site.Source, [site.IncludesFolder], parser, site.ExtensionIncludes);
         LiquidOptions = Liquid.LiquidOptions.Create(Templates);
         Markdown = new MarkdownRenderer(site.Markdown, site.Source, site.ContentFolder);
 
@@ -56,9 +56,10 @@ internal sealed class BuildContext : IAsyncDisposable
         CacheRoot = cacheDirectory == null ? null : Path.GetFullPath(cacheDirectory);
         TempRoot = Path.Combine(CacheRoot ?? Path.Combine(Path.GetTempPath(), DefaultCacheFolder), "tmp", Guid.NewGuid().ToString("N")) + Path.DirectorySeparatorChar;
 
-        // The output and cache folders, and .douze/, Douze's folder (the default cache, the caches of commands).
+        // The output and cache folders, .douze/, Douze's folder (the default cache, the caches of commands), and the
+        // extensions, whose files are read under their own virtual folders.
         var douzeFolder = site.SourceDirectory is { } sourceDirectory ? Path.Combine(sourceDirectory, DefaultCacheFolder) : null;
-        ExcludedSourceFolders = [.. new[] { InsideSource(site, site.OutputDirectory), InsideSource(site, CacheRoot), InsideSource(site, douzeFolder) }.OfType<FPath>().Distinct().Order()];
+        ExcludedSourceFolders = [.. new[] { InsideSource(site, site.OutputDirectory), InsideSource(site, CacheRoot), InsideSource(site, douzeFolder) }.Concat(site.ExtensionFolders.Select(x => InsideSource(site, x))).OfType<FPath>().Distinct().Order()];
 
         if (options.Cache is { } shared)
         {
@@ -101,7 +102,8 @@ internal sealed class BuildContext : IAsyncDisposable
 
     /// <summary>
     /// What templates see of the site settings, under <c>site</c>: <c>url</c> when it is set, and <c>locales</c>
-    /// (<see cref="LocaleSet.ToNode"/>) when the site has locales. The other settings (folders, output, parallelism)
+    /// (<see cref="LocaleSet.ToNode"/>) when the site has locales, and <c>extensions</c> (the options, the data and the
+    /// assets folder of each) when it has extensions. The other settings (folders, output, parallelism)
     /// configure the build and are not exposed. The variables are under <c>vars</c>.
     /// </summary>
     private static NodeObject SiteValues(SiteOptions site)
@@ -116,6 +118,18 @@ internal sealed class BuildContext : IAsyncDisposable
         if (site.Locales.IsEnabled)
         {
             values["locales"] = site.Locales.ToNode();
+        }
+
+        if (!site.Extensions.IsEmpty)
+        {
+            var extensions = new NodeObject();
+
+            foreach (var extension in site.Extensions)
+            {
+                extensions[extension.Name] = extension.ToNode();
+            }
+
+            values["extensions"] = extensions;
         }
 
         var settings = values.Count == 0 ? new NodeObject() : new NodeObject { ["site"] = values };

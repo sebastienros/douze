@@ -1,20 +1,22 @@
 using System.Buffers;
+using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using Douze.Nodes;
+using Douze.Progress;
 
 namespace Douze.Workflow.Commands;
 
 /// <summary>
-/// The messages of the worker protocol (version 1): one JSON object per line, UTF-8, with a <c>type</c> field. Douze
-/// writes <c>hello</c>, <c>file</c> and <c>shutdown</c> to the worker's stdin; the worker writes <c>ready</c>,
-/// <c>result</c>, <c>error</c> and <c>log</c> to its stdout. Unknown types are ignored. Written with
-/// <see cref="Utf8JsonWriter"/> and read with <see cref="JsonNode"/>, so no reflection is involved.
+/// The messages of the worker protocol (version 2): one JSON object per line, UTF-8, with a <c>type</c> field. Douze
+/// writes <c>hello</c>, <c>file</c>, <c>group</c> (followed by a <c>file</c> with its id for each of its files) and
+/// <c>shutdown</c> to the worker's stdin; the worker writes <c>ready</c>, <c>output</c> (files of a request that is not
+/// done), <c>result</c>, <c>error</c> and <c>log</c> to its stdout. Unknown types are ignored. Written with
+/// <see cref="Utf8JsonWriter"/> and read with <see cref="Utf8JsonReader"/>, so no reflection is involved.
 /// </summary>
 internal static class WorkerProtocol
 {
-    public const int Version = 1;
+    public const int Version = 2;
 
     private static readonly JsonWriterOptions WriterOptions = new()
     {
@@ -40,14 +42,33 @@ internal static class WorkerProtocol
     public static ReadOnlyMemory<byte> Shutdown() => Write(writer => writer.WriteString("type", "shutdown"));
 
     /// <summary>
-    /// A <c>file</c> request: text content as a string (<c>utf8</c>), anything else in <c>base64</c>.
+    /// The start of a group request: <paramref name="count"/> files with the same id follow, a message each, so that no
+    /// line holds a whole site.
     /// </summary>
-    public static async ValueTask<ReadOnlyMemory<byte>> FileAsync(string id, VirtualFile file, CancellationToken ct)
+    public static ReadOnlyMemory<byte> Group(string id, string key, int count)
+    {
+        return Write(writer =>
+        {
+            writer.WriteString("type", "group");
+            writer.WriteString("id", id);
+            writer.WriteString("key", key);
+            writer.WriteNumber("count", count);
+        });
+    }
+
+    /// <summary>
+    /// A <c>file</c> request, or a file of a group: text content as a string (<c>utf8</c>), anything else in
+    /// <c>base64</c>; no content without <paramref name="withContent"/>.
+    /// </summary>
+    public static async ValueTask<ReadOnlyMemory<byte>> FileAsync(string id, VirtualFile file, bool withContent, CancellationToken ct)
     {
         string? text = null;
         ReadOnlyMemory<byte> bytes = default;
 
-        if (file.Content.IsText)
+        if (!withContent)
+        {
+        }
+        else if (file.Content.IsText)
         {
             text = await file.Content.ReadTextAsync(ct);
         }
@@ -68,115 +89,314 @@ internal static class WorkerProtocol
                 writer.WriteString("encoding", "utf8");
                 writer.WriteString("content", text);
             }
-            else
+            else if (withContent)
             {
                 writer.WriteString("encoding", "base64");
                 writer.WriteBase64String("content", bytes.Span);
             }
 
             writer.WritePropertyName("metadata");
-            CanonicalJson.Write(writer, file.Metadata.Own);
+            CanonicalJson.Write(writer, Sent(file.Metadata));
         });
     }
 
     /// <summary>
-    /// Parses a line the worker wrote.
+    /// The metadata a worker gets: the file's own, without <c>page.date</c> when it is the date of the source file. Every
+    /// checkout changes these dates, so that a worker which got them would run again on every file.
+    /// </summary>
+    public static NodeObject Sent(Metadata metadata)
+    {
+        var own = metadata.Own;
+
+        if (own["page"] is not NodeObject page || page["date"] is not FileDateNode)
+        {
+            return own;
+        }
+
+        var sent = own.ShallowClone();
+
+        if (page.Count == 1)
+        {
+            sent.Remove("page");
+        }
+        else
+        {
+            var sentPage = page.ShallowClone();
+            sentPage.Remove("date");
+            sent["page"] = sentPage;
+        }
+
+        return sent;
+    }
+
+    /// <summary>
+    /// Parses a line the worker wrote. Read token by token: a line can hold a page, and a build reads thousands.
     /// </summary>
     /// <exception cref="DouzeException">The line is not a JSON object, or a known message is malformed.</exception>
-    public static WorkerMessage Parse(string line)
+    public static WorkerMessage Parse(ReadOnlySpan<byte> line)
     {
-        JsonObject message;
+        var reader = new Utf8JsonReader(line);
+        var message = new Fields();
 
         try
         {
-            message = JsonNode.Parse(line) as JsonObject ?? throw new JsonException();
+            if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
+            {
+                throw new JsonException();
+            }
+
+            message.Read(ref reader);
+
+            // Nothing after the object.
+            if (reader.Read())
+            {
+                throw new JsonException();
+            }
         }
         catch (JsonException)
         {
-            throw new DouzeException($"worker wrote a line that is not JSON: {(line.Length > 200 ? line[..200] : line)}");
+            var text = Encoding.UTF8.GetString(line);
+            throw new DouzeException($"worker wrote a line that is not JSON: {(text.Length > 200 ? text[..200] : text)}");
         }
 
-        switch (String(message, "type"))
+        switch (message.Type)
         {
             case "ready":
-                return new ReadyMessage(Int(message, "protocol") ?? Version, Int(message, "concurrency") ?? 1, String(message, "name"));
+                return new ReadyMessage(message.Protocol ?? Version, message.Concurrency ?? 1, message.Name);
 
             case "result":
-                var files = new List<WorkerFile>();
+                return new ResultMessage(message.RequiredId(), message.Files ?? []);
 
-                if (message["files"] is JsonArray array)
-                {
-                    foreach (var item in array)
-                    {
-                        if (item is not JsonObject file)
-                        {
-                            throw new DouzeException("worker wrote a result whose files are not objects");
-                        }
-
-                        files.Add(ParseFile(file));
-                    }
-                }
-
-                return new ResultMessage(RequiredString(message, "id"), files);
+            case "output":
+                return new OutputMessage(message.RequiredId(), message.Files ?? []);
 
             case "error":
-                return new ErrorMessage(
-                    RequiredString(message, "id"),
-                    String(message, "message") ?? "the worker reported an error",
-                    String(message, "file"),
-                    Int(message, "line"),
-                    Int(message, "column"));
+                return new ErrorMessage(message.RequiredId(), message.Errors is { Count: > 0 } errors ? errors : [message.ToDiagnostic("the worker reported an error")]);
 
             case "log":
-                return new LogMessage(String(message, "level") ?? "info", String(message, "message") ?? "");
+                return new LogMessage(message.Level?.ToLowerInvariant() switch
+                {
+                    "debug" => LogLevel.Debug,
+                    "warn" or "warning" => LogLevel.Warning,
+                    "error" => LogLevel.Error,
+                    _ => LogLevel.Info,
+                }, message.ToDiagnostic(""), message.Id);
 
             default:
                 return UnknownMessage.Instance;
         }
     }
 
-    private static WorkerFile ParseFile(JsonObject file)
+    /// <summary>
+    /// The fields of a message, or of a file or an error in it, in any order. A field of the wrong type is as if it was
+    /// not there, but for the files.
+    /// </summary>
+    private ref struct Fields
     {
-        FileContent? content = null;
-        var path = String(file, "path");
+        public string? Type, Id, Name, Level, Message, File, Path, ContentType, Encoding, Content;
+        public int? Protocol, Concurrency, Line, Column;
+        public List<WorkerFile>? Files;
+        public List<WorkerDiagnostic>? Errors;
+        public NodeObject? Metadata;
+        private bool _hasContent;
 
-        if (file["content"] is { } value)
+        // At the start of an object; ends at its end.
+        public void Read(ref Utf8JsonReader reader)
         {
-            if (value.GetValueKind() != JsonValueKind.String)
+            while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
+            {
+                if (reader.ValueTextEquals("type"u8)) Type = String(ref reader);
+                else if (reader.ValueTextEquals("id"u8)) Id = String(ref reader);
+                else if (reader.ValueTextEquals("path"u8)) Path = String(ref reader);
+                else if (reader.ValueTextEquals("content"u8)) ReadContent(ref reader);
+                else if (reader.ValueTextEquals("encoding"u8)) Encoding = String(ref reader);
+                else if (reader.ValueTextEquals("contentType"u8)) ContentType = String(ref reader);
+                else if (reader.ValueTextEquals("metadata"u8)) ReadMetadata(ref reader);
+                else if (reader.ValueTextEquals("files"u8)) ReadFiles(ref reader);
+                else if (reader.ValueTextEquals("errors"u8)) ReadErrors(ref reader);
+                else if (reader.ValueTextEquals("message"u8)) Message = String(ref reader);
+                else if (reader.ValueTextEquals("level"u8)) Level = String(ref reader);
+                else if (reader.ValueTextEquals("file"u8)) File = String(ref reader);
+                else if (reader.ValueTextEquals("line"u8)) Line = Int(ref reader);
+                else if (reader.ValueTextEquals("column"u8)) Column = Int(ref reader);
+                else if (reader.ValueTextEquals("name"u8)) Name = String(ref reader);
+                else if (reader.ValueTextEquals("protocol"u8)) Protocol = Int(ref reader);
+                else if (reader.ValueTextEquals("concurrency"u8)) Concurrency = Int(ref reader);
+                else Skip(ref reader);
+            }
+        }
+
+        public readonly string RequiredId() => Id ?? throw new DouzeException($"worker wrote a '{Type}' message without 'id'");
+
+        public readonly WorkerDiagnostic ToDiagnostic(string defaultMessage) => new(Message ?? defaultMessage, File, Line, Column);
+
+        private void ReadContent(ref Utf8JsonReader reader)
+        {
+            reader.Read();
+            _hasContent = reader.TokenType != JsonTokenType.Null;
+
+            if (reader.TokenType == JsonTokenType.String)
+            {
+                Content = reader.GetString();
+            }
+
+            reader.Skip();
+        }
+
+        private void ReadMetadata(ref Utf8JsonReader reader)
+        {
+            reader.Read();
+
+            if (reader.TokenType != JsonTokenType.Null)
+            {
+                Metadata = ReadNode(ref reader) as NodeObject ?? throw new DouzeException("worker wrote a file whose metadata is not an object");
+            }
+        }
+
+        private void ReadFiles(ref Utf8JsonReader reader)
+        {
+            reader.Read();
+
+            if (reader.TokenType != JsonTokenType.StartArray)
+            {
+                reader.Skip();
+                return;
+            }
+
+            Files = [];
+
+            while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+            {
+                if (reader.TokenType != JsonTokenType.StartObject)
+                {
+                    throw new DouzeException("worker wrote a result whose files are not objects");
+                }
+
+                var file = new Fields();
+                file.Read(ref reader);
+                Files.Add(file.ToFile());
+            }
+        }
+
+        private void ReadErrors(ref Utf8JsonReader reader)
+        {
+            reader.Read();
+
+            if (reader.TokenType != JsonTokenType.StartArray)
+            {
+                reader.Skip();
+                return;
+            }
+
+            Errors = [];
+
+            while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+            {
+                if (reader.TokenType != JsonTokenType.StartObject)
+                {
+                    reader.Skip();
+                    continue;
+                }
+
+                var error = new Fields();
+                error.Read(ref reader);
+                Errors.Add(error.ToDiagnostic("the worker reported an error"));
+            }
+        }
+
+        private readonly WorkerFile ToFile()
+        {
+            if (!_hasContent)
+            {
+                return new WorkerFile(Path, null, ContentType, Metadata);
+            }
+
+            if (Content == null)
             {
                 throw new DouzeException("worker wrote a file whose content is not a string");
             }
 
-            var text = value.GetValue<string>();
-
-            switch (String(file, "encoding") ?? "utf8")
+            switch (Encoding ?? "utf8")
             {
                 case "utf8":
-                    content = FileContent.FromText(text);
-                    break;
+                    return new WorkerFile(Path, FileContent.FromText(Content), ContentType, Metadata);
 
                 case "base64":
                     try
                     {
-                        content = FileContent.FromBytes(Convert.FromBase64String(text), isText: false);
+                        return new WorkerFile(Path, FileContent.FromBytes(Convert.FromBase64String(Content), isText: false), ContentType, Metadata);
                     }
                     catch (FormatException)
                     {
                         throw new DouzeException("worker wrote a file whose content is not valid base64");
                     }
 
-                    break;
-
                 case var other:
                     throw new DouzeException($"worker wrote a file with an unknown encoding '{other}'");
             }
         }
 
-        var metadata = file["metadata"] is { } m
-            ? JsonHelper.Convert(m) as NodeObject ?? throw new DouzeException("worker wrote a file whose metadata is not an object")
-            : null;
+        private static string? String(ref Utf8JsonReader reader)
+        {
+            reader.Read();
+            var value = reader.TokenType == JsonTokenType.String ? reader.GetString() : null;
+            reader.Skip();
+            return value;
+        }
 
-        return new WorkerFile(path, content, String(file, "contentType"), metadata);
+        private static int? Int(ref Utf8JsonReader reader)
+        {
+            reader.Read();
+            var value = reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out var number) ? number : (int?)null;
+            reader.Skip();
+            return value;
+        }
+
+        private static void Skip(ref Utf8JsonReader reader)
+        {
+            reader.Read();
+            reader.Skip();
+        }
+
+        private static Node? ReadNode(ref Utf8JsonReader reader)
+        {
+            switch (reader.TokenType)
+            {
+                case JsonTokenType.String:
+                    return NodeValue.Create(reader.GetString());
+
+                case JsonTokenType.Number:
+                    return reader.TryGetDecimal(out var number) ? NodeValue.Create(number) : NodeValue.Create(reader.GetDouble());
+
+                case JsonTokenType.True or JsonTokenType.False:
+                    return NodeValue.Create(reader.GetBoolean());
+
+                case JsonTokenType.StartArray:
+                    var items = new List<Node?>();
+
+                    while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+                    {
+                        items.Add(ReadNode(ref reader));
+                    }
+
+                    return new NodeArray([.. items]);
+
+                case JsonTokenType.StartObject:
+                    var result = new NodeObject();
+
+                    while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
+                    {
+                        var name = reader.GetString()!;
+                        reader.Read();
+                        result[name] = ReadNode(ref reader);
+                    }
+
+                    return result;
+
+                default:
+                    return null;
+            }
+        }
     }
 
     private static ReadOnlyMemory<byte> Write(Action<Utf8JsonWriter> write)
@@ -193,21 +413,6 @@ internal static class WorkerProtocol
         buffer.Write("\n"u8);
         return buffer.WrittenMemory;
     }
-
-    private static string? String(JsonObject message, string name)
-    {
-        return message[name] is { } value && value.GetValueKind() == JsonValueKind.String ? value.GetValue<string>() : null;
-    }
-
-    private static string RequiredString(JsonObject message, string name)
-    {
-        return String(message, name) ?? throw new DouzeException($"worker wrote a '{String(message, "type")}' message without '{name}'");
-    }
-
-    private static int? Int(JsonObject message, string name)
-    {
-        return message[name] is { } value && value.GetValueKind() == JsonValueKind.Number && value.AsValue().TryGetValue<int>(out var number) ? number : null;
-    }
 }
 
 internal abstract record WorkerMessage;
@@ -219,9 +424,43 @@ internal sealed record ReadyMessage(int Protocol, int Concurrency, string? Name)
 /// </summary>
 internal sealed record ResultMessage(string Id, IReadOnlyList<WorkerFile> Files) : WorkerMessage;
 
-internal sealed record ErrorMessage(string Id, string Message, string? File, int? Line, int? Column) : WorkerMessage;
+/// <summary>
+/// Files of a request whose <c>result</c> follows.
+/// </summary>
+internal sealed record OutputMessage(string Id, IReadOnlyList<WorkerFile> Files) : WorkerMessage;
 
-internal sealed record LogMessage(string Level, string Message) : WorkerMessage;
+/// <summary>
+/// The answer to a request that failed, with at least one error.
+/// </summary>
+internal sealed record ErrorMessage(string Id, IReadOnlyList<WorkerDiagnostic> Errors) : WorkerMessage;
+
+/// <summary>
+/// A message to show. A warning with the id of a request is kept with its result, and shown again when it is replayed.
+/// </summary>
+internal sealed record LogMessage(LogLevel Level, WorkerDiagnostic Diagnostic, string? Id) : WorkerMessage
+{
+    public override string ToString() => Diagnostic.ToString();
+}
+
+/// <summary>
+/// What a worker says about a position: 1 based lines and columns of a file it received.
+/// </summary>
+internal sealed record WorkerDiagnostic(string Message, string? File, int? Line, int? Column)
+{
+    /// <summary>
+    /// <c>/a.md(3,5): message</c>, without the parts that are null.
+    /// </summary>
+    public override string ToString()
+    {
+        var position = Line is { } line ? $"({line},{Column ?? 1})" : "";
+        return File == null && position.Length == 0 ? Message : $"{File}{position}: {Message}";
+    }
+}
+
+/// <summary>
+/// The <c>result</c> or <c>error</c> of a request, and the warnings the worker gave for it.
+/// </summary>
+internal sealed record WorkerAnswer(WorkerMessage Response, IReadOnlyList<LogMessage> Warnings);
 
 internal sealed record UnknownMessage : WorkerMessage
 {

@@ -1,4 +1,5 @@
 using System.Text;
+using Douze.Extensions;
 using Douze.Highlighting;
 using Douze.Nodes;
 using Douze.Progress;
@@ -138,7 +139,9 @@ internal sealed class CheckCodeStep : Step, IMapStep, IReplayObserver
                     var title = new CodeMeta(meta).GetString("title");
                     var workflow = title != null && (_workflowNames.Contains(title) || _workflowNames.Contains(Path.GetFileName(title)));
 
-                    foreach (var error in await CheckAsync(_validators[language], code, workflow, fragment: true))
+                    var manifest = title != null && Path.GetFileName(title) == ExtensionManifest.FileName;
+
+                    foreach (var error in await CheckAsync(_validators[language], code, workflow, manifest, fragment: true))
                     {
                         errors.Add($"{page}: {language} fence {index} ('{CodeFenceScanner.FirstLine(code)}'): {error}");
                     }
@@ -151,7 +154,9 @@ internal sealed class CheckCodeStep : Step, IMapStep, IReplayObserver
             var name = file.SourcePath is { } source && source != file.Path ? $"{file.Path.FullName} ({source.FullName})" : file.Path.FullName;
             var workflow = _workflowNames.Contains(Path.GetFileName(file.Path.FullName));
 
-            foreach (var error in await CheckAsync(validator, text, workflow, fragment: false))
+            var manifest = Path.GetFileName(file.Path.FullName) == ExtensionManifest.FileName;
+
+            foreach (var error in await CheckAsync(validator, text, workflow, manifest, fragment: false))
             {
                 errors.Add($"{name}: {validator}: {error}");
             }
@@ -203,13 +208,16 @@ internal sealed class CheckCodeStep : Step, IMapStep, IReplayObserver
 
     private bool Skips(string meta) => meta.Length > 0 && new CodeMeta(meta).GetBoolean(_skip) == true;
 
-    private async ValueTask<IReadOnlyList<CodeError>> CheckAsync(string validator, string code, bool workflow, bool fragment)
+    private async ValueTask<IReadOnlyList<CodeError>> CheckAsync(string validator, string code, bool workflow, bool manifest, bool fragment)
     {
         switch (validator)
         {
             case CodeValidators.Yaml:
                 var errors = CodeValidators.CheckYaml(code, out var documents);
-                return errors.Count == 0 && workflow ? await WorkflowSnippet.CheckAsync(code, documents!) : errors;
+                return errors.Count > 0 ? errors
+                    : workflow ? await WorkflowSnippet.CheckAsync(code, documents!)
+                    : manifest ? await ExtensionSnippet.CheckAsync(code)
+                    : errors;
 
             case CodeValidators.Json:
             case CodeValidators.Jsonc:

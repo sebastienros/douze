@@ -15,7 +15,9 @@ internal static partial class WorkflowSchema
 {
     public const int MaxStepNameLength = 64;
 
-    public static readonly ImmutableArray<string> TopLevelKeys = ["site", "vars", "markdown", "steps"];
+    public static readonly ImmutableArray<string> TopLevelKeys = ["site", "vars", "markdown", "extensions", "steps"];
+
+    public static readonly ImmutableArray<string> ExtensionKeys = ["from", "path", "with", "at", "assets"];
 
     public static readonly ImmutableArray<string> SiteKeys = ["content", "data", "includes", "shortcodes", "output", "url", "parallelism", "locales"];
 
@@ -57,6 +59,7 @@ internal static partial class WorkflowSchema
         String("cwd", x => x.WorkingDirectory, (x, v) => x with { WorkingDirectory = v }, commandOnly: true),
         Duration("timeout", x => x.Timeout, (x, v) => x with { Timeout = v }, commandOnly: true),
         Enum("stderr", StderrPolicy.Fail, x => x.Stderr, (x, v) => x with { Stderr = v }, commandOnly: true),
+        Bool("content", true, x => x.SendsContent, (x, v) => x with { SendsContent = v }, commandOnly: true),
         Bool("shell", true, x => x.Shell, (x, v) => x with { Shell = v }, commandOnly: true),
         Condition("enabled", x => x.Enabled, (x, v) => x with { Enabled = v }),
     ];

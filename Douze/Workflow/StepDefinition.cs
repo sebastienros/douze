@@ -33,13 +33,15 @@ internal sealed record StepDefinition
     public TimeSpan? Timeout { get; init; }
     public StderrPolicy Stderr { get; init; } = StderrPolicy.Fail;
     public bool Shell { get; init; } = true;
+    public bool SendsContent { get; init; } = true;                // 'content'; false: a worker gets the paths and the metadata of its files, not their contents
+    public string? Extension { get; init; }                        // the extension the step comes from; not a field of the YAML nor of the hash
     public bool Enabled { get; init; } = true;                     // the 'enabled' expression; false: the step is left out, its consumers need its needs
     public SourceLocation? Location { get; init; }                 // YAML file, line, column; null for the default workflow
 
     public bool IsCommand => Run is not null;
 
     /// <summary>
-    /// The hash of every field except <see cref="Name"/>, <see cref="Needs"/> and <see cref="Location"/>, plus Douze's version.
+    /// The hash of every field except <see cref="Name"/>, <see cref="Needs"/>, <see cref="Extension"/> and <see cref="Location"/>, plus Douze's version.
     /// Computed once per instance (a 'with' expression creates a new instance, so it never sees a stale value).
     /// </summary>
     public Hash128 ConfigHash => (Hash128)ConfigHashes.GetValue(this, static d => d.ComputeConfigHash());
@@ -76,6 +78,7 @@ internal sealed record StepDefinition
             writer.WriteString("timeout", Timeout?.ToString("c"));
             writer.WriteString("stderr", Stderr.ToString());
             writer.WriteBoolean("shell", Shell);
+            writer.WriteBoolean("content", SendsContent);
             writer.WriteString("douze", DouzeVersion);
             writer.WriteEndObject();
         }

@@ -25,6 +25,11 @@ internal abstract class CommandStep : Step
             throw new WorkflowValidationException($"'with' is only valid with 'uses' or with 'mode: worker' (step '{definition.Name}')", definition.Location);
         }
 
+        if (definition.Mode != CommandMode.Worker && !definition.SendsContent)
+        {
+            throw new WorkflowValidationException($"'content' is only valid with 'mode: worker' (step '{definition.Name}')", definition.Location);
+        }
+
         Template = CommandTemplate.Parse(definition);
     }
 
@@ -89,7 +94,7 @@ internal abstract class CommandStep : Step
         var sources = GlobSet.Parse(Definition.Sources);
         var files = await SourceSnapshot.ListAsync(context.Source, SourceScope.Of([sources]), context.ExcludedSourceFolders);
 
-        foreach (var path in files.Where(sources.IsMatch).Order())
+        foreach (var path in files.Where(x => SourceScope.Reads(sources, x)).Order())
         {
             ct.ThrowIfCancellationRequested();
 
@@ -128,6 +133,12 @@ internal abstract class CommandStep : Step
         env.Add(new("DOUZE_STEP", Name));
         env.Add(new("DOUZE_SITE", Build.Site.OutputDirectory ?? ""));
         env.Add(new("DOUZE_SOURCE", Build.Site.SourceDirectory ?? ""));
+
+        if (Definition.Extension != null)
+        {
+            // Python writes the modules it compiles next to them: the files of an extension do not change.
+            env.Add(new("PYTHONDONTWRITEBYTECODE", "1"));
+        }
 
         return ProcessRunner.CreateStartInfo(line, Definition.Shell, model.WorkingDirectory, env);
     }

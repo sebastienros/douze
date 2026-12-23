@@ -30,7 +30,8 @@ internal static partial class CommandRequirements
         var directory = Path.GetFullPath(Path.Combine(root, definition.WorkingDirectory ?? "."));
         var step = definition.Name;
 
-        if (definition.WorkingDirectory != null)
+        // The folder of an extension is there: its manifest was read.
+        if (definition.WorkingDirectory != null && definition.Extension == null)
         {
             yield return Requirement.Create("working directory", $"create the folder, or fix the option 'cwd' of step '{step}' (relative to the source folder)", _ =>
                 ValueTask.FromResult(Directory.Exists(directory) ? RequirementStatus.Found(path: directory) : RequirementStatus.Missing($"'{directory}' does not exist")));
@@ -75,7 +76,7 @@ internal static partial class CommandRequirements
             yield break;
         }
 
-        yield return Requirement.Create(executable, $"install {executable} and add its folder to PATH, or change the 'run' line of step '{step}'", _ =>
+        yield return Requirement.Create(executable, $"install {executable} and add its folder to PATH, {(definition.Extension is { } extension ? $"or remove the extension '{extension}'" : $"or change the 'run' line of step '{step}'")}", _ =>
             ValueTask.FromResult(FindOnPath(executable, directory) is { } found ? RequirementStatus.Found(path: found) : RequirementStatus.Missing("is not on PATH")));
     }
 

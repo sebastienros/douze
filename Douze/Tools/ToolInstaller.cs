@@ -380,6 +380,33 @@ internal sealed class ToolInstaller
     }
 
     /// <summary>
+    /// Downloads a version of an npm package into <paramref name="folder"/>, which must not exist, verified against the
+    /// integrity of the registry, and returns the url of its tarball. The first folder of the entries
+    /// (<c>package/</c>) is left out, as npm does. No script of the package runs.
+    /// </summary>
+    /// <exception cref="DouzeException">The version does not exist, its content does not match, or an entry is not a
+    /// plain file of the folder.</exception>
+    public async Task<string> DownloadPackageAsync(string package, string version, string folder, CancellationToken ct)
+    {
+        var (url, integrity) = await ResolveAsync(package, version, ct);
+        var archive = folder + ".tgz";
+
+        try
+        {
+            await DownloadAsync(url, archive, integrity, ct);
+
+            await using var file = File.OpenRead(archive);
+            await using var gzip = new GZipStream(file, CompressionMode.Decompress);
+            Extract(gzip, folder, strict: true, skipSegments: 1);
+            return url;
+        }
+        finally
+        {
+            TryDelete(archive);
+        }
+    }
+
+    /// <summary>
     /// The integrity of a version of a nuget.org package that Douze does not know: the SHA-512 of the catalog entry of
     /// the version.
     /// </summary>
@@ -498,23 +525,63 @@ internal sealed class ToolInstaller
     /// </summary>
     private static void Extract(string archive, string folder)
     {
+        using var file = File.OpenRead(archive);
+        using var gzip = new GZipStream(file, CompressionMode.Decompress);
+        Extract(gzip, folder, strict: false, skipSegments: 0);
+    }
+
+    /// <summary>
+    /// Extracts a tarball into <paramref name="folder"/>: regular files and folders only, none outside it.
+    /// </summary>
+    /// <param name="tar">The tarball.</param>
+    /// <param name="folder">The folder, created.</param>
+    /// <param name="strict">Whether an entry that is neither a file nor a folder (a link), or whose name another system
+    /// would read as another path (<c>\</c>, <c>:</c>), is an error; links are skipped otherwise.</param>
+    /// <param name="skipSegments">How many folders to remove from the start of the names.</param>
+    internal static void Extract(Stream tar, string folder, bool strict, int skipSegments)
+    {
         var root = Path.GetFullPath(folder) + Path.DirectorySeparatorChar;
         Directory.CreateDirectory(root);
 
         try
         {
-            using var file = File.OpenRead(archive);
-            using var gzip = new GZipStream(file, CompressionMode.Decompress);
-            using var reader = new TarReader(gzip);
+            using var reader = new TarReader(tar);
 
             while (reader.GetNextEntry() is { } entry)
             {
-                if (entry.EntryType is not (TarEntryType.RegularFile or TarEntryType.V7RegularFile or TarEntryType.Directory))
+                if (entry.EntryType is TarEntryType.GlobalExtendedAttributes)
                 {
                     continue;
                 }
 
-                var path = Path.GetFullPath(Path.Combine(root, entry.Name.TrimStart('/', '\\')));
+                if (entry.EntryType is not (TarEntryType.RegularFile or TarEntryType.V7RegularFile or TarEntryType.Directory))
+                {
+                    if (strict)
+                    {
+                        throw new DouzeException($"the archive has an entry that is neither a file nor a folder: '{entry.Name}'");
+                    }
+
+                    continue;
+                }
+
+                var name = entry.Name.TrimStart('/', '\\');
+
+                if (strict && (name.IndexOfAny(['\\', ':']) >= 0 || name.Split('/').Contains("..")))
+                {
+                    throw new DouzeException($"the archive has an entry outside its folder: '{entry.Name}'");
+                }
+
+                for (var i = 0; i < skipSegments; i++)
+                {
+                    name = name.IndexOf('/') is var slash and >= 0 ? name[(slash + 1)..] : "";
+                }
+
+                if (name.Length == 0)
+                {
+                    continue;
+                }
+
+                var path = Path.GetFullPath(Path.Combine(root, name));
 
                 if (!path.StartsWith(root, StringComparison.Ordinal))
                 {

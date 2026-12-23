@@ -25,7 +25,7 @@ internal static class WatchCommand
 
         if (commandLine.PrintWorkflow)
         {
-            Console.Write(graph.ToYaml());
+            Console.Write(BuildCommand.ToYaml(graph, site));
             return ExitCodes.Success;
         }
 
@@ -85,6 +85,7 @@ internal static class WatchCommand
                 watcher.WatchFile(workflowPath);
             }
 
+            WatchExtensions(watcher, builder.Site);
             sessionView.Message(LogLevel.Info, null, $"Watching {Relative(sourceDirectory)} for changes (Ctrl+C to stop)");
 
             while (true)
@@ -102,6 +103,8 @@ internal static class WatchCommand
 
                 using var view = RebuildView(commandLine, changes);
                 var rebuilt = await BuildAsync(builder, changes, view, token);
+
+                WatchExtensions(watcher, builder.Site);
 
                 if (rebuilt == null)
                 {
@@ -126,6 +129,20 @@ internal static class WatchCommand
         }
 
         return ExitCodes.Success;
+    }
+
+    /// <summary>
+    /// Watches the folders of the local extensions that are outside the source folder.
+    /// </summary>
+    private static void WatchExtensions(FileWatcher watcher, SiteOptions? site)
+    {
+        foreach (var extension in site?.Extensions ?? [])
+        {
+            if (!extension.Reference.Source.IsRemote)
+            {
+                watcher.WatchFolder(extension.Folder);
+            }
+        }
     }
 
     /// <summary>
