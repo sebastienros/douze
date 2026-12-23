@@ -244,8 +244,8 @@ with `.` or `#`.
 | After the language of a fence, or at the end of its line: `js {.wide} title="a.js"` | the `<code>` element, or the `<pre>` of a `passthrough` language |
 | After the kind of an aside, or at the end of its line: `:::tip{#first}` | the aside |
 
-The spaces between the text and the group are removed with it. Of two ids, the last one wins; of two values of another
-attribute, the first.
+The spaces between the text and the group are removed with it. Classes add up. Of two ids, or two values of an
+attribute, the first one wins, and those of the element win over those of a paragraph before it.
 
 These are text:
 

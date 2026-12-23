@@ -63,6 +63,7 @@ public partial class AttributesExtensionTests
     // Mathematics.
     [InlineData("The sum \\sum_{i=1}^{n} x")]
     [InlineData("x_{a=1} and y^{b=2}")]
+    [InlineData("x_{a=1}{b=2}")]
     // Nested and unclosed.
     [InlineData("{a {b} c}")]
     [InlineData("{a {.b} c}")]
@@ -106,6 +107,8 @@ public partial class AttributesExtensionTests
     [InlineData("Text \\{.a}", "<p>Text {.a}</p>")]
     [InlineData("## Title \\{#id}", "<h2>Title {#id}</h2>")]
     [InlineData("## Title \\\\{#id}", "<h2 id=\"id\">Title \\</h2>")]
+    [InlineData("\\*note {foo {.b} bar}", "<p>*note {foo {.b} bar}</p>")]
+    [InlineData("{y {.b} \\_ z}", "<p>{y {.b} _ z}</p>")]
     [InlineData("`{#id}`", "<p><code>{#id}</code></p>")]
     [InlineData("Use `{.a}` or `/{x=1}`.", "<p>Use <code>{.a}</code> or <code>/{x=1}</code>.</p>")]
     [InlineData("## Use `{#id}` now", "<h2>Use <code>{#id}</code> now</h2>")]
@@ -135,6 +138,23 @@ public partial class AttributesExtensionTests
 
         Assert.StartsWith("<table class=\"wide\">", html);
         Assert.DoesNotContain("{", html);
+    }
+
+    [Fact]
+    public async Task AttributesBeforeAFootnote()
+    {
+        var html = await RenderAsync("{.a}\n\n[^1]: Note\n\nText[^1]");
+
+        Assert.StartsWith("<p class=\"a\">Text", html);
+        Assert.StartsWith("<p>{.a}</p>", await RenderAsync("{.a}\n\n[^1]: Note"));
+    }
+
+    [Fact]
+    public async Task AttributesOfAFooter()
+    {
+        var html = await Create(new MarkdownOptions { Extensions = ["advanced"] }).RenderAsync("^^ Text {.a}", null, null);
+
+        Assert.Equal("<footer class=\"a\">Text</footer>\n", html);
     }
 
     [Fact]
@@ -210,6 +230,11 @@ public partial class AttributesExtensionTests
     [InlineData("{.a}\n\n[r]: /x\n\n> Text", "<blockquote class=\"a\">\n<p>Text</p>\n</blockquote>")]
     [InlineData("{.a}\n\n```js\nx\n```", "<pre data-lang=\"js\"><code class=\"language-js a\">x\n</code></pre>")]
     [InlineData("{#a}\n\n## Title", "<h2 id=\"a\">Title</h2>")]
+    [InlineData("Term\n:   {.a}\n\n    Text", "<dl>\n<dt>Term</dt>\n<dd><p class=\"a\">Text</p>\n</dd>\n</dl>")]
+    [InlineData("Term\n:   {.a}\n\n    Text\n\n    More", "<dl>\n<dt>Term</dt>\n<dd><p class=\"a\">Text</p>\n<p>More</p>\n</dd>\n</dl>")]
+    // Twice the same attribute.
+    [InlineData("{#a}\n\n## Title {#b}", "<h2 id=\"b\">Title</h2>")]
+    [InlineData("{#a k=1}\n\n{#b k=2}\n\nText {#c k=3} {#d k=4}", "<p id=\"c\" k=\"3\">Text</p>")]
     // Tables.
     [InlineData("{.a}\n\n| x |\n|---|\n| 1 |", "<table class=\"a\">\n<thead>\n<tr>\n<th>x</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>1</td>\n</tr>\n</tbody>\n</table>")]
     [InlineData("| x |\n|---|\n| 1 {.a} |", "<table class=\"a\">\n<thead>\n<tr>\n<th>x</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>1</td>\n</tr>\n</tbody>\n</table>")]
@@ -238,6 +263,7 @@ public partial class AttributesExtensionTests
     [InlineData("js title=\"x\" {2-5} {.b}", "<pre data-lang=\"js\" data-meta=\"title=&quot;x&quot; {2-5}\"><code class=\"b language-js\">")]
     [InlineData("js {.b} {2-5} {#a}", "<pre data-lang=\"js\" data-meta=\"{2-5}\"><code id=\"a\" class=\"b language-js\">")]
     [InlineData("Mermaid {#a .b}", "<pre id=\"a\" class=\"b mermaid\">", "</pre>")]
+    [InlineData("{.js} title=\"x\"", "<pre data-meta=\"title=&quot;x&quot;\"><code class=\"js\">")]
     [InlineData("{.js}", "<pre><code class=\"js\">")]
     // Meta that braces are a part of.
     [InlineData("js {2-5}", "<pre data-lang=\"js\" data-meta=\"{2-5}\"><code class=\"language-js\">")]
@@ -256,6 +282,7 @@ public partial class AttributesExtensionTests
 
     [Theory]
     [InlineData("tip{#a .b}", "id=\"a\" ", " b", "Tip")]
+    [InlineData("{#a .b} tip", "id=\"a\" ", " b", "Tip")]
     [InlineData("tip Title {#a .b}", "id=\"a\" ", " b", "Title")]
     [InlineData("tip{.b}[Title]", "", " b", "Title")]
     [InlineData("tip {.b} Title", "", " b", "Title")]
@@ -307,6 +334,26 @@ public partial class AttributesExtensionTests
         }
 
         Assert.InRange(taken, 2_000, 18_000);
+    }
+
+    /// <summary>
+    /// Random documents of blocks and inlines around a group: it sets its class on an element, or it is in the text.
+    /// </summary>
+    [Fact]
+    public async Task GroupsAreAppliedOrText()
+    {
+        string[] pieces = ["word", "*b*", "`c`", "[x](/y)", "<b>", "</b>", "&amp;", "[^1]", "*", "_", "**", " ", " ", "\n", "\n\n", "\n\n    ", "\n\n- ", "\n> ", "\n:   ", "\n1. ", "\n\n## ", "\n\n[^1]: ", "\n\n[r]: /x\n\n", "\n\n<!-- c -->\n\n", "\n\n<div>\n\n", "\n\n:::tip\n", "\n:::\n", "\n```js\n", "\n```\n", "\n\n| a |\n|---|\n| ", " |\n", "\n---\n", "\n> [!NOTE]\n> "];
+        var random = new Random(88);
+
+        for (var i = 0; i < 20_000; i++)
+        {
+            var markdown = Text() + "{.ok}" + Text();
+            var html = await RenderAsync(markdown);
+
+            Assert.True(!(await Plain.RenderAsync(markdown, null, null)).Contains("{.ok}") || html.Contains("{.ok}") || OkClass().IsMatch(html), $"iteration {i}\n{markdown}\n\n{html}");
+        }
+
+        string Text() => string.Concat(Enumerable.Range(0, random.Next(0, 7)).Select(_ => pieces[random.Next(pieces.Length)]));
     }
 
     /// <summary>
@@ -381,6 +428,9 @@ public partial class AttributesExtensionTests
 
         return reachable.Contains(actual.Length);
     }
+
+    [GeneratedRegex("class=\"[^\"]*\\bok\\b")]
+    private static partial Regex OkClass();
 
     [GeneratedRegex("<[^>]*>")]
     private static partial Regex Tag();

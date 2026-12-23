@@ -2,6 +2,7 @@ using System.Buffers;
 using Markdig;
 using Markdig.Extensions.Abbreviations;
 using Markdig.Extensions.DefinitionLists;
+using Markdig.Extensions.Footers;
 using Markdig.Extensions.Footnotes;
 using Markdig.Extensions.Mathematics;
 using Markdig.Extensions.Tables;
@@ -161,7 +162,7 @@ internal sealed class AttributesExtension : IMarkdownExtension
         switch (key)
         {
             case "id":
-                attributes.Id = value.ToString();
+                attributes.Id ??= value.ToString();
                 break;
             case "class":
                 foreach (var range in value.SplitAny(" \t\r\n"))
@@ -186,7 +187,7 @@ internal sealed class AttributesExtension : IMarkdownExtension
     private static bool IsGlue(char previous) => previous is '{' or '/' or '$' or '@' or '=' or '_' or '^';
 
     /// <summary>
-    /// The attributes of a fence or a container, removed from its line: the groups right after its first word
+    /// The attributes of a fence or a container, removed from its line: the groups before or right after its first word
     /// (<c>```js {.wide} title="x"</c>) and at its end. The other groups are of its meta or its title.
     /// </summary>
     private static bool TryTakeFromLine(BlockProcessor processor, ref StringSlice line, IBlock block)
@@ -202,7 +203,7 @@ internal sealed class AttributesExtension : IMarkdownExtension
         var taken = false;
         var word = text[..first].TrimEnd(" \t");
 
-        if (!word.IsEmpty && !word.ContainsAny(" \t[") && ScanRun(text, first) is > 0 and var length
+        if (!word.ContainsAny(" \t[") && ScanRun(text, first) is > 0 and var length
             && first + length < text.Length && text[first + length] is ' ' or '\t' or '[')
         {
             Add(text.Slice(first, length), block);
@@ -363,12 +364,28 @@ internal sealed class AttributesExtension : IMarkdownExtension
             // Attributes alone in a paragraph are of the next block.
             var alone = block is ParagraphBlock && IsAlone(root);
             var next = alone && block.Parent is not TableCell ? Next(block) : null;
+            var parent = block.Parent!;
+
+            if (next != null)
+            {
+                parent.RemoveAt(_index);
+                _next = next;
+            }
+
             var target = GetElement(next ?? block);
 
             if (alone && target == block)
             {
                 target = null;
             }
+
+            if (next != null && target == null)
+            {
+                parent.Insert(_index, block);
+                _next = null;
+            }
+
+            Inline? text = null;
 
             foreach (var group in _groups)
             {
@@ -379,21 +396,15 @@ internal sealed class AttributesExtension : IMarkdownExtension
                     AttributesExtension.Add(group.Text.AsSpan(), previous);
                     group.Remove();
                 }
-                else if (target == null || IsGlued(group))
+                else if (target == null || IsGlued(group) || (text != null && previous == text))
                 {
-                    ToText(group);
+                    text = ToText(group);
                 }
                 else
                 {
                     AttributesExtension.Add(group.Text.AsSpan(), target);
                     RemoveWithSpace(group);
                 }
-            }
-
-            if (next != null && target != null)
-            {
-                block.Parent!.RemoveAt(_index);
-                _next = next;
             }
         }
 
@@ -438,9 +449,9 @@ internal sealed class AttributesExtension : IMarkdownExtension
                 {
                     code = html.Tag.StartsWith("<code", StringComparison.OrdinalIgnoreCase) || (code && !html.Tag.StartsWith("</code", StringComparison.OrdinalIgnoreCase));
                 }
-                else if (inline is LiteralInline { IsFirstCharacterEscaped: false } literal)
+                else if (inline is LiteralInline { Content.IsEmpty: false } literal)
                 {
-                    var text = literal.Content.AsSpan();
+                    var text = literal.Content.AsSpan()[(literal.IsFirstCharacterEscaped ? 1 : 0)..];
 
                     for (var index = text.IndexOfAny('{', '}'); index >= 0;)
                     {
@@ -547,7 +558,7 @@ internal sealed class AttributesExtension : IMarkdownExtension
                     return next;
                 }
 
-                if (parent[i] is not (LinkReferenceDefinition or HtmlBlock { Type: HtmlBlockType.Comment }))
+                if (parent[i] is not (LinkReferenceDefinition or LinkReferenceDefinitionGroup or BlankLineBlock or HtmlBlock { Type: HtmlBlockType.Comment }))
                 {
                     return parent[i];
                 }
@@ -563,8 +574,9 @@ internal sealed class AttributesExtension : IMarkdownExtension
         {
             HtmlBlock or RawRegionExtension.RawRegionBlock or FootnoteGroup => null,
 
-            // These render without a <p>: the attributes are of the <table>, the <li> or the <dd>.
+            // These render without a <p>: the attributes are of the <table>, the <footer>, the <li> or the <dd>.
             ParagraphBlock { Parent: TableCell { Parent.Parent: Table table } } => table,
+            ParagraphBlock { Parent: FooterBlock footer } => footer,
             ParagraphBlock { Parent: ListItemBlock { Parent: ListBlock { IsLoose: false } } item } => item,
             ParagraphBlock { Parent: DefinitionItem item } when item.LastChild == block && (item.Count == 1 || item[^2] is DefinitionTerm) => item,
             _ => block,
