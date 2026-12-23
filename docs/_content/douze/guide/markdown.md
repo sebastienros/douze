@@ -103,10 +103,12 @@ Braces in prose are safe. Only `{#id}`, `{.class}`, `{key=value}` and combinatio
 
 ![The page of the sample: the heading and the text show {id} and {resource}, and "Try it" is a button](/douze/assets/images/attributes.png)
 
-- An attribute needs a value: `{download}` is text, `{download=""}` is the attribute.
-- To show a group that would be attributes, escape its brace (`\{#id}`) or write it as code.
-- Attributes in the text of a paragraph are the paragraph's. Alone on the line before a list, they are the list's. Alone
-  in a paragraph, they are the next block's, a table for instance.
+- An attribute needs a value: `{download}` is text, `{download=""}` is the attribute. Nothing warns about it, since
+  `{download}` is as good a text as `{id}`: look for the braces in the page.
+- To show a group that would be attributes, such as `{x=1}`, escape its brace (`\{x=1}`) or write it as code.
+- Right after a link, an image, a code span or emphasis, attributes are that element's. Elsewhere in a text they are
+  the heading's or the paragraph's.
+- Alone in a paragraph, or on the line before a list, they are the next block's, a table for instance.
 
 [The reference](../reference/configuration.md#attributes) lists every place that takes attributes.
 

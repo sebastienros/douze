@@ -220,7 +220,8 @@ The `extensions` option of a `markdown` step replaces the extensions for that st
 ### attributes
 
 The `attributes` extension reads `{...}` groups that hold only attributes, separated by spaces. Any other group is text
-and stays in the page in full, with the groups inside it.
+and stays in the page in full, with the groups inside it. So are attributes that no element can have. The
+[Markdown guide](../guide/markdown.md#custom-ids-and-attributes) has an example.
 
 | In the braces | Sets |
 |---|---|
@@ -235,14 +236,16 @@ with `.` or `#`.
 
 | Where | Sets the attributes of |
 |---|---|
-| End of a heading: `## Title {#id}` | the heading |
-| Right after a link, an image, a code span or emphasis: `[Docs](/docs/){.button}` | that element |
-| In the text of a paragraph: `Text {.lead}` | the paragraph, or the `<li>` or `<dd>` that shows it without a `<p>` |
-| In a cell of a table | the table |
-| Alone on a line, before a list | the list |
-| Alone in a paragraph | the next block: a list, a table, a quote, a fence |
-| After the language of a fence, or at the end of its line: `js {.wide} title="a.js"` | the `<code>` element |
+| Right after a link, an image, a code span or emphasis: `[Docs](/docs/){.button}` | that element, in a heading too |
+| Elsewhere in a heading: `## Title {#id}` | the heading |
+| Elsewhere in the text of a paragraph: `Text {.lead}` | the paragraph, or the `<li>` or `<dd>` that shows it without a `<p>` |
+| Elsewhere in a cell of a table | the table |
+| Alone in a paragraph, or on the line before a list | the next block: a heading, a paragraph, a list, a table, a quote, a fence, an aside |
+| After the language of a fence, or at the end of its line: `js {.wide} title="a.js"` | the `<code>` element, or the `<pre>` of a `passthrough` language |
 | After the kind of an aside, or at the end of its line: `:::tip{#first}` | the aside |
+
+The spaces between the text and the group are removed with it. Of two ids, the last one wins; of two values of another
+attribute, the first.
 
 These are text:
 
@@ -252,8 +255,11 @@ These are text:
 | `{download}`, `{hidden}` | A name needs a value: write `{hidden=""}`. |
 | `{ X = 1 }`, `{a=1,b=2}` | Spaces around `=`, or a comma. |
 | `{ "a": {.b} }` | The group that holds `{.b}` is text. |
-| `/{controller=Home}/{action=Index}`, `${x=1}`, `@{Name='x'}` | In text, a group next to `/`, or right after `$`, `@`, `=` or `{`, is not attributes. |
+| `/{controller=Home}/{action=Index}`, `${x=1}`, `@{Name='x'}`, `x_{i=1}` | In text, a group next to `/`, or right after `$`, `@`, `=`, `_`, `^` or `{`, is not attributes. |
+| `{.wide}` alone before raw HTML, or after the last block | No element has them. |
 | `\{#id}`, and any group in code | Escaped, or code. |
+
+A `key=value` group elsewhere in a sentence (`set {x=1} first`) is attributes: write it as code or escape it.
 
 The ranges of a fence (`{2-5}`, `{1,3}`) and its options (`title="x"`, `ins={2}`) stay in `data-meta`.
 

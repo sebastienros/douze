@@ -524,7 +524,8 @@ extensions wanted), then adds Douze's extensions in this order:
 HTML renderers of Markdig's `CustomContainer` and alert blocks by one that writes the aside markup with the kind and
 the optional title, `:::note[Title]` syntax parsed from the container's info string), `CodeFenceRenderer` (always),
 and the link pass (`LinkRewriter`, when `RewriteLinks`). `attributes` is Douze's `AttributesExtension`, not Markdig's
-generic attributes, which take any `{name}` out of the text: only `{#id .class key=value}` groups are attributes. Ids
+generic attributes, which take any `{name}` out of the text: only `{#id .class key=value}` groups are attributes. It
+marks them while Markdig parses, and gives them to their elements once the tree of the document is complete. Ids
 from `{#id}` come from it (always applied last,
 so it reaches the parsers of the extensions listed after it); automatic ids are the job of 3.3, so `autoidentifiers`
 is rejected in the list with the message `use the headings step for heading ids`, and `advanced` expands to Markdig's

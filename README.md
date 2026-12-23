@@ -418,7 +418,8 @@ step's). An unknown name is an error (`unknown Markdown extension 'tabels'; did 
   the rest of the info string, for highlighters; a `passthrough` language renders as `<pre class="mermaid">`.
 - Attributes: `{#id .class key=value key="a b"}` (`attributes`) sets the id, classes and attributes of a heading, a
   paragraph, a list, a table, a link, an image, a fence or an aside. Any other group (`/api/{name}`, `{id:int}`,
-  `{download}`) is text; `\{#id}` is too, and an attribute without a value is `{hidden=""}`.
+  `{download}`) is text, like a group that no element can have; `\{#id}` is too, and an attribute without a value is
+  `{hidden=""}`.
 - Links: a relative link to a `.md` file of the content folder becomes the url of its page with the default
   permalinks (`other.md` is `/docs/other/`, `index.md` is `/docs/`, `#fragment` kept). A link to a file that does
   not exist is left as it is, and the page renders again when the file is created.

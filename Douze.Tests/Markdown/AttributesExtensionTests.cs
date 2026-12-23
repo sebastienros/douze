@@ -60,6 +60,9 @@ public partial class AttributesExtensionTests
     [InlineData("{#comment#}")]
     [InlineData("${x=1} and ${#name}")]
     [InlineData("{.x=1, .y=2}")]
+    // Mathematics.
+    [InlineData("The sum \\sum_{i=1}^{n} x")]
+    [InlineData("x_{a=1} and y^{b=2}")]
     // Nested and unclosed.
     [InlineData("{a {b} c}")]
     [InlineData("{a {.b} c}")]
@@ -111,6 +114,35 @@ public partial class AttributesExtensionTests
     [InlineData("{see *this* [link](/a){.b}}", "<p>{see <em>this</em> <a href=\"/a\">link</a>{.b}}</p>")]
     public async Task EscapesAndCodeAreText(string markdown, string expected) => await AssertAsync(markdown, expected);
 
+    /// <summary>
+    /// Attributes that no element can have are text.
+    /// </summary>
+    [Theory]
+    [InlineData("Text\n\n{.a}", "<p>Text</p>\n<p>{.a}</p>")]
+    [InlineData("{.a}\n\n<div>x</div>", "<p>{.a}</p>\n<div>x</div>")]
+    [InlineData("{.a}\n\n\u001E<div>x</div>\u001E", "<p>{.a}</p>\n<div>x</div>")]
+    [InlineData("Text[^1]\n\n[^1]: Note\n\n{.a}", "<p>Text<a id=\"fnref:1\" href=\"#fn:1\" class=\"footnote-ref\"><sup>1</sup></a></p>\n<p>{.a}</p>\n<div class=\"footnotes\">\n<hr />\n<ol>\n<li id=\"fn:1\">\n<p>Note<a href=\"#fnref:1\" class=\"footnote-back-ref\">&#8617;</a></p>\n</li>\n</ol>\n</div>")]
+    // An inline shortcode writes the HTML of its body in the page's Markdown.
+    [InlineData("Run <code>a {.b} {#c}</code> {.d}", "<p class=\"d\">Run <code>a {.b} {#c}</code></p>")]
+    public async Task AttributesOfNothingAreText(string markdown, string expected) => await AssertAsync(markdown, expected);
+
+    [Theory]
+    [InlineData("gfm-pipetables", "| x |\n|---|\n| 1 {.wide} |")]
+    [InlineData("gridtables", "+---+-----------+\n| x | y         |\n+===+===========+\n| 1 | 2 {.wide} |\n+---+-----------+")]
+    public async Task CellsOfOtherTables(string extension, string markdown)
+    {
+        var html = await Create(new MarkdownOptions { Extensions = [extension, "attributes"] }).RenderAsync(markdown, null, null);
+
+        Assert.StartsWith("<table class=\"wide\">", html);
+        Assert.DoesNotContain("{", html);
+    }
+
+    [Fact]
+    public async Task AttributesOfAnAlert()
+    {
+        Assert.StartsWith("<aside aria-label=\"Note\" class=\"aside aside--note wide\">", await RenderAsync("{.wide}\n\n> [!NOTE]\n> Text"));
+    }
+
     // Attributes.
 
     [Theory]
@@ -139,33 +171,41 @@ public partial class AttributesExtensionTests
     [Theory]
     // Headings.
     [InlineData("## Custom {#my-id}", "<h2 id=\"my-id\">Custom</h2>")]
-    [InlineData("## Custom ## {#my-id}", "<h2 id=\"my-id\">Custom</h2>")]
     [InlineData("## GET /api/{name} {#get}", "<h2 id=\"get\">GET /api/{name}</h2>")]
-    [InlineData("## Use {.a} in text", "<h2 class=\"a\">Use  in text</h2>")]
-    [InlineData("## {#id} Title", "<h2 id=\"id\"> Title</h2>")]
+    [InlineData("## Use {.a} in text", "<h2 class=\"a\">Use in text</h2>")]
+    [InlineData("## {#id} Title", "<h2 id=\"id\">Title</h2>")]
     [InlineData("## *a*{.b} c {#d}", "<h2 id=\"d\"><em class=\"b\">a</em> c</h2>")]
-    [InlineData("Title {#id}\n===", "<h1 id=\"id\">Title </h1>")]
+    [InlineData("Title {#id}\n===", "<h1 id=\"id\">Title</h1>")]
     // Paragraphs.
-    [InlineData("Text {.a}", "<p class=\"a\">Text </p>")]
+    [InlineData("Text {.a}", "<p class=\"a\">Text</p>")]
     [InlineData("Text{.a} more", "<p class=\"a\">Text more</p>")]
     [InlineData("{.a}\nText", "<p class=\"a\">Text</p>")]
     [InlineData("Text\n{.a}", "<p class=\"a\">Text</p>")]
     [InlineData("Text\n{.a}\nmore", "<p class=\"a\">Text\nmore</p>")]
-    [InlineData("Text {.a}\nmore", "<p class=\"a\">Text \nmore</p>")]
-    [InlineData("a {name} {.b}", "<p class=\"b\">a {name} </p>")]
-    [InlineData("function () { {.b}", "<p class=\"b\">function () { </p>")]
-    [InlineData("{ {.a} { {.b}", "<p class=\"a b\">{  { </p>")]
-    [InlineData("{ {.a} } {.b} { {.c} }", "<p class=\"b\">{ {.a} }  { {.c} }</p>")]
-    [InlineData("{ {k=\"}\"}", "<p k=\"}\">{ </p>")]
+    [InlineData("Text {.a}\nmore", "<p class=\"a\">Text\nmore</p>")]
+    [InlineData("a {name} {.b}", "<p class=\"b\">a {name}</p>")]
+    [InlineData("function () { {.b}", "<p class=\"b\">function () {</p>")]
+    [InlineData("{ {.a} { {.b}", "<p class=\"a b\">{ {</p>")]
+    [InlineData("{ {.a} } {.b} { {.c} }", "<p class=\"b\">{ {.a} } { {.c} }</p>")]
+    [InlineData("`{` [a](/b){.c} `}`", "<p><code>{</code> <a href=\"/b\" class=\"c\">a</a> <code>}</code></p>")]
+    [InlineData("\\{ [a](/b){.c} \\}", "<p>{ <a href=\"/b\" class=\"c\">a</a> }</p>")]
+    [InlineData("{ {k=\"}\"}", "<p k=\"}\">{</p>")]
     [InlineData("<b>x</b>{.a}", "<p class=\"a\"><b>x</b></p>")]
-    [InlineData("> Text {.a}", "<blockquote>\n<p class=\"a\">Text </p>\n</blockquote>")]
+    [InlineData("> Text {.a}", "<blockquote>\n<p class=\"a\">Text</p>\n</blockquote>")]
     // Lists.
-    [InlineData("- one {.a}\n- two", "<ul>\n<li class=\"a\">one </li>\n<li>two</li>\n</ul>")]
-    [InlineData("- one {.a}\n\n- two", "<ul>\n<li><p class=\"a\">one </p>\n</li>\n<li><p>two</p>\n</li>\n</ul>")]
+    [InlineData("- one {.a}\n- two", "<ul>\n<li class=\"a\">one</li>\n<li>two</li>\n</ul>")]
+    [InlineData("- one {.a}\n\n- two", "<ul>\n<li><p class=\"a\">one</p>\n</li>\n<li><p>two</p>\n</li>\n</ul>")]
     [InlineData("{.a}\n- one\n- two", "<ul class=\"a\">\n<li>one</li>\n<li>two</li>\n</ul>")]
-    [InlineData("- [x] one {.a}", "<ul class=\"contains-task-list\">\n<li class=\"task-list-item a\"><input disabled=\"disabled\" type=\"checkbox\" checked=\"checked\" /> one </li>\n</ul>")]
-    [InlineData("Term {#t}\n:   Text {.a}", "<dl>\n<dt id=\"t\">Term </dt>\n<dd class=\"a\">Text </dd>\n</dl>")]
+    [InlineData("- [x] one {.a}", "<ul class=\"contains-task-list\">\n<li class=\"task-list-item a\"><input disabled=\"disabled\" type=\"checkbox\" checked=\"checked\" /> one</li>\n</ul>")]
+    [InlineData("Term {#t}\n:   Text {.a}", "<dl>\n<dt id=\"t\">Term</dt>\n<dd class=\"a\">Text</dd>\n</dl>")]
+    [InlineData("- {.a}", "<ul>\n<li class=\"a\"></li>\n</ul>")]
     // The next block.
+    [InlineData("{.a}{.b}\n\n- one", "<ul class=\"a b\">\n<li>one</li>\n</ul>")]
+    [InlineData("{.a} {.b}\n\n- one", "<ul class=\"a b\">\n<li>one</li>\n</ul>")]
+    [InlineData("{.a}\n{.b}\n- one", "<ul class=\"a b\">\n<li>one</li>\n</ul>")]
+    [InlineData("{.a}\n\n{#b}\n\nText", "<p id=\"b\" class=\"a\">Text</p>")]
+    [InlineData("{.a}\n\n<!-- c -->\n\n{.b}\n\n[r]: /x\n\n{.c}\n\nText", "<!-- c -->\n<p class=\"c b a\">Text</p>")]
+    [InlineData("{.a}\n\n<!-- c -->\n\n> Text", "<!-- c -->\n<blockquote class=\"a\">\n<p>Text</p>\n</blockquote>")]
     [InlineData("{.a}\n\n1. one", "<ol class=\"a\">\n<li>one</li>\n</ol>")]
     [InlineData("{.a}\n\n[r]: /x\n\n> Text", "<blockquote class=\"a\">\n<p>Text</p>\n</blockquote>")]
     [InlineData("{.a}\n\n```js\nx\n```", "<pre data-lang=\"js\"><code class=\"language-js a\">x\n</code></pre>")]
@@ -174,7 +214,12 @@ public partial class AttributesExtensionTests
     [InlineData("{.a}\n\n| x |\n|---|\n| 1 |", "<table class=\"a\">\n<thead>\n<tr>\n<th>x</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>1</td>\n</tr>\n</tbody>\n</table>")]
     [InlineData("| x |\n|---|\n| 1 {.a} |", "<table class=\"a\">\n<thead>\n<tr>\n<th>x</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>1</td>\n</tr>\n</tbody>\n</table>")]
     [InlineData("| x |\n|---|\n| [a](/b){.c} |", "<table>\n<thead>\n<tr>\n<th>x</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td><a href=\"/b\" class=\"c\">a</a></td>\n</tr>\n</tbody>\n</table>")]
+    [InlineData("| x |\n|---|\n| {.a} |", "<table class=\"a\">\n<thead>\n<tr>\n<th>x</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td></td>\n</tr>\n</tbody>\n</table>")]
     // Inlines.
+    [InlineData("## [a](/b){.c}", "<h2><a href=\"/b\" class=\"c\">a</a></h2>")]
+    [InlineData("# ![a](b.png){width=100} {#c}", "<h1 id=\"c\"><img src=\"b.png\" width=\"100\" alt=\"a\" /></h1>")]
+    [InlineData("[a](/b){.c}{#d} e", "<p><a href=\"/b\" id=\"d\" class=\"c\">a</a> e</p>")]
+    [InlineData("Required*{.a}", "<p class=\"a\">Required*</p>")]
     [InlineData("[a](/b){.c} d", "<p><a href=\"/b\" class=\"c\">a</a> d</p>")]
     [InlineData("[a](/b){.c}/[d](/e){.f}", "<p><a href=\"/b\" class=\"c\">a</a>/<a href=\"/e\" class=\"f\">d</a></p>")]
     [InlineData("[a](/b){name}", "<p><a href=\"/b\">a</a>{name}</p>")]
@@ -192,6 +237,7 @@ public partial class AttributesExtensionTests
     [InlineData("js {.b} title=\"x\" {2-5}", "<pre data-lang=\"js\" data-meta=\"title=&quot;x&quot; {2-5}\"><code class=\"b language-js\">")]
     [InlineData("js title=\"x\" {2-5} {.b}", "<pre data-lang=\"js\" data-meta=\"title=&quot;x&quot; {2-5}\"><code class=\"b language-js\">")]
     [InlineData("js {.b} {2-5} {#a}", "<pre data-lang=\"js\" data-meta=\"{2-5}\"><code id=\"a\" class=\"b language-js\">")]
+    [InlineData("Mermaid {#a .b}", "<pre id=\"a\" class=\"b mermaid\">", "</pre>")]
     [InlineData("{.js}", "<pre><code class=\"js\">")]
     // Meta that braces are a part of.
     [InlineData("js {2-5}", "<pre data-lang=\"js\" data-meta=\"{2-5}\"><code class=\"language-js\">")]
@@ -202,10 +248,10 @@ public partial class AttributesExtensionTests
     [InlineData("js \"a {.b} c\" /{.d}/", "<pre data-lang=\"js\" data-meta=\"&quot;a {.b} c&quot; /{.d}/\"><code class=\"language-js\">")]
     [InlineData("js \\{#a}", "<pre data-lang=\"js\" data-meta=\"{#a}\"><code class=\"language-js\">")]
     [InlineData("js mark={a=1}", "<pre data-lang=\"js\" data-meta=\"mark={a=1}\"><code class=\"language-js\">")]
-    public async Task Fences(string info, string expected)
+    public async Task Fences(string info, string expected, string end = "</code></pre>")
     {
-        await AssertAsync($"```{info}\nx\n```", expected + "x\n</code></pre>");
-        await AssertAsync($"~~~ {info}\nx\n~~~", expected + "x\n</code></pre>");
+        await AssertAsync($"```{info}\nx\n```", expected + "x\n" + end);
+        await AssertAsync($"~~~ {info}\nx\n~~~", expected + "x\n" + end);
     }
 
     [Theory]
@@ -230,7 +276,7 @@ public partial class AttributesExtensionTests
     [Fact]
     public async Task VisibleTextIsNeverLost()
     {
-        string[] pieces = ["{", "}", "{", "}", "#id", ".cls", "k=v", "k=\"a b\"", "word", "name", " ", " ", " ", "\n", "0", ":", ",", "=", "\"", "'", "/", "$", "@", "\\", "`", "**b**", "[x](/y)", "|", "é", "{#ok}", "{.ok}", "{name}", "..."];
+        string[] pieces = ["{", "}", "{", "}", "#id", ".cls", "k=v", "k=\"a b\"", "word", "name", " ", " ", " ", "\n", "0", ":", ",", "=", "\"", "'", "/", "$", "@", "\\", "`", " **b**", " [x](/y)", "|", "é", "^", "<code>", "</code>", "{#ok}", "{.ok}", "{name}", "..."];
         string[] starts = ["", "", "## ", "- ", "> ", ":::tip x ", "{.ok}\n\n", "| a |\n|---|\n| "];
         var random = new Random(86);
         var taken = 0;

@@ -55,6 +55,34 @@ public class AttributesSiteTests : CacheTestBase
         Assert.DoesNotContain("{#sample}", html);
     }
 
+    /// <summary>
+    /// The body of an inline shortcode goes through Markdown twice: in the tag, then in the page.
+    /// </summary>
+    [Fact]
+    public async Task CodeInShortcodeBodies()
+    {
+        await Source.WriteTextFileAsync("/_includes/shortcodes/box.liquid", "---\nblock: true\n---\n<div>{{ body }}</div>");
+        await Source.WriteTextFileAsync("/_includes/shortcodes/mini.liquid", "---\nblock: true\ndisplay: inline\n---\n<small>{{ body }}</small>");
+        await WriteAsync("/a.md", """
+            {% box %}
+            Call `f({a}, {.b}, {x=1})` or /{id}.
+
+            ```js {2}
+            const a = {b: 1}; // {#c}
+            ```
+            {% endbox %}
+
+            Call {% mini %}`f({a}, {.b}, {x=1})` or /{id}{% endmini %} here.
+            """);
+
+        await BuildCachedAsync(Workflow());
+        var html = await ReadAsync("/a.html");
+
+        Assert.Contains("<p>Call <code>f({a}, {.b}, {x=1})</code> or /{id}.</p>", html);
+        Assert.Contains("{#c}", html);
+        Assert.Contains("<small><code>f({a}, {.b}, {x=1})</code> or /{id}</small> here.", html);
+    }
+
     [Fact]
     public async Task HighlightGetsTheSameMetaWithAndWithoutAttributes()
     {

@@ -2,10 +2,11 @@ using System.Buffers;
 using Markdig;
 using Markdig.Extensions.Abbreviations;
 using Markdig.Extensions.DefinitionLists;
+using Markdig.Extensions.Footnotes;
 using Markdig.Extensions.Mathematics;
+using Markdig.Extensions.Tables;
 using Markdig.Helpers;
 using Markdig.Parsers;
-using Markdig.Parsers.Inlines;
 using Markdig.Renderers;
 using Markdig.Renderers.Html;
 using Markdig.Syntax;
@@ -16,9 +17,10 @@ namespace Douze.Markdown;
 /// <summary>
 /// The <c>attributes</c> extension: <c>{#id .class key=value key="a b"}</c> sets the id, classes and attributes of an
 /// element, in place of Markdig's generic attributes, which also take <c>{name}</c> or <c>{}</c> out of the text. A
-/// brace group is attributes only when all of it is (<see cref="TryScan"/>); any other group is text, with the groups
-/// nested in it. In the text of a block, a group next to a <c>/</c> or after <c>$</c>, <c>@</c>, <c>=</c> or <c>{</c>
-/// is text too (<c>/{controller=Home}/</c>, <c>${x=1}</c>, <c>@{Name='x'}</c>).
+/// brace group is attributes only when all of it is (<see cref="TryScan"/>) and when an element can have them; any
+/// other group is text, with the groups nested in it. The groups of a text are marked while Markdig parses it
+/// (<see cref="AttributesInline"/>) and resolved once the document is complete, when emphasis, tables and code spans
+/// are known.
 /// </summary>
 internal sealed class AttributesExtension : IMarkdownExtension
 {
@@ -29,16 +31,12 @@ internal sealed class AttributesExtension : IMarkdownExtension
 
     public void Setup(MarkdownPipelineBuilder pipeline)
     {
-        if (pipeline.InlineParsers.Contains<AttributesParser>())
-        {
-            return;
-        }
+        pipeline.InlineParsers.AddIfNotAlready<AttributesParser>();
 
-        pipeline.InlineParsers.Insert(0, new AttributesParser());
-
+        // Fences and containers read them from their first line; a heading is text like another.
         foreach (var parser in pipeline.BlockParsers)
         {
-            if (parser is IAttributesParseable parseable)
+            if (parser is IAttributesParseable parseable and not HeadingBlockParser)
             {
                 parseable.TryParseAttributes = TryTakeFromLine;
             }
@@ -182,25 +180,18 @@ internal sealed class AttributesExtension : IMarkdownExtension
     }
 
     /// <summary>
-    /// Whether the group at <paramref name="index"/> of the text of a block follows a character that makes it a part of
-    /// something else.
+    /// Whether a character before a group in a text makes it a part of something else: <c>/{controller=Home}</c>,
+    /// <c>${x=1}</c>, <c>@{Name='x'}</c>, <c>\sum_{i=1}</c>.
     /// </summary>
-    private static bool IsGlued(ReadOnlySpan<char> text, int index) => index > 0 && text[index - 1] is '{' or '/' or '$' or '@' or '=';
-
-    private static bool IsEscaped(ReadOnlySpan<char> text, int index)
-    {
-        var start = text[..index].LastIndexOfAnyExcept('\\') + 1;
-        return (index - start) % 2 == 1;
-    }
+    private static bool IsGlue(char previous) => previous is '{' or '/' or '$' or '@' or '=' or '_' or '^';
 
     /// <summary>
-    /// The attributes of a heading (<c>## Title {#id}</c>), a fence or a container, removed from its line: the groups at
-    /// its end or, for a fence and a container, right after its first word (<c>```js {.wide} title="x"</c>). The other
-    /// groups stay in the line: in a heading, the inline parser reads them.
+    /// The attributes of a fence or a container, removed from its line: the groups right after its first word
+    /// (<c>```js {.wide} title="x"</c>) and at its end. The other groups are of its meta or its title.
     /// </summary>
     private static bool TryTakeFromLine(BlockProcessor processor, ref StringSlice line, IBlock block)
     {
-        var text = line.AsSpan();
+        var text = line.AsSpan().TrimEnd(" \t");
         var first = text.IndexOf('{');
 
         if (first < 0)
@@ -208,95 +199,56 @@ internal sealed class AttributesExtension : IMarkdownExtension
             return false;
         }
 
-        var end = TrimEnd(text, block is HeadingBlock);
+        var taken = false;
+        var word = text[..first].TrimEnd(" \t");
 
-        if (block is IFencedBlock)
+        if (!word.IsEmpty && !word.ContainsAny(" \t[") && ScanRun(text, first) is > 0 and var length
+            && first + length < text.Length && text[first + length] is ' ' or '\t' or '[')
         {
-            var word = text[..first].TrimEnd(" \t");
-
-            if (!word.IsEmpty && !word.ContainsAny(" \t[") && TryScanRun(text[..end], first) is > 0 and var length
-                && first + length is var rest && rest < end && text[rest] is ' ' or '\t' or '[')
-            {
-                AddRun(text.Slice(first, length), block);
-                line = new StringSlice(string.Concat(text[..first], text[rest..]));
-                TryTakeFromEnd(ref line, block);
-                return true;
-            }
+            Add(text.Slice(first, length), block);
+            line = new StringSlice(string.Concat(text[..first], text[(first + length)..]));
+            text = line.AsSpan();
+            taken = true;
         }
 
-        return TryTakeFromEnd(ref line, block);
-    }
-
-    private static bool TryTakeFromEnd(ref StringSlice line, IBlock block)
-    {
-        var text = line.AsSpan();
-        var end = TrimEnd(text, block is HeadingBlock);
-
-        if (end == 0 || text[end - 1] != '}')
+        if (!text.EndsWith('}'))
         {
-            return false;
+            return taken;
         }
 
-        for (var index = text.IndexOf('{'); index >= 0 && index < end;)
+        for (var index = text.IndexOf('{'); index >= 0; index = IndexOf(text, '{', index))
         {
-            var length = TryScanRun(text[..end], index);
+            length = ScanRun(text, index);
 
-            if (index + length == end)
+            if (index + length == text.Length)
             {
-                AddRun(text.Slice(index, length), block);
+                Add(text[index..], block);
                 line.End = line.Start + index - 1;
                 return true;
             }
 
             index += Math.Max(length, 1);
-            var next = text[index..].IndexOf('{');
-            index = next < 0 ? -1 : index + next;
         }
 
-        return false;
-    }
-
-    /// <summary>
-    /// The end of a line without trailing white space and, for a heading, without its closing sequence (<c>## Title ##</c>).
-    /// </summary>
-    private static int TrimEnd(ReadOnlySpan<char> text, bool heading)
-    {
-        var trimmed = text.TrimEnd(" \t");
-
-        if (heading)
-        {
-            var content = trimmed.TrimEnd('#');
-
-            if (content.Length < trimmed.Length && content.Length > 0 && content[^1] is ' ' or '\t')
-            {
-                trimmed = content.TrimEnd(" \t");
-            }
-        }
-
-        return trimmed.Length;
+        return taken;
     }
 
     /// <summary>
     /// The length of the consecutive attribute groups at <paramref name="index"/> (<c>{#a} {.b}</c>), or 0.
     /// </summary>
-    private static int TryScanRun(ReadOnlySpan<char> text, int index)
+    private static int ScanRun(ReadOnlySpan<char> text, int index)
     {
-        if (IsGlued(text, index) || IsEscaped(text, index))
+        var escapes = index - 1 - text[..index].LastIndexOfAnyExcept('\\');
+
+        if (escapes % 2 == 1 || (index > 0 && IsGlue(text[index - 1])))
         {
             return 0;
         }
 
         var end = index;
 
-        for (var next = index; next < text.Length && text[next] == '{';)
+        for (var next = index; next < text.Length && text[next] == '{' && TryScan(text[next..]) is > 0 and var length;)
         {
-            var length = TryScan(text[next..]);
-
-            if (length == 0)
-            {
-                break;
-            }
-
             end = next + length;
             next = end + PrefixLength(text[end..].IndexOfAnyExcept(" \t"), text.Length - end);
         }
@@ -304,22 +256,30 @@ internal sealed class AttributesExtension : IMarkdownExtension
         return end - index;
     }
 
-    private static void AddRun(ReadOnlySpan<char> run, IBlock block)
+    private static void Add(ReadOnlySpan<char> run, IMarkdownObject target)
     {
-        var attributes = block.GetAttributes();
+        var attributes = target.GetAttributes();
 
-        for (var index = 0; index >= 0 && index < run.Length;)
+        for (var index = 0; index >= 0; index = IndexOf(run, '{', index))
         {
             index += TryScan(run[index..], attributes);
-            var next = run[index..].IndexOf('{');
-            index = next < 0 ? -1 : index + next;
         }
     }
 
+    private static int IndexOf(ReadOnlySpan<char> text, char value, int start)
+    {
+        var index = text[start..].IndexOf(value);
+        return index < 0 ? -1 : start + index;
+    }
+
     /// <summary>
-    /// Attributes in text: those right after a link, an image, a code span or emphasis are of that element, the others
-    /// of the block. A paragraph with nothing else gives them to the next block.
+    /// A group in a text, until <see cref="Resolver"/> replaces it.
     /// </summary>
+    private sealed class AttributesInline : LeafInline
+    {
+        public required StringSlice Text { get; init; }
+    }
+
     private sealed class AttributesParser : InlineParser
     {
         public AttributesParser()
@@ -336,36 +296,114 @@ internal sealed class AttributesExtension : IMarkdownExtension
                 return false;
             }
 
-            var text = slice.Text;
-            var start = slice.Start;
-            var next = start + length;
-            var element = GetElement(processor.Inline);
+            var inline = new AttributesInline { Text = new StringSlice(slice.Text, slice.Start, slice.Start + length - 1) };
 
-            if (element == null && (IsGlued(text, start) || (next <= slice.End && text[next] == '/')))
+            if (processor.Document.GetData(typeof(Resolver)) is not Resolver resolver)
             {
-                return false;
+                processor.Document.SetData(typeof(Resolver), resolver = new Resolver());
+                processor.Document.ProcessInlinesEnd += resolver.Resolve;
             }
 
-            if (IsNested(processor, slice, next))
+            resolver.Add(inline);
+            processor.Inline = inline;
+            slice.Start += length;
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Gives the groups of the texts of a document to their elements, once its tree is complete.
+    /// </summary>
+    private sealed class Resolver
+    {
+        private readonly List<AttributesInline> _inlines = [];
+
+        // The groups of the block being resolved that no other group holds so far, and the braces open in its text, each
+        // with the count of groups before it.
+        private readonly List<AttributesInline> _groups = [];
+        private readonly Stack<int> _open = [];
+
+        // Where the last paragraph of attributes was, and the block after it when it was removed: those before it in the
+        // same container have lower indexes.
+        private ContainerBlock? _container;
+        private int _index;
+        private Block? _next;
+
+        public void Add(AttributesInline inline) => _inlines.Add(inline);
+
+        public void Resolve(InlineProcessor processor, Inline? _)
+        {
+            // From the end: a paragraph of attributes before another one gives them to the block after both.
+            for (var i = _inlines.Count - 1; i >= 0; i--)
             {
-                return false;
-            }
+                var root = _inlines[i].Parent;
 
-            slice.Start = next;
-
-            var target = (MarkdownObject?)element ?? GetBlock(processor, slice);
-            TryScan(text.AsSpan(start, length), target.GetAttributes());
-
-            // Attributes alone on a line take the whole line.
-            if (IsLineStart(text, start))
-            {
-                if (slice.CurrentChar == '\r' && slice.PeekChar() == '\n')
+                while (root?.Parent is { } parent)
                 {
-                    slice.Start += 2;
+                    root = parent;
                 }
-                else if (slice.CurrentChar == '\n')
+
+                // Resolving a block takes all its groups out of the tree: the others of the block have no parent.
+                if (root?.ParentBlock is { } block)
                 {
-                    slice.Start++;
+                    Resolve(root, block);
+                }
+            }
+        }
+
+        private void Resolve(ContainerInline root, LeafBlock block)
+        {
+            FindGroups(root);
+
+            if (_groups.Count == 0)
+            {
+                return;
+            }
+
+            // Attributes alone in a paragraph are of the next block.
+            var alone = block is ParagraphBlock && IsAlone(root);
+            var next = alone && block.Parent is not TableCell ? Next(block) : null;
+            var target = GetElement(next ?? block);
+
+            if (alone && target == block)
+            {
+                target = null;
+            }
+
+            foreach (var group in _groups)
+            {
+                var previous = group.PreviousSibling;
+
+                if (previous is LinkInline or AutolinkInline or CodeInline or EmphasisInline or MathInline or AbbreviationInline)
+                {
+                    AttributesExtension.Add(group.Text.AsSpan(), previous);
+                    group.Remove();
+                }
+                else if (target == null || IsGlued(group))
+                {
+                    ToText(group);
+                }
+                else
+                {
+                    AttributesExtension.Add(group.Text.AsSpan(), target);
+                    RemoveWithSpace(group);
+                }
+            }
+
+            if (next != null && target != null)
+            {
+                block.Parent!.RemoveAt(_index);
+                _next = next;
+            }
+        }
+
+        private static bool IsAlone(ContainerInline root)
+        {
+            for (var inline = root.FirstChild; inline != null; inline = inline.NextSibling)
+            {
+                if (inline is not (AttributesInline or LineBreakInline) && !(inline is LiteralInline literal && literal.Content.AsSpan().IsWhiteSpace()))
+                {
+                    return false;
                 }
             }
 
@@ -373,145 +411,163 @@ internal sealed class AttributesExtension : IMarkdownExtension
         }
 
         /// <summary>
-        /// The element that attributes right after <paramref name="inline"/> are of, or <c>null</c> when it does not
-        /// render attributes (text, a line break, inline HTML).
+        /// Finds the groups of a block: those in another brace group, or in a <c>&lt;code&gt;</c> element (which an
+        /// inline shortcode writes), are text.
         /// </summary>
-        private static Inline? GetElement(Inline? inline) => inline switch
+        private void FindGroups(ContainerInline root)
         {
-            LinkInline or AutolinkInline or CodeInline or EmphasisInline or MathInline or AbbreviationInline => inline,
+            _groups.Clear();
+            _open.Clear();
+            Inline? inline = root;
+            var code = false;
 
-            // The parser of emphasis moves the attributes of the closing delimiter to the element.
-            EmphasisDelimiterInline delimiter when (delimiter.Type & DelimiterType.Close) != 0 => inline,
-            _ => null,
+            while (inline != null)
+            {
+                if (inline is AttributesInline group)
+                {
+                    if (code)
+                    {
+                        inline = ToText(group);
+                    }
+                    else
+                    {
+                        _groups.Add(group);
+                    }
+                }
+                else if (inline is HtmlInline html)
+                {
+                    code = html.Tag.StartsWith("<code", StringComparison.OrdinalIgnoreCase) || (code && !html.Tag.StartsWith("</code", StringComparison.OrdinalIgnoreCase));
+                }
+                else if (inline is LiteralInline { IsFirstCharacterEscaped: false } literal)
+                {
+                    var text = literal.Content.AsSpan();
+
+                    for (var index = text.IndexOfAny('{', '}'); index >= 0;)
+                    {
+                        if (text[index] == '{')
+                        {
+                            _open.Push(_groups.Count);
+                        }
+                        else if (_open.TryPop(out var count))
+                        {
+                            for (var i = count; i < _groups.Count; i++)
+                            {
+                                ToText(_groups[i]);
+                            }
+
+                            _groups.RemoveRange(count, _groups.Count - count);
+                        }
+
+                        text = text[(index + 1)..];
+                        index = text.IndexOfAny('{', '}');
+                    }
+                }
+
+                var next = (inline as ContainerInline)?.FirstChild;
+
+                while (next == null && inline != null && inline != root)
+                {
+                    next = inline.NextSibling;
+                    inline = inline.Parent;
+                }
+
+                inline = next;
+            }
+        }
+
+        private static Inline ToText(AttributesInline group) => group.ReplaceBy(new LiteralInline { Content = group.Text });
+
+        private static bool IsGlued(AttributesInline group)
+        {
+            return (group.PreviousSibling is LiteralInline { Content: { IsEmpty: false } before } && IsGlue(before.Text[before.End]))
+                || (group.NextSibling is LiteralInline { Content: { IsEmpty: false } after } && after.CurrentChar == '/');
+        }
+
+        /// <summary>
+        /// Removes a group with the space that separates it from the text, and its line when it is alone on it.
+        /// </summary>
+        private static void RemoveWithSpace(AttributesInline group)
+        {
+            var previous = group.PreviousSibling;
+            var next = group.NextSibling;
+
+            if (next is LiteralInline after && (previous is null or LineBreakInline || (previous is LiteralInline { Content: { IsEmpty: false } text } && text.Text[text.End].IsWhitespace())))
+            {
+                after.Content.TrimStart();
+
+                if (after.Content.IsEmpty)
+                {
+                    next = after.NextSibling;
+                    after.Remove();
+                }
+            }
+
+            if (next is null or LineBreakInline)
+            {
+                if (previous is LiteralInline before)
+                {
+                    before.Content.TrimEnd();
+                }
+                else if (previous is null or LineBreakInline)
+                {
+                    (next ?? previous)?.Remove();
+                }
+            }
+
+            group.Remove();
+        }
+
+        /// <summary>
+        /// The block after <paramref name="block"/> that a reader sees. Sets <see cref="_index"/> to the index of the
+        /// block.
+        /// </summary>
+        private Block? Next(Block block)
+        {
+            var parent = block.Parent!;
+
+            if (parent != _container)
+            {
+                _container = parent;
+                _index = parent.Count;
+                _next = null;
+            }
+
+            var last = _index;
+            var next = _next;
+            _next = null;
+
+            while (parent[--_index] != block)
+            {
+            }
+
+            for (var i = _index + 1; i < parent.Count; i++)
+            {
+                if (i == last && next != null)
+                {
+                    return next;
+                }
+
+                if (parent[i] is not (LinkReferenceDefinition or HtmlBlock { Type: HtmlBlockType.Comment }))
+                {
+                    return parent[i];
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// The block whose element shows the attributes of <paramref name="block"/>, or <c>null</c> when none does.
+        /// </summary>
+        private static Block? GetElement(Block? block) => block switch
+        {
+            HtmlBlock or RawRegionExtension.RawRegionBlock or FootnoteGroup => null,
+
+            // These render without a <p>: the attributes are of the <table>, the <li> or the <dd>.
+            ParagraphBlock { Parent: TableCell { Parent.Parent: Table table } } => table,
+            ParagraphBlock { Parent: ListItemBlock { Parent: ListBlock { IsLoose: false } } item } => item,
+            ParagraphBlock { Parent: DefinitionItem item } when item.LastChild == block && (item.Count == 1 || item[^2] is DefinitionTerm) => item,
+            _ => block,
         };
-
-        private static Block GetBlock(InlineProcessor processor, StringSlice rest)
-        {
-            var block = (Block)processor.Block!;
-
-            if (block is not ParagraphBlock { Parent: { } parent } paragraph)
-            {
-                return block;
-            }
-
-            if (processor.Inline is null && paragraph.Inline!.FirstChild is null && rest.IsEmptyOrWhitespace())
-            {
-                for (var i = parent.IndexOf(paragraph) + 1; i < parent.Count; i++)
-                {
-                    // Link reference definitions render nothing.
-                    if (parent[i] is not LinkReferenceDefinition)
-                    {
-                        paragraph.RemoveAfterProcessInlines = true;
-                        return parent[i];
-                    }
-                }
-            }
-
-            // These render without a <p>: the attributes are of the <li> or the <dd>.
-            return parent switch
-            {
-                ListItemBlock { Parent: ListBlock { IsLoose: false } } => parent,
-                DefinitionItem when parent.LastChild == paragraph && (parent.Count == 1 || parent[^2] is DefinitionTerm) => parent,
-                _ => block,
-            };
-        }
-
-        private static bool IsLineStart(string text, int index)
-        {
-            var previous = text.AsSpan(0, index).TrimEnd(" \t");
-            return previous.IsEmpty || previous[^1] is '\n' or '\r';
-        }
-
-        /// <summary>
-        /// Whether the group of <paramref name="slice"/>, which ends at <paramref name="next"/>, is in another brace
-        /// group, which is text in full: <c>{ "a": {.b} }</c>.
-        /// </summary>
-        private bool IsNested(InlineProcessor processor, StringSlice slice, int next)
-        {
-            var text = slice.Text;
-            ref var state = ref processor.ParserStates[Index];
-
-            if (state is not Nesting nesting)
-            {
-                // The text of a block of several lines is a string of its own, a single line is a slice of the document.
-                var span = processor.Block!.Span;
-                var from = slice.End == text.Length - 1 && span.End != slice.End ? 0 : Math.Clamp(span.Start, 0, slice.Start);
-                state = nesting = new Nesting { From = from };
-            }
-
-            if (nesting.Contains(text, slice.Start, next, slice.End + 1))
-            {
-                return true;
-            }
-
-            nesting.From = next;
-            return false;
-        }
-    }
-
-    /// <summary>
-    /// The brace groups that hold other groups in the text of a block. The text is read once, however many groups it has.
-    /// </summary>
-    private sealed class Nesting
-    {
-        private List<(int Open, int Close)>? _outer;
-        private int _index;
-
-        /// <summary>
-        /// The end of the last group that was not in another one: a group that holds a later one starts after it.
-        /// </summary>
-        public int From { get; set; }
-
-        /// <summary>
-        /// Whether a group holds the one from <paramref name="start"/> to <paramref name="end"/>; called in the order of
-        /// the text.
-        /// </summary>
-        public bool Contains(string text, int start, int end, int textEnd)
-        {
-            if (_outer == null)
-            {
-                if (!text.AsSpan(From, start - From).Contains('{'))
-                {
-                    return false;
-                }
-
-                _outer = FindOuter(text, From, textEnd);
-            }
-
-            while (_index < _outer.Count && _outer[_index].Close < end)
-            {
-                _index++;
-            }
-
-            return _index < _outer.Count && _outer[_index].Open < start;
-        }
-
-        /// <summary>
-        /// The groups that are in no other one, in order.
-        /// </summary>
-        private static List<(int Open, int Close)> FindOuter(string text, int start, int end)
-        {
-            var outer = new List<(int Open, int Close)>();
-            var open = new Stack<int>();
-
-            for (var i = start; i < end; i++)
-            {
-                if (text[i] == '{')
-                {
-                    open.Push(i);
-                }
-                else if (text[i] == '}' && open.TryPop(out var first))
-                {
-                    while (outer.Count > 0 && outer[^1].Open > first)
-                    {
-                        outer.RemoveAt(outer.Count - 1);
-                    }
-
-                    outer.Add((first, i));
-                }
-            }
-
-            return outer;
-        }
     }
 }

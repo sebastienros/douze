@@ -133,6 +133,20 @@ A Markdown page is a Liquid template, and only its fenced code blocks are protec
 in text runs. Wrap it in `{% raw %}...{% endraw %}`, or set `liquid: false` in the page's front matter, or in its
 folder's data file for a whole folder. See [Markdown](markdown.md#liquid-before-markdown).
 
+### Attributes in braces show in the page
+
+`{download}`, `{hidden}` or `{: .note}` in a page is text: the `attributes` extension takes only `{#id}`, `{.class}` and
+`{key=value}`, so that `/api/{id}` stays in the text. Give the attribute a value, with quotes when it has spaces or
+punctuation, and no space around `=`:
+
+```md
+[Download](/files/app.zip){download=""}
+```
+
+Attributes also show when no element can have them, such as `{.wide}` alone before raw HTML. When a page shows even
+`{#id}`, the `markdown` section or the `markdown` step has an `extensions` list without `attributes`. See
+[the places that take attributes](../reference/configuration.md#attributes).
+
 ### An undefined variable shows nothing
 
 An undefined variable renders as nothing, and so does an unknown filter: `{{ "x" | nosuchfilter }}` renders `x`. To
