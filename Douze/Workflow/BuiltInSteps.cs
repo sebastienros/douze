@@ -38,5 +38,6 @@ internal static class BuiltInSteps
             ["links"] = static d => new LinksStep(d),
             ["check-links"] = static d => new CheckLinksStep(d),
             ["minisearch"] = static d => new MiniSearchStep(d),
+            ["sitemap"] = static d => new SitemapStep(d),
         }.ToFrozenDictionary(StringComparer.Ordinal);
 }

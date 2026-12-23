@@ -273,7 +273,7 @@ The key of the locale whose prefix starts the url (`/ja/x/` is `ja`), the defaul
 Every page the site serves in every locale, as `{ locale, lang, url, fallback, data }` with the url normalized: each
 collection item with its locale, and with `site.locales.fallback`, for a page of the default locale under the locale
 root, one entry per locale that has no page at that url (`fallback: true`, with the default locale page's data). In the
-order of the items, each followed by its fallbacks. For sitemaps.
+order of the items, each followed by its fallbacks.
 
 ### previous_item and next_item
 

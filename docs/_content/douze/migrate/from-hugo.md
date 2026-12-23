@@ -57,7 +57,8 @@ aliases); in Douze some of them are templates or command steps, and some are mis
 | Image processing (`.Resize`, `.Fill`) | the `image` tag, `image_url` ([Images](../guide/images.md)) |
 | Chroma highlighting | the [`highlight` step](../guide/syntax-highlighting.md) (TextMate grammars) |
 | Goldmark (GFM extensions on) | Markdig: enable them in `markdown` |
-| Built-in RSS, sitemap, robots.txt | templates ([RSS](../recipes/rss.md), [sitemap](../recipes/sitemap.md)) |
+| Built-in sitemap and robots.txt | written when `site.url` is set ([sitemap](../recipes/sitemap.md)); a `sitemap.xml.liquid` replaces it |
+| Built-in RSS | a template ([RSS](../recipes/rss.md)) |
 | Multilingual sites | `site.locales` and the `localize` step |
 | `getJSON`, `resources.GetRemote` | data written before the build ([Data files](../guide/data.md)) |
 
@@ -207,7 +208,7 @@ douze -o public --plain
 diff -r old public
 ```
 
-Hugo writes feeds, a sitemap and taxonomy pages that Douze does not: add the templates you need, and set redirects for
+Hugo writes feeds and taxonomy pages that Douze does not: add the templates you need, and set redirects for
 `aliases` on the web server.
 
 ## See also

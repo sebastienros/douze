@@ -61,7 +61,7 @@ The folders of the site and the values every template sees under `site`.
 | `includes` | folder | `_includes` if it exists, else the source folder | Layouts, includes and templates. |
 | `shortcodes` | folder | `shortcodes` in the includes folder | Shortcode templates. |
 | `output` | folder | `_site` in the current folder | The output folder, relative to the source folder. `-o` wins. |
-| `url` | string | none | The site's url: `site.url` in templates, used by `absolute_url` and `relative_url`. |
+| `url` | string | none | The site's url: `site.url` in templates, used by `absolute_url` and `relative_url`. The default workflow then writes a [sitemap](steps/sitemap.md). |
 | `parallelism` | positive integer | the processor count | The maximum number of units that run at once. `-p` wins. |
 | `locales` | mapping | none | The locales of the site, see [locales](#sitelocales). |
 
@@ -445,6 +445,17 @@ steps:
   write:
     needs: layout
     uses: write
+```
+
+When `site.url` is set, the workflow also has the [`sitemap`](steps/sitemap.md) step, and `write` needs it:
+
+```yaml
+sitemap:
+  needs: layout
+  uses: sitemap
+write:
+  needs: [layout, sitemap]
+  uses: write
 ```
 
 For a site whose content is the source folder (no `_content`) and without `_data`, there is no `site-data` step and

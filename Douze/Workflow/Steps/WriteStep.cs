@@ -55,9 +55,15 @@ internal sealed class WriteStep : Step, IMapStep, IReplayObserver
         {
             try
             {
-                // Creates the directory too.
-                using (var bytes = await file.Content.RentBytesAsync(ct))
+                // Both create the directory too.
+                if (file.Content.IsStreamed)
                 {
+                    await using var stream = await output.CreateFileAsync(file.Path);
+                    await file.Content.CopyToAsync(stream, ct);
+                }
+                else
+                {
+                    using var bytes = await file.Content.RentBytesAsync(ct);
                     await output.WriteFileAsync(file.Path, bytes.Memory);
                     length = bytes.Memory.Length;
                 }

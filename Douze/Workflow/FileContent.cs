@@ -63,6 +63,24 @@ internal abstract class FileContent
     public static FileContent FromWritten(IFileSystem fs, FPath path, long length, FileContent written) => new WrittenContent(fs, path, length, written.IsText, written.Hash);
 
     /// <summary>
+    /// Text that <paramref name="write"/> writes as UTF-8 each time it is read, always the same: a large generated file is
+    /// written to the output folder and to the cache without being in memory (<see cref="IsStreamed"/>). It is written
+    /// once here, to know its hash and its length.
+    /// </summary>
+    public static FileContent FromWriter(Action<Stream> write) => new WriterContent(write);
+
+    /// <summary>
+    /// The content of a file whose hash is known, for a step that reads metadata only
+    /// (<see cref="Step.ReadsContent"/>): the content itself is not kept, and reading it fails.
+    /// </summary>
+    public static FileContent HashOnly(FileContent content) => new HashOnlyContent(content.Hash, content.Length, content.IsText);
+
+    /// <summary>
+    /// Whether <see cref="CopyToAsync"/> writes the content without having it in memory.
+    /// </summary>
+    public virtual bool IsStreamed => false;
+
+    /// <summary>
     /// Whether the content is read from <paramref name="path"/> of <paramref name="fs"/> (<see cref="FromWritten"/>):
     /// writing it there again would truncate what it reads.
     /// </summary>
@@ -142,7 +160,7 @@ internal abstract class FileContent
     /// <summary>
     /// Writes the content to <paramref name="destination"/>, without keeping the encoding of a text.
     /// </summary>
-    public async ValueTask CopyToAsync(Stream destination, CancellationToken ct)
+    public virtual async ValueTask CopyToAsync(Stream destination, CancellationToken ct)
     {
         using var bytes = await RentBytesAsync(ct);
         await destination.WriteAsync(bytes.Memory, ct);
@@ -208,7 +226,8 @@ internal abstract class FileContent
                 }
 
                 // Known before the string goes.
-                _length = Encoding.UTF8.GetByteCount(text);
+                var length = Encoding.UTF8.GetByteCount(text);
+                _length = length;
 
                 if (!_hashed)
                 {
@@ -216,7 +235,7 @@ internal abstract class FileContent
                     _hashed = true;
                 }
 
-                _state = Utf8Blocks.Encode(text);
+                _state = Utf8Blocks.Encode(text, length);
                 _bytes = null;
             }
         }
@@ -449,6 +468,102 @@ internal abstract class FileContent
     }
 
     /// <summary>
+    /// Text written by a function on each read (<see cref="FromWriter"/>).
+    /// </summary>
+    private sealed class WriterContent : FileContent
+    {
+        private readonly Action<Stream> _write;
+
+        public WriterContent(Action<Stream> write)
+        {
+            _write = write;
+
+            using var hashing = new HashingStream();
+            write(hashing);
+            Length = hashing.Length;
+            _hash = hashing.Hash;
+            _hashed = true;
+        }
+
+        public override bool IsText => true;
+
+        public override bool IsStreamed => true;
+
+        public override long? Length { get; }
+
+        public override async ValueTask<string> ReadTextAsync(CancellationToken ct) => DecodeText((await ReadBytesAsync(ct)).Span);
+
+        public override ValueTask<ReadOnlyMemory<byte>> ReadBytesAsync(CancellationToken ct)
+        {
+            var bytes = new byte[Length!.Value];
+            using var stream = new MemoryStream(bytes);
+            _write(stream);
+            return new(bytes);
+        }
+
+        public override async ValueTask<Stream> OpenReadAsync(CancellationToken ct) => new ReadOnlyMemoryStream(await ReadBytesAsync(ct));
+
+        public override ValueTask CopyToAsync(Stream destination, CancellationToken ct)
+        {
+            _write(destination);
+            return default;
+        }
+
+        // The hash is known: it is never computed.
+        protected override Hash128 ComputeHash() => throw new InvalidOperationException("The hash of written content is known");
+    }
+
+    /// <summary>
+    /// The hash and the length of a content that was let go (<see cref="HashOnly"/>).
+    /// </summary>
+    private sealed class HashOnlyContent(Hash128 hash, long? length, bool isText) : FileContent(hash)
+    {
+        public override bool IsText { get; } = isText;
+
+        public override long? Length { get; } = length;
+
+        public override ValueTask<string> ReadTextAsync(CancellationToken ct) => throw NotKept();
+
+        public override ValueTask<ReadOnlyMemory<byte>> ReadBytesAsync(CancellationToken ct) => throw NotKept();
+
+        public override ValueTask<Stream> OpenReadAsync(CancellationToken ct) => throw NotKept();
+
+        protected override Hash128 ComputeHash() => throw NotKept();
+
+        private static InvalidOperationException NotKept() => new("A step that does not read contents (Step.ReadsContent) cannot read one");
+    }
+
+    /// <summary>
+    /// A stream that keeps the hash and the length of what is written to it.
+    /// </summary>
+    private sealed class HashingStream : Stream
+    {
+        private readonly System.IO.Hashing.XxHash128 _xxHash = new();
+        private long _length;
+
+        public Hash128 Hash => Hash128.FromUInt128(_xxHash.GetCurrentHashAsUInt128());
+
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => _length;
+        public override long Position { get => _length; set => throw new NotSupportedException(); }
+
+        public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            _xxHash.Append(buffer);
+            _length += buffer.Length;
+        }
+
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+    }
+
+    /// <summary>
     /// UTF-8 bytes in blocks of <see cref="BlockSize"/> bytes at most, below the size of the large object heap: a large
     /// heap is collected only with the whole heap and is not compacted, so large contents that come and go fragment it.
     /// </summary>
@@ -466,31 +581,29 @@ internal abstract class FileContent
 
         public int Length { get; }
 
-        public static Utf8Blocks Encode(string text)
+        public static Utf8Blocks Encode(string text) => Encode(text, Encoding.UTF8.GetByteCount(text));
+
+        /// <param name="text">The text to encode.</param>
+        /// <param name="length">The number of UTF-8 bytes of <paramref name="text"/>: most files fit in one block of that size.</param>
+        public static Utf8Blocks Encode(string text, int length)
         {
             var encoder = Encoding.UTF8.GetEncoder();
-            var blocks = new List<byte[]>();
+            var blocks = new List<byte[]>(length / BlockSize + 1);
             var chars = text.AsSpan();
-            var length = 0;
-            var buffer = new byte[BlockSize];
+            var remaining = length;
 
-            while (true)
+            while (remaining > 0)
             {
-                encoder.Convert(chars, buffer, flush: true, out var used, out var written, out var completed);
+                var buffer = GC.AllocateUninitializedArray<byte>(Math.Min(remaining, BlockSize));
+                encoder.Convert(chars, buffer, flush: true, out var used, out var written, out _);
                 chars = chars[used..];
 
-                if (written > 0)
-                {
-                    blocks.Add(written == buffer.Length ? buffer : buffer[..written]);
-                    length += written;
-                    buffer = new byte[BlockSize];
-                }
-
-                if (completed)
-                {
-                    return new Utf8Blocks([.. blocks], length);
-                }
+                // A character is not split between two blocks.
+                blocks.Add(written == buffer.Length ? buffer : buffer[..written]);
+                remaining -= written;
             }
+
+            return new Utf8Blocks([.. blocks], length);
         }
 
         public string Decode()

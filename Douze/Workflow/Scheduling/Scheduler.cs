@@ -834,6 +834,12 @@ internal sealed class Scheduler
                 // Waits for the other inputs.
                 file.Content.Compact();
 
+                // A step that reads metadata only does not keep the contents of the whole site in memory.
+                if (!Node.Step.ReadsContent && file.Content.IsHashKnown)
+                {
+                    file = file.WithoutContent();
+                }
+
                 lock (filesLock)
                 {
                     files.Add(file);

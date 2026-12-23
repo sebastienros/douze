@@ -1,11 +1,11 @@
 ---
 title: Feeds, sitemaps and other outputs
-description: Generate RSS feeds, sitemaps, llms.txt, robots.txt and JSON files from templates.
+description: Get a sitemap and robots.txt from one setting, and generate RSS feeds, llms.txt and JSON files from templates.
 liquid: false
 ---
 
 Not every file of a site is a page. Feeds, sitemaps, `robots.txt`, `llms.txt` and JSON files are generated from the
-site's data at build time. In Douze they are templates in the content folder: `feed.xml.liquid` is rendered like a
+site's data at build time. Douze writes the sitemap and `robots.txt` itself. The others are templates in the content folder: `feed.xml.liquid` is rendered like a
 page and written as `feed.xml`. This page shows the common ones and the filters they use.
 
 ## How output templates work
@@ -61,25 +61,34 @@ The items of `collections` have the data of the pages, not their content. For fu
 `collect` step with `content: true`. See [Add an RSS feed](../recipes/rss.md) and the
 [collect step](../reference/steps/collect.md).
 
-## Sitemap
+## Sitemap and `robots.txt`
 
-```liquid title="_content/sitemap.xml.liquid"
-<?xml version="1.0" encoding="utf-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-{%- for p in collections.all %}
-  <url><loc>{{ p.data.url | replace: 'index.html', '' | absolute_url }}</loc><lastmod>{{ p.data.page.date | date_to_xmlschema }}</lastmod></url>
-{%- endfor %}
-</urlset>
+```yaml title="douze.yml"
+site:
+  url: https://example.com
 ```
 
-`page.date` is the file's modification time, and `date` the front matter date when the page has one. On a
-multilingual site, `collections.all | locale_pages` lists the pages of every locale, fallback copies included. See
-[Add a sitemap](../recipes/sitemap.md).
+With `site.url`, the default workflow writes `sitemap.xml`, with every HTML page of the site, and a `robots.txt` that
+points to it. A workflow of your own has them with the [`sitemap` step](../reference/steps/sitemap.md):
 
-## `robots.txt`
+```yaml
+sitemap:
+  needs: layout
+  uses: sitemap
+write:
+  needs: [layout, sitemap]
+  uses: write
+```
+
+A page with `sitemap: false` or `noindex: true` in its front matter is left out, and `lastmod`, `updated` or `date`
+give its last change. See [Add a sitemap](../recipes/sitemap.md).
+
+A site that has its own `robots.txt` or `sitemap.xml.liquid` keeps it:
 
 ```txt title="_content/robots.txt"
 User-agent: *
+Disallow: /drafts/
+
 Sitemap: {{ "/sitemap.xml" | absolute_url }}
 ```
 

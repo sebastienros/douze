@@ -79,6 +79,13 @@ steps:
     with:
       output: douze/search
       skip: ["douze/index.html", "douze/404.html"]
+  # Only /douze/ is deployed, which has no robots.txt: crawlers read the one at the root of the host.
+  sitemap:
+    needs: links
+    uses: sitemap
+    with:
+      output: douze/sitemap.xml
+      robots: false
   write:
-    needs: [links, search]
+    needs: [links, search, sitemap]
     uses: write

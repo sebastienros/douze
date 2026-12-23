@@ -43,7 +43,8 @@ templates.
 | kramdown | Markdig: enable `pipetables`, `footnotes`, `smartypants` and others in `markdown` |
 | kramdown IAL `{: .note}`, auto ids | Markdig `attributes` (`{.note}`), the `headings` step |
 | Sass (`_sass`, `assets/main.scss`) | not built in: a [command step](../guide/command-steps.md) that runs `sass` |
-| `jekyll-feed`, `jekyll-sitemap` | a template ([RSS](../recipes/rss.md), [sitemap](../recipes/sitemap.md)) |
+| `jekyll-feed` | a template ([RSS](../recipes/rss.md)) |
+| `jekyll-sitemap` | built in: set `site.url` ([sitemap](../recipes/sitemap.md)). `sitemap: false` leaves a page out, as with the plugin |
 | `jekyll-seo-tag` | meta tags in the layout; images from the [`social-image` step](../guide/social-images.md) |
 | Liquid only in files with front matter | every `.md`, `.html`, `.json`, `.xml`, `.txt` and `.liquid` page is Liquid; `liquid: false` turns it off |
 | Underscore and dot files are skipped | every file of the content folder is published: use a `_content` folder |
@@ -198,7 +199,7 @@ layout: default
   `{% include 'note.html', kind: "tip" %}`, and `include.kind` is `kind` in `note.html`.
 - Replace `{% highlight %}` blocks with fences and add the `highlight` step, and `{% post_url %}` with links to the
   `.md` files.
-- Write the feed and the sitemap as templates, and compile Sass with a command step.
+- Write the feed as a template, and compile Sass with a command step.
 
 ### 6. Build and compare
 
