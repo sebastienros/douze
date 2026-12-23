@@ -21,6 +21,8 @@ internal static class MarkdownFilters
         builder.AddFilter("markdownify", Markdownify);
         builder.AddFilter("strip_markdown", StripMarkdown);
         builder.AddFilter("excerpt", Excerpt);
+        builder.AddFilter("page_content", Content);
+        builder.AddFilter("reading_time", ReadingTime);
     }
 
     /// <summary>
@@ -56,8 +58,9 @@ internal static class MarkdownFilters
     }
 
     /// <summary>
-    /// <c>{{ content | excerpt }}</c>: the Markdown before <c>&lt;!-- more --&gt;</c> as HTML, or without the marker,
-    /// the first paragraph.
+    /// <c>{{ post | excerpt }}</c>: the excerpt of a page of a collection as HTML, what comes before
+    /// <c>&lt;!-- more --&gt;</c>, else its <c>description</c>, else its first paragraph (<see cref="PageContent"/>). For a
+    /// text, <c>{{ content | excerpt }}</c>: the Markdown before the marker as HTML, else the first paragraph.
     /// </summary>
     public static async ValueTask<FluidValue> Excerpt(FluidValue input, FilterArguments arguments, TemplateContext context)
     {
@@ -66,10 +69,14 @@ internal static class MarkdownFilters
             return StringValue.Empty;
         }
 
-        var markdown = input.ToStringValue(context);
-        var more = markdown.IndexOf(MoreMarker, StringComparison.Ordinal);
+        if (PageContent.IsItem(input))
+        {
+            return StringValue.Create(await (await PageContent.LoadAsync(input, context, "excerpt")).ExcerptAsync(), encode: false);
+        }
 
-        if (more >= 0)
+        var markdown = input.ToStringValue(context);
+
+        if (PageContent.FindMarker(markdown, isMarkdown: true) is { } more)
         {
             return StringValue.Create(await TagRendering.RenderMarkdownAsync(markdown[..more], context, inline: false, "excerpt"), encode: false);
         }
@@ -77,6 +84,73 @@ internal static class MarkdownFilters
         var html = await TagRendering.RenderMarkdownAsync(markdown, context, inline: false, "excerpt");
 
         return StringValue.Create(FirstParagraph(html), encode: false);
+    }
+
+    /// <summary>
+    /// <c>{{ post | page_content }}</c>: the HTML of a page of a collection without its layout, its urls from the root of
+    /// the site (<see cref="PageContent"/>).
+    /// </summary>
+    public static async ValueTask<FluidValue> Content(FluidValue input, FilterArguments arguments, TemplateContext context)
+    {
+        if (input.IsNil())
+        {
+            return StringValue.Empty;
+        }
+
+        return StringValue.Create(await (await PageContent.LoadAsync(input, context, "page_content")).HtmlAsync(), encode: false);
+    }
+
+    /// <summary>
+    /// <c>{{ content | reading_time }}</c>, <c>{{ post | reading_time }}</c>: the minutes it takes to read HTML, or a page
+    /// of a collection, at 200 words a minute (or the argument), at least 1.
+    /// </summary>
+    public static async ValueTask<FluidValue> ReadingTime(FluidValue input, FilterArguments arguments, TemplateContext context)
+    {
+        if (input.IsNil())
+        {
+            return NumberValue.Create(1);
+        }
+
+        var html = PageContent.IsItem(input) ? await (await PageContent.LoadAsync(input, context, "reading_time")).HtmlAsync() : input.ToStringValue(context);
+        var speed = arguments.At(0).IsNil() ? 200 : arguments.At(0).ToNumberValue(context);
+
+        if (speed <= 0)
+        {
+            throw new DouzeException("reading_time needs a positive number of words per minute");
+        }
+
+        return NumberValue.Create(Math.Max(1, Math.Ceiling(CountWords(OutputFilters.StripHtml(html)) / speed)));
+    }
+
+    /// <summary>
+    /// The words of a text: runs of characters between white space. Chinese and Japanese are written without spaces, and
+    /// read at about 500 characters a minute: each character counts for 0.4 word.
+    /// </summary>
+    internal static decimal CountWords(string text)
+    {
+        var words = 0;
+        var characters = 0;
+        var inWord = false;
+
+        foreach (var c in text)
+        {
+            if (c is >= '\u3040' and <= '\u30FF' or >= '\u3400' and <= '\u4DBF' or >= '\u4E00' and <= '\u9FFF')
+            {
+                characters++;
+                inWord = false;
+            }
+            else if (char.IsWhiteSpace(c))
+            {
+                inWord = false;
+            }
+            else if (!inWord)
+            {
+                words++;
+                inWord = true;
+            }
+        }
+
+        return words + characters * 0.4m;
     }
 
     /// <summary>

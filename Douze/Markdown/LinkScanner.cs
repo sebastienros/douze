@@ -20,9 +20,15 @@ internal static class LinkScanner
 {
     private static readonly string[] RawTextElements = ["script", "style", "textarea"];
 
-    public static void Scan(string html, List<HtmlLink> links, List<string> anchors)
+    public static void Scan(string html, List<HtmlLink> links, List<string> anchors) => Scan(html, new Scanner(html, links, anchors, null));
+
+    /// <summary>
+    /// The positions in <paramref name="html"/> of the attribute values that hold urls, in order.
+    /// </summary>
+    public static void Scan(string html, List<(int Start, int End, bool IsSrcset)> values) => Scan(html, new Scanner(html, [], [], values));
+
+    private static void Scan(string html, Scanner scan)
     {
-        var scan = new Scanner(html, links, anchors);
         var i = 0;
 
         while ((i = html.IndexOf('<', i)) >= 0)
@@ -104,7 +110,7 @@ internal static class LinkScanner
         }
     }
 
-    private sealed class Scanner(string html, List<HtmlLink> links, List<string> anchors)
+    private sealed class Scanner(string html, List<HtmlLink> links, List<string> anchors, List<(int Start, int End, bool IsSrcset)>? values)
     {
         private int _line = 1;
         private int _lineOffset;
@@ -209,6 +215,12 @@ internal static class LinkScanner
                 && !name.Equals("poster", StringComparison.OrdinalIgnoreCase)
                 && !name.Equals("data-src", StringComparison.OrdinalIgnoreCase))
             {
+                return;
+            }
+
+            if (values != null)
+            {
+                values.Add((valueStart, valueEnd, isSrcset));
                 return;
             }
 

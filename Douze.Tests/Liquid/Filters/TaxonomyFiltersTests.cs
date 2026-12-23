@@ -1,0 +1,74 @@
+using Douze.Liquid;
+using Douze.Liquid.Filters;
+using Douze.Markdown;
+using Douze.Nodes;
+using Douze.Workflow;
+using Xunit;
+
+namespace Douze.Tests.Liquid.Filters;
+
+public class TaxonomyFiltersTests : FilterTests
+{
+    private static ScopeSet Data(string yaml) => Scopes((NodeObject)Yaml(yaml)!);
+
+    [Fact]
+    public async Task ATermHasASlugALabelAndItsData()
+    {
+        var data = Data("taxonomies:\n  tags:\n    dotnet: { label: .NET, color: blue }\n    web: The web\n    x: { slug: a/b }");
+
+        Assert.Equal("dotnet .NET blue|the-web2 the web2 |web The web |a/b x ",
+            await RenderAsync("{% assign ts = names | term: 'tags' %}{% for t in ts %}{{ t.slug }} {{ t.label }} {{ t.color }}{% unless forloop.last %}|{% endunless %}{% endfor %}",
+                Page("/", ("names", Yaml("[dotnet, the web2, web, x, web]"))), data));
+        Assert.Equal(".NET", await RenderAsync("{% assign t = 'dotnet' | term: 'tags' %}{{ t.label }}", scopes: data));
+    }
+
+    [Fact]
+    public async Task ATermDependsOnItsOwnEntry()
+    {
+        var deps = new DependencyTracker();
+        await RenderAsync("{% assign t = 'dotnet' | term: 'tags' %}{{ t.label }}", scopes: Data("taxonomies:\n  tags:\n    dotnet: .NET\n    web: Web"), deps: deps);
+
+        var tags = Assert.Single(Assert.Single(deps.ToSet().Lookups, x => x.Key == "taxonomies").Access!.Members).Access;
+        Assert.Equal("dotnet", Assert.Single(tags.Members).Key);
+    }
+
+    [Fact]
+    public async Task GroupsOfDataThatIsNotPages()
+    {
+        var data = Data("products:\n  - { name: a, kind: B }\n  - { name: b, kind: a }\n  - { name: c, kind: B }\n  - { name: d }");
+        Assert.Equal("a:b,;B:a,c,;", await RenderAsync("{% assign gs = products | group_by: 'kind' %}{% for g in gs %}{{ g.name }}:{% for i in g.items %}{{ i.name }},{% endfor %};{% endfor %}", scopes: data));
+    }
+
+    [Theory]
+    [InlineData("Café au lait", "cafe-au-lait")]
+    [InlineData("C#", "c")]
+    [InlineData(".NET", "net")]
+    [InlineData("日本語", "日本語")]
+    [InlineData("TITLE", "title")]
+    public void Slugs(string text, string expected) => Assert.Equal(expected, SlugFilter.Slug(text));
+
+    [Theory]
+    [InlineData("one two\nthree", 3)]
+    [InlineData("", 0)]
+    [InlineData("日本語です。", 2.0)]
+    public void Words(string text, double expected) => Assert.Equal((decimal)expected, MarkdownFilters.CountWords(text.Replace("。", "")));
+
+    [Theory]
+    [InlineData("<a href=\"b/\">", "/a/", "<a href=\"/a/b/\">")]
+    [InlineData("<a href=\"#x\">", "https://x.org/a/", "<a href=\"https://x.org/a/#x\">")]
+    [InlineData("<a href=\"/b?x=1&amp;y=2\">", "https://x.org/blog/a/", "<a href=\"https://x.org/b?x=1&amp;y=2\">")]
+    [InlineData("<a href=\"mailto:a@b.c\"><img src=\"data:image/png;base64,AA==\"><a href=\"https://y.org\">", "https://x.org/", "<a href=\"mailto:a@b.c\"><img src=\"data:image/png;base64,AA==\"><a href=\"https://y.org\">")]
+    [InlineData("<img src=\"//cdn.org/a.png\">", "/a/", "<img src=\"//cdn.org/a.png\">")]
+    [InlineData("<img src=\"//cdn.org/a.png\">", "https://x.org/", "<img src=\"https://cdn.org/a.png\">")]
+    [InlineData("<img srcset='é.png 1x, /b.png 2x' alt=\"src=c\">", "/a/", "<img srcset='/a/%C3%A9.png 1x, /b.png 2x' alt=\"src=c\">")]
+    [InlineData("a < b", "/a/", "a < b")]
+    public void ResolvedUrls(string html, string page, string expected) => Assert.Equal(expected, HtmlUrls.Resolve(html, page));
+
+    [Fact]
+    public async Task AbsoluteLinks()
+    {
+        var data = Data("site: { url: 'https://example.com' }");
+        Assert.Equal("<img src=\"https://example.com/p/a.png\">", await RenderAsync("{{ '<img src=\"a.png\">' | absolute_links }}", Page("/", ("url", NodeValue.Create("/p/index.html"))), data));
+        Assert.Equal("<img src=\"https://example.com/q/a.png\">", await RenderAsync("{{ '<img src=\"a.png\">' | absolute_links: '/q/index.html' }}", scopes: data));
+    }
+}

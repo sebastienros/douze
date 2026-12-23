@@ -19,6 +19,8 @@ internal static class LiquidOptions
         LocaleFilters.Register(builder);
         NavigationFilters.Register(builder);
         CollectionFilters.Register(builder);
+        TaxonomyFilters.Register(builder);
+        FeedFilters.Register(builder);
 
         builder = builder
             .WithJsonSerializerOptions(DouzeJsonContext.Default.Options)

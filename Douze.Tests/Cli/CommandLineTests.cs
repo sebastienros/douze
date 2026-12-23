@@ -26,4 +26,18 @@ public class CommandLineTests
 
         Assert.Equal(message, error.Message);
     }
+
+    [Theory]
+    [InlineData("build", false)]
+    [InlineData("watch", false)]
+    [InlineData("serve", true)]
+    [InlineData("build --drafts", true)]
+    [InlineData("serve --no-drafts", false)]
+    public void Drafts(string arguments, bool expected) => Assert.Equal(expected, CommandLine.Parse(arguments.Split(' ')).Drafts);
+
+    [Fact]
+    public void DraftsAndNoDrafts()
+    {
+        Assert.Equal("'--drafts' and '--no-drafts' cannot be used together", Assert.Throws<CommandLineException>(() => CommandLine.Parse(["--drafts", "--no-drafts"])).Message);
+    }
 }

@@ -969,7 +969,7 @@ internal sealed class Scheduler
 
             var dependencies = deps.ToSet();
 
-            if (replay != null)
+            if (replay != null && !context.SkipCache)
             {
                 dependencies = replay.Cache.Intern(dependencies);
                 await StoreAsync(replay, resultKey, key, inputFiles, files, dependencies, contributions, ct);
