@@ -225,6 +225,14 @@ public class MarkdownRendererTests
     }
 
     [Fact]
+    public void EncodeKeepsTheNewlinesOfARegionInsideTheHtml()
+    {
+        var inner = RawRegionExtension.Encode("<pre>a\n\nb</pre>\n");
+
+        Assert.Equal("\u001E<div>\u001D<pre>a\u001D\u001Db</pre>\u001D</div>\u001E", RawRegionExtension.Encode($"<div>\n{inner}\n</div>"));
+    }
+
+    [Fact]
     public async Task StrayMarkersAreRemoved()
     {
         Assert.Equal("<p>Text and\nmore</p>\n", await RenderAsync("Text \u001Eand\u001Dmore\u001E"));
