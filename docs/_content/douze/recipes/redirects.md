@@ -48,7 +48,7 @@ steps:
     needs: layout
     uses: links
   redirects:
-    needs: links
+    needs: layout
     uses: redirects
     with:
       data: _data/redirects.yml
@@ -86,10 +86,59 @@ aliases: [/older/, /oldest/]
 The site also needs a page under `_content/en/3.0/`: a folder redirect without pages is an error.
 
 Run `douze serve` and open `http://localhost:8080/old/?q=1#section`: the browser shows `/new/?q=1#section`, and the back
-button skips the old address. These pages work on any static host, GitHub Pages included. This is what a reader without
-JavaScript sees for an instant, before the refresh:
+button skips the old address. These pages work on any static host, GitHub Pages included. A reader without JavaScript gets
+to `/new/`, without the query and the fragment, and sees this for an instant:
 
 ![A redirect page: the address of the new page as a link, on an empty page](../images/redirect-page.png)
+
+## Images and downloads
+
+A stub is an HTML page, so it can only replace a page. With `/en/stable/*: /en/3.0/*`, `/en/stable/guide/` works
+everywhere, but `/en/stable/logo.png` or a zip file works only where the host applies a rule. GitHub Pages has no rules: a
+link to an image or a download under a redirected folder is not found there.
+
+Copy these files to the old folder when others link to them, with a [`fork` step](../reference/steps/fork.md) before
+`write`:
+
+```yaml title="douze.yml"
+  downloads:
+    needs: links
+    uses: fork
+    match: ["en/3.0/**", "!**/*.html"]
+    with:
+      permalink: "{{ url | replace_first: '/en/3.0/', '/en/stable/' }}"
+  redirects:
+    needs: layout
+    uses: redirects
+    with:
+      data: _data/redirects.yml
+  write:
+    needs: [downloads, redirects]
+    uses: write
+```
+
+The other files pass through `downloads`. `redirects` still needs `layout`: a file under a redirected folder is an error,
+so it must not receive the copies. nginx, Apache and Cloudflare Pages apply their rules before they look for the copies.
+
+## A folder that follows a version
+
+The target can come from the data of the site, for docs served at the address of their version and at `/stable/`:
+
+```yaml title="_data/redirects.yml"
+/en/stable/*: "/en/{{ versions | where: 'status', 'stable' | map: 'name' | first }}/*"
+/ja/stable/*: "/ja/{{ versions | where: 'status', 'stable' | map: 'name' | first }}/*"
+```
+
+```yaml title="_data/versions.yml"
+- { name: "4.0", status: unreleased }
+- { name: "3.0", status: stable }
+```
+
+At the next release, changing the data moves every address. A folder is one rule for a host, whatever the number of its
+pages, and the addresses that moved inside the version (`aliases: /en/3.0/setup/`) also work under `/en/stable/`. Each
+locale has its line.
+
+## Errors
 
 A target that does not exist, an address used twice, a loop or a redirect to a redirect fail the build with their file
 and line.
@@ -101,7 +150,7 @@ rules in the format of your host:
 
 ```yaml title="douze.yml"
   redirects:
-    needs: links
+    needs: layout
     uses: redirects
     with:
       data: _data/redirects.yml
@@ -116,7 +165,7 @@ Each value is a template of the includes folder, but for `_redirects: true`, whi
 
 ```yaml title="douze.yml"
   redirects:
-    needs: links
+    needs: layout
     uses: redirects
     with:
       data: _data/redirects.yml
@@ -132,7 +181,7 @@ and supports the statuses 301 and 302, not 307.
 
 ```yaml title="douze.yml"
   redirects:
-    needs: links
+    needs: layout
     uses: redirects
     with:
       data: _data/redirects.yml
@@ -180,8 +229,10 @@ RewriteEngine On
 {% for r in redirects -%}
 {% assign to = r.to | replace: '%', '\%' -%}
 {% if r.prefix -%}
-RewriteCond "%{REQUEST_URI}" "^{{ r.pattern }}(.*)$"
-RewriteRule "^" "{{ to }}%1" [R={{ r.status }},L,NE,B,BNP,BNE=/]
+{% assign folders = r.from | split: '/' | size | minus: 1 -%}
+RewriteCond "%{REQUEST_URI}" "^{{ r.pattern }}"
+RewriteCond "%{THE_REQUEST}" "^[A-Z]+ (?:/[^/? ]+){{ '{' }}{{ folders }}{{ '}' }}/([^? ]*)"
+RewriteRule "^" "{{ to }}%1" [R={{ r.status }},L,NE]
 {% else -%}
 RewriteCond "%{REQUEST_URI}" "^{{ r.pattern }}$"
 RewriteRule "^" "{{ to }}" [R={{ r.status }},L,NE{% if r.to contains '#' %},QSD{% endif %}]
@@ -189,11 +240,12 @@ RewriteRule "^" "{{ to }}" [R={{ r.status }},L,NE{% if r.to contains '#' %},QSD{
 {% endfor %}
 ```
 
-Write it to the root of the site, with `mod_rewrite` enabled and `AllowOverride FileInfo` (Apache 2.4.26 or later):
+Write it to the root of the site, with `mod_rewrite` enabled and `AllowOverride FileInfo` (Apache 2.4). The rule of a
+folder reads the rest of the address in the request as it was sent, still encoded:
 
 ```yaml title="douze.yml"
   redirects:
-    needs: links
+    needs: layout
     uses: redirects
     with:
       data: _data/redirects.yml
@@ -216,7 +268,7 @@ Write it to the root of the site, with `mod_rewrite` enabled and `AllowOverride 
 
 ```yaml title="douze.yml"
   redirects:
-    needs: links
+    needs: layout
     uses: redirects
     with:
       data: _data/redirects.yml

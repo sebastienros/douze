@@ -32,7 +32,7 @@ public class RedirectsStepTests : CacheTestBase
         StepTestBase.Step("markdown", "markdown", needs: ["render"]),
         StepTestBase.Step("headings", "headings", needs: ["markdown"]),
         StepTestBase.Step("links", "links", needs: ["headings"]),
-        StepTestBase.Step("redirects", "redirects", needs: ["links"], with: with ?? DataOption()),
+        StepTestBase.Step("redirects", "redirects", needs: ["headings"], with: with ?? DataOption()),
         StepTestBase.Step("check-links", "check-links", needs: ["links", "redirects"], with: check),
         StepTestBase.Step("search", "minisearch", needs: ["links"], with: StepTestBase.With(("assets", NodeValue.Create(false)))),
         StepTestBase.Step("write", "write", needs: ["links", "redirects", "search"]));
@@ -531,10 +531,8 @@ public class RedirectsStepTests : CacheTestBase
         await BuildCachedAsync(Docs());
         Assert.Empty(StepsThatRan(await BuildCachedAsync(Docs())));
 
-        // The body of a page is not read.
-        var date = (await Source.GetFileMetadataAsync("/_content/new.md")).LastWriteTimeUtc;
-        await Source.WriteTextFileAsync("/_content/new.md", "# New\n\n## Section\n\nchanged");
-        Source.SetLastWriteTimeUtc("/_content/new.md", date);
+        // The body of a page is not read, nor where its links are.
+        await Source.WriteTextFileAsync("/_content/new.md", "A line above.\n\n# New\n\n## Section\n\n[changed](/other/)");
         var edited = await BuildCachedAsync(Docs());
         Assert.Empty(Executed(edited, "redirects"));
 

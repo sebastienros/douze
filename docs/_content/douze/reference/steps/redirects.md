@@ -23,11 +23,14 @@ of the pages that replace them, and writes:
 
 ```yaml title="douze.yml"
 steps:
+  layout:
+    needs: markdown
+    uses: layout
   links:
     needs: layout
     uses: links
   redirects:
-    needs: links
+    needs: layout
     uses: redirects
     with:
       data: _data/redirects.yml
@@ -39,8 +42,10 @@ steps:
     uses: write
 ```
 
-Give the step every file that `write` writes: their paths tell which addresses are in use. It emits its own files only,
-so `write` needs both steps. The steps that do not need `redirects` never see the stubs: they are not in
+Give the step every file of the site, at its final path (after `markdown`, which names the `.html` files): the paths tell
+which addresses are in use. After `layout` is better than after `links`, whose data changes when an edit moves a link: the
+step would run again for it. It emits its own files only, so `write` needs both steps, and it writes the pages as they
+arrive, without waiting for the redirects. The steps that do not need `redirects` never see the stubs: they are not in
 `collections`, so not in a sitemap either, and not in the index of [minisearch](minisearch.md).
 
 ## Options
@@ -75,13 +80,15 @@ or a list, to set a status:
 ```
 
 - **`from`** is the path of the old address, from the root of the site. `/old/` and `/old` are the same address, whose
-  page is `old/index.html`; `/setup.html` is a file. An address that is not a page (`/feed.xml`, `/guide.pdf`) is in the
-  lists only: a server would send the stub with the wrong type.
+  page is `old/index.html`; `/setup.html` is a file. An address with the extension of a data, text, style,
+  script, image, font or PDF file (`/feed.xml`, `/logo.png`) is in the lists only: a server would send the stub with the
+  wrong type.
 - **`to`** is a url of the site, from its root, with an optional query and fragment, or an `https://` or `http://` url.
   It can be a Liquid template over the site data.
 - **`/*`** at the end of both redirects everything under a folder to the same path under another one. The lists have one
   rule for it. There is a stub for each page under the new folder, and for each address under it that is redirected
-  itself; images and other files are redirected by the lists only. A folder of another site has a single stub, since its
+  itself; images and other files are redirected by the lists only: on a host without rules, such as GitHub Pages,
+  `/en/stable/logo.png` is not found ([what to do](../../recipes/redirects.md#images-and-downloads)). A folder of another site has a single stub, since its
   pages are not known. An address of its own wins over a folder, and the longest folder wins.
 
 Characters that a url cannot have are percent-encoded: write `/café/` or `/caf%C3%A9/`.
@@ -100,8 +107,8 @@ aliases:
 ```
 
 An address without a leading slash is a sibling of the page: `setup` is `/docs/setup` here, and `../setup` is `/setup`.
-The key is read in the front matter only, not in the data of folders. In a paginated page, the addresses lead to the first
-page.
+The key is read in the front matter only, not in the data of folders. The addresses lead to the HTML page when the page
+has other formats (a Markdown copy made by [fork](fork.md)), and to the first page of a paginated one.
 
 On a site with [locales](localize.md), write addresses with their locale (`/ja/old/`), in the data file or in the
 translated page. The fallback copies of a page get its old addresses under their own prefix: with the page above, the
@@ -111,11 +118,13 @@ copy `/ja/docs/install/` is also redirected from `/ja/getting-started/`, unless 
 
 The stub replaces itself in the history of the browser, so the back button does not return to it, and adds the query and
 the fragment of the old address to the new one: `/old/?q=1#usage` leads to `/new/?q=1#usage`. When the target has a query,
-both are kept; when it has a fragment, the one of the old address wins. Without JavaScript, the page redirects with a
-`meta refresh`, which loses them, and it has a link. It is `noindex`, and its canonical url is the target.
+both are kept; when it has a fragment, the one of the old address wins. Without JavaScript, the query and the
+fragment of the old address are lost: the page redirects with a `meta refresh`, and has a link, which only know the target.
+A real redirect of the host keeps the query, and browsers keep the fragment. It is `noindex`, and its canonical url is the target.
 
 Links to the target are relative (`../new/`), so the stubs work wherever the site is served, under the path of
-`site.url` or at the root.
+`site.url` or at the root. The host must send `/old` to `/old/`, as static hosts, nginx, Apache and `douze serve` do for a
+folder: a stub served at `/old` itself would look for the target one folder too high.
 
 `template` replaces it. This template writes the same page as the built-in one:
 
@@ -214,11 +223,15 @@ would be the same file.
 ## Caching
 
 The step reads the paths and the front matter of the files, not their content, so editing the body of a page does not run
-it again unless it changes the links or the headings that `links` reads. When it runs again, only the stubs that changed
+it again. When it runs again, only the stubs that changed
 are written.
+
+Folders and addresses are looked up, not compared with each other: the time grows with the number of redirects, and the
+work on each one is shared between the threads of the build (`-p`).
 
 ## Related
 
 - [Redirect old addresses](../../recipes/redirects.md)
 - [check-links](check-links.md)
-- [permalink](permalink.md)
+- [permalink](permalink.md), [localize](localize.md)
+- [Migrate from Hugo](../../migrate/from-hugo.md), [from Jekyll](../../migrate/from-jekyll.md)

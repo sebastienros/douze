@@ -11,7 +11,7 @@ internal sealed class RedirectTable
     private readonly Dictionary<string, Redirect> _byFile = new(StringComparer.Ordinal);
     private readonly List<Redirect> _prefixes = [];
 
-    public int Count => _byFile.Count;
+    public void EnsureCapacity(int count) => _byFile.EnsureCapacity(count);
 
     public List<(RedirectOrigin Origin, string Message)> Errors { get; } = [];
 
@@ -41,7 +41,13 @@ internal sealed class RedirectTable
     public List<Redirect> Sort()
     {
         _prefixes.Sort(static (a, b) => b.File.Length != a.File.Length ? b.File.Length.CompareTo(a.File.Length) : string.CompareOrdinal(a.File, b.File));
-        return [.. _byFile.Values.Where(static x => !x.IsPrefix).OrderBy(static x => x.From, StringComparer.Ordinal), .. _prefixes];
+        var redirects = new List<Redirect>(_byFile.Count);
+        redirects.AddRange(_byFile.Values.Where(static x => !x.IsPrefix));
+
+        // An address and its folder (/a and /a/) are one entry: no two are equal.
+        redirects.Sort(static (a, b) => string.CompareOrdinal(a.From, b.From));
+        redirects.AddRange(_prefixes);
+        return redirects;
     }
 
     /// <summary>

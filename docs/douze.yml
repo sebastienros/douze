@@ -72,7 +72,7 @@ steps:
     uses: links
   # The short addresses of _data/redirects.yml.
   redirects:
-    needs: [links, search]
+    needs: [layout, search]
     uses: redirects
     with:
       data: _data/redirects.yml

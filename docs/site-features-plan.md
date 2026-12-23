@@ -1304,7 +1304,7 @@ static hosting and for crawlers that read the stubs. Folders served at two addre
 **Design** (as built). `uses: redirects`, a reduce over the metadata of the files the site writes:
 
 ```yaml
-redirects:   { needs: links, uses: redirects, with: { data: _data/redirects.yml, lists: { _redirects: true } } }
+redirects:   { needs: layout, uses: redirects, with: { data: _data/redirects.yml, lists: { _redirects: true } } }
 check-links: { needs: [links, redirects], uses: check-links }
 write:       { needs: [links, redirects], uses: write }
 ```
@@ -1320,6 +1320,12 @@ template per output path over `redirects`, `_redirects: true` being built in. `s
 - `data` names a file, not a data key resolved through the scopes: errors need the line of each entry, which data nodes
   do not keep. The file is a recorded dependency (`DependencyTracker.RecordTemplate`), not an input, since the step reads
   no content (`ReadsContent` is false): editing a body does not run it.
+- It is wired after `layout`, not `links`: the lines of the links are data, and an edit that moves one would run it.
+- The work on each entry and each stub runs on the threads of the build. The YAML reader, the table and the sort are serial:
+  about 100 ms for 50,000 redirects. The outputs are stored in the cache on one thread: they share a pack, and four threads
+  were not faster.
+- A list of old addresses per page from site data (`page_versions[url].aliases`) is not a source: a folder redirect whose
+  target is a template says the same with one rule for the host.
 - It receives the files of the site, so that it reports collisions itself, with the line of the entry, and expands
   folders. `write`'s duplicate rule still catches the files it does not receive.
 - The `links` that `check-links` reads are on the manifest, whose source is the data file, not on the stubs: a line

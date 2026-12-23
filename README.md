@@ -917,7 +917,7 @@ The `redirects` step keeps old addresses working. It reads them from a data file
 replace them, and writes a page at each one, which leads to the new address with its `?query` and `#fragment`:
 
 ````yaml
-  redirects:   { needs: links, uses: redirects, with: { data: _data/redirects.yml, lists: { _redirects: true } } }
+  redirects:   { needs: layout, uses: redirects, with: { data: _data/redirects.yml, lists: { _redirects: true } } }
   check-links: { needs: [links, redirects], uses: check-links }
   write:       { needs: [links, redirects], uses: write }
 ````

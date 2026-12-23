@@ -185,69 +185,113 @@ internal sealed class RedirectsStep : Step, IReduceStep
         context.Dependencies.RecordTemplate(path, Hash128.Of(bytes));
         var text = await FileContent.FromBytes(bytes, isText: true).ReadTextAsync(ct);
 
-        foreach (var entry in RedirectReader.Read(path, text, table.Errors))
+        var entries = RedirectReader.Read(path, text, table.Errors);
+        var redirects = new (Redirect? Redirect, string? Error)[entries.Count];
+
+        await ForEachAsync(entries.Count, context, async i => redirects[i] = await CheckAsync(entries[i], root, siteUrl, path, context, ct), ct);
+
+        table.EnsureCapacity(redirects.Length);
+
+        for (var i = 0; i < redirects.Length; i++)
         {
-            var status = _status;
-
-            if (entry.Status != null && (!int.TryParse(entry.Status, NumberStyles.None, CultureInfo.InvariantCulture, out status) || !IsStatus(status)))
+            if (redirects[i].Redirect is not { } redirect)
             {
-                table.Errors.Add((entry.Origin, $"the status of a redirect must be 301, 302, 307 or 308, not '{entry.Status}'"));
+                table.Errors.Add((entries[i].Origin, redirects[i].Error!));
                 continue;
             }
 
-            var target = entry.To;
-
-            if (target.Contains("{{", StringComparison.Ordinal) || target.Contains("{%", StringComparison.Ordinal))
-            {
-                try
-                {
-                    var template = context.Build.Templates.GetOrParse(Hash128.OfText(target), target, path.FullName);
-                    target = (await template.Template.RenderAsync(context.CreateTemplateContext(new MetadataValue(root), null, ct), NullEncoder.Default)).Trim();
-                }
-                catch (TemplateParseException e)
-                {
-                    table.Errors.Add((entry.Origin, $"'to' is not a valid template: {e.Reason}"));
-                    continue;
-                }
-            }
-
-            var isPrefix = entry.From.EndsWith("/*", StringComparison.Ordinal);
-
-            if (isPrefix != target.EndsWith("/*", StringComparison.Ordinal))
-            {
-                table.Errors.Add((entry.Origin, $"'{entry.From}: {target}': 'from' and 'to' must both end with '/*', or neither"));
-                continue;
-            }
-
-            if (RedirectUrl.ParsePath(isPrefix ? entry.From[..^1] : entry.From, out var from) is { } fromError)
-            {
-                table.Errors.Add((entry.Origin, $"'from' {fromError}: '{entry.From}'"));
-                continue;
-            }
-
-            if (RedirectUrl.ParseTarget(isPrefix ? target[..^1] : target, siteUrl, out var to) is { } toError)
-            {
-                table.Errors.Add((entry.Origin, $"'to' {toError}: '{target}'"));
-                continue;
-            }
-
-            if (isPrefix && RedirectUrl.PathOf(to) != to)
-            {
-                table.Errors.Add((entry.Origin, $"'to' cannot have a query or a fragment before '*': '{target}'"));
-                continue;
-            }
-
-            var origin = entry.Origin;
-            table.Add(new Redirect(RedirectUrl.EncodePath(from), from, isPrefix ? from : RedirectUrl.FileOf(from), to, status, isPrefix, () => origin, path));
+            table.Add(redirect);
 
             // The table checks that the folder of a prefix has files.
-            if (!isPrefix && !RedirectUrl.IsExternal(to))
+            if (redirect.TargetFile != null && !redirect.IsPrefix)
             {
-                links.Add(new NodeObject { ["url"] = NodeValue.Create(to), ["line"] = NodeValue.Create(origin.Line) });
+                links.Add(new NodeObject { ["url"] = NodeValue.Create(redirect.To), ["line"] = NodeValue.Create(entries[i].Origin.Line) });
             }
         }
 
         return links;
+    }
+
+    /// <summary>
+    /// Runs <paramref name="body"/> for each index, on the threads of the build when they are many. The bodies store their
+    /// results by index, so the order they run in does not show.
+    /// </summary>
+    private static async ValueTask ForEachAsync(int count, StepContext context, Func<int, ValueTask> body, CancellationToken ct)
+    {
+        const int ChunkSize = 256;
+
+        if (count <= ChunkSize || context.Build.MaxDegreeOfParallelism == 1)
+        {
+            for (var i = 0; i < count; i++)
+            {
+                await body(i);
+            }
+
+            return;
+        }
+
+        var options = new ParallelOptions { MaxDegreeOfParallelism = context.Build.MaxDegreeOfParallelism, CancellationToken = ct };
+
+        await Parallel.ForAsync(0, (count + ChunkSize - 1) / ChunkSize, options, async (chunk, _) =>
+        {
+            for (var i = chunk * ChunkSize; i < Math.Min(count, (chunk + 1) * ChunkSize); i++)
+            {
+                await body(i);
+            }
+        });
+    }
+
+    /// <summary>
+    /// Reads an entry of the data file: a redirect, or what is wrong with it.
+    /// </summary>
+    private async ValueTask<(Redirect? Redirect, string? Error)> CheckAsync(RedirectEntry entry, Metadata root, string? siteUrl, FPath path, StepContext context, CancellationToken ct)
+    {
+        var status = _status;
+
+        if (entry.Status != null && (!int.TryParse(entry.Status, NumberStyles.None, CultureInfo.InvariantCulture, out status) || !IsStatus(status)))
+        {
+            return (null, $"the status of a redirect must be 301, 302, 307 or 308, not '{entry.Status}'");
+        }
+
+        var target = entry.To;
+
+        if (target.Contains("{{", StringComparison.Ordinal) || target.Contains("{%", StringComparison.Ordinal))
+        {
+            try
+            {
+                var template = context.Build.Templates.GetOrParse(Hash128.OfText(target), target, path.FullName);
+                target = (await template.Template.RenderAsync(context.CreateTemplateContext(new MetadataValue(root), null, ct), NullEncoder.Default)).Trim();
+            }
+            catch (TemplateParseException e)
+            {
+                return (null, $"'to' is not a valid template: {e.Reason}");
+            }
+        }
+
+        var isPrefix = entry.From.EndsWith("/*", StringComparison.Ordinal);
+
+        if (isPrefix != target.EndsWith("/*", StringComparison.Ordinal))
+        {
+            return (null, $"'{entry.From}: {target}': 'from' and 'to' must both end with '/*', or neither");
+        }
+
+        if (RedirectUrl.ParsePath(isPrefix ? entry.From[..^1] : entry.From, out var from) is { } fromError)
+        {
+            return (null, $"'from' {fromError}: '{entry.From}'");
+        }
+
+        if (RedirectUrl.ParseTarget(isPrefix ? target[..^1] : target, siteUrl, out var to) is { } toError)
+        {
+            return (null, $"'to' {toError}: '{target}'");
+        }
+
+        if (isPrefix && RedirectUrl.PathOf(to) != to)
+        {
+            return (null, $"'to' cannot have a query or a fragment before '*': '{target}'");
+        }
+
+        var origin = entry.Origin;
+        return (new Redirect(RedirectUrl.EncodePath(from), from, isPrefix ? from : RedirectUrl.FileOf(from), to, status, isPrefix, () => origin, path), null);
     }
 
     /// <summary>
@@ -344,8 +388,11 @@ internal sealed class RedirectsStep : Step, IReduceStep
         var metadata = new Metadata(new NodeObject { ["search"] = NodeValue.Create(false), ["sitemap"] = NodeValue.Create(false) }, FPath.Root);
         var template = _template == null ? null : await LoadAsync(_template, context, ct);
 
-        foreach (var (redirect, file, to) in pages)
+        var written = new VirtualFile[pages.Count];
+
+        await ForEachAsync(pages.Count, context, async i =>
         {
+            var (redirect, file, to) = pages[i];
             var path = new FPath(file, validate: false);
             var url = RedirectUrl.Relative(file, to);
             var canonical = RedirectUrl.WithoutFragment(RedirectUrl.IsExternal(to) ? to : siteUrl != null ? siteUrl + to : url);
@@ -361,8 +408,12 @@ internal sealed class RedirectsStep : Step, IReduceStep
                     ["status"] = NodeValue.Create(redirect.Status),
                 }, FPath.Root), path, context, ct));
 
-            outputs.Add(new VirtualFile(path, content, metadata, null, provenance, sourcePath: redirect.Source));
-        }
+            // Hashed here rather than by the scheduler, one after the other.
+            _ = content.Hash;
+            written[i] = new VirtualFile(path, content, metadata, null, provenance, sourcePath: redirect.Source);
+        }, ct);
+
+        outputs.AddRange(written);
     }
 
     private static async ValueTask<LoadedTemplate> LoadAsync(string name, StepContext context, CancellationToken ct)
