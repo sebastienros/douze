@@ -78,7 +78,8 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
   `MarkdownPipelineFactory` builds the one Markdig pipeline of a build, which `MarkdownRenderer` (`BuildContext.Markdown`)
   renders with pooled renderers: anything that renders Markdown uses it, never a second configuration. Douze's own
   markup: raw regions (`RawRegionExtension`), asides (`AsideExtension`), code fences (`CodeFenceRenderer`), `.md`
-  links (`LinkRewriter`). `HeadingScanner` and `Slugger` give the `headings` step the headings of rendered HTML.
+  links (`LinkRewriter`), `{#id .class key=value}` (`AttributesExtension`, in place of Markdig's generic attributes:
+  anything else in braces stays text). `HeadingScanner` and `Slugger` give the `headings` step the headings of rendered HTML.
 - `Douze/Liquid/`: the Fluid bridge. `TemplateLoader` parses templates once per content hash and serves includes; `MetadataValue` is the model of every render.
 - `Douze/Liquid/Filters/`: Douze's filters (`DataFilters`, `OutputFilters`, `LocaleFilters`, `NavigationFilters`), each with a static `Register` called by `LiquidOptions.Create`; `FilterHelpers` resolves names like a template does.
   `DouzeParser` (the parser of a build, from `LiquidOptions.CreateParser`) exposes Fluid's protected argument and

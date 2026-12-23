@@ -94,6 +94,10 @@ markdown:
   extensions: [pipetables, strikethrough, tasklists, autolinks, footnotes, definitionlists, attributes]
 ```
 
+`attributes` reads Hugo's `## Title {#id .class}`. Attributes of another block go
+[before it](../reference/configuration.md#attributes), not on the line after it, and a name needs a value
+(`{hidden=""}`).
+
 ```yaml title="data/site.yml"
 title: My Hugo site
 params:

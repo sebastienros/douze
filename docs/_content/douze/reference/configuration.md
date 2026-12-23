@@ -207,7 +207,7 @@ The names are Markdig's: `common`, `advanced`, `alerts`, `pipetables`, `gfm-pipe
 `emojis`, `definitionlists`, `customcontainers`, `figures`, `mathematics`, `bootstrap`, `medialinks`, `smartypants`,
 `tasklists`, `diagrams`, `nofollowlinks`, `noopenerlinks`, `noreferrerlinks`, `nohtml`, `yaml`, `nonascii-noescape`,
 `autolinks`, `globalization`, `cjk-friendly-emphasis`, plus `none`, and `strikethrough`, Douze's `emphasisextras`
-without subscript, superscript, inserted and marked text. `advanced` is Markdig's set without `autoidentifiers`:
+without subscript, superscript, inserted and marked text. [`attributes`](#attributes) is Douze's own. `advanced` is Markdig's set without `autoidentifiers`:
 heading ids are the [headings step](steps/headings.md)'s.
 
 | Error | Cause |
@@ -216,6 +216,46 @@ heading ids are the [headings step](steps/headings.md)'s.
 | `use the headings step for heading ids` | `autoidentifiers`. |
 
 The `extensions` option of a `markdown` step replaces the extensions for that step and keeps the other settings.
+
+### attributes
+
+The `attributes` extension reads `{...}` groups that hold only attributes, separated by spaces. Any other group is text
+and stays in the page in full, with the groups inside it.
+
+| In the braces | Sets |
+|---|---|
+| `#id` | The id |
+| `.class` | A class; several add up |
+| `key=value` | An attribute, without spaces around `=` |
+| `key="a b"`, `key='a b'` | An attribute whose value has any character |
+
+An id, a class or a value without quotes cannot contain spaces, quotes, backticks, braces, `<`, `>`, `=`, `,`, `;`,
+`|` or `\`: write `id="..."`, `class="..."` or `key="..."` for those. An id has no `#`, and a class does not start
+with `.` or `#`.
+
+| Where | Sets the attributes of |
+|---|---|
+| End of a heading: `## Title {#id}` | the heading |
+| Right after a link, an image, a code span or emphasis: `[Docs](/docs/){.button}` | that element |
+| In the text of a paragraph: `Text {.lead}` | the paragraph, or the `<li>` or `<dd>` that shows it without a `<p>` |
+| In a cell of a table | the table |
+| Alone on a line, before a list | the list |
+| Alone in a paragraph | the next block: a list, a table, a quote, a fence |
+| After the language of a fence, or at the end of its line: `js {.wide} title="a.js"` | the `<code>` element |
+| After the kind of an aside, or at the end of its line: `:::tip{#first}` | the aside |
+
+These are text:
+
+| Text | Why |
+|---|---|
+| `{name}`, `{id:int}`, `{0}`, `{}`, `{#id name}` | A part of the group is not an attribute. |
+| `{download}`, `{hidden}` | A name needs a value: write `{hidden=""}`. |
+| `{ X = 1 }`, `{a=1,b=2}` | Spaces around `=`, or a comma. |
+| `{ "a": {.b} }` | The group that holds `{.b}` is text. |
+| `/{controller=Home}/{action=Index}`, `${x=1}`, `@{Name='x'}` | In text, a group next to `/`, or right after `$`, `@`, `=` or `{`, is not attributes. |
+| `\{#id}`, and any group in code | Escaped, or code. |
+
+The ranges of a fence (`{2-5}`, `{1,3}`) and its options (`title="x"`, `ins={2}`) stay in `data-meta`.
 
 ### aside
 

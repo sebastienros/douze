@@ -26,7 +26,8 @@ section of `douze.yml`, and changes their extension to `.html`, so that the step
 - Markdown warnings, such as an unknown aside kind, are logged with the source file and position.
 
 Heading ids are not set here (Markdig's `autoidentifiers` is not available): the [headings](headings.md)
-step gives every heading an id, except those set with `{#id}` and the `attributes` extension.
+step gives every heading an id, except those set with `{#id}` and the
+[`attributes` extension](../configuration.md#attributes).
 
 ## Options
 

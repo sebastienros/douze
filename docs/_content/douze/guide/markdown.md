@@ -77,6 +77,39 @@ markdown:
       tip: '<svg width="16" height="16">...</svg>'
 ```
 
+## Custom ids and attributes
+
+With `attributes`, braces set the id, the classes and the attributes of an element:
+
+```md title="_content/api/orders.md"
+## GET /api/orders/{id} {#get-order}
+
+Replace {id} with the number of an order, as in /api/{resource}/{id}. {.lead}
+
+[Try it](/try/){.button target="_blank"} or read about [errors](#errors).
+
+{.compact}
+- 200: the order
+- 404: no order has this {id}
+
+## Errors {#errors}
+```
+
+The heading renders as `<h2 id="get-order">GET /api/orders/{id}</h2>`: a link to `#get-order` keeps working when its text
+changes. The [headings step](../reference/steps/headings.md) gives an id to the headings that have none.
+
+Braces in prose are safe. Only `{#id}`, `{.class}`, `{key=value}` and combinations of them are attributes, so `{id}`,
+`{query name}`, `{id:int}` and `{ "a": 1 }` stay in the text:
+
+![The page of the sample: the heading and the text show {id} and {resource}, and "Try it" is a button](/douze/assets/images/attributes.png)
+
+- An attribute needs a value: `{download}` is text, `{download=""}` is the attribute.
+- To show a group that would be attributes, escape its brace (`\{#id}`) or write it as code.
+- Attributes in the text of a paragraph are the paragraph's. Alone on the line before a list, they are the list's. Alone
+  in a paragraph, they are the next block's, a table for instance.
+
+[The reference](../reference/configuration.md#attributes) lists every place that takes attributes.
+
 ## Links to other pages
 
 A relative link to a `.md` file of the content folder becomes the url of its page, with the default permalinks:

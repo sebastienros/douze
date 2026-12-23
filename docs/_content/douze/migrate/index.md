@@ -70,8 +70,9 @@ markdown:
   extensions: [pipetables, strikethrough, footnotes, tasklists, autolinks, attributes]
 ```
 
-Heading ids come from the [`headings` step](../reference/steps/headings.md), which needs a workflow with `steps`. See
-[Markdown](../guide/markdown.md).
+Heading ids come from the [`headings` step](../reference/steps/headings.md), which needs a workflow with `steps`, or
+from `## Title {#id}` with `attributes`, which leaves the other braces of a text alone. See
+[Markdown](../guide/markdown.md#custom-ids-and-attributes).
 
 ### There is no plugin API
 
