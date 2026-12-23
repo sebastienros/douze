@@ -716,31 +716,31 @@ before again:
 
 #### Second pass
 
-After a review and a profile. CoreCLR Release builds, not the native binary: compare them with each other only. Median of
-5 runs, alternating the first version and this one.
+After a review and a profile. Native binary, median of 5 runs that alternate the first version and this one.
 
 | Blog of 10,000 posts | First: wall / CPU (s) | Now: wall / CPU (s) | Peak RSS (MB) |
 |---|---:|---:|---:|
-| clean, `-p 1` | 18.19 / 24.69 | 15.26 / 20.38 | 639, now 697 |
-| clean, `-p 2` | 12.95 / 22.63 | 11.22 / 19.20 | 636, now 666 |
-| clean, `-p 4` | 10.78 / 22.99 | 9.06 / 18.81 | 641, now 686 |
-| warm | 2.80 / 4.52 | 2.51 / 3.82 | 474, now 481 |
-| edit of a text | 3.53 / 5.45 | 3.52 / 5.26 | 577, now 558 |
-| another tag | 3.34 / 5.19 | 3.10 / 4.83 | 553, now 545 |
-| another title (1 run) | 5.05, 3,026 units | 4.04, 29 units | |
-| clean, two tags on every post (1 run) | 40.83 | 5.23 | |
+| clean, `-p 1` | 9.39 / 13.94 | 6.55 / 9.79 | 586, now 610 |
+| clean, `-p 2` | 4.80 / 9.21 | 3.55 / 6.51 | 638, now 622 |
+| clean, `-p 4` | 3.13 / 7.53 | 2.44 / 5.79 | 657, now 649 |
+| warm | 0.75 / 1.83 | 0.64 / 1.55 | 374, now 371 |
+| edit of a text | 0.92 / 1.94 | 0.83 / 1.74 | 552, now 481 |
+| another tag | 0.97 / 1.89 | 0.77 / 1.56 | 470, now 457 |
+| another title | 1.31, 3,026 units | 0.92, 29 units | |
+| `douze serve`, rebuild after an edit of a text (median of 3 sessions) | 0.46 | 0.38 | |
+| clean, two tags on every post (3 runs) | 16.80 | 1.79 | |
 
 - `related` counted shared tags in a dictionary of urls, for each page of each tag: quadratic with a tag on every post.
   It now increments an array, which is still a pass over the pages of the tags, about 1 ns each.
-- An excerpt is rendered once for the 6 lists and feeds that show it. They are kept until the build ends (45 MB here).
+- An excerpt is rendered once for the 6 lists and feeds that show it. They are kept until the build ends.
 - `pagination.pages` had the items of every page, so a title was in the data of the 1,000 pages of the post list.
 - `paginate` renders permalinks and stores its pages on the free slots. Serial: grouping itself, sorting, and the
   `collect` step (0.2 s), which waits for every page since any list can show any post.
 - A warm build replays every unit. It costs more than the posts alone because it has 22% more units, with more
-  dependencies to check. An edit then writes the whole cache index again (19 MB), which is most of what is left.
-- A rebuild of `douze serve` after an edit of a text runs 12 units in about 1 s, before and now.
-- Without the features, `main` and this version are the same: 4.60 and 4.52 s clean, 0.85 s both warm on 4,000 pages;
-  6.67 and 5.95 s warm on 32,000 pages, from cheaper dependency checks.
+  dependencies to check. An edit then writes the whole cache index again (19 MB).
+- Without the features, `main` and this version are the same: 1.00 and 0.98 s clean, 0.18 and 0.17 s warm on the
+  synthetic site of 4,000 pages; 1.46 and 1.51 s clean, 0.36 and 0.38 s warm on the posts alone, where this version also
+  builds the collection of the posts.
 
 ## Findings
 
