@@ -52,6 +52,24 @@ public class HeadingsStepTests : StepTestBase
     }
 
     [Fact]
+    public async Task IgnoredClassesAreLeftOutOfTheText()
+    {
+        var file = await BuildPageAsync(
+            "# Title <span class=\"badge new\">beta <b>2</b></span>\n\n## Setup <span class=\"badge\">new</span>\n\n## Setup <span class=\"note\">kept</span>\n",
+            With(("ignore-classes", NodeValue.Create("badge")), ("anchors", NodeValue.Create(true)), ("anchor-label", NodeValue.Create("Link to {text}"))));
+
+        var headings = (NodeArray)file.Metadata.Own["headings"]!;
+        Assert.Equal(["Title:title", "Setup:setup", "Setup kept:setup-kept"], headings.Cast<NodeObject>().Select(x => $"{x["text"]!.GetValue<string>()}:{x["id"]!.GetValue<string>()}"));
+        Assert.Equal("[Setup, Setup kept]", Tree((NodeArray)file.Metadata.Own["toc"]!));
+        Assert.Equal("Title", ((NodeObject)file.Metadata.Own["page"]!)["heading"]!.GetValue<string>());
+
+        // The elements stay in the page.
+        var html = await TextAsync(file);
+        Assert.Contains("<h2 id=\"setup\">Setup <span class=\"badge\">new</span><a ", html);
+        Assert.Contains("<span class=\"sr-only\">Link to Setup</span>", html);
+    }
+
+    [Fact]
     public async Task InvalidLevels()
     {
         var error = Assert.Throws<WorkflowValidationException>(() => WorkflowGraph.Build(Headings(With(("levels", NodeValue.Create(7))))));

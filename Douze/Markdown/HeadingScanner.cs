@@ -24,7 +24,10 @@ internal static class HeadingScanner
 {
     private static readonly string[] SkippedElements = ["pre", "code", "script", "style", "template", "textarea"];
 
-    public static List<Heading> Scan(string html, IReadOnlyCollection<string>? skipClasses = null)
+    /// <param name="html">The HTML to scan.</param>
+    /// <param name="skipClasses">The headings inside an element with one of these classes are left out.</param>
+    /// <param name="ignoreClasses">The elements of a heading with one of these classes are left out of its text.</param>
+    public static List<Heading> Scan(string html, IReadOnlyCollection<string>? skipClasses = null, IReadOnlyCollection<string>? ignoreClasses = null)
     {
         var headings = new List<Heading>();
         var i = 0;
@@ -57,7 +60,7 @@ internal static class HeadingScanner
             {
                 var depth = html[i + 2] - '0';
 
-                if (TryReadHeading(html, i, depth, out var heading))
+                if (TryReadHeading(html, i, depth, ignoreClasses, out var heading))
                 {
                     headings.Add(heading);
                     i = heading.End;
@@ -122,7 +125,7 @@ internal static class HeadingScanner
         return builder.ToString();
     }
 
-    private static bool TryReadHeading(string html, int start, int depth, out Heading heading)
+    private static bool TryReadHeading(string html, int start, int depth, IReadOnlyCollection<string>? ignoreClasses, out Heading heading)
     {
         heading = default;
 
@@ -154,7 +157,11 @@ internal static class HeadingScanner
         var end = html.IndexOf('>', closeStart);
         end = end < 0 ? html.Length : end + 1;
 
-        heading = new Heading(depth, TextOf(html.AsSpan(openTagEnd, closeStart - openTagEnd)), id, start, openTagEnd, closeStart, end);
+        var text = ignoreClasses is { Count: > 0 }
+            ? TextOf(WithoutClasses(html[openTagEnd..closeStart], ignoreClasses))
+            : TextOf(html.AsSpan(openTagEnd, closeStart - openTagEnd));
+
+        heading = new Heading(depth, text, id, start, openTagEnd, closeStart, end);
         return true;
     }
 
@@ -357,6 +364,32 @@ internal static class HeadingScanner
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// <paramref name="html"/> without the elements that have one of <paramref name="classes"/>.
+    /// </summary>
+    private static string WithoutClasses(string html, IReadOnlyCollection<string> classes)
+    {
+        using var builder = ZString.CreateStringBuilder();
+        var start = 0;
+        var i = 0;
+
+        while ((i = html.IndexOf('<', i)) >= 0)
+        {
+            if (SkippedByClass(html, i, classes) is var (name, afterOpen))
+            {
+                builder.Append(html.AsSpan(start, i - start));
+                start = i = SkipElement(html, name, afterOpen);
+            }
+            else
+            {
+                i++;
+            }
+        }
+
+        builder.Append(html.AsSpan(start));
+        return builder.ToString();
     }
 
     /// <summary>
