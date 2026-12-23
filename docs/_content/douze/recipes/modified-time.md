@@ -37,14 +37,21 @@ by `date` when a page has one, else by `page.date`.
 Set the modification time of every tracked file to the date of its last commit before the build. This script works
 with GNU `touch` (Linux) and BSD `touch` (macOS):
 
-```sh title="scripts/git-mtime.sh"
+```sh setup
+#~ git init -q . && git config user.name Test && git config user.email test@example.com && mkdir _content
+#~ echo a > _content/a.md && git add . && GIT_COMMITTER_DATE=2024-01-02T03:04:05Z git commit -q -m "Add a page"
+#~ echo b > "_content/not committed.md" && git add .
+```
+
+```sh title="scripts/git-mtime.sh" run
 #!/bin/sh
 # Sets the modification time of every file tracked under _content to the date of its last commit.
 set -eu
 git ls-files -z _content | xargs -0 -n 1 sh -c '
   date=$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ -- "$1")
-  [ -n "$date" ] && touch -d "$date" "$1"
+  if [ -n "$date" ]; then touch -d "$date" "$1"; fi
 ' sh
+#~ [ "$(TZ=UTC date -r _content/a.md +%FT%T)" = 2024-01-02T03:04:05 ]
 ```
 
 ```sh

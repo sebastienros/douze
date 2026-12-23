@@ -66,6 +66,39 @@ internal static partial class ProcessTree
     }
 
     /// <summary>
+    /// Kills the processes whose environment has <paramref name="variable"/>, inherited from a process that exited: its
+    /// children have another parent since, and <see cref="Kill"/> cannot find them. Only Linux tells the environment of
+    /// a process; elsewhere this does nothing.
+    /// </summary>
+    public static void KillLeftovers(string variable)
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+
+        foreach (var directory in Directory.EnumerateDirectories("/proc"))
+        {
+            if (!int.TryParse(Path.GetFileName(directory), NumberStyles.None, CultureInfo.InvariantCulture, out var pid) || pid == Environment.ProcessId)
+            {
+                continue;
+            }
+
+            try
+            {
+                if (File.ReadAllText(Path.Combine(directory, "environ")).Split('\0').Contains(variable))
+                {
+                    SendSignal(pid, SIGKILL);
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // It exited, or it is another user's.
+            }
+        }
+    }
+
+    /// <summary>
     /// The live descendants of <paramref name="root"/>, parents before their children.
     /// </summary>
     private static List<int> Descendants(int root)

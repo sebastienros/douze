@@ -217,5 +217,6 @@ costs a few seconds per project to start the server and load the project. See [C
 - [hover-typescript step reference](../reference/steps/hover-typescript.md)
 - [hover-csharp step reference](../reference/steps/hover-csharp.md)
 - [hover-go step reference](../reference/steps/hover-go.md)
+- [Test your code samples](test-samples.md)
 - [Syntax highlighting](syntax-highlighting.md)
 - [Troubleshooting](troubleshooting.md)

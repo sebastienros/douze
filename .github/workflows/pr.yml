@@ -50,6 +50,10 @@ jobs:
         cache: npm
         cache-dependency-path: docs/package-lock.json
 
+    - name: Run the code samples of the documentation
+      if: matrix.os == 'ubuntu-latest'
+      run: dotnet run --project Douze -c Release -- test -s docs --no-cache
+
     - name: Check the documentation site (lint, links, Playwright)
       if: matrix.os == 'ubuntu-latest'
       working-directory: docs

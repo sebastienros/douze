@@ -15,7 +15,7 @@ internal static partial class WorkflowSchema
 {
     public const int MaxStepNameLength = 64;
 
-    public static readonly ImmutableArray<string> TopLevelKeys = ["site", "vars", "markdown", "steps"];
+    public static readonly ImmutableArray<string> TopLevelKeys = ["site", "vars", "markdown", "samples", "steps"];
 
     public static readonly ImmutableArray<string> SiteKeys = ["content", "data", "includes", "shortcodes", "output", "url", "parallelism", "locales"];
 
@@ -26,6 +26,10 @@ internal static partial class WorkflowSchema
     public static readonly ImmutableArray<string> CodeKeys = ["class-prefix", "passthrough"];
 
     public static readonly ImmutableArray<string> ImageKeys = ["widths", "formats", "quality", "output", "loading"];
+
+    public static readonly ImmutableArray<string> SamplesKeys = ["pages", "timeout", "sources", "languages"];
+
+    public static readonly ImmutableArray<string> SampleLanguageKeys = ["run", "check", "default", "file", "hide", "timeout"];
 
     /// <summary>
     /// The keys as a message lists them: <c>'a', 'b' or 'c'</c>.

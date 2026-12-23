@@ -8,7 +8,7 @@ namespace Douze.Cli;
 /// <summary>
 /// Finds the site options and the workflow of a build: the workflow file given with <c>--workflow</c>, or
 /// <c>douze.yml</c> at the source root when it exists; its <c>site</c> section, then detection, for the folders;
-/// its <c>vars</c> section, set by the environment and the command line; its <c>markdown</c> section; and its
+/// its <c>vars</c> section, set by the environment and the command line; its <c>markdown</c> and <c>samples</c> sections; and its
 /// <c>steps</c>, or the default workflow.
 /// </summary>
 internal static class WorkflowSource
@@ -37,7 +37,8 @@ internal static class WorkflowSource
             outputDirectory,
             file?.Site,
             file?.Markdown,
-            file?.Vars ?? WorkflowLoader.ResolveVars(environment, new NodeObject()));
+            file?.Vars ?? WorkflowLoader.ResolveVars(environment, new NodeObject()),
+            file?.Samples);
 
         return (file?.Workflow ?? DefaultWorkflow.Create(site), site);
     }

@@ -250,6 +250,7 @@ that changes highlights only its new fences, and a theme change highlights every
 
 - [highlight step reference](../reference/steps/highlight.md)
 - [Code hovers](code-hovers.md)
+- [Test your code samples](test-samples.md)
 - [check-code step reference](../reference/steps/check-code.md)
 - [markdown step reference](../reference/steps/markdown.md)
 - [Markdown](markdown.md)

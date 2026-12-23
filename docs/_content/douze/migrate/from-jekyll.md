@@ -116,7 +116,8 @@ author: Jane
 Jekyll takes a post's date and slug from its file name. Douze reads them from the front matter. This bash loop moves
 every post into `_content/blog/` and writes its `date` and `slug`:
 
-```bash
+```bash run
+#~ mkdir _posts && printf -- '---\ntitle: Hello\n---\n\nMy first post.\n' > _posts/2024-01-02-hello-world.md
 mkdir -p _content/blog
 for f in _posts/*.md; do
   name=$(basename "$f" .md)
@@ -125,6 +126,19 @@ date: ${name:0:10}\\
 slug: ${name:11}
 " "$f" > "_content/blog/${name:11}.md"
 done
+#~ cat _content/blog/hello-world.md
+```
+
+`_posts/2024-01-02-hello-world.md` becomes `_content/blog/hello-world.md`:
+
+```md output
+---
+date: 2024-01-02
+slug: hello-world
+title: Hello
+---
+
+My first post.
 ```
 
 Posts whose front matter already has a `date` keep the first one; remove the duplicate line. A data file in the folder

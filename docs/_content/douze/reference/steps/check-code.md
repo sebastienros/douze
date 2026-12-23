@@ -166,6 +166,7 @@ steps, so an unchanged site does not run them again.
 
 ## Related
 
+- [Test your code samples](../../guide/test-samples.md) runs the samples of any language
 - [markdown](markdown.md)
 - [highlight](highlight.md)
 - [check-links](check-links.md)

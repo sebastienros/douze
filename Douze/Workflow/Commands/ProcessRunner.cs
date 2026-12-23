@@ -11,6 +11,12 @@ namespace Douze.Workflow.Commands;
 internal sealed record CommandResult(int ExitCode, ReadOnlyMemory<byte> Stdout, string Stderr, TimeSpan Elapsed);
 
 /// <summary>
+/// The outcome of a command that ran within limits: the start of its output when it wrote more than the limit, and
+/// whether it was killed because it ran out of time.
+/// </summary>
+internal sealed record BoundedResult(int ExitCode, string Stdout, string Stderr, bool TimedOut, TimeSpan Elapsed);
+
+/// <summary>
 /// Starts external processes: through the shell (<c>/bin/sh -c</c>, <c>cmd.exe /d /s /c</c> on Windows) or directly with
 /// the line split by <see cref="Split"/>; with redirected streams, a working directory, environment variables, a
 /// timeout that kills the whole process tree, and a <c>command</c> trace span.
@@ -215,6 +221,100 @@ internal static class ProcessRunner
         span.AddArg("exitCode", exitCode.ToString(CultureInfo.InvariantCulture));
 
         return new CommandResult(exitCode, captureOutput ? await stdout : ReadOnlyMemory<byte>.Empty, await stderr, stopwatch.Elapsed);
+    }
+
+    // How long the output of a process that exited is waited for: a process it left behind can hold it open forever.
+    private static readonly TimeSpan OutputGrace = TimeSpan.FromSeconds(2);
+
+    /// <summary>
+    /// Runs a process that can do anything, such as a code sample: a timeout is an outcome, with what the process wrote
+    /// until then, only the first <paramref name="outputLimit"/> bytes of each output are kept, and the processes that
+    /// it leaves behind holding its output are killed (on Linux) or no longer waited for. stdin is closed.
+    /// </summary>
+    /// <exception cref="DouzeException">The process cannot start.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="ct"/> was cancelled; the process was killed with its children.</exception>
+    public static async Task<BoundedResult> RunBoundedAsync(ProcessStartInfo info, TimeSpan timeout, int outputLimit, string what, CancellationToken ct)
+    {
+        var id = Guid.NewGuid().ToString("N");
+        info.Environment["DOUZE_PROCESS"] = id;
+
+        var stopwatch = Stopwatch.StartNew();
+        using var process = Start(info, what);
+        using var timeoutCts = new CancellationTokenSource(timeout);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, timeoutCts.Token);
+        var timedOut = false;
+
+        var stdout = new BoundedOutput(process.StandardOutput.BaseStream, outputLimit);
+        var stderr = new BoundedOutput(process.StandardError.BaseStream, outputLimit);
+        var output = Task.WhenAll(stdout.Completion, stderr.Completion);
+
+        await WriteInputAsync(process.StandardInput.BaseStream, null, ct);
+
+        try
+        {
+            await process.WaitForExitAsync(linked.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            timedOut = !ct.IsCancellationRequested;
+            KillTree(process);
+            ProcessTree.KillLeftovers($"DOUZE_PROCESS={id}");
+            await process.WaitForExitAsync(CancellationToken.None);
+        }
+
+        ct.ThrowIfCancellationRequested();
+
+        if (await Task.WhenAny(output, Task.Delay(OutputGrace, ct)) != output)
+        {
+            ct.ThrowIfCancellationRequested();
+            ProcessTree.KillLeftovers($"DOUZE_PROCESS={id}");
+            await Task.WhenAny(output, Task.Delay(OutputGrace, ct));
+        }
+
+        return new BoundedResult(process.ExitCode, stdout.Text, stderr.Text, timedOut, stopwatch.Elapsed);
+    }
+
+    /// <summary>
+    /// The start of an output, read to its end so that the process is not blocked.
+    /// </summary>
+    private sealed class BoundedOutput
+    {
+        private readonly MemoryStream _kept = new();
+
+        public BoundedOutput(Stream stream, int limit) => Completion = ReadAsync(stream, limit);
+
+        public Task Completion { get; }
+
+        public string Text
+        {
+            get
+            {
+                lock (_kept)
+                {
+                    return Utf8.GetString(_kept.GetBuffer(), 0, (int)_kept.Length);
+                }
+            }
+        }
+
+        private async Task ReadAsync(Stream stream, int limit)
+        {
+            var buffer = new byte[16 * 1024];
+
+            try
+            {
+                while (await stream.ReadAsync(buffer) is > 0 and var count)
+                {
+                    lock (_kept)
+                    {
+                        _kept.Write(buffer, 0, Math.Min(count, limit - (int)_kept.Length));
+                    }
+                }
+            }
+            catch (Exception e) when (e is IOException or ObjectDisposedException or OperationCanceledException)
+            {
+                // No longer waited for: the process is disposed while another one holds its output.
+            }
+        }
     }
 
     /// <exception cref="DouzeException">The process cannot start.</exception>

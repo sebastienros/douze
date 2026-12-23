@@ -92,7 +92,8 @@ folder, so `douze -s my-site` run from the parent folder writes to `./_site`.
 ### `.douze`
 
 The cache folder: the results of the previous builds (`.douze/cache/`), the tools that steps download
-(`.douze/tools/`) and the temporary folders of command steps (`.douze/tmp/`). `--cache-dir` moves it. Add both
+(`.douze/tools/`), the results of `douze test` (`.douze/samples/`) and the temporary folders of command steps
+(`.douze/tmp/`). `--cache-dir` moves it. Add both
 `.douze/` and `_site/` to your `.gitignore`.
 
 ```txt title=".gitignore"

@@ -889,3 +889,17 @@ time.
    posts in Docker (0.330 to 0.325 s), within noise on macOS. Left: opening 4000 sources still takes most of the 45 to
    130 ms before the first page renders, on macOS especially; the scan could read them with fewer threads too, which
    was not measured.
+
+### Code samples (`douze test`), 2026-12-23
+
+Linux x64, 4 cores, native AOT, median of 3 runs. 500 one-line samples on 50 pages, a process each unless noted.
+
+| Samples | `--no-cache` | Unchanged |
+|---|---:|---:|
+| `sh {file}`, output compared | 656 ms | 6 ms |
+| `python3 {file}`, output compared | 2.0 s | 7 ms |
+| `python3 -m py_compile {file}` | 4.5 s | 5 ms |
+| `python3 -m py_compile {files}`, 50 per process | 182 ms | 6 ms |
+
+Ten C# samples (`dotnet run {file}`) take 1.4 to 1.6 s, and 3.9 s with `-p 1`. Builds run no sample: `synthetic 4000`
+and `synthetic 32000` take the same time as before the feature, within the noise of the machine.

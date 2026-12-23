@@ -1,6 +1,7 @@
 using Douze.FileSystems;
 using Douze.Nodes;
 using Douze.Markdown;
+using Douze.Samples;
 using Douze.Workflow;
 using Douze.Workflow.Yaml;
 
@@ -26,6 +27,7 @@ internal sealed class SiteOptions
     public string? Url { get; init; }                   // site.url
     public int? Parallelism { get; init; }              // site.parallelism, used when -p is not given
     public MarkdownOptions Markdown { get; init; } = MarkdownOptions.None;   // the markdown section of douze.yml
+    public SamplesOptions? Samples { get; init; }       // the samples section of douze.yml, read by douze test only
     public LocaleSet Locales { get; init; } = LocaleSet.None;  // site.locales, its root resolved in the content folder
     public NodeObject Vars { get; init; } = new();      // the vars section of douze.yml, with the values of the environment and the command line
 
@@ -35,7 +37,7 @@ internal sealed class SiteOptions
     /// the root otherwise, and <c>shortcodes/</c> in the includes folder. <paramref name="markdown"/> is the
     /// <c>markdown</c> section, <see cref="MarkdownOptions.None"/> when it is absent.
     /// </summary>
-    public static async Task<SiteOptions> DetectAsync(IFileSystem source, IFileSystem output, string? sourceDir, string? outputDir, SiteSettings? settings = null, MarkdownOptions? markdown = null, NodeObject? vars = null)
+    public static async Task<SiteOptions> DetectAsync(IFileSystem source, IFileSystem output, string? sourceDir, string? outputDir, SiteSettings? settings = null, MarkdownOptions? markdown = null, NodeObject? vars = null, SamplesOptions? samples = null)
     {
         settings ??= SiteSettings.None;
         var includes = settings.IncludesFolder ?? await DetectAsync(source, DefaultIncludesFolder);
@@ -55,6 +57,7 @@ internal sealed class SiteOptions
             Url = settings.Url,
             Parallelism = settings.Parallelism,
             Markdown = markdown ?? MarkdownOptions.None,
+            Samples = samples,
             Locales = settings.Locales?.WithContentFolder(contentFolder) ?? LocaleSet.None,
             Vars = vars ?? new NodeObject(),
         };

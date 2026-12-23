@@ -4,7 +4,7 @@ using Douze.Workflow.Yaml;
 
 namespace Douze.Cli;
 
-internal enum Command { Build, Watch, Serve, Doctor, ToolsInstall, WorkerHelper, Help, Version }
+internal enum Command { Build, Watch, Serve, Test, Doctor, ToolsInstall, WorkerHelper, Help, Version }
 
 /// <summary>
 /// A command line usage error. Exit code 2.
@@ -21,6 +21,7 @@ internal sealed class CommandLine
           douze [build] [options]          build once (default command)
           douze watch [options]            build, then rebuild on changes
           douze serve [options]            watch + dev server with live reload
+          douze test [options]             run the code samples of the pages, as the 'samples' section says
           douze doctor [options]           check what the steps need (libvips, tools, commands) without building
           douze tools install [options]    download the tools the steps need into the cache folder
           douze worker-helper              print douze-worker.mjs to stdout
@@ -43,6 +44,8 @@ internal sealed class CommandLine
               --print-workflow           print the effective workflow as YAML and exit
               --no-cache                 ignore and do not write the disk cache
               --cache-dir <dir>          cache location (default: <source>/.douze)
+              --update                   write the actual outputs and file regions to the pages (test)
+              --filter <text>            run the samples whose page or name contains the text (test)
               --port <n>                 dev server port (serve, default 8080)
           -h, --help                     show this help
               --version                  show the version
@@ -64,6 +67,8 @@ internal sealed class CommandLine
     public bool NoCache { get; private set; }
     public string? CacheDirectory { get; private set; }
     public int Port { get; private set; } = 8080;
+    public bool Update { get; private set; }
+    public string? Filter { get; private set; }
     public List<VarOverride> Vars { get; } = [];       // --var and --env, in order: the last one of a name wins
 
     /// <exception cref="CommandLineException">The arguments are invalid.</exception>
@@ -79,6 +84,7 @@ internal sealed class CommandLine
                 "build" => Command.Build,
                 "watch" => Command.Watch,
                 "serve" => Command.Serve,
+                "test" => Command.Test,
                 "doctor" => Command.Doctor,
                 "tools" => Command.ToolsInstall,
                 "worker-helper" => Command.WorkerHelper,
@@ -121,6 +127,8 @@ internal sealed class CommandLine
                 case "--print-workflow": result.PrintWorkflow = true; break;
                 case "--no-cache": result.NoCache = true; break;
                 case "--cache-dir": result.CacheDirectory = Value(); break;
+                case "--update": result.Update = true; break;
+                case "--filter": result.Filter = Value(); break;
                 case "--port": result.Port = Positive(); break;
                 case "-h" or "--help": result.Command = Command.Help; break;
                 case "--version": result.Command = Command.Version; break;
@@ -131,6 +139,11 @@ internal sealed class CommandLine
         if (args.Contains("--keep-going") && args.Contains("--fail-fast"))
         {
             throw new CommandLineException("'--keep-going' and '--fail-fast' cannot be used together");
+        }
+
+        if ((result.Update || result.Filter != null) && result.Command is not (Command.Test or Command.Help or Command.Version))
+        {
+            throw new CommandLineException($"option '{(result.Update ? "--update" : "--filter")}' is only valid with 'douze test'");
         }
 
         if (result.Quiet && result.Verbose)
@@ -181,8 +194,8 @@ internal sealed class CommandLine
     }
 
     /// <summary>
-    /// Runs the command of <paramref name="args"/> and returns the exit code: 0 success, 1 build errors (or a missing
-    /// requirement, a tool that cannot be installed), 2 usage or configuration error, 130 cancelled.
+    /// Runs the command of <paramref name="args"/> and returns the exit code: 0 success, 1 build errors (or a sample
+    /// that fails, a missing requirement, a tool that cannot be installed), 2 usage or configuration error, 130 cancelled.
     /// </summary>
     public static async Task<int> RunAsync(string[] args)
     {
@@ -214,6 +227,9 @@ internal sealed class CommandLine
 
             case Command.Doctor:
                 return await DoctorCommand.RunAsync(commandLine, Console.Out);
+
+            case Command.Test:
+                return await TestCommand.RunAsync(commandLine, Console.Out, Console.Error);
 
             case Command.ToolsInstall:
                 return await ToolsCommand.InstallAsync(commandLine, Console.Out, Console.Error);

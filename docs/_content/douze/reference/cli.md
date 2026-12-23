@@ -9,6 +9,7 @@ description: Every command and option of the douze command line, with defaults, 
 douze [build] [options]          build once (default command)
 douze watch [options]            build, then rebuild on changes
 douze serve [options]            watch + dev server with live reload
+douze test [options]             run the code samples of the pages, as the 'samples' section says
 douze doctor [options]           check what the steps need (libvips, tools, commands) without building
 douze tools install [options]    download the tools the steps need into the cache folder
 douze worker-helper              print douze-worker.mjs to stdout
@@ -23,6 +24,7 @@ douze worker-helper              print douze-worker.mjs to stdout
 | `build` | Builds the site once. This is the default: `douze -s site` is `douze build -s site`. |
 | `watch` | Builds the site, then builds again after every change of its sources, until Ctrl+C. |
 | `serve` | Does what `watch` does and serves the output folder on `http://localhost:8080/` with live reload. |
+| `test` | Runs the code samples of the pages, for the languages that the [`samples`](samples.md) section declares, and compares their output. |
 | `doctor` | Loads the workflow and checks the requirements of every step (libvips, downloaded tools, the executables of command steps) without building. |
 | `tools install` | Downloads every tool the steps of the workflow download on first use into the tools folder of the cache. |
 | `worker-helper` | Prints `douze-worker.mjs`, the Node helper for [worker command steps](commands.md#the-worker-helper), to stdout. |
@@ -77,6 +79,27 @@ error: cannot listen on http://localhost:8080/: <reason> (choose another port wi
 ```
 
 See [Develop and build](../guide/develop-and-build.md).
+
+### test
+
+```bash
+douze test -s site                     # every sample that changed since it passed
+douze test -s site --no-cache          # every sample
+douze test -s site --filter guide      # those of the pages, or with a name, that contain 'guide'
+douze test -s site --update            # write the actual outputs to the pages
+```
+
+Runs the [code samples](samples.md) of the Markdown files, without building the site. A site that declares no language
+runs nothing, and the exit code is 2. Every failure is printed on stderr with its page and line, then a summary on
+stdout, and the exit code is 1 when there is one. `--verbose` prints a line per sample and counts the fences of the
+languages that are not declared, and `--quiet` prints the failures only. `-p` is the number of samples that run at once.
+
+| Option | Effect |
+|---|---|
+| `--update` | Writes the actual output of the samples to their `output` fences, and the text of source files to their `file` fences, in the Markdown files. A sample that fails for another reason is still an error. |
+| `--filter <text>` | Runs the samples whose page path or name contains the text, in any case. |
+
+See [Test your code samples](../guide/test-samples.md).
 
 ### doctor
 
@@ -137,7 +160,7 @@ Writes the helper to stdout. It reads no site and ignores the options.
 | `-w`, `--workflow` | file | `<source>/douze.yml` when it exists | all but `worker-helper` | The workflow file. |
 | `--var` | `<name>=<value>` | | all but `worker-helper` | Sets a variable of the workflow file's `vars` section. Can be repeated. |
 | `--env` | `<name>=<variable>` | | all but `worker-helper` | Sets a variable to the value of an environment variable, when it is set. Can be repeated. |
-| `-p`, `--parallelism` | positive integer | `site.parallelism`, else the processor count | `build`, `watch`, `serve` | The maximum number of units that run at once. |
+| `-p`, `--parallelism` | positive integer | `site.parallelism`, else the processor count | `build`, `watch`, `serve`, `test` | The maximum number of units, or of samples, that run at once. |
 | `--keep-going` | | | `build`, `watch`, `serve` | A failing step processes its other units and reports every error. |
 | `--fail-fast` | | | `build`, `watch`, `serve` | The whole build stops on the first error. |
 | `--trace` | file | | `build`, `watch`, `serve` | Writes a Chrome trace event file. |
@@ -147,8 +170,10 @@ Writes the helper to stdout. It reads no site and ignores the options.
 | `-q`, `--quiet` | | | all but `worker-helper` | Prints errors only. |
 | `-v`, `--verbose` | | | all but `worker-helper` | One line per file in the plain view, stack traces, the stdout of batch commands, and keeps their temporary folders. |
 | `--print-workflow` | | | `build`, `watch`, `serve` | Prints the effective workflow as YAML and exits. |
-| `--no-cache` | | | `build`, `watch`, `serve` | Neither reads nor writes the disk cache. |
+| `--no-cache` | | | `build`, `watch`, `serve`, `test` | Neither reads nor writes the disk cache. |
 | `--cache-dir` | folder | `<source>/.douze` | all but `worker-helper` | The cache folder. |
+| `--update` | | | `test` | Writes the actual outputs and the text of source files to the pages. |
+| `--filter` | text | | `test` | Runs the samples whose page or name contains the text. |
 | `--port` | positive integer | `8080` | `serve` | The port of the dev server. |
 | `-h`, `--help` | | | | Prints the usage and exits. |
 | `--version` | | | | Prints the version and exits. |
@@ -254,8 +279,8 @@ douze --no-cache
 douze --cache-dir .cache/douze
 ```
 
-The cache folder holds the cache of results (`cache/`), the temporary folders of batch commands (`tmp/`) and the
-downloaded tools (`tools/`). `--no-cache` builds without reading or writing results, and without the record of previous
+The cache folder holds the cache of results (`cache/`), the temporary folders of batch commands (`tmp/`), the
+downloaded tools (`tools/`) and the results of `douze test` (`samples/`). `--no-cache` builds without reading or writing results, and without the record of previous
 builds, so stale output files are not deleted. See [Cache and incremental builds](../guide/cache.md).
 
 ### Print the workflow
@@ -283,6 +308,7 @@ Usage errors print the message and `Run 'douze --help' for usage.`, and exit wit
 | `option '<option>' needs a positive number, not '<value>'` | `-p` or `--port` with something else than an integer of 1 or more. |
 | `option '--var' needs <name>=<value>, not '<value>'` | `--var` without `=`, or without a name. |
 | `option '--env' needs <name>=<environment variable>, not '<value>'` | `--env` without a name or a variable. |
+| `option '--update' is only valid with 'douze test'` | Also for `--filter`. |
 | `'--keep-going' and '--fail-fast' cannot be used together` | |
 | `'--quiet' and '--verbose' cannot be used together` | |
 
@@ -291,8 +317,8 @@ Usage errors print the message and `Run 'douze --help' for usage.`, and exit wit
 | Code | Meaning |
 |---|---|
 | `0` | Success. Also the end of a `watch` or `serve` session with Ctrl+C. |
-| `1` | The build has errors, a requirement is missing (`doctor`, or before a build), a tool cannot be installed (`tools install`), or a trace file cannot be written. |
-| `2` | Invalid command line, missing source folder or workflow file, invalid `douze.yml` (an unknown `tool` included) or shortcode, a variable that cannot be set, or a dev server port that is taken. Also for `doctor`, `tools install` and `--print-workflow`. |
+| `1` | The build has errors, a requirement is missing (`doctor`, or before a build), a tool cannot be installed (`tools install`), a sample failed (`test`), or a trace file cannot be written. |
+| `2` | Invalid command line, missing source folder or workflow file, invalid `douze.yml` (an unknown `tool` included) or shortcode, a variable that cannot be set, or a dev server port that is taken. Also for `doctor`, `tools install`, `test` (or no declared language) and `--print-workflow`. |
 | `130` | The build was cancelled with Ctrl+C or SIGTERM. A second Ctrl+C ends the process. |
 
 ## Environment variables

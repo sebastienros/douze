@@ -47,6 +47,7 @@
         - /douze/guide/assets/
         - /douze/guide/syntax-highlighting/
         - /douze/guide/code-hovers/
+        - /douze/guide/test-samples/
     - label: Add content to your site
       items:
         - /douze/guide/markdown/
@@ -97,6 +98,7 @@
         - /douze/reference/
         - /douze/reference/cli/
         - /douze/reference/configuration/
+        - /douze/reference/samples/
         - /douze/reference/template-data/
         - /douze/reference/liquid/
         - /douze/reference/commands/

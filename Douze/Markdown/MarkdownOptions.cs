@@ -33,6 +33,7 @@ internal sealed record MarkdownOptions
         CodeClassPrefix = original.CodeClassPrefix;
         PassthroughLanguages = original.PassthroughLanguages;
         Images = original.Images;
+        HiddenLines = original.HiddenLines;
     }
 
     public MarkdownOptions()
@@ -61,6 +62,12 @@ internal sealed record MarkdownOptions
     /// Fence languages rendered as <c>&lt;pre class="mermaid"&gt;</c> without a <c>code</c> element, for a client script.
     /// </summary>
     public ImmutableArray<string> PassthroughLanguages { get; init; } = ["mermaid"];
+
+    /// <summary>
+    /// What the lines left out of code fences start with, by fence language: the <c>hide</c> prefixes of the
+    /// <c>samples</c> section.
+    /// </summary>
+    public ImmutableSortedDictionary<string, string> HiddenLines { get; init; } = ImmutableSortedDictionary.Create<string, string>(StringComparer.Ordinal);
 
     /// <summary>
     /// The defaults of the image features; read and validated, not used yet.
@@ -104,6 +111,12 @@ internal sealed record MarkdownOptions
         builder.Append("links=").Append(RewriteLinks).Append('\n');
         builder.Append("code.class-prefix=").Append(CodeClassPrefix).Append('\n');
         builder.Append("code.passthrough=").AppendJoin('+', PassthroughLanguages).Append('\n');
+
+        foreach (var (language, prefix) in HiddenLines)
+        {
+            builder.Append("hide.").Append(language).Append('=').Append(prefix).Append('\n');
+        }
+
         builder.Append("images.widths=").AppendJoin('+', Images.Widths.Select(x => x.ToString(CultureInfo.InvariantCulture))).Append('\n');
         builder.Append("images.formats=").AppendJoin('+', Images.Formats).Append('\n');
         builder.Append("images.quality=").Append(Images.Quality?.ToString(CultureInfo.InvariantCulture)).Append('\n');

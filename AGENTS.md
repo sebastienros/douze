@@ -33,6 +33,11 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
 - `Douze/Workflow/`: the engine. `WorkflowGraph` validates a `WorkflowDefinition` and instantiates its steps; `SiteBuilder` runs it with the `Scheduling/Scheduler`, which streams files between steps by shape (`map`, `group`, `reduce`), from a `SourceSnapshot` of the source folder. `DefaultWorkflow` is the workflow of a site without a workflow file. Steps declare what they need outside Douze (`Step.Requirements`: libvips, a downloaded tool, the executable of a command; `Requirement.cs`): `SiteBuilder` checks them before any unit runs and fails the build when one is missing, `douze doctor` prints them. A check runs nothing and downloads nothing. Once a build succeeded, `StaleOutputs` deletes what the previous builds wrote and it did not.
 - `Douze/Workflow/Steps/`: the built-in steps (`uses:` ids `data`, `frontmatter`, `parse`, `markdown`, `paginate`, `permalink`, `collect`, `liquid`, `layout`, `write`, `hover-typescript`, `hover-csharp`, `hover-go`...).
 - `Douze/CodeHover/`: what the steps that check code fences with a language server share (`LspConnection`, `LspClient`, the twoslash result format); `CodeFenceStep` holds their memo and error reporting, `CodeFenceScanner` the fence scan they share with `check-code`.
+- `Douze/Samples/`: the engine of `douze test` (`Cli/TestCommand.cs`), which runs the code samples of the pages as the
+  `samples` section says. It is a command, not a step: it reads the Markdown files (`SampleScanner`, with the site's
+  Markdig pipeline) for the lines of its errors and for `--update`, and a build never runs a sample. `SampleRunner` runs
+  them with `ProcessRunner.RunBoundedAsync` in temporary folders outside the source folder and keeps the passes as memos
+  of a `BuildCache` of its own (`<cache>/samples/`). Builds only use the `hide` prefixes (`MarkdownOptions.HiddenLines`).
 - `Douze/Validation/`: the validators of the `check-code` step (`Workflow/Steps/CheckCodeStep.cs`, `docs/site-features-plan.md` 3.20): in-process parsers by language (`CodeValidators`: Styml, System.Text.Json, `XmlReader`, the build's Fluid parser) and `WorkflowSnippet`, which checks a `douze.yml` sample with `WorkflowLoader` and `StepFactory`. `Douze/Twoslash/` is the TypeScript engine, `Douze/CodeHover/CSharp/` the C# one (Roslyn language server, generated projects, snippet wrapping). `Douze/Tools/` installs their servers. `docs/code-hover-steps.md` is the design.
 - `Douze/Workflow/Cache/`: the disk cache (`<source>/.douze/cache/`, `--no-cache`, `--cache-dir`). `BuildCache` stores the
   result of every unit by `ResultKey` (step, configuration, input refs) with its dependency set, in pack files
@@ -99,7 +104,7 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
 - Keep the documentation site in sync with the code. A change that adds, alters or removes a feature (a step or one of
   its options, a command line option, a `douze.yml` key, a filter, a tag, a template variable, a default, a behavior
   or an error message that a page shows) updates the pages that describe it in the same change: the reference first
-  (`docs/_content/douze/reference/`: `steps/<step>.md`, `cli.md`, `configuration.md`, `liquid.md`,
+  (`docs/_content/douze/reference/`: `steps/<step>.md`, `cli.md`, `configuration.md`, `samples.md`, `liquid.md`,
   `template-data.md`, `commands.md`), then the guide, recipe and tutorial pages that use it (search `docs/_content`
   for the name), and the README when it documents it. A new step or page gets an entry in `docs/_data/sidebar.yml`.
   Build the site with the changed Douze (`dotnet run --project Douze -- -s docs`) and fix what it reports; a change
@@ -165,6 +170,7 @@ Build and serve the documentation site (`http://localhost:8080/douze/`), then ch
 
 ```bash
 dotnet run --project Douze -- serve -s docs
+dotnet run --project Douze -- test -s docs    # its code samples (sh, bash, node, python3, dotnet)
 cd docs && npm ci && npm run lint && npm run check-links && npm run test:e2e
 ```
 

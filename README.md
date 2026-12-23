@@ -66,6 +66,7 @@ Or download the archive of your platform from the [releases](https://github.com/
 douze [build] [options]          build once (default command)
 douze watch [options]            build, then rebuild on changes
 douze serve [options]            watch + dev server with live reload
+douze test [options]             run the code samples of the pages, as the 'samples' section says
 douze doctor [options]           check what the steps need (libvips, tools, commands) without building
 douze tools install [options]    download the tools the steps need into the cache folder
 douze worker-helper              print douze-worker.mjs to stdout
@@ -910,6 +911,38 @@ The `check-code` step checks that code is well formed, with parsers built into D
 CSS, Markdown and HTML have no validator: their parsers recover from any text, so a parse catches nothing. A linter
 (stylelint, html-validate) runs as a `run:` step on a branch of the workflow (a step no other step needs), and fails the
 build by its exit code or its stderr.
+
+# code samples
+
+`douze test` runs the code samples of the Markdown files, in any language, and compares their output with the fences
+that show it. The `samples` section declares the command of each language:
+
+````yaml
+samples:
+  languages:
+    python: python3 {file}
+    sh: sh {file}
+    csharp: { run: "dotnet run {file}", check: "dotnet build {file}", hide: "//~", timeout: 2m }
+````
+
+**Samples are programs that run with your permissions, without isolation.** Only `douze test` runs them, never a build
+or `serve`, and only those of the declared languages: read the samples and the `douze.yml` of a site that is not yours
+first.
+
+- The words of a fence: `run`, `check` (compile only), `skip`, `fails` (the command must fail), `timeout=10s`,
+  `name="..."`; `output` (or `output=stderr`) on the fence that follows, the expected output; `setup`, code that runs
+  before the next samples of the page; `file="..."` and `region="..."`, a copy of a source file that must stay up to
+  date.
+- `--update` writes the actual outputs and the text of the source files to the pages. `--filter <text>` runs the
+  samples of some pages or names.
+- Lines that start with the `hide` prefix run, but are not on the page.
+- Each sample runs in its own temporary folder, `-p` at once, with a timeout that ends its process tree. A sample that
+  passed is not run again until its code, its command, its output or a file of `sources` changes.
+- Every failure is reported, with the page and line of the sample, the command, its exit code and the end of its
+  output, and the exit code is 1.
+
+The [guide](https://sebastienros.github.io/douze/guide/test-samples/) has examples in C#, Python, JavaScript and shell
+and a CI job.
 
 # check-links
 

@@ -48,6 +48,8 @@ npm run test:e2e      # Playwright, against docs/_site served by a small static 
 - Every option, default and message must come from the code (`Douze/`), not from memory. When the README and the code
   disagree, the code wins.
 - Code samples that a reader can run must work with the current `main`: build them before publishing them.
+  `douze test -s docs` checks the syntax of the shell and JavaScript samples and runs the Python and C# ones; add `run`
+  to the fence of a shell or JavaScript sample that can run, and its output in a fence with `output`.
 - Pages are rendered as Liquid before Markdown. Fences are safe, but Liquid in prose, tables or inline code runs: set
   `liquid: false` in the front matter of a page that shows Liquid syntax outside fences, or wrap it in
   `{% raw %}...{% endraw %}` on a page that uses shortcodes.

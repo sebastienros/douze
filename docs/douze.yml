@@ -15,6 +15,17 @@ markdown:
   aside:
     kinds: [note, tip, caution, danger]
 
+# 'douze test -s docs' checks the syntax of the shell and JavaScript samples, and runs those marked 'run' and the
+# Python and C# ones. A build runs none.
+samples:
+  timeout: 2m
+  languages:
+    sh: { run: "sh {file}", check: "sh -n {file}", default: check, hide: "#~" }
+    bash: { run: "bash {file}", check: "bash -n {file}", default: check, hide: "#~" }
+    js: { run: "node {file}", check: "node --check {file}", default: check, file: sample.mjs }
+    python: { run: "python3 {file}", hide: "#~" }
+    csharp: dotnet run {file}
+
 steps:
   site-data:
     inputs: "_data/**/*.{yml,yaml,json}"

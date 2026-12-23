@@ -23,6 +23,8 @@ switch (args[0])
     case "sleep": Thread.Sleep(Timeout.Infinite); return 0;
     case "args": return Args(rest);
     case "env": return Env(rest);
+    case "sample": return Sample(rest[0]);
+    case "sample-check": return SampleCheck(rest[0], rest[1..]);
     case "worker-echo": return await Worker(rest.Length > 0 ? int.Parse(rest[0]) : 1, slowShutdown: false);
     case "worker-slow": return await Worker(1, slowShutdown: true);
     default: return Usage();
@@ -114,6 +116,64 @@ static int Stderr()
 {
     WriteStdout(ReadStdin());
     Console.Error.WriteLine("warning: something to say");
+    return 0;
+}
+
+// Runs a code sample of the 'douze test' tests, a command per line.
+static int Sample(string file)
+{
+    foreach (var line in File.ReadAllLines(file))
+    {
+        var separator = line.IndexOf(' ');
+        var (command, value) = separator < 0 ? (line, "") : (line[..separator], line[(separator + 1)..]);
+
+        switch (command)
+        {
+            case "": break;
+            case "print": Console.Out.Write(value + "\n"); break;
+            case "error": Console.Error.Write(value + "\n"); break;
+            case "env": Console.Out.Write(Environment.GetEnvironmentVariable(value) + "\n"); break;
+            case "path": Console.Out.Write(Path.GetFullPath(value) + "\n"); break;
+            case "write": File.WriteAllText(value, "written"); break;
+            case "list": Console.Out.Write(string.Join(",", Directory.GetFileSystemEntries(".").Select(Path.GetFileName).Order(StringComparer.Ordinal)) + "\n"); break;
+            // A line per run in a file of its own: the samples run in parallel.
+            case "log": File.WriteAllText(Path.Combine(value, Guid.NewGuid().ToString("N")), ""); break;
+            case "count": FilterCountMarker(value); break;
+            case "hang": return Hang(value);
+            case "exit": return int.Parse(value);
+            default: Console.Error.WriteLine($"syntax error: {line}"); return 1;
+        }
+    }
+
+    return 0;
+}
+
+// Records in <folder> how many samples run at the same time, like filter-count.
+static void FilterCountMarker(string folder)
+{
+    var id = Guid.NewGuid().ToString("N");
+    var marker = Path.Combine(folder, $"{id}.running");
+    File.WriteAllText(marker, "");
+    Thread.Sleep(300);
+    File.WriteAllText(Path.Combine(folder, $"{id}.count"), Directory.GetFiles(folder, "*.running").Length.ToString());
+    File.Delete(marker);
+}
+
+// Checks several samples without running them: fails on the first that has the word 'invalid', and records in <log>
+// how many files each process got.
+static int SampleCheck(string log, string[] files)
+{
+    File.WriteAllText(Path.Combine(log, Guid.NewGuid().ToString("N")), files.Length.ToString());
+
+    foreach (var file in files)
+    {
+        if (File.ReadAllText(file).Contains("invalid"))
+        {
+            Console.Error.WriteLine($"{Path.GetFileName(file)}: invalid sample");
+            return 1;
+        }
+    }
+
     return 0;
 }
 

@@ -1,11 +1,11 @@
 ---
 title: douze.yml
-description: The full schema of douze.yml, the site, markdown and steps sections, with defaults and validation errors.
+description: The full schema of douze.yml, the site, markdown, samples and steps sections, with defaults and validation errors.
 liquid: false
 ---
 
 `douze.yml` at the root of the source folder, or the file given with `-w`, configures a site. It is a mapping with
-four optional sections: `site`, `vars`, `markdown` and `steps`. A site without the file, or a file without `steps`, builds
+five optional sections: `site`, `vars`, `markdown`, `samples` and `steps`. A site without the file, or a file without `steps`, builds
 with the [default workflow](#default-workflow). An empty file is the same as no file.
 
 ```yaml title="douze.yml"
@@ -48,7 +48,7 @@ steps:
     uses: write
 ```
 
-Any other top-level key is an error: `unknown key 'foo'; expected 'site', 'vars', 'markdown' or 'steps'`.
+Any other top-level key is an error: `unknown key 'foo'; expected 'site', 'vars', 'markdown', 'samples' or 'steps'`.
 
 ## site
 
@@ -249,6 +249,23 @@ The defaults of the `image` tag, the `image_url` filter and the [images](steps/i
 | `quality` | integer, 1 to 100 | `80` | The quality of lossy formats. |
 | `output` | folder | `/assets/images/` | The folder of the variants. |
 | `loading` | `lazy` or `eager` | `lazy` | The `loading` attribute of the `<img>`. |
+
+## samples
+
+How [`douze test`](cli.md#test) runs the code samples of the pages. A build runs none of them; it only leaves out the
+lines that start with the `hide` prefix of a language.
+
+```yaml title="douze.yml"
+samples:
+  timeout: 30s
+  languages:
+    python: python3 {file}
+    csharp:
+      run: dotnet run {file}
+      hide: "//~"
+```
+
+See [samples](samples.md) for the keys and the words of the fences.
 
 ## steps
 
@@ -502,7 +519,7 @@ the shape is valid.
 
 | Message | Cause |
 |---|---|
-| `a workflow file must be a mapping with 'site', 'vars', 'markdown' and 'steps'` | The file is a list or a scalar. |
+| `a workflow file must be a mapping with 'site', 'vars', 'markdown', 'samples' and 'steps'` | The file is a list or a scalar. |
 | `duplicate key '<key>'`, `keys must be strings` | Any mapping. |
 | `unknown key '<key>' in 'site'; expected ...` | Also for `markdown`, `markdown.aside`, `markdown.code`, `markdown.images`, `site.locales` and its languages. |
 | `'<key>' must be a folder inside the source folder` | A `site` folder with `..`. |
@@ -514,6 +531,7 @@ the shape is valid.
 | `'kinds' must list at least one kind` | |
 | `'quality' must be an integer from 1 to 100`, `'loading' must be 'lazy' or 'eager'`, `'widths' must be a list of positive integers` | `markdown.images`. |
 | `'vars' must be a mapping of names to values`, `unknown variable '<name>' ...` | See [vars](#vars). |
+| `'samples.languages.<name>' needs 'run' or 'check'`, `the 'run' command of ... must contain {file}` | See [samples](samples.md#errors). |
 | `'steps' must be a mapping of step names to steps` | |
 | `invalid step name '<name>': use lowercase letters, digits and dashes` | |
 | `step name '<name>' is longer than 64 characters` | |

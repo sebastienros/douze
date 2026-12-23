@@ -129,6 +129,17 @@ internal static partial class CommandRequirements
         return null;
     }
 
+    /// <summary>
+    /// The executable a shell line starts with when it is neither on <c>PATH</c> nor a command of the shell, or null.
+    /// </summary>
+    internal static string? MissingExecutable(string run, string workingDirectory)
+    {
+        return FirstWord(run, shell: true) is { } executable
+            && !IsPath(executable)
+            && !(OperatingSystem.IsWindows() ? CmdBuiltIns : PosixBuiltIns).Contains(executable)
+            && FindOnPath(executable, workingDirectory) == null ? executable : null;
+    }
+
     [GeneratedRegex("^[A-Za-z_][A-Za-z0-9_]*=")]
     private static partial Regex Assignment();
 

@@ -110,6 +110,10 @@ markdown:
     passthrough: [mermaid]
 ```
 
+[`douze test`](test-samples.md) runs the code samples of the pages and compares their output. Lines that start with
+the `hide` prefix of a language of the [`samples`](../reference/samples.md#hidden-lines) section run, but are left out
+of the page.
+
 ## Liquid before Markdown
 
 In the default workflow, the `liquid` step renders a page before the `markdown` step does, so Markdown can use

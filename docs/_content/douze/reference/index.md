@@ -11,8 +11,9 @@ and walkthroughs, start with the [guide](../guide/workflow-architecture.md) or t
 
 | Page | Contains |
 |---|---|
-| [Command line](cli.md) | `build`, `watch`, `serve`, `doctor`, `tools install`, `worker-helper`; every option, exit codes and environment variables. |
-| [douze.yml](configuration.md) | The `site`, `markdown` and `steps` sections, globs, durations, the default workflow and validation errors. |
+| [Command line](cli.md) | `build`, `watch`, `serve`, `test`, `doctor`, `tools install`, `worker-helper`; every option, exit codes and environment variables. |
+| [douze.yml](configuration.md) | The `site`, `markdown`, `samples` and `steps` sections, globs, durations, the default workflow and validation errors. |
+| [samples](samples.md) | How `douze test` runs the code samples of the pages: commands, the words of the fences, expected output, hidden lines, source files. |
 | [Template data](template-data.md) | `page`, `url`, `content`, `collections`, `pagination`, `site`, `headings`, `toc`, locale and image values, and how names resolve. |
 | [Liquid filters and tags](liquid.md) | Every filter and tag Douze adds to Liquid, and shortcodes. |
 | [Command steps and workers](commands.md) | Steps that run external commands: modes, fields, template values, environment, the worker protocol and helper. |
