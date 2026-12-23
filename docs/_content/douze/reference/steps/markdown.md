@@ -24,7 +24,9 @@ section of `douze.yml`, and changes their extension to `.html`, so that the step
 - Changes the path's extension to `.html` (`/blog/post.md` becomes `/blog/post.html`, or `/blog/post/index.md`
   becomes `/blog/post/index.html` when `permalink` ran first). The data does not change.
 - Adds `tabs.js` and `tabs.css` to the site when a page has [tabs](../configuration.md#tabs).
-- A file whose `markdown` resolves to `false` (front matter, folder data or site data) passes through unchanged.
+- A file whose `markdown` resolves to `false` (front matter, folder data or site data) stays Markdown and keeps its path.
+  Only its [raw regions](../../guide/markdown.md#raw-regions) change: they are replaced with what the tags and shortcodes
+  wrote.
 - A Markdown page whose `permalink` is not HTML (`feed.xml`) is not rendered: after the `permalink` step its path no
   longer ends with `.md`, so the default `match` leaves it out.
 - Markdown warnings, such as an unknown aside kind, are logged with the source file and position.
