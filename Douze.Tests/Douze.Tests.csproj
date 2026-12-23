@@ -22,6 +22,8 @@
   <ItemGroup>
     <!-- Fixture sites and workflow files, copied next to the tests. -->
     <None Include="Fixtures\**" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Its samples are the files of Fixtures/versions (VersionedSiteTests). -->
+    <None Include="..\docs\_content\douze\guide\versions.md" Link="Fixtures\versions-guide.md" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

@@ -1,0 +1,10 @@
+# The versions of the docs, the newest first.
+- name: next
+  label: Development
+  status: unreleased
+  noindex: true
+- name: "3.0"
+  status: stable
+  aliases: [stable, v3.0.0]
+- name: "2.1"
+  status: unmaintained

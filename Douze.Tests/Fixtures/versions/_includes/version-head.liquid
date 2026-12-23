@@ -1,0 +1,6 @@
+{%- assign v = page_versions[url] %}
+{%- if v.version.noindex %}
+<meta name="robots" content="noindex">
+{%- else %}
+<link rel="canonical" href="{{ v.canonical | default: url | replace: 'index.html', '' | absolute_url }}">
+{%- endif %}

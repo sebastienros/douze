@@ -13,6 +13,8 @@ namespace Douze.Workflow.Steps;
 /// the file's, shared, or <c>with.content</c> rendered with the file's model and the file's text as <c>content</c>.
 /// With <c>with.strip-regions</c> (default true), the lines that are a raw region marker (a single U+001E character)
 /// are removed from the copy's text. A file for which <c>with.skip</c> (a Liquid expression) is true gets no copy.
+/// With <c>with.each</c>, a Liquid expression, there is a copy per value of the list it evaluates to, <c>item</c> in the
+/// templates, and none when the list is empty or undefined.
 /// <c>with.strict: true</c> makes an undefined variable of the permalink or the content an error. A permalink with an
 /// empty segment or an empty file name (<c>/.txt</c>, <c>/a//b.md</c>: a value that rendered nothing) is an error.
 /// </summary>
@@ -31,13 +33,15 @@ internal sealed class ForkStep : Step, IMapStep
     private readonly NodeObject? _data;
     private readonly bool _stripRegions;
     private readonly string? _skip;
+    private readonly string? _each;
     private readonly bool _strict;
 
     public ForkStep(StepDefinition definition) : base(definition)
     {
-        var options = new WithOptions(definition, "permalink", "data", "content", "strip-regions", "skip", "strict");
+        var options = new WithOptions(definition, "permalink", "data", "content", "strip-regions", "skip", "each", "strict");
         _permalink = options.GetRequiredString("permalink");
         _skip = options.GetString("skip");
+        _each = options.GetString("each");
         _content = options.GetString("content");
         _stripRegions = options.GetBool("strip-regions", defaultValue: true);
         _strict = options.GetBool("strict");
@@ -64,8 +68,58 @@ internal sealed class ForkStep : Step, IMapStep
             }
         }
 
+        if (_each == null)
+        {
+            return FileList.Of([file, await CopyAsync(file, model, null, context, ct)]);
+        }
+
+        var files = new List<VirtualFile> { file };
+
+        foreach (var item in await EachAsync(_each, model, file, context, ct))
+        {
+            files.Add(await CopyAsync(file, model, item, context, ct));
+        }
+
+        return FileList.Of(files);
+    }
+
+    private async ValueTask<IReadOnlyList<FluidValue>> EachAsync(string expression, MetadataValue model, VirtualFile file, StepContext context, CancellationToken ct)
+    {
+        const string Result = "fork_each";
+
+        var text = $"{{% assign {Result} = {expression} %}}";
+        var template = context.Build.Templates.GetOrParse(Hash128.OfText(text), text, $"each of step '{Name}'");
+        var templateContext = context.CreateTemplateContext(model, file, ct);
+        await template.Template.RenderAsync(templateContext, NullEncoder.Default, isolateContext: false);
+        var value = templateContext.GetValue(Result);
+
+        if (value.IsNil())
+        {
+            return [];
+        }
+
+        if (value.Type != FluidValues.Array)
+        {
+            return [value];
+        }
+
+        var items = new List<FluidValue>();
+
+        await foreach (var item in value.EnumerateAsync(templateContext))
+        {
+            items.Add(item);
+        }
+
+        return items;
+    }
+
+    /// <summary>
+    /// The copy of <paramref name="file"/>, for a value of <c>with.each</c> when it is set.
+    /// </summary>
+    private async ValueTask<VirtualFile> CopyAsync(VirtualFile file, MetadataValue model, FluidValue? item, StepContext context, CancellationToken ct)
+    {
         var permalinkTemplate = context.Build.Templates.GetOrParse(Hash128.OfText(_permalink), _permalink, $"permalink of step '{Name}'");
-        var rendered = (await permalinkTemplate.Template.RenderAsync(CreateTemplateContext(model, file, context, ct), NullEncoder.Default)).Trim();
+        var rendered = (await permalinkTemplate.Template.RenderAsync(CreateTemplateContext(model, file, item, context, ct), NullEncoder.Default)).Trim();
 
         if (rendered.Length == 0)
         {
@@ -94,7 +148,7 @@ internal sealed class ForkStep : Step, IMapStep
             if (_content != null)
             {
                 var contentTemplate = context.Build.Templates.GetOrParse(Hash128.OfText(_content), _content, $"content of step '{Name}'");
-                var templateContext = CreateTemplateContext(model, file, context, ct);
+                var templateContext = CreateTemplateContext(model, file, item, context, ct);
                 templateContext.SetValue("content", StringValue.Create(text));
                 text = await contentTemplate.Template.RenderAsync(templateContext, NullEncoder.Default);
             }
@@ -118,16 +172,21 @@ internal sealed class ForkStep : Step, IMapStep
             own["url"] = NodeValue.Create(path.FullName);
         });
 
-        return FileList.Of([file, file.With(Name, path: path, content: content, metadata: metadata)]);
+        return file.With(Name, path: path, content: content, metadata: metadata);
     }
 
-    private TemplateContext CreateTemplateContext(MetadataValue model, VirtualFile file, StepContext context, CancellationToken ct)
+    private TemplateContext CreateTemplateContext(MetadataValue model, VirtualFile file, FluidValue? item, StepContext context, CancellationToken ct)
     {
         var templateContext = context.CreateTemplateContext(model, file, ct);
 
         if (_strict)
         {
             templateContext.AmbientValues[AmbientKeys.Strict] = true;
+        }
+
+        if (item != null)
+        {
+            templateContext.SetValue("item", item);
         }
 
         return templateContext;
