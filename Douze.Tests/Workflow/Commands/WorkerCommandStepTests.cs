@@ -140,6 +140,28 @@ public class WorkerCommandStepTests : CommandTestBase
         Assert.Contains(Messages, x => x is { Level: LogLevel.Warning, Message: "/c.md(3,5): careful" });
     }
 
+    [Theory]
+    [InlineData(3, 4, 3)]
+    [InlineData(3, 2, 2)]
+    public async Task SeveralProcessesShareTheFiles(int processes, int parallelism, int expected)
+    {
+        for (var i = 0; i < 12; i++)
+        {
+            await Source.WriteTextFileAsync($"/{i}.txt", $"file {i}");
+        }
+
+        var definition = Worker();
+        definition = definition with { Steps = [definition.Steps[0], definition.Steps[1] with { Processes = processes }] };
+        var run = (await RunSuccessfullyAsync(definition, parallelism))["work"];
+        Assert.Equal(12, Outputs(run).Length);
+        Assert.Equal(expected, Messages.Count(x => x.Message.StartsWith("worker 'fake' ready", StringComparison.Ordinal)));
+
+        foreach (var file in Outputs(run))
+        {
+            Assert.Equal($"FILE {Path.GetFileNameWithoutExtension(file.Path.FullName)}", await TextAsync(file));
+        }
+    }
+
     [Fact]
     public async Task AWorkerOfProtocol1WorksWithoutGroups()
     {

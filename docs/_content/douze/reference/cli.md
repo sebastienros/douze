@@ -151,7 +151,7 @@ prints where it is and the commands that it runs; it runs none of them.
   lock file.
 - Files of the cache folder that something changed are downloaded again.
 
-It exits with 1 when an extension cannot be installed, and with 2 when the workflow file or the lock file is invalid. See
+An extension has [limits](extensions.md#limits) of size, files and time. The command exits with 1 when an extension cannot be installed, and with 2 when the workflow file or the lock file is invalid. See
 [Use a shared extension](../guide/extensions.md#use-a-shared-extension).
 
 ### worker-helper

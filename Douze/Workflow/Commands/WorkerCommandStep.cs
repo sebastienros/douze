@@ -25,8 +25,11 @@ namespace Douze.Workflow.Commands;
 internal sealed class WorkerCommandStep : CommandStep, IMapStep, IGroupStep, IReplayObserver
 {
     private readonly Lock _startLock = new();
-    private volatile Task<WorkerProcess>? _worker;
-    private Func<Task<WorkerProcess>>? _start;
+
+    // One per process ('processes'), each started by the first unit that gets it.
+    private Task<WorkerProcess>?[] _workers = [];
+    private int _next;
+    private Func<int, Task<WorkerProcess>>? _start;
     private Hash128 _poolKey;
     private volatile bool _startReported;
 
@@ -52,29 +55,29 @@ internal sealed class WorkerCommandStep : CommandStep, IMapStep, IGroupStep, IRe
 
         // Not awaited: the first unit waits for the handshake. The build's token, not the step's, so that the units
         // of a step stopped by a failure see the same worker until it shuts down.
-        _worker = null;
+        _workers = new Task<WorkerProcess>?[Math.Min(Definition.Processes, context.MaxDegreeOfParallelism)];
+        _next = 0;
         _startReported = false;
-        _start = () => StartAsync(info, hello, context.MaxDegreeOfParallelism, context.Cancellation);
+        _start = index => StartAsync(index, info, hello, context.MaxDegreeOfParallelism, context.Cancellation);
 
         if (context.Cache == null || !Definition.Incremental)
         {
-            _worker = _start();
+            for (var i = 0; i < _workers.Length; i++)
+            {
+                _workers[i] = _start(i);
+            }
         }
     }
 
     /// <summary>
-    /// The worker, started by the first unit that needs it when it did not start with the step.
+    /// The worker of the next unit, in turn, started when it did not start with the step.
     /// </summary>
     private Task<WorkerProcess> GetWorker()
     {
-        if (_worker is { } worker)
-        {
-            return worker;
-        }
-
         lock (_startLock)
         {
-            return _worker ??= _start!();
+            var index = _next++ % _workers.Length;
+            return _workers[index] ??= _start!(index);
         }
     }
 
@@ -211,45 +214,52 @@ internal sealed class WorkerCommandStep : CommandStep, IMapStep, IGroupStep, IRe
         return Hash128.Combine(hashes);
     }
 
+    // The key of a worker in the pool: a step name has no space.
+    private string PoolName(int index) => index == 0 ? Name : $"{Name} {index}";
+
     public override async ValueTask DisposeAsync()
     {
         try
         {
-            if (_worker is { } started)
-            {
-                WorkerProcess worker;
-
-                try
-                {
-                    worker = await started;
-                }
-                catch (DouzeException) when (_startReported)
-                {
-                    // The units reported why the worker did not start.
-                    return;
-                }
-                catch (OperationCanceledException)
-                {
-                    return;
-                }
-
-                if (Build.Cancellation.IsCancellationRequested || Pool?.Return(Name, _poolKey, worker) != true)
-                {
-                    await worker.ShutdownAsync();
-                }
-            }
+            // At once: each one may take its time to stop.
+            await Task.WhenAll(_workers.Select((x, i) => x == null ? Task.CompletedTask : StopAsync(i, x)));
         }
         finally
         {
+            _workers = [];
             await base.DisposeAsync();
         }
     }
 
-    private async Task<WorkerProcess> StartAsync(System.Diagnostics.ProcessStartInfo info, ReadOnlyMemory<byte> hello, int concurrency, CancellationToken ct)
+    private async Task StopAsync(int index, Task<WorkerProcess> started)
+    {
+        WorkerProcess worker;
+
+        try
+        {
+            worker = await started;
+        }
+        catch (DouzeException) when (_startReported)
+        {
+            // The units reported why the worker did not start.
+            return;
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        if (Build.Cancellation.IsCancellationRequested || Pool?.Return(PoolName(index), _poolKey, worker) != true)
+        {
+            await worker.ShutdownAsync();
+        }
+    }
+
+    private async Task<WorkerProcess> StartAsync(int index, System.Diagnostics.ProcessStartInfo info, ReadOnlyMemory<byte> hello, int concurrency, CancellationToken ct)
     {
         Action<LogLevel, string> log = (level, message) => Build.View.Message(level, Name, message);
 
-        if (Pool?.Take(Name, _poolKey) is { } kept)
+        if (Pool?.Take(PoolName(index), _poolKey) is { } kept)
         {
             kept.Log = log;
             Build.View.Message(LogLevel.Debug, Name, "worker of the previous build reused");

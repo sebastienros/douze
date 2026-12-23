@@ -124,7 +124,7 @@ captions 1.0.0: installed at /site/.douze/extensions/captions/5d1c0f4be1a27c30
 The command writes `douze.lock` next to `douze.yml`: the commit or the package that each extension resolved to, and
 the hash of its files. Commit both files. From then on:
 
-- a build uses the content of the lock file, checks its hash each time, and refuses anything else;
+- a build uses the content of the lock file, checks its hash when it starts, and refuses anything else;
 - a build whose extensions are installed sends no request, so it works offline;
 - a build on another machine downloads what is locked, and nothing that is not: an extension that `douze.lock` does not
   have is an error until somebody runs `douze extensions install`.
@@ -154,8 +154,9 @@ What Douze does is to never surprise you:
 |---|---|
 | Nothing is used without you | Only the extensions that `douze.yml` lists are downloaded and run. An extension cannot ask for another one. |
 | Nothing changes by itself | The hash of `douze.lock` covers every file. Whoever controls the repository, the registry or the tag cannot change what your site runs. |
-| Installing runs nothing | `douze extensions install` downloads files. Install scripts, Git hooks, filters and submodules are not run, and links and paths that leave the folder are refused. |
+| Installing runs nothing | `douze extensions install` downloads files. Install scripts, Git hooks, filters and submodules are not run, and links and paths that leave the folder are refused. A download stays on its host and has a [size limit](../reference/extensions.md#limits). |
 | Names are safe | An extension cannot replace a built-in step, a tag, one of your steps or one of your shortcodes: it is an error. |
+| Commands are visible | An extension runs programs with `run` only. The built-in steps that download and start a program (`hover-typescript`, `hover-csharp`, `hover-go`) are refused in a manifest. |
 | You can look first | `douze extensions install` prints the commands of what it installed, and `douze doctor` those of every extension. |
 
 So before you add or update an extension, read its `extension.yml` and the scripts that it runs. An extension whose
@@ -163,7 +164,8 @@ details say `runs no command` has only templates, data, assets and built-in step
 and a script of its assets runs in the browser of your visitors.
 
 A pull request that changes `douze.yml`, `douze.lock` or a local extension changes what your CI runs. Review it like a
-change of a build script.
+change of a build script. With a tag, `douze.lock` alone says which commit is used: check that `resolved` changed because
+the tag of `douze.yml` did. With a commit in `douze.yml`, a lock file that has another one is refused.
 
 ## See also
 

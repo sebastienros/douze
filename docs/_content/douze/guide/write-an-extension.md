@@ -73,7 +73,7 @@ Build the site: the paragraph of `_site/index.html` is now `<p class="todo"><str
 is about.</p>`. `douze --print-workflow` shows the step, `todo-mark`, between `markdown` and `layout`.
 
 `concurrency` is how many files Douze sends without waiting for an answer. With 8, a worker that does little per file
-goes about twice as fast as with 1.
+costs about half as much per file as with 1.
 
 ## Options and warnings
 
@@ -247,7 +247,8 @@ Before you share an extension, check that:
 
 - its commands start with a program that people have (`node`, `python3`), without `npm install`: what it needs must be in
   its folder;
-- it works on Windows: no shell syntax in `run`;
+- it works on Windows: no shell syntax in `run`, and no two files whose names differ only by case;
+- it uses no `hover-*` step: these download programs, so a site adds them itself;
 - a wrong option gives an error that helps: `description` is part of it, and `values` lists the words that a string
   accepts.
 

@@ -30,6 +30,11 @@ internal abstract class CommandStep : Step
             throw new WorkflowValidationException($"'content' is only valid with 'mode: worker' (step '{definition.Name}')", definition.Location);
         }
 
+        if (definition.Mode != CommandMode.Worker && definition.Processes != 1)
+        {
+            throw new WorkflowValidationException($"'processes' is only valid with 'mode: worker' (step '{definition.Name}')", definition.Location);
+        }
+
         Template = CommandTemplate.Parse(definition);
     }
 

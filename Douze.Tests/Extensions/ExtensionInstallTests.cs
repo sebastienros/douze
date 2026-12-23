@@ -225,6 +225,25 @@ public class ExtensionInstallTests : ExtensionTestBase
     }
 
     [Fact]
+    public async Task ACommitIsTheOneOfTheWorkflowFile()
+    {
+        await CommitAsync("1.0.0", "v1");
+        var first = await GitAsync("rev-parse", "HEAD");
+        await CommitAsync("2.0.0", "v2");
+        WriteSite("v2");
+        await InstallSuccessfullyAsync();
+        var locked = File.ReadAllText(LockPath);
+
+        // A lock file changed alone, to another commit and its content.
+        WriteSite(first);
+        File.WriteAllText(LockPath, locked.Replace("#v2", "#" + first, StringComparison.Ordinal));
+        Assert.Contains("run 'douze extensions install' to update it", Assert.Single(await ErrorsAsync()));
+        await InstallSuccessfullyAsync();
+        await BuildSuccessfullyAsync();
+        Assert.Equal("<p>1.0.0</p>\n", Read("index.html"));
+    }
+
+    [Fact]
     public async Task ARepositoryIsReadWithoutTheConfigurationOfTheMachine()
     {
         await CommitAsync("1.0.0", "v1");

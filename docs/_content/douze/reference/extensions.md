@@ -118,7 +118,8 @@ An unknown key is an error, as everywhere in the manifest.
 | `mapping` | a mapping | an object |
 | `data` | the path of a YAML, JSON or XML file of the site, a mapping or a list | the content of the file |
 
-An option without a value and without a default is null. A `data` file is relative to the source folder and stays inside
+An option without a value and without a default is null. `enabled` reads null as `false`, a list leaves it out, and it is
+empty in a text. A `data` file is relative to the source folder and stays inside
 it. Its content is the value, so the steps that use the option run again when it changes.
 
 ## Steps
@@ -130,7 +131,8 @@ A step has the [fields of a step of `douze.yml`](configuration.md#steps), with t
   folder of the site;
 - `version` is not valid: the one of the manifest is used;
 - `timeout` is `5m` when it is not set;
-- `sources` always has every file of the extension but its manifest, `node_modules` and `__pycache__`; list there the
+- `uses` cannot be `hover-typescript`, `hover-csharp` or `hover-go`, which download and run programs: the site adds them;
+- `sources` always has every file of the extension but its manifest, `node_modules`, `__pycache__` and `.git`; list there the
   files of the site that a command reads by itself;
 - a worker without `with` gets every option in `options`.
 
@@ -149,7 +151,7 @@ In every field but `run`:
 
 A value that is only a reference takes the type of the option. A list in a list adds its items. In a text, a reference is
 the text of the value. `run` cannot have references, since the shell would interpret the value: use `env`, or `with` for
-a worker.
+a worker. In `env`, Liquid markup in the value of an option stays as it is.
 
 ```yaml title="extension.yml"
 name: samples
@@ -213,10 +215,22 @@ followed it follows what it followed.
 ```
 
 `resolved` is the commit, or the url of the tarball. `integrity` is the SHA-256 of what `sha256sum` prints for the files
-of the extension, sorted by path. The files are in `<cache>/extensions/<name>/<hash>/`, and are hashed at each build.
+of the extension, sorted by path. The files are in `<cache>/extensions/<name>/<hash>/`, and are hashed when a build
+starts. A `watch` or `serve` session hashes them again when a file has another size or date.
 
-A package is also checked against the integrity that the registry gives when it is downloaded. An archive with a link, or
-with a path that leaves its folder, is refused.
+With a commit in `from`, `resolved` must be that commit. A package is also checked against the integrity that the registry
+gives when it is downloaded.
+
+### Limits
+
+| | |
+|---|---|
+| Size | 100 MB for the archive of a package, 500 MB and 20,000 files once extracted, for a repository too |
+| Time | 5 minutes for each extension |
+| Redirects | Refused: a repository or a registry that moved needs its new url. The url of a tarball must be on the host of the registry. |
+| Files | No links, no paths that leave the folder. Names must work on every system: none that differ only by case, end with a dot or a space, or are a device of Windows (`con`, `nul`). |
+
+Douze does not check signatures: the lock file says that the content did not change, not who wrote it.
 
 ## Caching
 
@@ -243,6 +257,7 @@ under another version, change nothing.
 | `extension 'x' has the name of a built-in step; an extension cannot replace it` | |
 | `extension 'x' has a step that goes with the step that uses 'markdown', and the workflow has none` | Name the step with `at`. |
 | `shortcode 'figure' is defined twice: '<path>' has it too` | Rename the one of the site, or do without the extension. |
+| `an extension cannot use the step 'hover-go', which downloads and runs programs; ...` | Add the step to `douze.yml`. |
 | `unknown option 'x' for extension 'y'`, `option 'x' of extension 'y' must be ...` | |
 
 In the errors of templates, `/extension:glossary/includes/head.liquid` is a file of the extension `glossary`.

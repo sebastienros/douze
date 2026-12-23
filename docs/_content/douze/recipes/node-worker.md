@@ -60,7 +60,9 @@ error: minify: /index.html(3,1): no title
 `ctx.error(message, { line, column })` does the same without stopping at the first error, and
 `ctx.warn(message, { line, column })` shows a warning.
 
-`concurrency` is how many files the worker takes at once; Douze sends at most the smaller of it and the build's parallelism (`-p`).
+`concurrency` is how many files the worker takes at once; Douze sends at most the smaller of it and the build's
+parallelism (`-p`). Minifying keeps a processor busy, and Node uses one: add `processes: 4` to the step to share the pages
+between four processes.
 
 ## Add the step
 

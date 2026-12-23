@@ -50,7 +50,7 @@ Goals, in priority order:
    phase 1 so that a disk cache (phase 5) and watch mode with partial replays (phase 6) are additive.
 
 Non-goals (scope guard from the brief; `extensions` have since become the reusable workflows, expanded into steps
-before the graph is built, and protocol 2 of the workers added groups): no conditions, matrices, secrets, or any
+before the graph is built, and protocol 2 of the workers added groups; version 1 is still accepted without them): no conditions, matrices, secrets, or any
 other general task runner feature. A step takes files and metadata in and gives files and metadata
 out. Anything else belongs in CI or in a script that a step calls.
 

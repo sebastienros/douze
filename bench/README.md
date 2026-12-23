@@ -893,7 +893,9 @@ time.
 18. **Extensions and the worker protocol (2).** Linux x64, 4 cores, native AOT, medians. A site without extensions does
    not change: main, branch and main give 1.27, 1.32 and 1.45 s for a clean build of 4,000 pages, 0.26, 0.26 and 0.24 s
    warm, 0.30, 0.29 and 0.30 s after an edit; at 32,000 pages, 10.09, 10.01 and 10.05 s, 1.84, 1.85 and 1.79 s, and 2.41,
-   2.46 and 2.46 s. Peak RSS varies from 1.70 to 1.96 GB with both.
+   2.46 and 2.46 s. Peak RSS varies from 1.70 to 1.96 GB with both. A second series at 4,000 pages, five runs of each in
+   turn, whole processes (main, branch): clean 1.35 and 1.25 s, warm 0.31 and 0.30 s, edit 0.30 and 0.30 s, rebuild in a
+   watch session 0.13 and 0.14 s.
 
    The extensions of `extensions/`, whose workers run in Node, over the 4,000 pages:
 
@@ -918,3 +920,37 @@ time.
    15 to 35% of that. A worker gets no file date: an edit, or a checkout, would run a whole-site step again. Keeping a
    worker between the builds of a session saves its start: about 10 ms for a Node script that loads nothing, the whole
    load for one that loads a compiler.
+
+   **The hash of installed extensions** (`douze.lock`) is checked when the workflow is loaded. Files are hashed in parallel,
+   and a watch session keeps the hash while no file changes its size or date:
+
+   | Installed extension | Warm build, no extension | Files in turn | In parallel | Save to rebuilt page, in turn | In parallel, kept |
+   |---|---:|---:|---:|---:|---:|
+   | 1 MB, 20 files | 30 ms | 37 ms | 36 ms | 159 ms | 157 ms |
+   | 50 MB, 1,000 files | 30 ms | 96 ms | 58 ms | 229 ms | 169 ms |
+
+   Most of a rebuild is the delay that groups the changes of the file watcher.
+
+   **By `-p`**, clean builds of the 4,000 pages without the cache, in seconds, medians of 3. The worker that computes hashes
+   each page 120 times (about 1 ms):
+
+   | Site | `-p 1` | `-p 2` | `-p 4` |
+   |---|---:|---:|---:|
+   | no extension | 3.22 | 1.51 | 0.91 |
+   | cheap worker, `concurrency` 1 | 3.62 | 2.06 | 2.06 |
+   | cheap worker, `concurrency` 8 | 3.84 | 1.99 | 1.48 |
+   | cheap worker, `concurrency` 8, `processes: 4` | 3.54 | 1.89 | 1.38 |
+   | worker that computes, `concurrency` 1 | 5.65 | 5.45 | 5.55 |
+   | worker that computes, `concurrency` 8 | 5.79 | 4.55 | 3.63 |
+   | worker that computes, `concurrency` 1, `processes: 4` | 5.78 | 3.42 | 2.73 |
+   | worker that computes, `concurrency` 8, `processes: 4` | 5.93 | 3.46 | 2.63 |
+   | the three extensions of `extensions/` | 5.89 | 3.80 | 2.99 |
+
+   What stays serial is the script of a worker: Node runs it on one thread, so a step cannot be faster than the sum of its
+   pages, and `concurrency` only removes the wait between two of them. `processes` divides that sum, which is why it is an
+   option of the step. The processes of different extensions already run at once.
+
+   Tried and not kept: writing the answers of a turn of the event loop at once and splitting lines without `readline` in the
+   Node helper (1.50 s against 1.49 s, 9 runs of each in turn). In a profile of that worker, Node waits 55% of its time, and
+   `write` is the first cost (16%). More requests at once than `-p 4` (`-p 16`) gives 1.27 s instead of 1.43 s: not enough
+   to give `-p` another meaning for workers.

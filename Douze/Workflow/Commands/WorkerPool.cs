@@ -1,7 +1,7 @@
 namespace Douze.Workflow.Commands;
 
 /// <summary>
-/// The workers that a watch session keeps between its builds, one per step, so that a rebuild sends its few files to a
+/// The workers that a watch session keeps between its builds, by step and number, so that a rebuild sends its few files to a
 /// process that runs already. A step takes its worker out while it uses it. A worker is only reused by a step whose
 /// configuration, options and <c>sources</c> are those it started with; otherwise it is shut down.
 /// </summary>
@@ -66,7 +66,7 @@ internal sealed class WorkerPool : IAsyncDisposable
 
         lock (_lock)
         {
-            foreach (var step in _idle.Keys.Where(x => !kept.Contains(x)).ToArray())
+            foreach (var step in _idle.Keys.Where(x => !kept.Contains(x.Split(' ')[0])).ToArray())
             {
                 _idle.Remove(step, out var idle);
                 Stop(idle.Worker);

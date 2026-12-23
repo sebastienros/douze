@@ -25,7 +25,7 @@ minify:
 |---|---|---|---|
 | `filter` | one per file | map: content on stdin, new content on stdout | a few files, or tools that are not Node |
 | `batch` (default) | one for all the files, or one per group with `group-by` | reduce: files are written to a folder | tools that want a folder (Pagefind, a CSS bundler, OG images) |
-| `worker` | one for the step, sent each file as JSON lines | map, or one request per group with `group-by` | per-file work at scale, or work on many files at once |
+| `worker` | one for the step (or a few, with `processes`), sent each file as JSON lines | map, or one request per group with `group-by` | per-file work at scale, or work on many files at once |
 
 Starting Node takes about 50 ms, so a `filter` over thousands of files spends minutes starting processes. A worker
 starts once, while the steps before it run.
@@ -118,6 +118,9 @@ stamp:
 data, several files, or `null` to drop the file. With `group-by: all`, it receives every file at once, for a page made
 from all the others. Workers can also be written in [Python and C#](../reference/commands.md#the-worker-helpers). See [Write a Node worker step](../recipes/node-worker.md) and the
 [protocol](../reference/commands.md#worker).
+
+A worker that computes for long on each file, in Node or Python, uses one processor. `processes: 4` shares the files
+between four of them: see [several processes](../reference/commands.md#several-processes).
 
 To use a worker in several sites, or to share it, make an [extension](write-an-extension.md) of it.
 

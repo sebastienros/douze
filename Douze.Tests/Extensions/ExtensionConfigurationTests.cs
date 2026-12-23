@@ -268,6 +268,21 @@ public class ExtensionConfigurationTests : ExtensionTestBase
     }
 
     [Fact]
+    public async Task AnExtensionCannotUseAStepThatRunsPrograms()
+    {
+        // A new built-in step is in one of the two lists.
+        string[] refused = ["hover-csharp", "hover-go", "hover-typescript"];
+        Assert.Equal(BuiltInSteps.Registry.Keys.Order(StringComparer.Ordinal), ExtensionExpander.AllowedSteps.Concat(refused).Order(StringComparer.Ordinal));
+
+        foreach (var step in refused)
+        {
+            Write("ext/x/extension.yml", Manifest("x", $"steps:\n  s: {{ inputs: \"p.html\", uses: {step}, with: {{ path: /bin/sh }} }}\n"));
+            Write("site/douze.yml", "extensions:\n  x: ../ext/x\n");
+            Assert.Equal([$"ext/x/extension.yml(5,3): error: an extension cannot use the step '{step}', which downloads and runs programs; the site adds it to its own steps"], await ErrorsAsync());
+        }
+    }
+
+    [Fact]
     public async Task AtChoosesBetweenSeveralSteps()
     {
         const string workflow = """

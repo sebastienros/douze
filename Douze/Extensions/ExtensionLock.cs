@@ -14,7 +14,11 @@ namespace Douze.Extensions;
 /// <param name="Integrity">The hash of the files of the extension (<see cref="ExtensionContent"/>).</param>
 internal sealed record ExtensionLockEntry(string From, string Path, string Resolved, string Integrity)
 {
-    public bool Matches(ExtensionSource source) => From == source.From && Path == source.Folder;
+    /// <summary>
+    /// Whether the entry is the one of <paramref name="source"/>: a commit that the workflow file names is the one that is
+    /// locked, whatever a change of the lock file alone says.
+    /// </summary>
+    public bool Matches(ExtensionSource source) => From == source.From && Path == source.Folder && (!source.IsCommit || Resolved == source.Version);
 }
 
 /// <summary>

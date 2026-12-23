@@ -1079,8 +1079,9 @@ The folders are under `<source>/.douze/tmp/` (`--cache-dir`), and are deleted af
 ## worker
 
 A worker is a long-running process that reads requests on stdin and writes answers on stdout, one JSON object per
-line (UTF-8, `\n` terminated, protocol 2). It starts with the step and stops when the step is done; `watch` and `serve`
-keep it for the next builds when the step lists its `sources`.
+line (UTF-8, `\n` terminated, protocol 2; version 1 works without `group-by`). It starts with the step and stops when the
+step is done; `watch` and `serve` keep it for the next builds when the step lists its `sources`. `processes: 4` shares
+the files between four processes, for a worker that computes for long on each file.
 
 1. Handshake: Douze sends `hello`; the worker answers `ready` within 30 seconds. `options` is the step's `with`.
    `concurrency` is how many requests the worker takes at once (1 when omitted); Douze sends at most the smaller of
@@ -1169,6 +1170,7 @@ steps:
   (`shout-add`), `douze doctor` what they run and need.
 - `douze extensions install` downloads those that come from a repository or a package, at the version that `douze.yml`
   pins, and writes the hash of their content to `douze.lock`. Builds check it, and work offline.
+- An extension cannot use the steps that download and run programs (`hover-*`), so what it runs is in its `run` lines.
 - An extension that runs commands runs them with your permissions: read it first.
 - `extensions/` has three of them, and an example site: `captions` (a `figure` tag), `glossary` and `external-links`.
 

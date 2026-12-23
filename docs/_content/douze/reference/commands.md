@@ -38,7 +38,7 @@ steps:
 |---|---|---|---|
 | `filter` | One per file | map | The content goes to stdin, stdout is the new content. |
 | `batch` (default) | One for all the files, or one per group with `group-by` | reduce, or group | The files are written to a folder, the command writes its outputs to another. |
-| `worker` | One for the step | map, or group with `group-by` | Each file is sent to the process as a JSON line. |
+| `worker` | One for the step, or `processes` of them | map, or group with `group-by` | Each file is sent to the process as a JSON line. |
 
 Starting Node takes about 50 ms, so a `filter` over thousands of files spends most of its time starting processes; a
 worker starts once.
@@ -62,11 +62,13 @@ worker starts once.
 | `group-by` | `file`, `dir` or a template | none | `batch`, `worker` | One process, or one request, per group. A constant is one group: `group-by: all`. |
 | `with` | mapping | none | `worker` | Options sent to the worker in `hello`. |
 | `content` | `true` or `false` | `true` | `worker` | `false` sends the paths and the data of the files without their contents, which are then not part of the cache key. |
+| `processes` | positive integer | `1` | `worker` | How many processes the step starts, at most `-p`: see [several processes](#several-processes). |
 | `incremental` | `true` or `false` | `true` | all | `false` runs the command on every build. |
 
 A command reads no site data and no other scopes: its results depend on its definition, the files it consumes, its
 `version` and its `sources`. Errors: `'with' is only valid with 'uses' or with 'mode: worker'`,
-`'outputs' is only valid with 'mode: batch'`, `'content' is only valid with 'mode: worker'`, `'<field>' is only valid with 'run'` on a `uses` step.
+`'outputs' is only valid with 'mode: batch'`, `'content' is only valid with 'mode: worker'`,
+`'processes' is only valid with 'mode: worker'`, `'<field>' is only valid with 'run'` on a `uses` step.
 
 ### Exit code and stderr
 
@@ -221,11 +223,12 @@ the next builds, until the step, its options or one of these files change.
 
 ### Protocol
 
-The protocol version is 2.
+The protocol version is 2. A worker that answers `ready` with version 1 works too, unless its step has `group-by`.
 
 1. Handshake. Douze sends `hello`; the worker answers `ready` within 30 seconds. `options` is the step's `with`,
    `concurrency` the build's parallelism. The worker answers with how many requests it takes at once (1 when omitted);
-   Douze sends at most the smaller of both.
+   Douze sends at most the smaller of both. For a worker that waits, such as for a server, a higher `-p` than the number
+   of processors sends it more files at once.
 
    ```jsonl
    {"type":"hello","protocol":2,"step":"upper","concurrency":8,"options":{"greeting":"hi"},"site":"/abs/_site","source":"/abs/src"}
@@ -296,9 +299,29 @@ out, or a worker that exits before `shutdown` fails every request in flight and 
 tree: `worker exited with code 1: <end of stderr>`. Other messages: `worker wrote a line that is not JSON: ...`,
 `worker closed its input`, `worker exited with code <n> after 'shutdown'`,
 `worker returned '<path>', which is not a file path, for '<path>'`,
-`worker speaks protocol 1, Douze speaks protocol 2: write its helper again with 'douze worker-helper'`.
+`worker speaks protocol 1, and 'group-by' needs protocol 2: write its helper again with 'douze worker-helper'`.
 
 Without a `timeout`, a worker that never answers blocks the build. With one, the time of a request includes sending it.
+
+### Several processes
+
+A Node or Python worker computes on one processor, whatever its `concurrency`. When the step is the slowest of the build
+(`--timeline` shows it), `processes` starts several workers that share the files:
+
+```yaml title="douze.yml"
+steps:
+  highlight:
+    needs: markdown
+    run: "node scripts/highlight.mjs"
+    mode: worker
+    match: "**/*.html"
+    sources: "scripts/*.mjs"
+    processes: 4
+```
+
+Each process loads its libraries and has its own memory, and sees only a part of the files, a different one in each
+build: do not use it for a worker that counts or collects something across files. `group-by: all` is one request, so one
+process does it. A worker that does little for each file gains nothing from a second process.
 
 ### The worker helpers
 

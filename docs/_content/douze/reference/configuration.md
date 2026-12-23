@@ -293,10 +293,12 @@ A step has either `uses` (a [built-in step](steps/index.md)) or `run` (a [comman
 | `cwd` | folder | the source folder | The working directory of the command, relative to the source folder. |
 | `timeout` | duration | none | How long the command, or each worker request, may take. |
 | `stderr` | `fail`, `warn` or `ignore` | `fail` | What output on stderr means. |
+| `content` | `true` or `false` | `true` | `false` sends a worker the paths and the data of its files without their contents. |
+| `processes` | positive integer | `1` | How many processes a worker step starts. |
 | `shell` | `true` or `false` | `true` | Run through `/bin/sh -c` (`cmd.exe /d /s /c` on Windows), or split the line and run the program directly. |
 
-`tool`, `mode`, `outputs`, `sources`, `version`, `env`, `cwd`, `timeout`, `stderr` and `shell` are only valid with
-`run`. The command fields are described in [Command steps and workers](commands.md).
+`tool`, `mode`, `outputs`, `sources`, `version`, `env`, `cwd`, `timeout`, `stderr`, `content`, `processes` and
+`shell` are only valid with `run`. The command fields are described in [Command steps and workers](commands.md).
 
 ### needs, inputs and match
 

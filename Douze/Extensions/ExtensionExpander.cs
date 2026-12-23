@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Text.RegularExpressions;
@@ -30,6 +31,15 @@ internal sealed partial class ExtensionExpander
     /// cannot edit the manifest, must not wait forever.
     /// </summary>
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// The built-in steps that a manifest can use: those that run no program and read files through the site. The hover
+    /// steps download and start language servers, with options that choose which ones: an extension that uses them would
+    /// run code while it says that it runs no command. A new step is added here once this was checked.
+    /// </summary>
+    internal static readonly FrozenSet<string> AllowedSteps = FrozenSet.Create(StringComparer.Ordinal,
+        "data", "frontmatter", "parse", "markdown", "headings", "paginate", "permalink", "collect", "liquid", "layout", "images", "image-map",
+        "pictures", "social-image", "write", "localize", "replace", "fork", "highlight", "dotnet-api", "check-code", "links", "check-links", "minisearch");
 
     private static readonly ImmutableArray<string> PositionKeys = ["after", "before", "into"];
 
@@ -403,6 +413,11 @@ internal sealed partial class ExtensionExpander
         else if (position == "into" && needs.IsEmpty && step.Inputs.IsEmpty)
         {
             _errors.Add(new($"step '{localName}' has 'into' and nothing to read; add 'inputs' or 'needs'", location));
+        }
+
+        if (step.Uses != null && BuiltInSteps.Registry.ContainsKey(step.Uses) && !AllowedSteps.Contains(step.Uses))
+        {
+            _errors.Add(new($"an extension cannot use the step '{step.Uses}', which downloads and runs programs; the site adds it to its own steps", location));
         }
 
         step = step with { Extension = extension.Name };

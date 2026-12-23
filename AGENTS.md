@@ -45,12 +45,14 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
   changed files) and the source snapshot; `DevServer` serves the output folder (`HttpListener`) and `LiveReload` sends
   the changed URLs to `livereload.js` over a WebSocket (`/__douze/socket`; an event stream would hold one of the browser's 6 connections per host for each open page).
 - `Douze/Workflow/Yaml/`: `douze.yml` loading. `YamlSource` keeps the position of every node, `WorkflowLoader` reads `site` (`SiteSettings`) and `steps` and reports every error with its line and column, `WorkflowSchema` is the field table shared by the loader and `--print-workflow`.
-- `Douze/Workflow/Commands/`: `run:` steps in the modes `filter` (a process per file), `batch` (a process per input or group) and `worker` (one process, JSON lines over stdin and stdout, `WorkerProtocol`). `ProcessRunner` starts processes and kills their tree on timeout (`ProcessTree`, which avoids `Process.Kill(entireProcessTree: true)` on Unix: it can hang forever on macOS); `WorkerPool` keeps the workers of a watch session between builds. `Helpers/` has the helpers that `douze worker-helper` prints, for Node, Python and C#: they behave alike (`WorkerHelperTests` runs the same worker in each), and the copies in `extensions/` are updated with the Node one.
+- `Douze/Workflow/Commands/`: `run:` steps in the modes `filter` (a process per file), `batch` (a process per input or group) and `worker` (one process, or `processes` of them, JSON lines over stdin and stdout, `WorkerProtocol`). `ProcessRunner` starts processes and kills their tree on timeout (`ProcessTree`, which avoids `Process.Kill(entireProcessTree: true)` on Unix: it can hang forever on macOS); `WorkerPool` keeps the workers of a watch session between builds. `Helpers/` has the helpers that `douze worker-helper` prints, for Node, Python and C#: they behave alike (`WorkerHelperTests` runs the same worker in each), and the copies in `extensions/` are updated with the Node one.
 - `Douze/Extensions/`: extensions (`extensions:` in `douze.yml`). `ExtensionLoader` finds their folders and reads their
   manifests (`ExtensionManifest`, `extension.yml`) and options; `ExtensionInstaller` downloads those of a Git repository or
   an npm package into `<cache>/extensions/` for `douze extensions install`, `ExtensionLock` is `douze.lock`,
   `ExtensionContent` the hash that every build checks; `ExtensionExpander` adds their steps to the workflow before the
-  graph is built, as ordinary `StepDefinition`s: the engine knows nothing of extensions. Their files are read through
+  graph is built, as ordinary `StepDefinition`s: the engine knows nothing of extensions. A manifest can only use the
+  built-in steps of `ExtensionExpander.AllowedSteps`: a new step is added there if it runs no program and reads no file
+  outside the site. Their files are read through
   `MountedFileSystem`, under `/extension:<name>/`, so templates, shortcodes, `inputs` and `sources` record and cache them
   like source files; the patterns of a site never match them (`SourceScope.Reads`). `extensions/` has the extensions of
   the repository, and `extensions/example` a site that uses them (tested by `RepositoryExtensionTests`, which also builds

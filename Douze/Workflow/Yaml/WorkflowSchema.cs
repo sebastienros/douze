@@ -59,6 +59,7 @@ internal static partial class WorkflowSchema
         String("cwd", x => x.WorkingDirectory, (x, v) => x with { WorkingDirectory = v }, commandOnly: true),
         Duration("timeout", x => x.Timeout, (x, v) => x with { Timeout = v }, commandOnly: true),
         Enum("stderr", StderrPolicy.Fail, x => x.Stderr, (x, v) => x with { Stderr = v }, commandOnly: true),
+        Count("processes", x => x.Processes, (x, v) => x with { Processes = v }, commandOnly: true),
         Bool("content", true, x => x.SendsContent, (x, v) => x with { SendsContent = v }, commandOnly: true),
         Bool("shell", true, x => x.Shell, (x, v) => x with { Shell = v }, commandOnly: true),
         Condition("enabled", x => x.Enabled, (x, v) => x with { Enabled = v }),
@@ -304,6 +305,16 @@ internal static partial class WorkflowSchema
 
             return set(step, builder.ToImmutable());
         }, step => get(step).IsEmpty ? null : "{ " + string.Join(", ", get(step).OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => $"{Scalar(x.Key)}: {Scalar(x.Value)}")) + " }");
+    }
+
+    /// <summary>
+    /// A positive integer, 1 by default.
+    /// </summary>
+    private static WorkflowField Count(string name, Func<StepDefinition, int> get, Func<StepDefinition, int, StepDefinition> set, bool commandOnly = false)
+    {
+        return new WorkflowField(name, commandOnly, "a positive integer",
+            (_, node, step, _, _) => int.TryParse(YamlSource.Scalar(node), NumberStyles.None, CultureInfo.InvariantCulture, out var value) && value > 0 ? set(step, value) : null,
+            step => get(step) == 1 ? null : get(step).ToString(CultureInfo.InvariantCulture));
     }
 
     private static WorkflowField Duration(string name, Func<StepDefinition, TimeSpan?> get, Func<StepDefinition, TimeSpan, StepDefinition> set, bool commandOnly = false)
