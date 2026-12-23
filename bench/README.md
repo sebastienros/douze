@@ -889,3 +889,9 @@ time.
    posts in Docker (0.330 to 0.325 s), within noise on macOS. Left: opening 4000 sources still takes most of the 45 to
    130 ms before the first page renders, on macOS especially; the scan could read them with fewer threads too, which
    was not measured.
+
+18. *Fixed: `BuildCache.InputIndex`, `Scheduler.CheckContents`.* **A unit with many inputs and many outputs compared each
+   output with every input**, twice: to store it, and to check that a step that reads no content passes none through. The
+   `redirects` step showed it, with 10,000 redirects on the synthetic site of 4,000 pages (Linux, 4 cores, 2026-12-23):
+   2.11 to 1.48 s for a clean build, against 1.12 s without the step. Building the 10,000 pages takes 13 ms; the rest is
+   storing and writing them.

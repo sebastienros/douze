@@ -300,7 +300,7 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
 
     /// <summary>
     /// Records the result of a unit that ran: its outputs and contribution must have been stored with
-    /// <see cref="StoreOutputAsync(VirtualFile, IReadOnlyList{VirtualFile}, CancellationToken)"/> and <see cref="StoreScope"/>.
+    /// <see cref="StoreOutputAsync(VirtualFile, IReadOnlyList{VirtualFile}, CancellationToken, bool)"/> and <see cref="StoreScope"/>.
     /// </summary>
     public void Put(Hash128 key, CachedUnit unit, DependencySet dependencies)
     {
@@ -313,20 +313,22 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
     }
 
     /// <summary>
-    /// Stores an output file of a unit: its content and metadata are stored unless they are those of an input.
+    /// Stores an output file of a unit: its content and metadata are stored unless they are those of an input. The content
+    /// is always stored without <paramref name="inputContents"/>, for a step whose result key leaves the contents of its
+    /// inputs out: the input can have another one when the result is replayed.
     /// </summary>
-    public ValueTask<CachedOutput> StoreOutputAsync(VirtualFile file, IReadOnlyList<VirtualFile> inputs, CancellationToken ct)
+    public ValueTask<CachedOutput> StoreOutputAsync(VirtualFile file, IReadOnlyList<VirtualFile> inputs, CancellationToken ct, bool inputContents = true)
     {
-        return StoreOutputAsync(file, inputs.Any(x => x.ContentHash == file.ContentHash), inputs.Any(x => x.MetadataHash == file.MetadataHash), ct);
+        return StoreOutputAsync(file, inputContents && inputs.Any(x => x.ContentHash == file.ContentHash), inputs.Any(x => x.MetadataHash == file.MetadataHash), ct);
     }
 
     /// <summary>
-    /// <see cref="StoreOutputAsync(VirtualFile, IReadOnlyList{VirtualFile}, CancellationToken)"/> for a unit with many
+    /// <see cref="StoreOutputAsync(VirtualFile, IReadOnlyList{VirtualFile}, CancellationToken, bool)"/> for a unit with many
     /// inputs: the inputs are looked up instead of scanned for each output.
     /// </summary>
-    public ValueTask<CachedOutput> StoreOutputAsync(VirtualFile file, InputIndex inputs, CancellationToken ct)
+    public ValueTask<CachedOutput> StoreOutputAsync(VirtualFile file, InputIndex inputs, CancellationToken ct, bool inputContents = true)
     {
-        return StoreOutputAsync(file, inputs.Contents.ContainsKey(file.ContentHash), inputs.Metadata.ContainsKey(file.MetadataHash), ct);
+        return StoreOutputAsync(file, inputContents && inputs.Contents.ContainsKey(file.ContentHash), inputs.Metadata.ContainsKey(file.MetadataHash), ct);
     }
 
     private async ValueTask<CachedOutput> StoreOutputAsync(VirtualFile file, bool hasContent, bool hasMetadata, CancellationToken ct)

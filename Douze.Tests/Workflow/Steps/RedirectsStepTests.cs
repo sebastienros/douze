@@ -463,6 +463,23 @@ public class RedirectsStepTests : CacheTestBase
     }
 
     [Fact]
+    public async Task AListWithTheContentOfAFileOfTheSiteIsNotThatFile()
+    {
+        await SiteAsync();
+        await Source.WriteTextFileAsync("/_content/.nojekyll", "");
+        var workflow = Docs(DataOption(("lists", StepTestBase.With(("_redirects", NodeValue.Create(true))))));
+        await BuildCachedAsync(workflow);
+        Assert.Equal("", await OutputAsync("/_redirects"));
+
+        // The result of the step does not depend on the content of the file, and is kept when it changes.
+        await Source.WriteTextFileAsync("/_content/.nojekyll", "x");
+        await Output.DeleteFileAsync("/_redirects");
+        var result = await BuildCachedAsync(workflow);
+        Assert.Empty(Executed(result, "redirects"));
+        Assert.Equal("", await OutputAsync("/_redirects"));
+    }
+
+    [Fact]
     public async Task IncrementalEqualsClean()
     {
         await VersionsAsync("/old/: /new/\n/en/stable/*: /en/3.0/*");

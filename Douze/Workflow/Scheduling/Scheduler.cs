@@ -1099,7 +1099,8 @@ internal sealed class Scheduler
         /// <summary>
         /// A step that does not read the contents of its inputs (<see cref="Step.ReadsContent"/>) leaves them out of its
         /// result keys, so a unit is replayed after a content changed: an output with the content of an input would then
-        /// be restored with the old content. Such a step cannot pass contents through.
+        /// be restored with the old content. Such a step cannot pass contents through. An output of its own that happens to
+        /// have the bytes of an input (an empty file) is fine: <see cref="StoreAsync"/> stores it apart.
         /// </summary>
         private void CheckContents(StepOutput output, IReadOnlyList<VirtualFile> inputFiles)
         {
@@ -1109,12 +1110,13 @@ internal sealed class Scheduler
             }
 
             var files = output.Files;
+            var contents = new HashSet<FileContent>(inputFiles.Select(x => x.Content), ReferenceEqualityComparer.Instance);
 
             for (var i = 0; i < files.Count; i++)
             {
                 var file = files[i];
 
-                if (inputFiles.Any(x => x.ContentHash == file.ContentHash))
+                if (contents.Contains(file.Content))
                 {
                     throw new InvalidOperationException($"step '{Name}' does not read contents but emits '{file.Path}' with the content of an input");
                 }
@@ -1228,7 +1230,9 @@ internal sealed class Scheduler
 
                 for (var i = 0; i < files.Count; i++)
                 {
-                    outputs.Add(index != null ? await replay.Cache.StoreOutputAsync(files[i], index, ct) : await replay.Cache.StoreOutputAsync(files[i], inputFiles, ct));
+                    outputs.Add(index != null
+                        ? await replay.Cache.StoreOutputAsync(files[i], index, ct, Node.Step.ReadsContent)
+                        : await replay.Cache.StoreOutputAsync(files[i], inputFiles, ct, Node.Step.ReadsContent));
                 }
 
                 var scope = contributions == null ? null : replay.Cache.StoreScope(contributions);
