@@ -60,7 +60,12 @@ internal abstract class FileContent
     /// whose bytes are not kept: the file is read again on each access. A file passed on by <c>write</c> does not hold
     /// its content until the steps after it are done.
     /// </summary>
-    public static FileContent FromWritten(IFileSystem fs, FPath path, long length, FileContent written) => new WrittenContent(fs, path, length, written.IsText, written.Hash);
+    public static FileContent FromWritten(IFileSystem fs, FPath path, long length, FileContent written) => FromWritten(fs, path, length, written.IsText, written.Hash);
+
+    /// <summary>
+    /// The content of a file already written to <paramref name="fs"/>, whose hash is known: read again on each access.
+    /// </summary>
+    public static FileContent FromWritten(IFileSystem fs, FPath path, long length, bool isText, Hash128 hash) => new WrittenContent(fs, path, length, isText, hash);
 
     /// <summary>
     /// Whether the content is read from <paramref name="path"/> of <paramref name="fs"/> (<see cref="FromWritten"/>):

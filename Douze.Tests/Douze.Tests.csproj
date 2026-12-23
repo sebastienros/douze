@@ -7,6 +7,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- Reads the PDFs of the pdf step tests. -->
+    <PackageReference Include="PdfPig" />
     <PackageReference Include="Spectre.Console.Testing" />
     <PackageReference Include="xunit.v3.mtp-v2" />
   </ItemGroup>

@@ -1,0 +1,53 @@
+<!doctype html>
+{%- comment -%}
+  Douze's default combined page (the `book` step's `template`). `content` is every page of the book, `toc` the entries of
+  the sidebar (depth, text, id, children), `css` the default stylesheet.
+{%- endcomment %}
+<html lang="{{ lang }}" dir="{{ dir }}" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{{ title }}</title>
+{%- if authors.size > 0 %}
+<meta name="author" content="{{ authors | join: ', ' }}">
+{%- endif %}
+{%- if description %}
+<meta name="description" content="{{ description }}">
+{%- endif %}
+<style>
+{{ css | raw }}</style>
+{%- for href in stylesheets %}
+<link rel="stylesheet" href="{{ href }}">
+{%- endfor %}
+{%- for src in scripts %}
+<script src="{{ src }}" defer></script>
+{%- endfor %}
+</head>
+<body class="book">
+<header class="book-cover" id="cover">
+{%- if cover %}
+<img class="book-cover-image" src="{{ cover }}" alt="">
+{%- endif %}
+<p class="book-cover-title">{{ title }}</p>
+{%- if subtitle %}
+<p class="book-cover-subtitle">{{ subtitle }}</p>
+{%- endif %}
+{%- if authors.size > 0 %}
+<p class="book-cover-authors">{{ authors | join: ', ' }}</p>
+{%- endif %}
+{%- if version or date %}
+<p class="book-cover-version">{% if version %}<span>{{ version }}</span>{% endif %}{% if date %} <time datetime="{{ date }}">{{ date }}</time>{% endif %}</p>
+{%- endif %}
+</header>
+{%- if contents %}
+<nav class="book-contents" id="contents" aria-labelledby="contents-title">
+<h1 id="contents-title">{{ contents }}</h1>
+{{ toc | toc: max-depth: 99 | raw }}
+</nav>
+{%- endif %}
+<main>
+{{ content | raw }}
+</main>
+</body>
+</html>

@@ -1,0 +1,72 @@
+/* The default stylesheet of the combined page: screen, then paper. Light colors whatever the reader prefers. */
+:root { color-scheme: only light; --book-ink: #1c1b19; --book-muted: #666159; --book-line: #d9d5cd; --book-soft: #f6f5f2; --book-accent: #1f5fbf; }
+@page { size: A4; margin: 20mm 18mm 22mm; @bottom-center { content: counter(page); font: 9pt system-ui, sans-serif; color: #666159; } }
+@page cover { @bottom-center { content: none; } }
+* { box-sizing: border-box; }
+html { background: #fff; }
+body.book { margin: 0 auto; padding: 2rem 1.25rem; max-width: 50rem; background: #fff; color: var(--book-ink); font: 1rem/1.6 system-ui, -apple-system, "Segoe UI", "Noto Sans", sans-serif; overflow-wrap: break-word; }
+.book h1, .book h2, .book h3, .book h4, .book h5, .book h6 { line-height: 1.25; margin: 1.8em 0 0.6em; break-after: avoid; break-inside: avoid; text-wrap: balance; }
+.book h1 { font-size: 2rem; } .book h2 { font-size: 1.6rem; } .book h3 { font-size: 1.3rem; } .book h4 { font-size: 1.12rem; } .book h5, .book h6 { font-size: 1rem; }
+.book .book-title { margin-top: 0; font-size: 2rem; }
+.book .book-part { margin: 0 0 0.4em; font-size: 0.95rem; font-weight: 600; color: var(--book-muted); }
+.book-chapter { margin-top: 4rem; }
+.book-chapter > :first-child { margin-top: 0; }
+.book p, .book li { orphans: 3; widows: 3; }
+.book a { color: var(--book-accent); text-underline-offset: 0.15em; }
+.book h1 a, .book h2 a, .book h3 a { color: inherit; text-decoration: none; }
+.book hr { border: 0; border-top: 1px solid var(--book-line); margin: 2rem 0; }
+.book blockquote { margin: 1rem 0; padding-left: 1rem; border-left: 3px solid var(--book-line); color: var(--book-muted); }
+
+.book-cover { min-height: 60vh; display: flex; flex-direction: column; justify-content: center; }
+.book-cover p { margin: 0 0 0.75rem; color: var(--book-muted); }
+.book-cover-image { max-width: 100%; max-height: 40vh; object-fit: contain; object-position: left; margin-bottom: 2.5rem; align-self: flex-start; }
+.book-cover .book-cover-title { font-size: 3rem; font-weight: 700; line-height: 1.1; color: var(--book-ink); }
+.book-cover .book-cover-subtitle { font-size: 1.35rem; }
+.book-cover-version span + time::before { content: "\00b7\00a0"; }
+.book-contents h1 { margin-top: 0; }
+.book-contents ul { list-style: none; margin: 0; padding: 0; }
+.book-contents ul ul { padding-left: 1.4rem; }
+.book-contents li { margin: 0.3rem 0; }
+.book-contents > ul > li { margin-top: 1rem; font-weight: 600; }
+.book-contents > ul > li > ul { font-weight: 400; }
+.book-contents a { color: inherit; text-decoration: none; }
+
+.book pre, .book code, .book kbd, .book samp { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "DejaVu Sans Mono", monospace; font-size: 0.86em; }
+.book pre code { font-size: 1em; }
+.book pre { margin: 1rem 0; padding: 0.75rem 1rem; background: var(--book-soft); border: 1px solid var(--book-line); border-radius: 4px; line-height: 1.5; tab-size: 4; }
+.book pre, .book .code pre { white-space: pre-wrap; overflow-wrap: anywhere; overflow: visible; }
+.book .code { overflow: visible; border: 1px solid var(--book-line); }
+.book .code pre { margin: 0; border: 0; }
+.book .code .line { display: inline; }
+.book pre, .book pre code { orphans: 4; widows: 4; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.book .code-title:empty { display: none; }
+.book :not(pre) > code { padding: 0.1em 0.3em; background: var(--book-soft); border-radius: 3px; overflow-wrap: anywhere; }
+
+.book table { border-collapse: collapse; width: 100%; margin: 1rem 0; font-size: 0.92em; }
+.book th, .book td { padding: 0.4rem 0.6rem; border: 1px solid var(--book-line); text-align: left; vertical-align: top; }
+.book th { background: var(--book-soft); }
+.book thead { display: table-header-group; }
+.book tr { break-inside: avoid; }
+.book img, .book svg, .book video { max-width: 100%; height: auto; }
+.book img { max-height: 90vh; object-fit: contain; }
+.book figure { margin: 1rem 0; break-inside: avoid; }
+.book figure.code { break-inside: auto; }
+.book figcaption { font-size: 0.9em; color: var(--book-muted); break-after: avoid; }
+.book .aside { margin: 1rem 0; padding: 0.75rem 1rem; border-left: 4px solid var(--book-accent); background: var(--book-soft); break-inside: avoid; }
+.book .aside__title { margin: 0 0 0.3rem; font-weight: 600; break-after: avoid; }
+.book .aside__content > :first-child { margin-top: 0; }
+.book .aside__content > :last-child { margin-bottom: 0; }
+.book .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.book .footnotes { font-size: 0.9em; }
+
+@media print {
+  /* Contextual glyphs (the dash of a date, the arrows of a code font) are not the characters found and copied in a PDF. */
+  body.book { font-variant-ligatures: no-contextual; }
+  .book :lang(ar), .book :lang(fa), .book :lang(ur) { font-variant-ligatures: normal; }
+  body.book { max-width: none; padding: 0; font-size: 10.5pt; line-height: 1.5; }
+  .book, .book pre, .book th, .book .aside, .book code, .book mark, .book ins, .book del { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .book-cover { page: cover; min-height: 0; height: 240mm; }
+  .book-contents, .book-chapter { break-before: page; margin-top: 0; }
+  .book img { max-height: 225mm; }
+  .book-cover-image { max-height: 110mm; }
+}

@@ -1,0 +1,24 @@
+/* The default stylesheet of the EPUB: the reader chooses the font, the size and the colors. */
+body { line-height: 1.5; overflow-wrap: break-word; }
+h1, h2, h3, h4, h5, h6 { line-height: 1.25; break-after: avoid; page-break-after: avoid; }
+pre, code, kbd, samp { font-family: monospace; font-size: 0.9em; }
+pre code { font-size: 1em; }
+pre, .code pre { margin: 1em 0; padding: 0.6em 0.8em; border: 1px solid #8884; border-radius: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.code { margin: 1em 0; }
+.code pre { margin: 0; overflow: visible; }
+.code .line { display: inline; }
+.code-title { font-size: 0.85em; padding: 0.3em 0.8em; }
+table { border-collapse: collapse; margin: 1em 0; }
+th, td { padding: 0.3em 0.5em; border: 1px solid #8886; text-align: left; vertical-align: top; }
+img, svg { max-width: 100%; height: auto; }
+figure { margin: 1em 0; }
+blockquote { margin: 1em 0; padding-left: 1em; border-left: 3px solid #8886; }
+.aside { margin: 1em 0; padding: 0.6em 0.9em; border-left: 4px solid #888; }
+.aside__title { margin: 0 0 0.3em; font-weight: bold; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; }
+.book-cover-page { margin: 0; padding: 0; text-align: center; }
+.book-cover-page img { max-width: 100%; max-height: 100%; }
+.book-title-page { margin-top: 25%; text-align: center; }
+.book-title-page .book-title { font-size: 2em; font-weight: bold; line-height: 1.2; margin: 0 0 0.5em; }
+nav ol { list-style: none; padding-left: 1.2em; }
+nav > ol { padding-left: 0; }

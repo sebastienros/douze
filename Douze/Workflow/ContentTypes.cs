@@ -35,6 +35,7 @@ internal static class ContentTypes
         [".woff"] = "font/woff",
         [".woff2"] = "font/woff2",
         [".pdf"] = "application/pdf",
+        [".epub"] = "application/epub+zip",
     }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
     public static string FromPath(FPath path)

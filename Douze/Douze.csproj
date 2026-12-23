@@ -60,6 +60,8 @@
     <EmbeddedResource Include="Search\minisearch.js" LogicalName="search/minisearch.js" />
     <EmbeddedResource Include="Search\search.js" LogicalName="search/search.js" />
     <EmbeddedResource Include="Search\search.css" LogicalName="search/search.css" />
+    <!-- The default template and stylesheets of the book step. -->
+    <EmbeddedResource Include="Book\Templates\*" LogicalName="book/%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>
