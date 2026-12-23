@@ -432,19 +432,22 @@ public class SchedulerTests
     }
 
     [Theory]
-    [InlineData(nameof(FailurePolicy.Default))]
-    [InlineData(nameof(FailurePolicy.KeepGoing))]
-    [InlineData(nameof(FailurePolicy.FailFast))]
-    public async Task NoUnitRunsWithoutTheValuesOfAReduceStepThatFailed(string policy)
+    [InlineData(nameof(FailurePolicy.Default), false)]
+    [InlineData(nameof(FailurePolicy.Default), true)]
+    [InlineData(nameof(FailurePolicy.KeepGoing), false)]
+    [InlineData(nameof(FailurePolicy.KeepGoing), true)]
+    [InlineData(nameof(FailurePolicy.FailFast), false)]
+    public async Task NoUnitRunsWithoutTheValuesOfAReduceStepThatDidNotSucceed(string policy, bool skipped)
     {
         var site = await new FakeSite().WithFilesAsync("/a.md", "/b.md", "/c.md");
         FakeMapStep? direct = null;
         FakeMapStep? indirect = null;
 
-        // The inputs of both wait for them when the reduce step fails.
+        // The reduce step fails, or a step before it does. The inputs of both steps after it wait for them then.
         var graph = new FakeWorkflow()
             .Add("pages", d => new FakeMapStep(d), inputs: ["**"])
-            .Add("values", d => new FakeReduceStep(d) { Before = ct => Task.Delay(20, ct), Fail = true }, inputs: ["**"])
+            .Add("before", d => new FakeMapStep(d) { Delay = TimeSpan.FromMilliseconds(5), FailWhen = f => skipped && f.Path == "/b.md" }, inputs: ["**"])
+            .Add("values", d => new FakeReduceStep(d) { Before = ct => Task.Delay(20, ct), Fail = true }, needs: ["before"])
             .Add("direct", d => direct = new FakeMapStep(d) { FailWhen = _ => true }, needs: ["pages", "values"])
             .Add("indirect", d => indirect = new FakeMapStep(d) { FailWhen = _ => true }, inputs: ["**"], needs: ["direct"])
             .Build();
@@ -453,7 +456,7 @@ public class SchedulerTests
         {
             var result = await site.BuildAsync(graph, Enum.Parse<FailurePolicy>(policy));
 
-            Assert.Equal("reduce failed", Assert.Single(result.Errors).Message);
+            Assert.Equal(skipped ? "failed on /b.md" : "reduce failed", Assert.Single(result.Errors).Message);
             Assert.Empty(direct!.Started);
             Assert.Empty(indirect!.Started);
             Assert.Equal(StepState.Skipped, result["direct"].State);

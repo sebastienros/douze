@@ -261,7 +261,7 @@ internal sealed class Scheduler
             // Only reduce steps contribute scopes; the others never make their descendants wait.
             if (node.Step.EffectiveShape != StepShape.Reduce)
             {
-                ContributionReady.SetResult();
+                ContributionReady.SetResult(true);
             }
         }
 
@@ -272,9 +272,10 @@ internal sealed class Scheduler
         public FileChannel Output { get; }
 
         /// <summary>
-        /// Completed once <see cref="StepRun.Contributions"/> is final, before the channel completes.
+        /// Completed once <see cref="StepRun.Contributions"/> is final, before the channel completes: false when it is
+        /// missing, since the reduce step failed, was skipped or was cancelled.
         /// </summary>
-        public TaskCompletionSource ContributionReady { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<bool> ContributionReady { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         /// <summary>
         /// Completed once the node's state is final and its channel is complete.
@@ -303,7 +304,7 @@ internal sealed class Scheduler
             {
                 ReleaseSources(sources);
                 DrainInputs();
-                ContributionReady.TrySetResult();
+                ContributionReady.TrySetResult(false);
                 Output.Complete(Run.State == StepState.Succeeded ? null : new StepUnavailableException(Name, Run.State));
                 Completed.TrySetResult();
             }
@@ -389,9 +390,10 @@ internal sealed class Scheduler
                     : [];
                 await Task.WhenAll(ancestors.Select(x => x.ContributionReady.Task)).WaitAsync(token);
 
-                // A reduce step that failed contributed nothing. The node is skipped: here, not once the channels tell it,
-                // since its units would run without the values, and each could report an error that follows from the first.
-                if (ancestors.Any(x => x.Node.Step.EffectiveShape == StepShape.Reduce && x.Run.Errors.Count > 0))
+                // A reduce step that did not succeed contributed nothing. The node is skipped: here, not once the channels
+                // tell it, since its units would run without the values, and each could report an error that follows from
+                // the first.
+                if (ancestors.Any(x => !x.ContributionReady.Task.Result))
                 {
                     _upstreamUnavailable = true;
                     await _stepCts.CancelAsync();
@@ -433,7 +435,7 @@ internal sealed class Scheduler
             }
             finally
             {
-                ContributionReady.TrySetResult();
+                ContributionReady.TrySetResult(false);
 
                 if (initialized)
                 {
@@ -921,7 +923,7 @@ internal sealed class Scheduler
             // dependent may have to read them to make room in its channel.
             if (Node.Step.EffectiveShape == StepShape.Reduce)
             {
-                ContributionReady.TrySetResult();
+                ContributionReady.TrySetResult(true);
             }
 
             // Without the slot: a full channel waits for its consumer, whose units need slots to empty it.

@@ -717,6 +717,65 @@ a throwaway script), every page naming one stylesheet; the time of the build, an
 The documentation site: its stylesheets and script go from 36,136 to 29,416 bytes (9,737 to 8,075 compressed with
 gzip -9), and from 3 requests to 2.
 
+### The assets step, second pass, 2026-12-23
+
+Same machine and sites as above. **first** is the first version of the step (9ec905c), **second** the one that runs its
+work in parallel; medians of 5 runs, alternated. "step" is the time of the step, which includes handing its files to
+`write`. 5,000 assets are ten times the 500 above; the Sass sites have a fifth of their stylesheets in Sass.
+
+| Clean build, 4,000 pages | `-p` | first (s) | step (s) | second (s) | step (s) |
+|---|---:|---:|---:|---:|---:|
+| 500 assets, hashed | 1 | 4.49 | 0.16 | 4.49 | 0.15 |
+| | 2 | 2.11 | 0.11 | 2.01 | 0.08 |
+| | 4 | 1.32 | 0.12 | 1.30 | 0.08 |
+| 500 assets, bundled | 1 | 4.70 | 0.39 | 4.62 | 0.44 |
+| | 2 | 2.41 | 0.42 | 2.28 | 0.28 |
+| | 4 | 1.43 | 0.43 | 1.38 | 0.27 |
+| 5,000 assets, hashed | 1 | 5.65 | 1.95 | 5.53 | 1.79 |
+| | 2 | 2.86 | 1.45 | 2.81 | 1.33 |
+| | 4 | 2.07 | 1.34 | 1.91 | 1.08 |
+| 5,000 assets, bundled | 1 | 7.08 | 3.63 | 7.07 | 4.18 |
+| | 2 | 4.68 | 3.37 | 3.82 | 2.51 |
+| | 4 | 4.06 | 3.28 | 2.87 | 2.07 |
+| 500 assets, bundled, Sass | 4 | 1.77 | 0.72 | 1.56 | 0.34 |
+| 5,000 assets, bundled, Sass | 4 | 7.01 | 6.32 | 3.55 | 2.78 |
+
+| Bundled, `-p 4` | first (s) | second (s) |
+|---|---:|---:|
+| 500 assets, nothing changed | 0.27 | 0.27 |
+| 500 assets, a stylesheet no page names | 0.56 | 0.38 |
+| 500 assets, a stylesheet every page names | 1.33 | 1.29 |
+| 500 assets, a script | 0.60 | 0.39 |
+| 500 assets, `serve`, a stylesheet | 0.56 | 0.30 |
+| 500 assets, `serve`, a script | 0.57 | 0.24 |
+| 5,000 assets, `serve`, a stylesheet (not alternated) | 4.48 | 2.41 |
+| 5,000 assets, `serve`, a script (not alternated) | 4.72 | 1.61 |
+| 5,000 assets, a stylesheet no page names | 3.28 | 1.57 |
+| 5,000 assets, a script | 2.96 | 1.13 |
+
+| Sites without the step | main (s) | branch (s) | main RSS (MB) | branch RSS (MB) |
+|---|---:|---:|---:|---:|
+| synthetic 4000, clean (15 runs) | 1.36 | 1.39 | 359 | 334 |
+| synthetic 4000, warm | 0.24 | 0.23 | 171 | 175 |
+| synthetic 4000, edit | 0.31 | 0.31 | 196 | 199 |
+| synthetic 32000, clean | 10.92 | 10.46 | 1797 | 1926 |
+| synthetic 32000, warm | 1.93 | 1.83 | 691 | 714 |
+| synthetic 32000, edit | 2.56 | 2.41 | 873 | 889 |
+
+- When `layout` can start, in the trace of a build with 5,000 bundled assets: 2.3 s before, 1.2 s after. Of that,
+  0.2 s reads and hashes the sources (130 MB), 0.75 s is esbuild, and 0.25 s the step's own work.
+- What the first version did one file after the other: replacing references, digests, source maps, deleting the
+  temporary files of esbuild (0.3 s) before going on.
+- esbuild: `GOGC=400` takes a fifth less time for the same peak memory; the list of the files it read, which costs as
+  much, is asked for only when a package is imported.
+- Sass: given a folder, it also compiled the plain stylesheets in it (2.45 s instead of 0.57 s). It gets the names of its
+  files.
+- `-p 1` does not gain: there is nothing to run side by side, and the step waits for its turn between pages.
+- An edited stylesheet that half of 4,000 pages name renders those 2,000 in `layout` and replays the other 2,000; every
+  step before `layout` is replayed.
+- Without the step, the differences go both ways and are within those of the same binary (first pass). These rows were
+  measured before the last change of the scheduler, a boolean read once per step.
+
 ## Findings
 
 Measured on the engine of phase 1b. None of these are fixed here (phase B owns only `bench/`); they feed phase 5.

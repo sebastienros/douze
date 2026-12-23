@@ -668,10 +668,10 @@ normally. A streaming dependent may have processed files before the failure and 
 downstream: it is `Skipped` all the same, and its `Results` are not reused (section 7.5 replays
 succeeded steps only).
 
-A reduce step that failed contributed nothing: the steps after it, which wait for its contribution, are skipped without
+A reduce step that failed, or was skipped, contributed nothing: the steps after it, which wait for its contribution, are skipped without
 running a unit, under every policy. Their units would run without the values, and each could report an error that
 follows from the first (a page that names a missing asset, a layout without its data), as many as there are pages, until
-the channels tell the failure (`SchedulerTests.NoUnitRunsWithoutTheValuesOfAReduceStepThatFailed`).
+the channels tell the failure (`SchedulerTests.NoUnitRunsWithoutTheValuesOfAReduceStepThatDidNotSucceed`).
 
 **Failure policy** (`Douze/Workflow/FailurePolicy.cs`, `enum FailurePolicy { Default, FailFast, KeepGoing }`):
 

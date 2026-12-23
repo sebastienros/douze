@@ -151,7 +151,7 @@ site:
 <link href="/my-site/assets/site.css" rel="stylesheet">
 ```
 
-With an [`assets` step](../guide/assets.md), `asset_url` comes first: `{{ '/assets/site.css' | asset_url | relative_url }}`.
+With an [`assets` step](../guide/assets.md), `asset_url` comes first: `{% raw %}{{ '/assets/site.css' | asset_url | relative_url }}{% endraw %}`.
 
 `relative_url` does not apply to Markdown links, nor to the links Douze makes from `.md` links: with this approach,
 write Markdown links as relative URLs (`../guide/`) rather than links to `.md` files.

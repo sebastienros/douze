@@ -400,7 +400,7 @@ internal sealed partial class AssetsStep : Step, IReduceStep, IReplayObserver
     {
         var sass = set.Assets.Values.Any(x => x.Kind == AssetKind.Sass);
 
-        // The runs share the threads by the size of what they read.
+        // The runs that are not done share the threads by the size of what they read.
         var size = set.Assets.Values.Sum(x => (long)x.Text.Length);
         await LinkAsync(set, set.Assets.Values, work, ct);
         var scripts = await StageAsync(set, AssetKind.Script, work, ct);
@@ -424,7 +424,14 @@ internal sealed partial class AssetsStep : Step, IReduceStep, IReplayObserver
             }
         }
 
-        int Threads(long read) => (int)Math.Clamp(Math.Round((double)work.Parallelism * read / Math.Max(1, size)), 1, work.Parallelism);
+        int Threads(long read) => (int)Math.Clamp(Math.Round((double)work.Parallelism * read / Math.Max(1, Volatile.Read(ref size))), 1, work.Parallelism);
+
+        async Task<IReadOnlyList<Asset>> EsbuildAsync(string unit, IReadOnlyList<Asset> entries, IReadOnlyList<EsbuildInput> inputs, long read)
+        {
+            var outputs = await tools.EsbuildAsync(unit, inputs, Threads(read), ct);
+            Interlocked.Add(ref size, -read);
+            return await ReadAsync(entries, outputs, work, ct);
+        }
 
         async Task<IReadOnlyList<Asset>> RunSassAsync()
         {
@@ -453,8 +460,7 @@ internal sealed partial class AssetsStep : Step, IReduceStep, IReplayObserver
 
             try
             {
-                var outputs = await tools.EsbuildAsync(unit, [.. staged.Select(x => x.Input)], Threads(staged.Sum(x => x.Size)), ct);
-                return await ReadAsync([.. staged.SelectMany(x => x.Entries)], outputs, work, ct);
+                return await EsbuildAsync(unit, [.. staged.SelectMany(x => x.Entries)], [.. staged.Select(x => x.Input)], staged.Sum(x => x.Size));
             }
             catch (DouzeException e) when (e.Message.Contains(Placeholder.Prefix, StringComparison.Ordinal))
             {
@@ -471,7 +477,7 @@ internal sealed partial class AssetsStep : Step, IReduceStep, IReplayObserver
             }
 
             var input = new EsbuildInput([.. classic.Select(x => (x.StagePath, x.Content))], [.. classic.Select(x => x.StagePath)], ".js", [.. CommonOptions()], Packages: false);
-            return await ReadAsync(classic, await tools.EsbuildAsync("scripts", [input], Threads(classic.Sum(x => (long)x.Text.Length)), ct), work, ct);
+            return await EsbuildAsync("scripts", classic, [input], classic.Sum(x => (long)x.Text.Length));
         }
     }
 

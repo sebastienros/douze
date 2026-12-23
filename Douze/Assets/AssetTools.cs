@@ -127,7 +127,10 @@ internal sealed class AssetTools(StepContext context, ToolInstaller installer, U
                 arguments.Add("--load-path=" + (binary == null ? "node_modules" : modules));
             }
 
-            arguments.Add(".:../out");
+            // Not the folder: Sass would also compile the plain stylesheets it holds.
+            arguments.AddRange(files.Select(x => x.Path)
+                .Where(x => !x.EndsWith(".css", StringComparison.OrdinalIgnoreCase) && !Path.GetFileName(x).StartsWith('_'))
+                .Select(x => $".{x}:../out{Path.ChangeExtension(x, ".css")}"));
             return [.. arguments];
         }
     }
