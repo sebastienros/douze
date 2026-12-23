@@ -128,7 +128,7 @@ internal sealed class CollectStep : Step, IReduceStep
         // Apart from the collections: a page that lists posts does not load the tree from the cache.
         var (sidebar, folders) = SidebarBuilder.Build(files, context);
 
-        return new StepOutput(FileList.None, scope, folders, sidebar.Count > 0 ? new SiteScope($"step:{Name}", sidebar) : null);
+        return new StepOutput(FileList.None, scope, folders, sidebar.Count > 0 ? new SiteScope($"step:{Name}/sidebar", sidebar) : null);
     }
 
     /// <summary>
