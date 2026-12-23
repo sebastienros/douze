@@ -935,7 +935,8 @@ error: /index.html (/_content/index.md): broken link '/team/' (line 9 of the gen
 
 - Errors are at the line and column of the source file, whatever Liquid, layouts and link rewriting did to the link: the
   page, or the layout, include or shortcode that holds it. The target is quoted as written. A computed target is
-  reported where its expression is, and a link that has no known place in the sources says so.
+  reported where its expression is, and a link that has no known place in the sources says so. Finding the places renders
+  the pages with broken links a second time, in memory; a build without broken links does nothing more.
 - Urls resolve like a static server: relative to the page, `/a/b/` to `/a/b/index.html`; with `extensionless: true`,
   `/a/b` to `/a/b/index.html` or `/a/b.html` too. Queries are ignored. Fragments are checked against the target's
   anchors when the target is a page `links` scanned (`anchors: false` turns this off; `#` and `#top` are always valid).

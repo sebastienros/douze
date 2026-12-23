@@ -45,6 +45,9 @@ once it succeeds, deletes the output files that previous builds wrote and this o
 error: render: /a/index.md(1,1): boom
 ```
 
+The broken links of a site are one error, with a line for each
+([check-links](steps/check-links.md#errors)).
+
 ### watch and serve
 
 ```bash

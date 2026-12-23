@@ -1211,7 +1211,11 @@ root page's and resolve in the fallback locale through the same alternates logic
 is broken (`Workflow/LinkTrace.cs`): the pages with broken links go through the steps again, in memory, from sources
 whose link targets carry a mark (`Markdown/LinkMarker.cs`: `b.md?dzl12z`), with the scopes the build computed. A query
 survives Liquid, includes, layouts, Markdown and the rewriting of urls, so the mark of a link of the result names its
-file, line, column and target as written. Commands and language servers do not run again: the pages pass through them.
+file, line, column and target as written. Commands and language servers do not run again: the pages pass through them. The
+second render is the build with other sources (`BuildContext.WithSourceAsync`): the same Markdown pipeline, options and
+work slots, no cache, and images that are not encoded. Comparing the targets of the sources with the url as texts,
+without a render, was tried too: it cannot place a computed link, takes a link of a branch that is not rendered for the
+one that is, and repeats the rules that rewrite urls.
 Marking the sources of every build instead (marks removed before `write`) was measured and rejected
 (`bench/README.md`, Link positions). Replayed warnings depend on the files they name
 (`DependencySet.Templates`), since a link can move in its source without changing the page.

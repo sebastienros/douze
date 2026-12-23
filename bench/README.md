@@ -688,29 +688,34 @@ Parsing alone (native AOT, the standard GC, one thread), from the text or the by
 What it costs `check-links` to report broken links where they are in the sources. Linux x64 container, 4 cores, 15 GB,
 native AOT. The synthetic site with `links` after `layout`, and `check-links`. **main**: the line of the HTML.
 **branch**: the pages with broken links are rendered again, in memory, from marked sources, once a link is broken.
-**marks in every build**: a prototype that marks the sources of every build and removes the marks in `write`. Runs of
-the variants are alternated one by one; medians.
+Runs of the two are alternated one by one; medians. The machine is shared: compare within a row, not between rows.
 
-| Scenario | Variant | Wall (s) | User (s) | Peak RSS (MB) | Runs |
-|---|---|---:|---:|---:|---:|
-| 4000, clean | main | 1.69 | 4.12 | 519 | 16 |
-| 4000, clean | branch | 1.70 | 4.12 | 516 | 16 |
-| 32000, edit | main | 2.54 | 4.80 | 1014 | 9 |
-| 32000, edit | branch | 2.38 | 4.47 | 1035 | 9 |
-| 4000, `--no-cache` | main | 1.16 | 2.95 | 477 | 6 |
-| 4000, `--no-cache` | branch | 1.18 | 2.88 | 450 | 6 |
-| 4000, `--no-cache` | marks in every build | 1.19 | 3.06 | 528 | 6 |
-| 4000, `--no-cache`, 1,000 broken links in 1,000 pages | main | 1.21 | 2.93 | 445 | 7 |
-| 4000, `--no-cache`, 1,000 broken links in 1,000 pages | branch | 1.38 | 3.64 | 512 | 7 |
-| 32000, `--no-cache`, 1,000 broken links in 1,000 pages | main | 8.79 | 23.73 | 2612 | 3 |
-| 32000, `--no-cache`, 1,000 broken links in 1,000 pages | branch | 9.29 | 24.78 | 2853 | 3 |
-| 32000, `--no-cache`, a broken link in the layout of 32,101 pages | main | 9.46 | 25.76 | 2884 | 3 |
-| 32000, `--no-cache`, a broken link in the layout of 32,101 pages | branch | 13.17 | 38.55 | 3990 | 3 |
+| Scenario | Runs | Wall, main (s) | Wall, branch (s) | User, main (s) | User, branch (s) | RSS, main (MB) | RSS, branch (MB) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 4000, clean | 6 | 2.01 | 2.05 | 4.95 | 5.08 | 515 | 504 |
+| 4000, warm | 8 | 0.29 | 0.30 | 0.60 | 0.59 | 181 | 186 |
+| 4000, edit | 8 | 0.37 | 0.38 | 0.71 | 0.69 | 212 | 212 |
+| 4000, `serve` rebuild | 7 | 0.19 | 0.19 | | | | |
+| 32000, clean | 5 | 15.37 | 15.38 | 39.01 | 38.82 | 2980 | 2976 |
+| 32000, warm | 5 | 2.39 | 2.46 | 5.01 | 5.15 | 782 | 809 |
+| 32000, edit | 7 | 3.35 | 3.18 | 5.94 | 5.90 | 1024 | 1029 |
+| 4000, 1,000 broken links in 1,000 pages, `-p 1` | 5 | 4.62 | 5.20 | 6.25 | 6.88 | 465 | 466 |
+| 4000, the same, `-p 2` | 5 | 2.44 | 2.65 | 4.73 | 5.29 | 449 | 485 |
+| 4000, the same, `-p 4` | 5 | 1.59 | 1.94 | 4.02 | 5.05 | 449 | 499 |
+| 4000, the same, `serve` rebuild | 7 | 0.38 | 0.58 | | | | |
+| 32000, 1,000 broken links in 1,000 pages | 5 | 11.29 | 11.08 | 30.55 | 30.17 | 2920 | 2919 |
+| 32000, a broken link in the layout of 32,101 pages | 5 | 10.61 | 16.54 | 27.94 | 49.45 | 2948 | 2952 |
 
-Marks in every build cost little time without the cache, but more memory, on every build, for positions that a build
-without broken links never reads. They also defeat the cache: a mark says where a link is, so a line added at the top of
-a page or an include would change every link after it, and run again the steps that an unchanged output stops today.
-The prototype numbers its marks in the order the files are read, so its cached builds were not measured.
+The rows with broken links use `--no-cache`, except the rebuilds. In the last one every page is rendered again. The build
+holds 1.5 GB of live objects when the check starts, the pages it checks; the second render adds 57 MB, since each page
+goes through the steps on its own and nothing of it is kept. By step (`--trace-units`, 4,000 pages): layout 0.50 s,
+markdown 0.47 s, marks 0.40 s, links 0.27 s, liquid 0.24 s.
+
+Two alternatives were measured. **Marks in every build** (removed in `write`) cost 3% more time and 11% more memory on a
+clean 4,000 page build, for positions that a build without broken links never reads, and a line added at the top of a page
+would change every mark after it, and run again the steps that an unchanged output stops today. **A text search** of the
+broken url in the sources of the page, without a render, fails 4 of the tests of the positions: computed links, a link from
+data equal to a written one, and a link in a branch that is not rendered, for which it names the wrong line.
 
 ## Findings
 

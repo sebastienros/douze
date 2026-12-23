@@ -89,7 +89,8 @@ For each link of each page, the step resolves the url like a static file server:
 `check-links` reads the data of the files, not their content, so it runs again only when a link, an anchor or the
 data of a file changes, or a file is added or removed. Editing a layout or an include that moves no link replays it
 from the cache. Editing a page usually runs it again: the page's date (`page.date`, from the file) changes, and so do
-the lines of the links below the edit. The check reads no content, so running it again takes milliseconds.
+the lines of the links below the edit. The check reads no content, so running it again takes milliseconds,
+unless a link is broken (see [Errors](#errors)).
 
 With `errors: warn`, and for external links, the warnings of a replayed check are reported again; an edit of a file they
 name runs the check again, since a link can move in its source and stay on the same line of the page. External links are
@@ -127,8 +128,18 @@ error: /index.html (/_content/index.md): broken link '/team/' (line 9 of the gen
 - The errors are sorted by file, line and column. The ones without a position come last, by page.
 
 Finding the positions costs nothing until a link is broken. Then Douze renders the pages with broken links a second
-time, in memory: it writes no file, runs no command and starts no language server again. A link inside a page that a
-command writes, or that a [liquid](liquid.md) step renders from a group of files, has no position.
+time, in memory, within the limit of `--parallelism`: it writes no file, encodes no image, runs no command and starts no
+language server again. The time grows with the number of these pages: a broken link in a layout that every page uses
+renders the whole site again.
+
+What the positions do not cover:
+
+- A page that a command writes, or that a [liquid](liquid.md) step renders from a group of files: its links have no
+  position, and the message says so.
+- A target passed to a shortcode (`{% card link: "/gone/" %}`) is reported in the template of the shortcode, where
+  `{{ link }}` is, with a page that uses it.
+- With `errors: warn`, a replayed warning keeps its position when only data changed. If the data moved the same broken
+  link to another place of a template and the page stayed identical, the position is the previous one.
 
 With `errors: warn`, and for external links, the lines are warnings:
 

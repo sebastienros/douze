@@ -177,6 +177,8 @@ jobs:
 - `douze doctor` checks what the steps need (libvips, tools, commands) without building, and exits with `1` when
   something is missing.
 - `douze tools install` downloads the tools of the workflow ahead of time, for a cached or offline build.
+- The [check-links](../reference/steps/check-links.md) step fails the build on broken links and missing anchors, with
+  the file and the line of each.
 
 See [Deploy to GitHub Pages](../recipes/github-pages.md) and [Build your site with Docker](../recipes/docker.md).
 

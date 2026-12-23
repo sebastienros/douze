@@ -206,6 +206,7 @@ Some **Markdown** in a layout.
 ## See also
 
 - [markdown step reference](../reference/steps/markdown.md)
+- [Check the links of the site](../reference/steps/check-links.md)
 - [Configuration reference: markdown](../reference/configuration.md)
 - [Liquid filters and tags](../reference/liquid.md)
 - [Syntax highlighting](syntax-highlighting.md)

@@ -244,18 +244,15 @@ public class CheckLinksPositionTests : CacheTestBase
     [Fact]
     public async Task TheTargetIsTheOneOfTheAuthor()
     {
-        // The rewritten url of moved.md is not where its permalink puts it.
-        await WriteAsync("/_content/moved.md", "---\npermalink: /elsewhere/\n---\nMoved");
         await WriteAsync("/_content/docs/setup.md", "Setup");
-        await WriteAsync("/_content/index.md", PageFrontMatter + "[a](moved.md)\n[b](docs/setup.md#nope)\n[c](été%20x.md)\n[d](a.html?b=1&amp;c=2)\n[e](#none)\n");
+        await WriteAsync("/_content/index.md", PageFrontMatter + "[b](docs/setup.md#nope)\n[c](été%20x.pdf)\n[d](a.html?b=1&amp;c=2)\n[e](#none)\n");
 
         Assert.Equal(
             [
-                "_content/index.md(4,1): error: broken link 'moved.md' (resolved as '/moved/')",
-                "_content/index.md(5,1): error: missing anchor '#nope' in 'docs/setup.md' (resolved as '/docs/setup/')",
-                "_content/index.md(6,1): error: broken link 'été%20x.md'",
-                "_content/index.md(7,1): error: broken link 'a.html?b=1&amp;c=2'",
-                "_content/index.md(8,1): error: missing anchor '#none'",
+                "_content/index.md(4,1): error: missing anchor '#nope' in 'docs/setup.md' (resolved as '/docs/setup/')",
+                "_content/index.md(5,1): error: broken link 'été%20x.pdf'",
+                "_content/index.md(6,1): error: broken link 'a.html?b=1&amp;c=2'",
+                "_content/index.md(7,1): error: missing anchor '#none'",
             ],
             await ErrorsAsync());
     }
@@ -464,9 +461,9 @@ public class CheckLinksPositionTests : CacheTestBase
         var warn = StepTestBase.With(("errors", NodeValue.Create("warn")));
         await WriteAsync("/_includes/base.html", "{{ content }}{% include 'footer' %}");
         await WriteAsync("/_includes/footer.liquid", "<a href=\"/legal/\">x</a>");
-        await WriteAsync("/_content/index.md", "---\nlayout: base.html\n---\n[a](gone.md)\n");
+        await WriteAsync("/_content/index.md", "---\nlayout: base.html\n---\n[a](/gone/)\n");
 
-        string[] expected = ["_content/index.md(4,1): warning: broken link 'gone.md'", "_includes/footer.liquid(1,10): warning: broken link '/legal/' (in /index.html)"];
+        string[] expected = ["_content/index.md(4,1): warning: broken link '/gone/'", "_includes/footer.liquid(1,10): warning: broken link '/legal/' (in /index.html)"];
         await BuildCachedAsync(await WorkflowAsync(warn));
         Assert.Equal(expected, Warnings());
 

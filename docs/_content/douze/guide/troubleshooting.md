@@ -47,7 +47,8 @@ error: render: /docs/a.md(12,3): Unknown tag 'tabss'; did you mean 'tabs'?
 ```
 
 The path is the file's path in the site at that step: after the `permalink` step, `docs/a.md` is
-`/docs/a/index.md`. An error in a shortcode names the shortcode and the page. Errors of `douze.yml` name its line and
+`/docs/a/index.md`. An error in a shortcode names the shortcode and the page. [Broken links](#a-broken-link) are a list,
+each at its place in the source folder. Errors of `douze.yml` name its line and
 column, and stop the build before it starts, with exit code 2:
 
 ```
@@ -173,7 +174,8 @@ _includes/base.html(8,20): error: broken link '/legal/' (in 3 pages, such as /do
 A site that uses the `check-links` step fails when a link leads to no file of the site, or to an anchor that its page
 does not have. Each line gives the place of the link in the source: the page, or the layout, include or shortcode that
 holds it. A line that says `computed by '{{ item.url }}'` has the position of the expression: fix the url in the data
-it reads. See [check-links](../reference/steps/check-links.md#errors).
+it reads. A line that starts with `error:` has no position: the link comes from the content of a data file, or a command
+wrote it. See [check-links](../reference/steps/check-links.md#errors).
 
 ### Two files have the same output
 
