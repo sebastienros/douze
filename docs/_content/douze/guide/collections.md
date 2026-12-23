@@ -52,6 +52,7 @@ Items do not hold the page's content (see [Content in collections](#content-in-c
 </ul>
 ```
 
+`generated_sidebar` is the tree of the folders, for a [sidebar](navigation.md) with nothing to write.
 `collections.urls` finds a page from a link, for a sidebar or a "related pages" list:
 
 ```liquid

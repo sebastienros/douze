@@ -53,7 +53,7 @@ rewritten.
 | Syntax highlighting plugin | the [`highlight` step](../guide/syntax-highlighting.md) |
 | Image plugin | the `image` tag and the image steps ([Images](../guide/images.md)) |
 | RSS plugin | a `feed.xml.liquid` template ([Add an RSS feed](../recipes/rss.md)) |
-| Navigation plugin (`eleventyNavigation`) | a sidebar data file and the `nav_*` filters ([Navigation](../guide/navigation.md)) |
+| Navigation plugin (`eleventyNavigation`) | `generated_sidebar`, the tree of the folders, with `nav.label` and `nav.order` in front matter (the parent is the folder, there is no `parent` key), or a sidebar data file, and the `nav_*` filters ([Navigation](../guide/navigation.md)) |
 | i18n plugin | `site.locales` and the `localize` step ([Internationalization](../guide/internationalization.md)) |
 | `--serve`, `--watch`, `--incremental` | `douze serve`, `douze watch`; every build is incremental ([Cache](../guide/cache.md)) |
 

@@ -285,6 +285,22 @@ internal sealed class ScopeSet
         return false;
     }
 
+    // Starts the key of a lookup in the data of one folder only: './nav' of /docs/ is not inherited from /.
+    private const string FolderPrefix = "./";
+
+    /// <summary>
+    /// Finds a key in the data of <paramref name="directory"/> itself, not in its parents' nor in the site's: what
+    /// describes the folder rather than its files. Records it in <paramref name="deps"/> as a lookup of its own, since
+    /// what the key resolves to for a file could stay the same when the folder starts to define it.
+    /// </summary>
+    public bool TryResolveFolder(FPath directory, string key, DependencyTracker? deps, out Node? value)
+    {
+        deps?.RecordLookup(this, directory, FolderPrefix + key);
+
+        value = null;
+        return _folders.TryGetValue(directory, out var folder) && folder.Values.TryGetItem(key, out value);
+    }
+
     /// <summary>
     /// The hash of what <paramref name="key"/> resolves to for a file of <paramref name="directory"/> whose own metadata
     /// does not define it, or <see cref="DependencySet.Absent"/> when no scope defines it. A unit that read the key can
@@ -293,6 +309,11 @@ internal sealed class ScopeSet
     /// </summary>
     public Hash128 ResolveHash(FPath directory, string key)
     {
+        if (key.StartsWith(FolderPrefix, StringComparison.Ordinal))
+        {
+            return TryResolveFolder(directory, key[FolderPrefix.Length..], null, out var value) ? Hash128.Combine(Present, NodeHash.Of(value)) : DependencySet.Absent;
+        }
+
         Hash128 hash;
 
         if (TryResolveContributedHash(directory, key, out var found))

@@ -11,7 +11,7 @@ public class CollectStepTests : StepTestBase
         Step("pages", "frontmatter", inputs: ["**"]),
         Step("collections", "collect", needs: ["pages"]));
 
-    private static SiteScope Contribution(BuildResult result) => result["collections"].Contributions.Site.Single();
+    private static SiteScope Contribution(BuildResult result) => result["collections"].Contributions.Site[0];
 
     [Fact]
     public async Task NoFilesEmitted()
@@ -168,7 +168,7 @@ public class CollectStepTests : StepTestBase
             Step("collections", "collect", needs: ["permalink"]),
             Step("docs", "collect", needs: ["permalink"], with: With(("name", NodeValue.Create("docs"))))));
 
-        Assert.Equal(["docs", "collections"], result.Scopes.Site.Select(x => x.Values.Single().Key).OrderBy(x => x == "collections"));
+        Assert.Equal(["collections", "docs", "generated_sidebar"], result.Scopes.Site.Select(x => x.Values.Single().Key).Order());
         Assert.Equal(["/a/"], result["docs"].Contributions.Site.Single().Values["docs"]!["urls"]!.AsObject().Select(x => x.Key));
     }
 }

@@ -177,6 +177,9 @@ once, without a prefix: the filters remove the locale prefix of the page's URL w
     - /guide/
 ```
 
+A sidebar [generated from the folders](navigation.md#generated-from-the-folders) takes its labels from the titles of the
+translated pages, and falls back to the default locale's.
+
 ## See also
 
 - [localize step](../reference/steps/localize.md)

@@ -1128,7 +1128,7 @@ internal sealed class Scheduler
         {
             if (Node.Step.EffectiveShape != StepShape.Reduce)
             {
-                if (output.Scope != null || output.Folders != null)
+                if (output.Scope != null || output.Folders != null || output.Lazy != null)
                 {
                     throw new InvalidOperationException($"step '{Name}' is a group step and cannot contribute scopes");
                 }
@@ -1137,6 +1137,11 @@ internal sealed class Scheduler
             }
 
             var contributions = ScopeSet.Empty.WithFolders(output.Folders ?? []);
+
+            if (output.Lazy != null)
+            {
+                contributions = contributions.WithSite(output.Lazy);
+            }
 
             if (output.Scope != null)
             {

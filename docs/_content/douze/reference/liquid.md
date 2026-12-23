@@ -298,7 +298,8 @@ another post does not render it again.
 A sidebar is a list of items: a url, or an object with `label` (a string, or labels by locale), `link`, `items` (a
 group), and anything a layout reads (`icon`, `badge`, `collapsed`, `external`). `nav_active` returns the sidebar with
 `active: true` on the url's item and `open: true` on its ancestors. Bare urls become `{ label, link }`, labeled with the
-`title` of their page in `collections.urls`.
+`title` of their page in `collections.urls`. Without a written sidebar, use the one generated from the folders,
+[`generated_sidebar`](steps/collect.md#sidebar).
 
 Every navigation filter compares links and urls without `index.html`, and removes the url's locale prefix when no link
 of the sidebar has one. A page that uses one depends on the whole sidebar. See

@@ -88,6 +88,15 @@ or `page.date`), then by source path. A paginated page is in the collections onc
 {% endfor %}
 ```
 
+## generated_sidebar
+
+The pages by folder, a sidebar for the [navigation filters](liquid.md#nav_active), published by the
+[collect step](steps/collect.md#sidebar) when no site data defines `sidebar`:
+
+```liquid
+{% assign nav = sidebar | default: generated_sidebar | nav_active: url %}
+```
+
 ## pagination
 
 Set on each page of a paginated template by the [paginate step](steps/paginate.md):
@@ -210,11 +219,13 @@ Command steps render `run` and `env` with their own values (`step`, `site`, `cwd
 | `permalink` | [permalink](steps/permalink.md), [paginate](steps/paginate.md) | The output path, a template; `false` drops the file. |
 | `tags` | [collect](steps/collect.md) | The collections of the page. |
 | `date` | [collect](steps/collect.md) | The sort date; `page.date` otherwise. |
+| `sidebar` | [collect](steps/collect.md#include-folders-in-a-written-sidebar) | Its `folder` items are replaced by the pages of the folder. |
 | `pagination` | [paginate](steps/paginate.md) | Paginates the page. |
 | `layout` | [layout](steps/layout.md) | The layout file of the includes folder. |
 | `liquid` | [liquid](steps/liquid.md) | `false` leaves the page out of Liquid. |
 | `markdown` | [markdown](steps/markdown.md) | `false` leaves the page as Markdown. |
 | `localize` | [localize](steps/localize.md) | `false` leaves the page as it is. |
+| `nav` | [collect](steps/collect.md#describe-an-item) | The `label`, `order`, `hidden` and other keys of the page in the sidebar; in folder data, of the folder. |
 
-Each one resolves like any name, so folder or site data can set it for many pages: a `blog/blog.yml` with
+Except `nav`, each one resolves like any name, so folder or site data can set it for many pages: a `blog/blog.yml` with
 `layout: post` and `tags: post` applies to every page of `blog/`.
