@@ -685,22 +685,28 @@ Parsing alone (native AOT, the standard GC, one thread), from the text or the by
 
 ### Output for language models (`site.llms`), 2026-12-23
 
-Linux x64 container, 4 cores, 16 GB, native AOT `douze`, the synthetic sites. "Off" is the branch on a site without the
-setting, "on" the same site with `llms: { max-size: none }`: a twin per post, `llms.txt` and `llms-full.txt` (20 MB for 4,000
-pages, 159 MB for 32,000). Main and the branch alternated; medians of 5 runs at 4,000 pages (two series of main), of 1 to 3 at
-32,000.
+Linux x64 container, 4 cores, 16 GB, native AOT `douze`, the synthetic site of 32,000 pages. "Off" is the branch on the
+site without the setting; "default" is `llms: true` (32,000 twins and `llms.txt`: `llms-full.txt` would be 152 MB, over its
+limit of 25 MB, and is not written); "full" is `max-size: none`, which writes it. Runs alternate between the variants.
+Medians: 5 runs with `-p 4`, 3 with the others, 5 warm and edit builds, the last 5 of 6 rebuilds of `serve`.
 
-| Build | Main: wall (s), peak (MB) | Off | On |
-|---|---:|---:|---:|
-| 4,000, clean | 1.39 to 1.49, 318 to 324 | 1.47, 298 | 2.44, 349 |
-| 4,000, warm | 0.27 to 0.28, 163 to 167 | 0.30, 173 | 0.46, 202 |
-| 4,000, edit | 0.38 to 0.39, 189 to 190 | 0.37, 194 | 0.75, 262 |
-| 32,000, clean | 11.3 to 11.4, 1779 to 1977 | 10.5, 1858 | 19.6, 2084 |
-| 32,000, warm | 2.1 to 2.7, 701 to 703 | 2.2, 702 | 4.1, 946 |
-| 32,000, edit | 2.7, 871 | 2.7, 872 | 5.9, 1453 |
+| Build | Main (s) | Off (s) | Default (s) | Full (s) | Peak: main, default, full (MB) |
+|---|---:|---:|---:|---:|---|
+| clean, `-p 4` | 9.21 | 9.57 | 11.42 | 12.10 | 1897, 1989, 2110 |
+| clean, `-p 2` | 14.60 | | 20.39 | 19.62 | 1856, 1862, 1916 |
+| clean, `-p 1` | 29.18 | | 39.83 | 41.62 | 1935, 2232, 2218 |
+| warm | 1.71 | 1.69 | 2.36 | 2.27 | 697, 868, 870 |
+| edit | 2.32 | 2.26 | 3.17 | 3.20 | 869, 1146, 1159 |
+| `serve` rebuild | 1.05 | 0.98 | 1.62 | 1.61 | |
 
-A site without the setting costs the same. With it, a build writes twice as many files; an edit reads every twin again to
-write the full file (1.8 s of the `llms` step at 32,000 pages), whose size does not show in the memory of a clean build.
+- The setting adds 24% to a clean build with 4 processors, 40% with 2 and 36% with 1 (CPU time: 26 to 35%). A page has a
+  second file: about half of the time of a twin is creating it, which is the file system's. The rest is mostly resolving its
+  links and one more cached unit per page.
+- The page is parsed once for its HTML and its twin. The parts of a full file are read in parallel within `-p` and
+  written in order. The write itself is serial (one file), as are the sort of the pages and the text of `llms.txt`.
+- An edit reads the twin that changed, and moves the end of `llms-full.txt` when its length changed: the `llms` step takes
+  about 0.2 s, and it took 1.8 s when it read every twin. The rest of the difference with main is the larger cache index
+  (44 MB instead of 34) and the check of 32,000 more cached units, which a warm build pays too.
 
 ## Findings
 

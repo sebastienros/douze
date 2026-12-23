@@ -222,8 +222,8 @@ data file changes `llms`, `draft` or `markdown` for a folder. `llms.txt` and the
 file is changed in place: only the twins that changed are read, and a file whose pages did not change is not touched.
 Neither the twins nor the full files are kept in memory.
 
-On a large site, the twins add about as many files as there are pages, and to a clean build about a quarter of its
-time.
+The twins double the number of pages to write. On a synthetic site of 32,000 pages, they add a quarter to the time of a
+clean build with 4 processors, and up to 40% with fewer.
 
 ## Errors
 

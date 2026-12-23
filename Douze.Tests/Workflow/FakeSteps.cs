@@ -173,6 +173,8 @@ internal sealed class FakeWriteStep : Step, IMapStep
 
     public override StepShape NativeShape => StepShape.Map;
 
+    public override bool WritesOutput => true;
+
     public async ValueTask<FileList> ProcessAsync(VirtualFile file, StepContext context, CancellationToken ct)
     {
         await context.Build.Output.CreateDirectoryAsync(file.Path.GetDirectory());
