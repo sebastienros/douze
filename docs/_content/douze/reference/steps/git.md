@@ -195,7 +195,8 @@ does not start `git` when there is none.
 
 The pages wait for the history at this step, and the collections wait for the pages. When only layouts show the values,
 put the step right before `layout`: Liquid and Markdown run while Git works. The collections, and what they feed
-(a sitemap, a list of recent pages), then do not have the values.
+(a sitemap, a list of recent pages), then do not have the values. It also takes less memory on a site of tens of
+thousands of pages, which do not have to wait all at once.
 
 ```yaml
 git:    { needs: markdown, uses: git }

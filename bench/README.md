@@ -895,20 +895,34 @@ time.
    130 ms before the first page renders, on macOS especially; the scan could read them with fewer threads too, which
    was not measured.
 
-18. **The `git` step costs one `git log`, once.** The synthetic sites as repositories of 20,000 commits (`--commits`),
-   Linux container with 4 cores, native AOT, median of 2 to 7 runs, wall seconds:
+18. **The `git` step costs the time Git takes to list the history, once.** The synthetic sites as repositories of 20,000
+   commits (`--commits`), Linux container with 4 cores, native AOT, alternating runs, medians of 7 (4,000 pages) and 5
+   (32,000), wall seconds and peak memory of `douze`:
 
-   | Pages | Build | Without the step | With the step |
-   |---:|---|---:|---:|
-   | 4,000 | clean | 1.2 | 4.2 |
-   | 4,000 | warm | 0.19 | 0.30 |
-   | 4,000 | edit | 0.24 | 0.33 |
-   | 32,000 | clean | 9.3 | 13.0 |
-   | 32,000 | warm | 1.7 | 1.9 |
-   | 32,000 | edit | 2.2 | 2.4 |
+   | Pages | Build | Without the step | With the step | Before `layout` |
+   |---:|---|---:|---:|---:|
+   | 4,000 | clean | 1.36, 324 MB | 2.91, 355 MB | 2.61, 327 MB |
+   | 4,000 | warm | 0.26 | 0.35 | |
+   | 4,000 | edit | 0.34 | 0.41 | |
+   | 4,000 | new commit | 0.33 | 0.51 | |
+   | 32,000 | clean | 10.84, 1,814 MB | 12.84, 2,577 MB | 12.43, 1,835 MB |
+   | 32,000 | warm | 1.84 | 2.14 | |
+   | 32,000 | edit | 2.31 | 2.69 | |
+   | 32,000 | new commit | 2.28 | 2.91 | |
 
-   `git log` alone takes 3 to 4 s on these repositories, even when it only lists names: it is the clean build's
-   whole difference. The next builds read the commits from the cache (1.7 MB, 17 ms) and start no process; a build
-   after a commit runs `git log` for that commit only. Limiting the log to the content folder is slower (4.1 against
-   2.9 s) and loses the renames from other folders. The steps before `git` do not wait for the log (`IVersionedMapStep`):
-   that took the clean build of 32,000 pages from 16.0 to 13.0 s, and its peak memory from 2.2 to 2.7 GB.
+   | Clean build | `-p 1` | `-p 2` | `-p 4` |
+   |---|---:|---:|---:|
+   | 4,000 pages, without and with the step | 4.23, 8.33 | 2.25, 4.63 | 1.36, 2.91 |
+   | 32,000 pages, without and with the step (2 runs for `-p 1` and `-p 2`) | 32.19, 35.31 | 17.74, 19.88 | 10.84, 12.84 |
+
+   - `git log` runs on one core and takes 3.5 to 4.2 s on these repositories, even when it only lists names. The commits
+     are listed first (`git rev-list`, 0.15 s), then split into one `git log` per core: 2.5 s with 2, 1.4 s with 4, the
+     same output. The list of commits, joining the ranges and following the renames stay serial (0.2 s).
+   - The history takes 37 MB. The authors of the pages took more: shared nodes and counts in one array brought the
+     garbage of 32,000 pages from 360 to under 20 MB, and their time from 305 to 56 ms. The pages that wait for the
+     history take 0.2 GB more than with a bounded queue, which costs 1.1 s. A GC that conserves memory shows that the
+     step keeps 90 MB: the rest is heap the GC did not need to collect. Right before `layout`, the step adds nothing.
+   - The next builds read the commits from the cache (3 MB, 32 ms) and start no process. In `douze serve`, a page
+     without a change keeps its result: a rebuild at 32,000 pages takes 1.33 s, against 1.24 s with a step that does
+     nothing in its place, and 1.16 s without.
+   - `--no-renames` saves 5 to 10%. Limiting the log to the content folder is slower (4.1 against 2.9 s).
