@@ -216,6 +216,7 @@ Command steps render `run` and `env` with their own values (`step`, `site`, `cwd
 |---|---|---|
 | `permalink` | [permalink](steps/permalink.md), [paginate](steps/paginate.md) | The output path, a template; `false` drops the file. |
 | `draft` | [frontmatter](steps/frontmatter.md) | `true` leaves the page out, unless drafts are built. |
+| `future` | [frontmatter](steps/frontmatter.md) | `true` publishes the page even when its `date` is in the future. |
 | `tags`, `collection` | [collect](steps/collect.md) | The collections of the page. |
 | `date` | [collect](steps/collect.md), [frontmatter](steps/frontmatter.md) | The sort date; `page.date` otherwise. A page dated in the future is left out like a draft. |
 | `pagination` | [paginate](steps/paginate.md) | Paginates the page. |

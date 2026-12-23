@@ -39,7 +39,8 @@ products: [a, b, c]
 | `by` | A key of the items: each of its values gets its own pages (see [Groups](#groups)). `size` is then optional: without it, a group is one page |
 | `format` | With `by`, the values are dates, grouped by this [date format](https://shopify.github.io/liquid/filters/date/). `%Y` by default for `by: date` |
 
-Each page has its own `pagination`:
+Each page has its own `pagination`. The other pages are only links, without their items: a page is rendered again when
+one of its own items changes, not one of another page:
 
 | Value | Meaning |
 |---|---|
@@ -62,7 +63,7 @@ with its `pagination` and alias: `title: "Page {{ pagination.pageNumber | plus: 
   groups, and a page without the key is in none;
 - `pagination.group` has the `name`, `slug`, `label`, `key` and `size` (the number of items) of the group, and the
   fields of its [term](../liquid.md#term-and-terms) in the `taxonomies` data;
-- with `by: date`, the date is the one the collection is sorted by, and `name` and `slug` are the formatted date.
+- with `by: date`, the date is the one the collection is sorted by; `name` is the formatted date, and `slug` its url.
 
 ```yaml
 ---

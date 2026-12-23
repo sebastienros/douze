@@ -123,8 +123,8 @@ relative links and images are resolved from the page's url, so that they work an
 - The page that uses the filter is rendered again when that source file changes, not when another one does.
 - What other steps do to the page (heading anchors, highlighted code) is not in the result.
 - A page whose file does not exist, because a step generated it, is an error:
-  `page_content: '/x.md' is not a file of the site: a step generated the page, and its content cannot be read from a list`.
-  A page that shows itself is one too: `page_content: '/_content/a.md' shows its own content`.
+  `'/x.md' is not a file of the site: a step generated the page, and its content cannot be read from a list`. A page that
+  shows itself is one too: `'/_content/a.md' shows its own content`.
 
 ### reading_time
 
@@ -168,8 +168,9 @@ none. These are the groups of [`pagination.by`](steps/paginate.md#groups).
 
 - Groups are sorted by label, whatever the case.
 - With a second argument, a [date format](https://shopify.github.io/liquid/filters/date/), the values are dates: the
-  groups are in the order of the list, and their `name`, `label` and `slug` are the formatted date. `date` is the date
-  the collection is sorted by, and `"%Y"` its default format.
+  groups are in the order of the list, their `name` and `label` are the formatted date, and their `slug` is the
+  [slug](#slug) of each of its folders (`2026/03`). `date` is the date the collection is sorted by, and `"%Y"` its default
+  format. A date without a time zone is UTC, and an item whose value is not a date is in no group.
 - Two values with the same slug, whatever the case, are an error, and so is a value without a letter or a digit:
   `'C#' (/_content/a.md) and 'C++' (/_content/b.md) of 'tags' would share the url of 'c'`. Give one a `slug`.
 

@@ -48,7 +48,8 @@ them are templates or command steps, and some are missing. Term pages and feeds 
 | `[permalinks]` | a `permalink` template in the folder's data file ([Routing](../guide/routing.md)) |
 | `slug`, `url` front matter | `permalink` |
 | `aliases` | none |
-| `draft: true` (skipped unless `-D`), a `date` in the future (`-F`) | the same: skipped unless `--drafts`, or in `douze serve` |
+| `draft: true` (skipped unless `-D`), a `date` in the future (`-F`) | the same: skipped unless `--drafts`, or in `douze serve`. `buildFuture` for some pages: `future: true` in their folder's data |
+| `--clock` | `--date` |
 | `publishDate`, `expiryDate` | none |
 | `.Summary`, `<!--more-->` | `{{ post \| excerpt }}` (the same marker) |
 | `.Site.RegularPages.Related` | `collections \| related: 5` |

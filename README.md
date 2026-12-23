@@ -79,6 +79,7 @@ Options:
   -p, --parallelism <n>          max parallel units (default: processor count)
       --drafts                   build drafts and pages dated in the future too (the default of serve)
       --no-drafts                leave them out of serve
+      --date <date>              the date of the build, which decides what is in the future (default: now)
       --keep-going               report every error instead of stopping the failing step
       --fail-fast                stop everything on the first error
       --trace <file>             write a Chrome trace event file
@@ -210,7 +211,7 @@ workflow:
    content folder as folder data.
 2. Moves the YAML front matter of `.md`, `.html` and `.liquid` files into their data, and sets `page.date` to the
    file's modification time. Pages with `draft: true` or a `date` in the future are left out, unless `--drafts` is
-   given or the site is served.
+   given or the site is served; the end of the build says which. `future: true` publishes a page whatever its date.
 3. Computes output paths: `blog/post.html` and `blog/post.md` are written to `blog/post/index.html`, `index.html`
    and `index.md` stay in place, `sitemap.xml.liquid` is written to `sitemap.xml`, `permalink` overrides the path,
    and `permalink: false` skips the file. The content folder is removed from the path, and `url` holds the result

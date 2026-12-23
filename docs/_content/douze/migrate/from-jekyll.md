@@ -28,7 +28,7 @@ templates.
 | `page.url` | `url`, which ends with `index.html` |
 | `page.date` | `date` (front matter); `page.date` is the file's modification time |
 | `_posts/2024-03-05-hello.md` | any folder, with `date` in the front matter |
-| `_drafts/`, `published: false`, future posts | `draft: true` (in front matter, or in the folder's data file); a `date` in the future is left out too. `--drafts` builds both |
+| `_drafts/`, `published: false`, future posts | `draft: true` (in front matter, or in the folder's data file); a `date` in the future is left out too. `--drafts` builds both, and `future: true` (in front matter or folder data) publishes a page whatever its date |
 | `site.posts` (newest first) | `collections.posts` (oldest first) with `collection: posts` in the folder's data file; loop with `reversed` |
 | `site.pages` | `collections.all` (HTML and Markdown pages) |
 | `site.tags.x`, `page.tags` | `collections.x`, `tags` |

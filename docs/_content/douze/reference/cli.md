@@ -140,6 +140,7 @@ Writes the helper to stdout. It reads no site and ignores the options.
 | `-p`, `--parallelism` | positive integer | `site.parallelism`, else the processor count | `build`, `watch`, `serve` | The maximum number of units that run at once. |
 | `--drafts` | | on for `serve` | `build`, `watch`, `serve` | Builds the [drafts](#drafts) and the pages dated in the future too. |
 | `--no-drafts` | | | `serve` | Leaves them out. |
+| `--date` | date | now | `build`, `watch`, `serve` | The [date of the build](#date-of-the-build), which decides what is in the future. |
 | `--keep-going` | | | `build`, `watch`, `serve` | A failing step processes its other units and reports every error. |
 | `--fail-fast` | | | `build`, `watch`, `serve` | The whole build stops on the first error. |
 | `--trace` | file | | `build`, `watch`, `serve` | Writes a Chrome trace event file. |
@@ -159,10 +160,25 @@ Every command parses every option, so an option that a command does not use is a
 
 ### Drafts
 
-A page with `draft: true`, or whose front matter `date` is after the start of the build, is
+A page with `draft: true`, or whose front matter `date` is after the date of the build, is
 [left out](steps/frontmatter.md#drafts-and-dates-in-the-future) of `build` and `watch`, unless `--drafts` is given.
 `serve` shows them, unless `--no-drafts` is given. Both options together are an error. `serve` writes the drafts to the
 output folder: run `douze` before publishing it, which deletes them.
+
+The last lines of a build say what it left out, with the first pages dated in the future:
+`3 pages left out: 2 drafts, 1 dated in the future (/_content/blog/next.md). --drafts builds them`.
+
+### Date of the build
+
+```bash
+douze --date 2026-06-01T09:00:00Z
+```
+
+The same sources build the same site, except for the date: a page dated in the future is left out until its date, and
+`"now"` in a template is the current time. `--date` sets both, to build the site of another day or to reproduce a build.
+A date without a time zone is UTC. A result from the cache keeps the `now` it was rendered with: add `--no-cache` to
+render it again. An invalid date is an error:
+`option '--date' needs a date such as 2026-01-31 or 2026-01-31T09:00:00Z, not 'soon'`.
 
 ### Source, output and workflow
 

@@ -39,10 +39,10 @@ A file is dropped, and none of the next steps see it, when:
 
 - its `draft` is `true`, in its front matter or in its folder data (`draft: false` in the front matter publishes a page
   of such a folder);
-- the `date` of its front matter is after the start of the build. A date without a time zone is UTC. `page.date` does
-  not count.
+- the `date` of its front matter is after the [date of the build](../cli.md#date-of-the-build), unless its `future` is
+  `true`, in its front matter or in its folder data. A date without a time zone is UTC. `page.date` does not count.
 
-The step prints how many it left out. `douze --drafts` and `douze serve` build them (see
+The end of the build says which files were left out, and `douze --drafts` and `douze serve` build them (see
 [the command line](../cli.md#drafts)). They are read again by every build, even when nothing changed, so that a page is
 published by the first build after its date.
 

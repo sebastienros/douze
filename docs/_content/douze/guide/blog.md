@@ -339,10 +339,10 @@ base.html
 ## Drafts and scheduled posts
 
 A page with `draft: true`, and a page whose `date` is in the future, are left out of the build: no page, no entry in
-the lists, the tags or the feeds. The build says how many:
+the lists, the tags or the feeds. The end of the build says which, and names the first ones dated in the future:
 
 ```text
-pages: 2 pages not published: drafts, or dated in the future (--drafts includes them)
+2 pages left out: 1 draft, 1 dated in the future (/_content/blog/next-week.md). --drafts builds them
 ```
 
 | Command | Drafts and future posts |
@@ -358,17 +358,39 @@ A static site does not change by itself: a scheduled post appears with the first
 every day, for instance with the `schedule` trigger of a GitHub Actions workflow. Images next to a draft are files like
 the others, and are published.
 
+:::caution[Pages with a date of their own]
+`date` is the publication date of any page, not only of posts. When it means something else, such as the day of an
+event, set `future: true` on the page or in the data file of its folder: the page is published whatever its date. Or
+name the key otherwise: `event_date`.
+:::
+
+The date of the build decides what is in the future, so the same sources can give another site tomorrow. Give the date
+to build the same site at any time, or to see the site of another day:
+
+```bash
+douze --date 2026-06-01T09:00:00Z
+```
+
 ## What is rendered again
 
 Editing the text of a post renders the post, and the lists and feeds that show its excerpt or its content. Editing its
-title, date or tags also renders the pages that list it, those of its neighbors and the posts that share its tags. The
-content of the posts is read when a template shows it, one post at a time, so a feed of a large blog does not hold it in
-memory. See [Cache and incremental builds](cache.md).
+title, date or tags also renders the pages that list it, those of its neighbors and the posts that share its tags, but
+not the other pages of the same list. An excerpt is rendered once, however many pages show it. The whole content of a post
+is read when a template shows it, one post at a time, so a feed of a large blog does not hold it in memory. See
+[Cache and incremental builds](cache.md).
+
+## Limits
 
 `excerpt`, `page_content`, `reading_time` and `feed` render the source file of a post with Liquid and Markdown, as the
 default workflow does. What other steps do to the page (heading anchors, highlighted code, a command) is not in lists
 and feeds, and a page that a step generated without a source file has no content to show. To use the result of those
 steps, collect the pages after them: see [Content in collections](collections.md#content-in-collections).
+
+- A list of posts can be paginated by one key at a time: tags, or months, not the months of each tag.
+- The pages of tags, authors and months are not in the collections, so a sitemap written from `collections.all` does not
+  have them.
+- On a site with several [locales](internationalization.md), a collection has the posts of every locale. Name one for
+  each, `collection: post-ja` in the data file of the posts of the locale, and use it in the templates of the locale.
 
 ## See also
 
