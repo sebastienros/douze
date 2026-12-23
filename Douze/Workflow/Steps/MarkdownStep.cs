@@ -79,13 +79,16 @@ internal sealed class MarkdownStep : Step, IMapStep
 
     public async ValueTask<FileList> ProcessAsync(VirtualFile file, StepContext context, CancellationToken ct)
     {
+        var markdown = await file.Content.ReadTextAsync(ct);
+
         if (context.Scopes.TryResolve(file.Metadata, OptOutKey, null, context.Dependencies, out var optOut, out _) && optOut is NodeValue<bool> { Value: false })
         {
-            return FileList.Of(file);
+            // The page stays Markdown, with the output of its tags as they wrote it: nothing else decodes the regions.
+            var text = RawRegionExtension.StripMarkers(markdown);
+            return FileList.Of(ReferenceEquals(text, markdown) ? file : file.With(Name, content: FileContent.FromText(text)));
         }
 
         var renderer = _renderer ?? context.Build.Markdown;
-        var markdown = await file.Content.ReadTextAsync(ct);
         var source = file.SourcePath ?? file.Path;
 
         string html;

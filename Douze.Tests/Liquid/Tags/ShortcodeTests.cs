@@ -256,4 +256,14 @@ public class ShortcodeTests : SiteTestBase
 
         Assert.Equal(new FPath("/_includes/shortcodes/"), site.ShortcodesFolder);
     }
+
+    [Fact]
+    public async Task APageThatStaysMarkdownHasTheOutputOfItsBlockShortcodes()
+    {
+        await WriteShortcodeAsync("sample.liquid", "---\ndisplay: block\n---\n```sh\none\n\ntwo\n```");
+
+        var markdown = await RenderAsync("---\nmarkdown: false\npermalink: /page.md\n---\nBefore\n\n{% sample %}\n\nAfter\n", output: "/page.md");
+
+        Assert.Equal("Before\n\n```sh\none\n\ntwo\n```\n\nAfter\n", markdown);
+    }
 }

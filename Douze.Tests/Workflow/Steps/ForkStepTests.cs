@@ -1,4 +1,5 @@
 using Douze.FileSystems;
+using Douze.Markdown;
 using Douze.Nodes;
 using Douze.Workflow;
 using Xunit;
@@ -81,7 +82,7 @@ public class ForkStepTests : StepTestBase
     [Fact]
     public async Task ContentTemplateAndRegionMarkers()
     {
-        await Source.WriteTextFileAsync("/docs/a.md", "---\ntitle: A & B\n---\nintro\n\u001E\n<div>component</div>\n\u001E\nend");
+        await Source.WriteTextFileAsync("/docs/a.md", "---\ntitle: A & B\n---\nintro\n\n" + RawRegionExtension.Encode("<div>\n\ncomponent\n</div>") + "\n\nend");
 
         var twins = TwinOptions(content: "---\ntitle: {{ title }}\n---\n{{ content }}");
         twins["permalink"] = NodeValue.Create("/twins/{{ title | slug }}.md");
@@ -91,26 +92,19 @@ public class ForkStepTests : StepTestBase
             Step("twins", "fork", needs: ["pages"], with: twins)));
 
         var twin = Outputs(result["twins"]).Single(x => x.Path.FullName.StartsWith("/twins/", StringComparison.Ordinal));
-        Assert.Equal("---\ntitle: A & B\n---\nintro\n<div>component</div>\nend", await TextAsync(twin));
+        Assert.Equal("---\ntitle: A & B\n---\nintro\n\n<div>\n\ncomponent\n</div>\n\nend", await TextAsync(twin));
     }
 
     [Fact]
     public async Task RegionMarkersKeptOnRequest()
     {
-        await Source.WriteTextFileAsync("/a.md", "x\n\u001E\ny");
+        await Source.WriteTextFileAsync("/a.md", "x\n\u001Ea\u001Db\u001E\ny");
 
         var result = await BuildSuccessfullyAsync(Workflow(
             Step("pages", "frontmatter", inputs: ["**"]),
             Step("twins", "fork", needs: ["pages"], with: With(("permalink", NodeValue.Create("/copy.md")), ("strip-regions", NodeValue.Create(false))))));
 
         Assert.All(Outputs(result["twins"]), x => Assert.Same(Outputs(result["pages"]).Single().Content, x.Content));
-    }
-
-    [Fact]
-    public void StripRegionsRemovesMarkerLinesOnly()
-    {
-        Assert.Equal("a\r\nb\nc \u001E\n", Douze.Workflow.Steps.ForkStep.StripRegions("a\r\n\u001E\r\nb\n\u001E\nc \u001E\n\u001E"));
-        Assert.Equal("plain", Douze.Workflow.Steps.ForkStep.StripRegions("plain"));
     }
 
     [Fact]
