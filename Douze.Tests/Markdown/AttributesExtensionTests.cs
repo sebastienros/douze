@@ -168,6 +168,8 @@ public partial class AttributesExtensionTests
     // The next block.
     [InlineData("{.a}\n\n1. one", "<ol class=\"a\">\n<li>one</li>\n</ol>")]
     [InlineData("{.a}\n\n[r]: /x\n\n> Text", "<blockquote class=\"a\">\n<p>Text</p>\n</blockquote>")]
+    [InlineData("{.a}\n\n```js\nx\n```", "<pre data-lang=\"js\"><code class=\"language-js a\">x\n</code></pre>")]
+    [InlineData("{#a}\n\n## Title", "<h2 id=\"a\">Title</h2>")]
     // Tables.
     [InlineData("{.a}\n\n| x |\n|---|\n| 1 |", "<table class=\"a\">\n<thead>\n<tr>\n<th>x</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>1</td>\n</tr>\n</tbody>\n</table>")]
     [InlineData("| x |\n|---|\n| 1 {.a} |", "<table class=\"a\">\n<thead>\n<tr>\n<th>x</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>1</td>\n</tr>\n</tbody>\n</table>")]
@@ -198,6 +200,7 @@ public partial class AttributesExtensionTests
     [InlineData("js {\"Label\":2-3}", "<pre data-lang=\"js\" data-meta=\"{&quot;Label&quot;:2-3}\"><code class=\"language-js\">")]
     [InlineData("js title=\"a {.b}\"", "<pre data-lang=\"js\" data-meta=\"title=&quot;a {.b}&quot;\"><code class=\"language-js\">")]
     [InlineData("js \"a {.b} c\" /{.d}/", "<pre data-lang=\"js\" data-meta=\"&quot;a {.b} c&quot; /{.d}/\"><code class=\"language-js\">")]
+    [InlineData("js \\{#a}", "<pre data-lang=\"js\" data-meta=\"{#a}\"><code class=\"language-js\">")]
     [InlineData("js mark={a=1}", "<pre data-lang=\"js\" data-meta=\"mark={a=1}\"><code class=\"language-js\">")]
     public async Task Fences(string info, string expected)
     {
@@ -213,6 +216,7 @@ public partial class AttributesExtensionTests
     [InlineData("tip[Title]{.b}", "", " b", "Title")]
     [InlineData("tip[Use {.b} here]", "", "", "Use {.b} here")]
     [InlineData("tip[GET /api/{name}]", "", "", "GET /api/{name}")]
+    [InlineData("tip Use \\{.b}", "", "", "Use {.b}")]
     [InlineData("tip GET /api/{name}", "", "", "GET /api/{name}")]
     public async Task Asides(string info, string id, string classes, string title)
     {
