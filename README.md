@@ -400,6 +400,7 @@ markdown:
   extensions: [pipetables, footnotes, tasklists, definitionlists, attributes, autolinks, alerts, customcontainers]
   aside: { tag: aside, class: aside, kinds: [note, tip, caution, danger], titles: { note: Note }, icons: { note: "<svg>...</svg>" } }
   links: true                                   # .md links to page urls
+  broken-links: warn                            # or fail, ignore: a link to a missing or unpublished .md file
   code: { class-prefix: language-, passthrough: [mermaid] }
   images: { widths: [640, 1280], formats: [webp], quality: 80, output: assets/images, loading: lazy }   # defaults of the image features
 ```
@@ -416,9 +417,9 @@ step's). An unknown name is an error (`unknown Markdown extension 'tabels'; did 
   of `kinds` with a warning.
 - Code: a fence renders as `<pre data-lang="csharp" data-meta="{3-4}"><code class="language-csharp">`, the meta being
   the rest of the info string, for highlighters; a `passthrough` language renders as `<pre class="mermaid">`.
-- Links: a relative link to a `.md` file of the content folder becomes the url of its page with the default
-  permalinks (`other.md` is `/docs/other/`, `index.md` is `/docs/`, `#fragment` kept). A link to a file that does
-  not exist is left as it is, and the page renders again when the file is created.
+- Links: a relative link to a `.md` file becomes the url where its page is written, `permalink` included (`other.md`
+  is `/docs/other/`, `index.md` is `/docs/`, `#fragment` kept), in the page's locale. A link to a file that does not
+  exist or is not published is left as it is, with a warning (`broken-links`).
 - Raw regions: a line that starts and ends with the U+001E character is HTML written as it is, its U+001D characters
   being newlines, for tags that produce block HTML (shortcodes).
 

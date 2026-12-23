@@ -619,7 +619,7 @@ internal sealed class Scheduler
             MarkStarted();
             Run.AddFileIn();
 
-            if (Node.Match.IsMatch(file.Path))
+            if (Node.Match.IsMatch(file.Path) || (Node.Definition.Match.IsEmpty && Node.Step.Consumes(file)))
             {
                 Run.AddConsumed();
                 await consume(file);
@@ -972,7 +972,11 @@ internal sealed class Scheduler
             if (replay != null)
             {
                 dependencies = replay.Cache.Intern(dependencies);
-                await StoreAsync(replay, resultKey, key, inputFiles, files, dependencies, contributions, ct);
+
+                if (deps.IsReusable)
+                {
+                    await StoreAsync(replay, resultKey, key, inputFiles, files, dependencies, contributions, ct);
+                }
             }
             else if (!dependencies.IsEmpty)
             {

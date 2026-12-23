@@ -41,6 +41,10 @@ values that filters taking a member name (`sort`, `where`, `map`) need, since th
 - In `collections.urls`, when two pages have the same url, the first one of `collections.all` wins. Pages without a
   `url` (before [`permalink`](permalink.md)) are not in it.
 
+The step named `collections` also records the url of every `.md` file, for the [links](markdown.md#links) between them.
+Templates don't see these urls. When `match` leaves pages out, the links to those pages get the url of the default
+paths.
+
 Because the files the step consumes do not come out of it, a step that needs the pages and the collections needs
 both: `needs: [permalink, collections]`.
 

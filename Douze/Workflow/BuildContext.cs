@@ -49,7 +49,7 @@ internal sealed class BuildContext : IAsyncDisposable
         Shortcodes = shortcodes;
         Templates = options.Templates ?? new TemplateLoader(site.Source, [site.IncludesFolder], parser);
         LiquidOptions = Liquid.LiquidOptions.Create(Templates);
-        Markdown = new MarkdownRenderer(site.Markdown, site.Source, site.ContentFolder);
+        Markdown = new MarkdownRenderer(site.Markdown, site.Source, site.ContentFolder, site.Locales);
 
         // A site that is not on disk (tests) has no cache unless a folder is given; its commands use the temp folder.
         var cacheDirectory = options.CacheDirectory ?? (site.SourceDirectory is { } source ? Path.Combine(source, DefaultCacheFolder) : null);

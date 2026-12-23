@@ -1,4 +1,5 @@
 using System.Text.Encodings.Web;
+using Douze.Markdown;
 using Douze.Progress;
 using Douze.Workflow;
 using Fluid;
@@ -79,7 +80,10 @@ internal static class TagRendering
         var file = File(context);
         var page = PageName(context);
 
-        var html = await step.Build.Markdown.RenderAsync(markdown, file?.Metadata.Directory, Dependencies(context) ?? step.Dependencies,
+        var links = file == null ? null : new LinkContext(file.Metadata, step.Scopes, Dependencies(context) ?? step.Dependencies, file.SourcePath ?? file.Path, tag,
+            message => step.Log(LogLevel.Warning, message));
+
+        var html = await step.Build.Markdown.RenderAsync(markdown, links,
             warn: warning => step.Log(LogLevel.Warning, $"{page}: {tag}: {warning.Message}"));
 
         return inline ? Inline(html) : html;

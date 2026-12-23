@@ -21,17 +21,19 @@ internal sealed class MarkdownRenderer
 
     private readonly IFileSystem _source;
     private readonly FPath _contentFolder;
+    private readonly LocaleSet _locales;
     private readonly LinkRewriter? _links;
     private readonly ConcurrentBag<PooledHtmlRenderer> _pool = [];
 
     /// <exception cref="ArgumentException">An extension name is invalid (the loader validates them first).</exception>
-    public MarkdownRenderer(MarkdownOptions options, IFileSystem source, FPath contentFolder)
+    public MarkdownRenderer(MarkdownOptions options, IFileSystem source, FPath contentFolder, LocaleSet locales)
     {
         Options = options;
         _source = source;
         _contentFolder = contentFolder;
+        _locales = locales;
         Pipeline = MarkdownPipelineFactory.Create(options);
-        _links = options.RewriteLinks ? new LinkRewriter(source, contentFolder) : null;
+        _links = options.RewriteLinks ? new LinkRewriter(source, contentFolder, locales) : null;
     }
 
     public MarkdownOptions Options { get; }
@@ -39,25 +41,39 @@ internal sealed class MarkdownRenderer
     public MarkdownPipeline Pipeline { get; }
 
     /// <summary>
+    /// What a render depends on beyond its source and what it records: the options, and the locales its links follow.
+    /// Part of the cache version of every step that renders Markdown.
+    /// </summary>
+    public Hash128 Hash => Hash128.Combine(Options.Hash, _locales.Hash);
+
+    /// <summary>
     /// A renderer with the same options but other extensions (the <c>extensions</c> option of a <c>markdown</c> step).
     /// </summary>
     public MarkdownRenderer WithExtensions(ImmutableArray<string> extensions)
     {
-        return new MarkdownRenderer(Options with { Extensions = extensions }, _source, _contentFolder);
+        return new MarkdownRenderer(Options with { Extensions = extensions }, _source, _contentFolder, _locales);
     }
 
     /// <param name="markdown">The Markdown source.</param>
-    /// <param name="directory">The source folder of the page, which relative <c>.md</c> links start from; <c>null</c> leaves links as they are.</param>
-    /// <param name="deps">Records the link targets that do not exist.</param>
+    /// <param name="links">The page, which relative <c>.md</c> links start from; <c>null</c> leaves links as they are.</param>
     /// <param name="asideTitles">Titles of aside kinds that replace the configured ones (localized titles).</param>
     /// <param name="warn">Receives the warnings of the render: unknown aside kinds.</param>
-    public async ValueTask<string> RenderAsync(string markdown, FPath? directory, DependencyTracker? deps, IReadOnlyDictionary<string, string>? asideTitles = null, Action<MarkdownWarning>? warn = null)
+    /// <exception cref="DouzeException">A link is broken, with <see cref="BrokenLinks.Fail"/>.</exception>
+    public async ValueTask<string> RenderAsync(string markdown, LinkContext? links, IReadOnlyDictionary<string, string>? asideTitles = null, Action<MarkdownWarning>? warn = null)
     {
         var document = Markdig.Markdown.Parse(markdown, Pipeline);
 
-        if (_links != null && directory is { } folder)
+        if (_links != null && links != null && await _links.RewriteAsync(document, links) is { } broken)
         {
-            await _links.RewriteAsync(document, folder, deps);
+            switch (Options.BrokenLinks)
+            {
+                case BrokenLinks.Fail:
+                    throw new DouzeException(string.Join(Environment.NewLine, broken.Select(links.Describe)));
+                case BrokenLinks.Warn:
+                    broken.ForEach(x => links.Warn?.Invoke(links.Describe(x)));
+                    links.Dependencies?.DoNotReuse();
+                    break;
+            }
         }
 
         if (!_pool.TryTake(out var renderer))

@@ -554,23 +554,28 @@ highlighter contract of 3.7 is this markup.
 **Links.** `LinkRewriter` is a pass over the parsed document's `LinkInline`s (reference links included), between
 parsing and rendering, since the source file system is asynchronous: a relative url ending in `.md` (with optional
 `?query` and `#fragment`) is resolved against the page's source directory and becomes the root relative url of that
-page with the default permalink rules, without `index.html` (`other.md` -> `/docs/other/`, `index.md` -> `/docs/`,
-`../a/b.md` -> `/a/b/`), and is left as is when the target is not a file of the content folder (the lookup records
-`RecordTemplate(path, DependencySet.Absent)`, so creating the file later re-renders the page). A target's own
-`permalink` is not followed. Absolute and root relative urls, mailto, anchors and images are untouched.
+page, without `index.html` (`other.md` -> `/docs/other/`, `index.md` -> `/docs/`, `../a/b.md` -> `/a/b/`). The url is
+the one `collect` recorded for the source path under the site key `collections:sources` (`CollectStep.Sources`), read
+with an `AccessRecorder`, so that a page depends on the entries of its targets only; the default permalink rules apply
+without a `collect` step upstream, or for what its `match` left out. `collect` is the barrier that sites already have:
+no step was added. A paginated file has the url of its first page, computed by `collect` with
+`PaginateStep.FirstUrlAsync` once the collections are built. In a locale, the target's translation, then its fallback
+copy, are used. A link to a file that does not exist or is not published is left as is and reported
+(`MarkdownOptions.BrokenLinks`); the result of a unit that warned is not cached (`DependencyTracker.DoNotReuse`), so
+that every build reports it. Absolute and root relative urls, mailto, anchors and images are untouched.
 
 `Douze/Markdown/MarkdownRenderer.cs`
 
 ```csharp
 internal sealed class MarkdownRenderer
 {
-    public MarkdownRenderer(MarkdownOptions options, IFileSystem source, FPath contentFolder);
+    public MarkdownRenderer(MarkdownOptions options, IFileSystem source, FPath contentFolder, LocaleSet locales);
     public MarkdownPipeline Pipeline { get; }
     public MarkdownOptions Options { get; }
     public MarkdownRenderer WithExtensions(ImmutableArray<string> extensions);   // the override of a markdown step
     // Pooled HtmlRenderer; raw regions written as they are; U+001E left after parsing (not delimiting a region) removed
     // from the output. Async because the link pass reads the source file system.
-    public ValueTask<string> RenderAsync(string markdown, FPath? directory, DependencyTracker? deps, IReadOnlyDictionary<string, string>? asideTitles = null, Action<MarkdownWarning>? warn = null);
+    public ValueTask<string> RenderAsync(string markdown, LinkContext? links, IReadOnlyDictionary<string, string>? asideTitles = null, Action<MarkdownWarning>? warn = null);
 }
 ```
 

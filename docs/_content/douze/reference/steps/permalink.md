@@ -71,6 +71,16 @@ With [`site.locales`](../configuration.md#sitelocales), a file under the locale 
 root removed instead of `root`, when the locale root is inside `root`: `docs/ja/guide.md` with `root: docs` is
 `/ja/guide/index.md`.
 
+### A prefix
+
+`prefix` is a folder added to the start of every output path, after `root` is removed and after `permalink`: with
+`root: src/docs` and `prefix: en/latest`, `src/docs/guide/install.md` is written to
+`en/latest/guide/install/index.html`, `src/docs/logo.png` to `en/latest/logo.png`, and a page that sets
+`permalink: /start/` to `en/latest/start/index.html`. The links between the `.md` files follow. See
+[Publish a source folder under another path](../../recipes/source-folder.md).
+
+`prefix` cannot be used with `site.locales`, whose urls start with the locale.
+
 ### Paginated files
 
 A file whose `pagination` is an object gets its default path, without its `permalink` being rendered: its permalink
@@ -81,10 +91,17 @@ reads the items of each page, which the [`paginate`](paginate.md) step computes 
 | Option | Type | Default | Meaning |
 |---|---|---|---|
 | `root` | folder | the content folder | The folder removed from the start of output paths (`_content/blog/a.md` is `/blog/a/index.md`). Paths outside it are kept as they are |
+| `prefix` | folder | none | A folder added to the start of every output path |
 
 ## Caching
 
 The result of a file depends on the `permalink` value it resolved and on the data its template read.
+
+## Errors
+
+```
+option 'prefix' of step 'permalink' cannot be used with 'site.locales', whose urls start with the locale
+```
 
 ## Example
 

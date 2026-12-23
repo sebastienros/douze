@@ -31,6 +31,12 @@ internal abstract class Step : IAsyncDisposable
     /// </summary>
     public virtual GlobSet DefaultMatch => GlobSet.All;
 
+    /// <summary>
+    /// Whether the step also consumes an entering file that <see cref="DefaultMatch"/> leaves out, from more than its
+    /// path. Not asked with a <c>match</c> in the definition.
+    /// </summary>
+    public virtual bool Consumes(VirtualFile file) => false;
+
     public StepShape EffectiveShape => Definition.GroupBy is null ? NativeShape : StepShape.Group;
 
     /// <summary>

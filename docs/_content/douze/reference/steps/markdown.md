@@ -25,6 +25,43 @@ section of `douze.yml`, and changes their extension to `.html`, so that the step
   longer ends with `.md`, so the default `match` leaves it out.
 - Markdown warnings, such as an unknown aside kind, are logged with the source file and position.
 
+## Links
+
+A relative link to a `.md` file leads to where the page of that file is written. The query and the fragment are kept:
+
+| Link, in `_content/docs/a.md` | Target | Becomes |
+|---|---|---|
+| `b.md#install` | `_content/docs/b.md` | `/docs/b/#install` |
+| `../index.md` | `_content/index.md` | `/` |
+| `moved.md` | sets `permalink: /moved/there/`, itself or in folder data | `/moved/there/` |
+| `list.md` | a [paginated](paginate.md) page | the url of its first page |
+| `plain.md` | sets `markdown: false`, so it is written as Markdown | `/docs/plain/index.md` |
+
+The urls come from the [`collect`](collect.md) step named `collections` that ran before (`name` is not set), as in the
+default workflow. The step sees every page after [`permalink`](permalink.md), so the options of that step (`root`,
+`prefix`) are followed too. Without such a step, or for a page that its `match` leaves out, the url is the one of the
+default paths.
+
+The same links work wherever Markdown is rendered: the `markdownify` filter, the `markdown` and `include_markdown`
+tags, and the bodies of shortcodes. They start from the folder of the page, also in an included file.
+
+With [`site.locales`](../configuration.md#sitelocales), a link in a page of a locale leads to the translation of its
+target, else to the fallback copy, else to the page of the default locale. A link into the folder of another locale
+is followed as it is written.
+
+A link to a file that does not exist or is not published is left as it is, and reported with the source file of the
+page:
+
+```
+warning: markdown: /_content/a/linker.md: broken link 'missing.md': '/_content/a/missing.md' does not exist
+```
+
+`broken-links` in the [`markdown` section](../configuration.md#markdown) makes it an error (`fail`) or silences it
+(`ignore`). `links: false` turns the rewriting off. Absolute urls, root-relative paths, `mailto:`, anchors and images
+are left alone, and so are links in HTML (`<a href="b.md">`).
+
+## Heading ids
+
 Heading ids are not set here (Markdig's `autoidentifiers` is not available): the [headings](headings.md)
 step gives every heading an id, except those set with `{#id}` and the `attributes` extension.
 
@@ -39,8 +76,9 @@ The names are those of the `markdown.extensions` key: see [`markdown` in douze.y
 ## Caching
 
 The step's version includes the hash of the Markdown options (the section, or the step's `extensions`), so changing
-them renders every page again. A page also depends on the `.md` files its relative links point to: a link to a file
-that does not exist is left as written, and the page renders again when the file is created.
+them renders every page again. A page also depends on the urls of the `.md` files it links to, and on nothing else of
+them: when a page gets another `permalink`, the pages that link to it render again, and no others. A page with a broken
+link renders again in every build, so that the warning is not lost.
 
 ## Errors
 
@@ -48,9 +86,10 @@ that does not exist is left as written, and the page renders again when the file
 option 'extensions' of step 'markdown': unknown Markdown extension 'tabels'; did you mean 'pipetables'?
 option 'extensions' of step 'markdown': use the headings step for heading ids
 option 'extensions' of step 'markdown' must be a string or a list of strings
+error: markdown: /a/linker/index.md: /_content/a/linker.md: broken link 'draft.md': '/_content/a/draft.md' is not published ('permalink: false', or not an input of the workflow)
 ```
 
-The second one is for `autoidentifiers`.
+The second one is for `autoidentifiers`, the last one for `broken-links: fail`.
 
 ## Example
 

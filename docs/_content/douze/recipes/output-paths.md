@@ -55,6 +55,9 @@ Douze has no variable for the source file name (Eleventy's `page.fileSlug`). A p
 page's data, such as `title | slug`, or from a `slug` that each page sets in its front matter.
 :::
 
+To move a whole folder, files that are not pages included, use the `prefix` option of the `permalink` step: see
+[Publish a source folder under another path](source-folder.md).
+
 ## Write files that are not HTML
 
 A file whose name ends in `.liquid` is rendered as a template and written without `.liquid`, which is how to publish

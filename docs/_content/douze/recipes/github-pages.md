@@ -134,7 +134,8 @@ folder of the repository:
 ```
 
 `douze serve -s docs` then serves the site at `http://localhost:8080/my-site/`, as GitHub Pages does. This
-documentation site is built this way.
+documentation site is built this way. To keep the pages where they are, set the `prefix` option of the `permalink` step
+to `my-site` instead: see [Publish a source folder under another path](source-folder.md).
 
 Links written by hand in layouts can also use `relative_url`, which adds the path of `site.url`:
 

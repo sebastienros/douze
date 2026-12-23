@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Douze.FileSystems;
 using Douze.Markdown;
+using Douze.Nodes;
 using Douze.Workflow;
 using Xunit;
 
@@ -10,11 +11,13 @@ public class MarkdownRendererTests
 {
     private readonly MemoryFileSystem _source = new();
 
-    private MarkdownRenderer Renderer(MarkdownOptions? options = null) => new(options ?? new MarkdownOptions(), _source, new FPath("/_content/"));
+    private MarkdownRenderer Renderer(MarkdownOptions? options = null) => new(options ?? new MarkdownOptions(), _source, new FPath("/_content/"), LocaleSet.None);
+
+    private static LinkContext Links(DependencyTracker? deps = null) => new(new Metadata(new NodeObject(), new FPath("/_content/docs/")), ScopeSet.Empty, deps);
 
     private Task<string> RenderAsync(string markdown, MarkdownOptions? options = null, List<MarkdownWarning>? warnings = null)
     {
-        return Renderer(options).RenderAsync(markdown, new FPath("/_content/docs/"), null, warn: warnings == null ? null : warnings.Add).AsTask();
+        return Renderer(options).RenderAsync(markdown, Links(), warn: warnings == null ? null : warnings.Add).AsTask();
     }
 
     // Default extensions.
@@ -134,7 +137,7 @@ public class MarkdownRendererTests
     [Fact]
     public async Task TitlesOfTheRender()
     {
-        var html = await Renderer().RenderAsync(":::note\nText\n:::", null, null, new Dictionary<string, string> { ["note"] = "Remarque" });
+        var html = await Renderer().RenderAsync(":::note\nText\n:::", null, new Dictionary<string, string> { ["note"] = "Remarque" });
 
         Assert.Contains("aria-label=\"Remarque\"", html);
     }
@@ -281,7 +284,7 @@ public class MarkdownRendererTests
     {
         var deps = new DependencyTracker();
 
-        var html = await Renderer().RenderAsync("[x](missing.md)", new FPath("/_content/docs/"), deps);
+        var html = await Renderer().RenderAsync("[x](missing.md)", Links(deps));
 
         Assert.Equal("<p><a href=\"missing.md\">x</a></p>\n", html);
         Assert.Equal([(new FPath("/_content/docs/missing.md"), DependencySet.Absent)], deps.ToSet().Templates);
@@ -325,9 +328,9 @@ public class MarkdownRendererTests
     {
         var renderer = Renderer();
         var markdown = string.Join("\n\n", Enumerable.Range(0, 50).Select(i => $"## Section {i}\n\n:::tip\nText *{i}*\n:::\n\n```js\nvar a = {i};\n```"));
-        var expected = await renderer.RenderAsync(markdown, null, null);
+        var expected = await renderer.RenderAsync(markdown, null);
 
-        var results = await Task.WhenAll(Enumerable.Range(0, 64).Select(_ => Task.Run(() => renderer.RenderAsync(markdown, null, null).AsTask(), TestContext.Current.CancellationToken)));
+        var results = await Task.WhenAll(Enumerable.Range(0, 64).Select(_ => Task.Run(() => renderer.RenderAsync(markdown, null).AsTask(), TestContext.Current.CancellationToken)));
 
         Assert.All(results, x => Assert.Equal(expected, x));
     }

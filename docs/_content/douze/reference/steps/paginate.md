@@ -59,6 +59,9 @@ numbered paths: `products.html` is written to `products/index.html`, `products/1
 Each page gets its path as `permalink` and its `url`, as with the `permalink` step. `root` is removed from the start
 of the paths as `permalink` does. An empty list gives no page: nothing is written for the template.
 
+A relative link to the `.md` file of a paginated page leads to its first page. This needs the data of
+`pagination.data` in the [`collect`](collect.md) step: when another step makes it, `collect` needs that step too.
+
 The paginated page is in `collections.all` once, with the `url` of its first page, since collections are built
 before pagination.
 

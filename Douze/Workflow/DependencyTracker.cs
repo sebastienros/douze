@@ -217,6 +217,23 @@ internal sealed class DependencyTracker
     }
 
     /// <summary>
+    /// Whether the result of the unit can be replayed by a later build.
+    /// </summary>
+    public bool IsReusable { get; private set; } = true;
+
+    /// <summary>
+    /// Keeps the result of the unit out of the cache: the next build runs it again, to report the same warnings. The
+    /// steps after it are replayed when its outputs are the same.
+    /// </summary>
+    public void DoNotReuse()
+    {
+        if (_enabled)
+        {
+            IsReusable = false;
+        }
+    }
+
+    /// <summary>
     /// Records a file the unit wrote to the output folder, as it was once written: a result is reused only while the
     /// file is still there, unchanged.
     /// </summary>

@@ -44,6 +44,9 @@ page, it is the path of the HTML it becomes:
 In a list of pages, each item has its data under `data`: `{{ post.data.url }}`. `collections.urls` indexes pages by
 URL without `index.html` (`collections.urls["/blog/first-post/"]`), to find a page from a link.
 
+From Markdown, link to the `.md` file of the page (`[Setup](setup.md)`): the link follows its `permalink`. See
+[Links to other pages](markdown.md#links-to-other-pages).
+
 For a site served under a path (`https://example.com/docs/`), set `site.url` to it, and write links with
 `relative_url`, which prepends the path of `site.url` (`/docs/blog/first-post/`), or `absolute_url`.
 
@@ -69,6 +72,12 @@ This page is written to `notes/hello-world-again/index.html`.
   data: `permalink: "articles/{{ title | slug }}/"` in `_content/articles/articles.yml`.
 
 A Markdown page whose permalink is not HTML (`feed.xml`) is not rendered to HTML: it is written as Liquid renders it.
+
+## A folder under another path
+
+The `prefix` option of the `permalink` step adds a folder to the start of every output path, to keep the sources in
+`src/docs` and publish them at `/en/latest/`. See
+[Publish a source folder under another path](../recipes/source-folder.md).
 
 ## `permalink: false`
 

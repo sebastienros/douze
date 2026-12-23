@@ -30,6 +30,7 @@ internal sealed record MarkdownOptions
         Extensions = original.Extensions;
         Aside = original.Aside;
         RewriteLinks = original.RewriteLinks;
+        BrokenLinks = original.BrokenLinks;
         CodeClassPrefix = original.CodeClassPrefix;
         PassthroughLanguages = original.PassthroughLanguages;
         Images = original.Images;
@@ -53,6 +54,11 @@ internal sealed record MarkdownOptions
     public bool RewriteLinks { get; init; } = true;
 
     /// <summary>
+    /// What a relative link to a <c>.md</c> file that does not exist or is not published does.
+    /// </summary>
+    public BrokenLinks BrokenLinks { get; init; } = BrokenLinks.Warn;
+
+    /// <summary>
     /// The prefix of the language class of a fence's <c>code</c> element.
     /// </summary>
     public string CodeClassPrefix { get; init; } = "language-";
@@ -73,8 +79,9 @@ internal sealed record MarkdownOptions
     /// <summary>
     /// Changes when the rendering of the same options changes (a Douze extension, a Markdig update): every step that
     /// renders Markdown folds <see cref="Hash"/> into its cache version. Version 2: typographic apostrophes.
+    /// Version 3: links follow permalinks.
     /// </summary>
-    private static readonly Hash128 RenderingVersion = Hash128.OfText("markdown-2");
+    private static readonly Hash128 RenderingVersion = Hash128.OfText("markdown-3");
 
     public Hash128 Hash => _hash.Get(this, static x => Hash128.Combine(Hash128.OfText(x.Canonical()), RenderingVersion));
 
@@ -102,6 +109,7 @@ internal sealed record MarkdownOptions
 
         builder.Append("aside.titles-from=").Append(Aside.TitlesFrom).Append('\n');
         builder.Append("links=").Append(RewriteLinks).Append('\n');
+        builder.Append("broken-links=").Append(BrokenLinks).Append('\n');
         builder.Append("code.class-prefix=").Append(CodeClassPrefix).Append('\n');
         builder.Append("code.passthrough=").AppendJoin('+', PassthroughLanguages).Append('\n');
         builder.Append("images.widths=").AppendJoin('+', Images.Widths.Select(x => x.ToString(CultureInfo.InvariantCulture))).Append('\n');
@@ -112,6 +120,12 @@ internal sealed record MarkdownOptions
         return builder.ToString();
     }
 }
+
+/// <summary>
+/// What a broken link to a <c>.md</c> file does (<c>broken-links</c>): log a warning, in every build until it is fixed;
+/// fail the page; nothing.
+/// </summary>
+internal enum BrokenLinks { Warn, Fail, Ignore }
 
 /// <summary>
 /// How <c>:::note[Title]</c> containers and <c>&gt; [!NOTE]</c> alerts render, as BEM classes derived from

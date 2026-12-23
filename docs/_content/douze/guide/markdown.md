@@ -79,21 +79,37 @@ markdown:
 
 ## Links to other pages
 
-A relative link to a `.md` file of the content folder becomes the url of its page, with the default permalinks:
+A relative link to a `.md` file becomes the url of the page, wherever that page is written:
 
 ```md
 See [the setup](setup.md#install) and [the guide](../guide/index.md).
 ```
 
 From `/docs/index.md`, `setup.md#install` is `/docs/setup/#install`. Links work in your editor and on GitHub, and on
-the site. A link to a file that does not exist is left as it is, and the page renders again once the file is created.
-Absolute urls, root-relative paths, `mailto:` and anchors are left alone. `links: false` in the `markdown` section
-turns the rewriting off.
+the site. When `setup.md` sets `permalink: /start/`, or its folder's data does, the same link is `/start/#install`, and
+the pages that link to it render again when the permalink changes. In a [locale](internationalization.md), a link leads
+to the translation of the page, or to its fallback copy.
+
+A link to a file that does not exist, or to a page with `permalink: false`, is left as it is and reported:
+
+```txt
+warning: markdown: /_content/docs/index.md: broken link 'instal.md': '/_content/docs/instal.md' does not exist
+```
+
+To fail the build instead, for instance on a CI server, set `broken-links`:
+
+```yaml title="douze.yml"
+markdown:
+  broken-links: fail # warn (the default), fail or ignore
+```
+
+Absolute urls, root-relative paths, `mailto:` and anchors are left alone. `links: false` turns the rewriting off. The
+[check-links step](../reference/steps/check-links.md) checks every link of the built site, anchors included.
 
 :::caution
-The rewritten link is computed from the source path. It does not follow a `permalink` that the target page sets, and
-it does not add the path of `site.url`. A site served under a path, such as a GitHub Pages project site, keeps its
-pages under a folder of that name in the content folder (`_content/my-repo/`).
+The rewritten link does not include the path of `site.url`. A site served under a path, such as a GitHub Pages project
+site, writes its pages under that path: see
+[Publish a source folder under another path](../recipes/source-folder.md).
 :::
 
 ## Code fences

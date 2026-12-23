@@ -35,86 +35,34 @@ internal sealed class PaginateStep : Step, IMapStep
 
     public override GlobSet DefaultMatch => Pages;
 
+    /// <summary>The key that makes a file paginated.</summary>
+    public const string Key = "pagination";
+
+    /// <summary>
+    /// Whether the value of <see cref="Key"/> asks for pages: it names its data and their size.
+    /// </summary>
+    public static bool IsPaginated(Node? node)
+    {
+        return node is NodeObject pagination && pagination["data"] is NodeValue<string> { Value.Length: > 0 } && pagination["size"] is NodeValue;
+    }
+
     public async ValueTask<FileList> ProcessAsync(VirtualFile file, StepContext context, CancellationToken ct)
     {
-        var scopes = context.Scopes;
-        var deps = context.Dependencies;
-
-        if (!scopes.TryResolve(file.Metadata, "pagination", null, deps, out var node, out _)
-            || node is not NodeObject pagination
-            || pagination["data"] is not NodeValue<string> { Value: { Length: > 0 } dataName }
-            || pagination["size"] is not NodeValue sizeNode)
+        if (GetPages(file, context) is not { } pages)
         {
             return FileList.Of(file);
         }
 
-        var data = ResolveData(file.Metadata, dataName, scopes, deps);
-
-        if (data == null)
-        {
-            return FileList.Of(file);
-        }
-
-        var size = GetSize(sizeNode);
-        var resolveValues = pagination["resolve"] is NodeValue<string> { Value: "values" };
-        var alias = pagination["alias"] is NodeValue<string> { Value: { Length: > 0 } a } ? a : null;
-
-        IReadOnlyList<Node?> items = data switch
-        {
-            // The items of an object are its keys, or its values with 'resolve: values'.
-            NodeObject obj => obj.Select(x => resolveValues ? x.Value : NodeValue.Create(x.Key)).ToArray(),
-            NodeArray array => array.ToArray(),
-            _ => throw new DouzeException($"'pagination.data' of '{file.SourcePath ?? file.Path}' must name a list or an object, '{dataName}' is neither"),
-        };
-
-        var pageCount = (items.Count + size - 1) / size;
-        var summaries = new NodeObject[pageCount];
-        var paginations = new NodeObject[pageCount];
-        var pagesArray = new NodeArray();
-        var hrefs = new NodeArray();
-
-        for (var i = 0; i < pageCount; i++)
-        {
-            var pageItems = new NodeArray(items.Skip(size * i).Take(size).ToArray());
-            summaries[i] = new NodeObject { ["items"] = pageItems, ["pageNumber"] = NodeValue.Create(i) };
-            pagesArray.Add(summaries[i]);
-        }
-
+        var pageCount = pages.Count;
+        var summaries = pages.Summaries;
+        var hrefs = pages.Hrefs;
         var metadatas = new Metadata[pageCount];
         var paths = new FPath?[pageCount];
         var root = _root ?? context.Build.Site.ContentFolder;
 
         for (var i = 0; i < pageCount; i++)
         {
-            var pageItems = (NodeArray)summaries[i]["items"]!;
-
-            paginations[i] = new NodeObject
-            {
-                ["items"] = pageItems,
-                ["pageNumber"] = NodeValue.Create(i),
-                ["pages"] = pagesArray,
-                ["hrefs"] = hrefs,
-                ["page"] = new NodeObject
-                {
-                    ["next"] = i < pageCount - 1 ? summaries[i + 1] : null,
-                    ["previous"] = i > 0 ? summaries[i - 1] : null,
-                    ["first"] = summaries[0],
-                    ["last"] = summaries[pageCount - 1],
-                },
-            };
-
-            var page = paginations[i];
-
-            metadatas[i] = file.Metadata.With(own =>
-            {
-                own["pagination"] = page;
-
-                if (alias != null)
-                {
-                    own[alias] = size == 1 ? pageItems[0] : pageItems;
-                }
-            });
-
+            metadatas[i] = pages.PageMetadata(file, i);
             paths[i] = await PermalinkResolver.ResolveAsync(file, metadatas[i], context, root, ct);
         }
 
@@ -155,6 +103,116 @@ internal sealed class PaginateStep : Step, IMapStep
         }
 
         return FileList.Of(outputs);
+    }
+
+    /// <summary>
+    /// The url of the first page of <paramref name="file"/>, as <see cref="ProcessAsync"/> gives it, null when it has
+    /// none; <c>false</c> when its data is not found. Two pages tell whether the pages share a path.
+    /// </summary>
+    public static async ValueTask<(bool Known, string? Url)> FirstUrlAsync(VirtualFile file, StepContext context, FPath root, CancellationToken ct)
+    {
+        if (GetPages(file, context) is not { } pages)
+        {
+            return (false, null);
+        }
+
+        if (pages.Count == 0 || await PermalinkResolver.ResolveAsync(file, pages.PageMetadata(file, 0), context, root, ct) is not { } path)
+        {
+            return (true, null);
+        }
+
+        if (pages.Count > 1 && await PermalinkResolver.ResolveAsync(file, pages.PageMetadata(file, 1), context, root, ct) == path)
+        {
+            path = PermalinkResolver.Paged(path, 0);
+        }
+
+        return (true, PermalinkResolver.Url(path));
+    }
+
+    /// <summary>
+    /// The pages of <paramref name="file"/>, null when it is not paginated or its data is not found.
+    /// </summary>
+    private static PageSet? GetPages(VirtualFile file, StepContext context)
+    {
+        var scopes = context.Scopes;
+        var deps = context.Dependencies;
+
+        if (!scopes.TryResolve(file.Metadata, Key, null, deps, out var node, out _)
+            || node is not NodeObject pagination
+            || pagination["data"] is not NodeValue<string> { Value: { Length: > 0 } dataName }
+            || pagination["size"] is not NodeValue sizeNode)
+        {
+            return null;
+        }
+
+        var data = ResolveData(file.Metadata, dataName, scopes, deps);
+
+        if (data == null)
+        {
+            return null;
+        }
+
+        var size = GetSize(sizeNode);
+        var resolveValues = pagination["resolve"] is NodeValue<string> { Value: "values" };
+        var alias = pagination["alias"] is NodeValue<string> { Value: { Length: > 0 } a } ? a : null;
+
+        IReadOnlyList<Node?> items = data switch
+        {
+            // The items of an object are its keys, or its values with 'resolve: values'.
+            NodeObject obj => obj.Select(x => resolveValues ? x.Value : NodeValue.Create(x.Key)).ToArray(),
+            NodeArray array => array.ToArray(),
+            _ => throw new DouzeException($"'pagination.data' of '{file.SourcePath ?? file.Path}' must name a list or an object, '{dataName}' is neither"),
+        };
+
+        var summaries = new NodeObject[(items.Count + size - 1) / size];
+
+        for (var i = 0; i < summaries.Length; i++)
+        {
+            summaries[i] = new NodeObject { ["items"] = new NodeArray(items.Skip(size * i).Take(size).ToArray()), ["pageNumber"] = NodeValue.Create(i) };
+        }
+
+        return new PageSet(alias, size == 1, summaries, new NodeArray([.. summaries]), new NodeArray());
+    }
+
+    /// <summary>
+    /// The pages of a file: their summaries, and <c>hrefs</c>, filled once their paths are known.
+    /// </summary>
+    private sealed record PageSet(string? Alias, bool Single, NodeObject[] Summaries, NodeArray Pages, NodeArray Hrefs)
+    {
+        public int Count => Summaries.Length;
+
+        /// <summary>
+        /// The metadata of page <paramref name="i"/>: its <c>pagination</c> and its alias.
+        /// </summary>
+        public Metadata PageMetadata(VirtualFile file, int i)
+        {
+            var items = (NodeArray)Summaries[i]["items"]!;
+
+            var pagination = new NodeObject
+            {
+                ["items"] = items,
+                ["pageNumber"] = NodeValue.Create(i),
+                ["pages"] = Pages,
+                ["hrefs"] = Hrefs,
+                ["page"] = new NodeObject
+                {
+                    ["next"] = i < Count - 1 ? Summaries[i + 1] : null,
+                    ["previous"] = i > 0 ? Summaries[i - 1] : null,
+                    ["first"] = Summaries[0],
+                    ["last"] = Summaries[^1],
+                },
+            };
+
+            return file.Metadata.With(own =>
+            {
+                own[Key] = pagination;
+
+                if (Alias != null)
+                {
+                    own[Alias] = Single ? items[0] : items;
+                }
+            });
+        }
     }
 
     /// <summary>
