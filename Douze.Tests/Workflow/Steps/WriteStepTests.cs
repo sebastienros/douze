@@ -65,7 +65,8 @@ public class WriteStepTests : StepTestBase
     [Fact]
     public async Task IdenticalDuplicateIsWrittenOnce()
     {
-        // Two pages using one image both add its variant: the same path, content and metadata.
+        // Two units with the same output: the same path, content and metadata. (A file that units add to their own output
+        // reaches the step once.)
         await Source.WriteTextFileAsync("/a.txt", "a");
         await Source.WriteTextFileAsync("/b.txt", "b");
         var output = new CountingFileSystem(Output);
@@ -73,11 +74,7 @@ public class WriteStepTests : StepTestBase
         var graph = new FakeWorkflow()
             .Add("pages", d => new FakeMapStep(d)
             {
-                Process = (f, context, _) =>
-                {
-                    context.AddOutput(new VirtualFile("/assets/shared.txt", FileContent.FromText("shared"), Metadata.Empty, null, Provenance.Source));
-                    return new(FileList.Of(f));
-                },
+                Process = (_, _, _) => new(FileList.Of(new VirtualFile("/assets/shared.txt", FileContent.FromText("shared"), Metadata.Empty, null, Provenance.Source))),
             }, inputs: ["**"])
             .Add("write", d => new Douze.Workflow.Steps.WriteStep(d), needs: ["pages"], uses: "write")
             .Build();

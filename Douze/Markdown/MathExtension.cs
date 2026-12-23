@@ -9,8 +9,8 @@ using Markdig.Syntax;
 namespace Douze.Markdown;
 
 /// <summary>
-/// Formulas (<c>math: true</c>): <c>$x$</c> in a line of text with Markdig's inline parser (a price is not a formula: the
-/// opening <c>$</c> is followed by no space, the closing one is not after a space nor before a digit),
+/// Formulas (<c>math: true</c>): <c>$x$</c> in a line of text (a price is not a formula: the opening <c>$</c> is not
+/// followed by a space, the closing one is not after a space nor before a digit),
 /// <c>$$x$$</c> in a line of text for a display formula, and blocks delimited by <c>$$</c> (<see cref="IsBlock"/>).
 /// </summary>
 internal sealed class MathExtension : IMarkdownExtension
@@ -19,13 +19,32 @@ internal sealed class MathExtension : IMarkdownExtension
 
     public void Setup(MarkdownPipelineBuilder pipeline)
     {
-        // The mathematics extension of Markdig, when it is listed too, has the same inline parser.
+        // The parsers of Markdig's mathematics extension are there when it is listed too.
         pipeline.BlockParsers.TryRemove<MathBlockParser>();
         pipeline.BlockParsers.Insert(0, new FormulaBlockParser());
+        pipeline.InlineParsers.TryRemove<MathInlineParser>();
+        pipeline.InlineParsers.Insert(0, new FormulaInlineParser());
 
-        if (!pipeline.InlineParsers.Contains<MathInlineParser>())
+        // The attributes of a heading are looked for from the first '{' of its line: from the one after its formulas.
+        if (pipeline.BlockParsers.Find<HeadingBlockParser>() is { TryParseAttributes: { } parse } heading)
         {
-            pipeline.InlineParsers.Insert(0, new MathInlineParser());
+            heading.TryParseAttributes = (BlockProcessor processor, ref StringSlice line, IBlock block) =>
+            {
+                var rest = line;
+
+                while (FindInline(rest.AsSpan(), out var start, out var length))
+                {
+                    rest.Start += start + length;
+                }
+
+                if (!parse(processor, ref rest, block))
+                {
+                    return false;
+                }
+
+                line.End = rest.End;
+                return true;
+            };
         }
     }
 
@@ -62,8 +81,8 @@ internal sealed class MathExtension : IMarkdownExtension
     public static bool IsEnd(ReadOnlySpan<char> line) => line.TrimEnd().EndsWith(Delimiter);
 
     /// <summary>
-    /// Finds the next inline formula of a line that is not rendered by Liquid yet, delimiters included. It follows the
-    /// rules of Markdig's parser, but what starts or is followed by a brace of Liquid is a price.
+    /// Finds the next inline formula of a line, delimiters included. The line may not be rendered by Liquid yet: its tags are
+    /// not looked into, and what starts or is followed by one is a price.
     /// </summary>
     public static bool FindInline(ReadOnlySpan<char> line, out int start, out int length)
     {
@@ -77,6 +96,13 @@ internal sealed class MathExtension : IMarkdownExtension
                 continue;
             }
 
+            if (line[start] == '{' && start + 1 < line.Length && line[start + 1] is '{' or '%')
+            {
+                var tagEnd = line[(start + 2)..].IndexOf(line[start + 1] == '{' ? "}}" : "%}");
+                start += tagEnd < 0 ? 1 : tagEnd + 3;
+                continue;
+            }
+
             if (line[start] != '$')
             {
                 continue;
@@ -85,7 +111,7 @@ internal sealed class MathExtension : IMarkdownExtension
             var count = line[start..].StartsWith(Delimiter) ? 2 : 1;
             var open = start + count;
 
-            if (open >= line.Length || char.IsWhiteSpace(line[open]) || line[open..].StartsWith("{{") || line[open..].StartsWith("{%") || start > 0 && char.IsLetterOrDigit(line[start - 1]))
+            if (open >= line.Length || count == 1 && char.IsWhiteSpace(line[open]) || line[open..].StartsWith("{{") || line[open..].StartsWith("{%") || start > 0 && char.IsLetterOrDigit(line[start - 1]))
             {
                 start = open - 1;
                 continue;
@@ -101,7 +127,7 @@ internal sealed class MathExtension : IMarkdownExtension
                 {
                     var after = end + count;
 
-                    if (!line[end..].StartsWith(Delimiter.AsSpan(0, count)) || char.IsWhiteSpace(line[end - 1]) || after < line.Length && (char.IsLetterOrDigit(line[after]) || line[after] is '{' or '$'))
+                    if (!line[end..].StartsWith(Delimiter.AsSpan(0, count)) || count == 1 && char.IsWhiteSpace(line[end - 1]) || after < line.Length && (char.IsLetterOrDigit(line[after]) || line[after] is '{' or '$'))
                     {
                         break;
                     }
@@ -175,6 +201,14 @@ internal sealed class MathExtension : IMarkdownExtension
         }
     }
 
+    /// <summary>
+    /// Markdig's parser reads <c>5 $ or 10 $</c> as a formula: spaces are allowed on both sides.
+    /// </summary>
+    private sealed class FormulaInlineParser : MathInlineParser
+    {
+        public override bool Match(InlineProcessor processor, ref StringSlice slice) => !slice.PeekChar().IsWhitespace() && base.Match(processor, ref slice);
+    }
+
     private sealed class BlockRenderer : HtmlObjectRenderer<FormulaBlock>
     {
         protected override void Write(HtmlRenderer renderer, FormulaBlock obj)
@@ -206,6 +240,13 @@ internal sealed class MathExtension : IMarkdownExtension
     {
         protected override void Write(HtmlRenderer renderer, MathInline obj)
         {
+            // The alt text of an image.
+            if (!renderer.EnableHtmlForInline)
+            {
+                renderer.WriteEscape(obj.Content);
+                return;
+            }
+
             ((PooledHtmlRenderer)renderer).State!.Markup!.WriteFormula(renderer, obj.Content.ToString(), display: obj.DelimiterCount == 2, obj.Line + 1);
         }
     }

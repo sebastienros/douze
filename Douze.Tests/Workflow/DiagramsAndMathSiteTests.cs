@@ -93,6 +93,15 @@ public class DiagramsAndMathSiteTests : CacheTestBase
     }
 
     [Fact]
+    public async Task AnExcerptLinksTheStylesheet()
+    {
+        await WriteAsync("/_content/page.md", "{% capture post %}\n## About $x$\n\nLet $y$ be.\n{% endcapture %}<div>{{ post | excerpt }}</div>");
+        await BuildSiteSuccessfullyAsync();
+
+        Assert.Contains("<div><link rel=\"stylesheet\" href=\"/assets/katex/0.19.1/katex.css\"><p>Let ", await PageAsync("/page/index.html"));
+    }
+
+    [Fact]
     public async Task APageWithoutLiquidRendersBoth()
     {
         await WriteAsync("/_content/page.md", $"---\nliquid: false\n---\n$x^{{{{2}}}}$ {{{{ x }}}}\n\n{Diagram}");
@@ -225,6 +234,28 @@ public class DiagramsAndMathSiteTests : CacheTestBase
         var result = await BuildAsync(null, Options(failure: FailurePolicy.KeepGoing));
 
         Assert.Equal(16, result.Errors.Count(x => x.Message.Contains("formula: ", StringComparison.Ordinal) && x.Message.Contains("diagram: ", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task TheFilesOfFormulasGoThroughTheNextStepsOnce()
+    {
+        for (var i = 0; i < 10; i++)
+        {
+            await WriteAsync($"/_content/p{i}.md", $"$x_{i}$");
+        }
+
+        // 10 pages, the stylesheet, 20 fonts and the license: built, then replayed.
+        Assert.Equal(32, (await BuildSiteSuccessfullyAsync())["write"].Results.Count);
+        Output = new MemoryFileSystem();
+        Assert.Equal(32, (await BuildSiteSuccessfullyAsync())["write"].Results.Count);
+
+        // The page whose unit published them does not have them anymore: another one does.
+        for (var i = 0; i < 9; i++)
+        {
+            await WriteAsync($"/_content/p{i}.md", "Nothing");
+            Assert.Equal(32, (await BuildSiteSuccessfullyAsync())["write"].Results.Count);
+            Assert.True((await Output.GetFileEntryAsync("/assets/katex/0.19.1/katex.css")).Exists);
+        }
     }
 
     [Fact]

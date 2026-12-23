@@ -47,6 +47,8 @@ public class FormulaTests
     [InlineData("$20,000 and $30,000")]
     [InlineData(@"\$x\$")]
     [InlineData("`$x$`")]
+    [InlineData("It costs 5 $ or 10 $ today")]
+    [InlineData("$ x $")]
     [InlineData("    $$\n    x\n    $$")]
     [InlineData("```\n$$\nx\n$$\n```")]
     public async Task PricesAndCodeAreText(string markdown)
@@ -158,6 +160,8 @@ public class FormulaTests
     [InlineData("$5 off {{ a }}, was ${{ b }}")]
     [InlineData("$5-{{ a }}/${{ b }}")]
     [InlineData("US$5{{ a }} and US$6")]
+    [InlineData("{{ a | prepend: \"$\" }} and {{ b | prepend: \"$\" }}")]
+    [InlineData("{% if a == \"$\" %}{{ b }}{% endif %}$")]
     public void LiquidRendersPrices(string text)
     {
         Assert.Equal(text, FenceTable.Protect(text, out _, math: true));
@@ -167,6 +171,62 @@ public class FormulaTests
     public async Task AHeadingHasTheTextOfItsFormulaOnce()
     {
         Assert.Equal("Energy E=mc2", Assert.Single(HeadingScanner.Scan(await RenderAsync("## Energy $E=mc^2$"))).Text);
+    }
+
+    [Theory]
+    [InlineData(@"## The space $\mathbb{R}$ and its norm", "The space R and its norm", null)]
+    [InlineData(@"## Sum of $x_{i}$", "Sum of xi", null)]
+    [InlineData(@"## Sum of $x_{i}$ {#sum}", "Sum of xi", "sum")]
+    [InlineData("## Plain {#id}", "Plain", "id")]
+    public async Task AHeadingKeepsTheBracesOfItsFormula(string markdown, string text, string? id)
+    {
+        var heading = Assert.Single(HeadingScanner.Scan(await RenderAsync(markdown)));
+
+        Assert.Equal(text, heading.Text);
+        Assert.Equal(id, heading.Id);
+    }
+
+    [Fact]
+    public async Task TheAltTextOfAnImageHasTheSource()
+    {
+        var html = await RenderAsync("![Graph of $x<2$](g.png) and $y$");
+
+        Assert.StartsWith("<p><img src=\"g.png\" alt=\"Graph of x&lt;2\" /> and <link", html);
+    }
+
+    [Theory]
+    [InlineData("- $$\n  x^{{2}}\n  $$\n\n{{ a }}\n")]
+    [InlineData("1. $$\n   x^{{2}}\n   $$\n\n{{ a }}\n")]
+    [InlineData("- 1) > ```md\n  {{ b }}\n  ```\n\n{{ a }}\n")]
+    public void ABlockCanStartOnTheMarkerOfAList(string text)
+    {
+        var protectedText = FenceTable.Protect(text, out var table, math: true);
+
+        Assert.Equal(1, table!.Count);
+        Assert.EndsWith("\n\n{{ a }}\n", protectedText);
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(protectedText, @"\{\{"));
+        Assert.Equal(text, table.Restore(protectedText));
+    }
+
+    [Theory]
+    [InlineData("/", "/0.19.1/katex.css")]
+    [InlineData("a/b", "/a/b/0.19.1/katex.css")]
+    public void TheOutputCanBeTheRoot(string output, string url)
+    {
+        var math = Douze.Workflow.Yaml.WorkflowLoader.Load($"markdown: {{ math: {{ output: {output} }} }}", "douze.yml").Markdown!.Math!;
+
+        Assert.Equal($"<link rel=\"stylesheet\" href=\"{url}\">", FormulaRenderer.Link(math));
+        Assert.Contains(FormulaRenderer.Files(math), x => x.Path.FullName == url);
+    }
+
+    [Theory]
+    [InlineData(@"\href{javascript:alert(1)}{x}", "cannot link to")]
+    [InlineData(@"\url{data:text/html,x}", "cannot link to")]
+    public async Task ALinkCannotRunAScript(string tex, string message)
+    {
+        Assert.Contains(message, (await Assert.ThrowsAsync<DouzeException>(() => RenderAsync($"${tex}$"))).Message);
+        Assert.Contains("href=\"https://example.com\"", await RenderAsync(@"$\href{https://example.com}{x}$"));
+        Assert.DoesNotContain("<script", await RenderAsync(@"$\text{<script>alert(1)</script>}$"));
     }
 
     [Fact]

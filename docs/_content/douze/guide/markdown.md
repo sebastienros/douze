@@ -24,7 +24,8 @@ markdown:
 `mathematics`, `figures`, `abbreviations`...). `advanced` is Markdig's set without `autoidentifiers`, because heading
 ids are the job of the [headings step](../reference/steps/headings.md). `strikethrough` is `~~text~~` without the rest
 of `emphasisextras`. `smartypants` also turns the apostrophe of `it's` into `’`. An unknown name stops the build with
-a suggestion:
+a suggestion. `mathematics` and `diagrams` only write markup for a script of the site: `math: true` and `mermaid: true` render
+[formulas and diagrams](diagrams-and-math.md), without them. An error looks like this:
 
 ```
 douze.yml(2,16): error: unknown Markdown extension 'tabels'; did you mean 'pipetables'?

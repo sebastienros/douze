@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Net;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -31,16 +32,24 @@ internal static class FormulaRenderer
     /// </summary>
     public const string Version = "0.19.1";
 
-    // trust: a page can write any HTML already. strict: what LaTeX itself does not accept, but KaTeX does (accented
-    // letters in math), is not an error. The macros are parsed for each formula: \gdef in one does not change the next.
-    internal static readonly ScriptLibrary Library = new("katex/katex.js", """
-        function render(tex, display, macros) {
+    // trust: a page can write any HTML already, but a link of a formula does not run a script. strict: what LaTeX itself
+    // does not accept, but KaTeX does (accented letters in math), is not an error. The macros are parsed for each formula:
+    // \gdef in one does not change the next.
+    internal static readonly ScriptLibrary Library = new("katex", """
+        import './katex.js';
+        const trust = ({ command, protocol, url }) => {
+          if (protocol && !['http', 'https', 'mailto', '_relative'].includes(protocol)) {
+            throw new Error(`${command} cannot link to '${url}'`);
+          }
+          return true;
+        };
+        globalThis.render = (tex, display, macros) => {
           try {
-            return '+' + katex.renderToString(tex, { displayMode: display === 'true', output: 'htmlAndMathml', throwOnError: true, strict: 'ignore', trust: true, macros: JSON.parse(macros) });
+            return '+' + katex.renderToString(tex, { displayMode: display === 'true', output: 'htmlAndMathml', throwOnError: true, strict: 'ignore', trust, macros: JSON.parse(macros) });
           } catch (e) {
             return '!' + (typeof e.position === 'number' ? e.position : -1) + '\0' + (e.rawMessage || e.message);
           }
-        }
+        };
         """);
 
     private static readonly Lazy<ImmutableArray<(string Path, FileContent Content)>> Assets = new(() =>
@@ -48,7 +57,12 @@ internal static class FormulaRenderer
             .Where(x => !x.Path.EndsWith(".js", StringComparison.Ordinal))
             .Select(x => (x.Path["katex/".Length..], FileContent.FromBytes(x.Content, isText: !x.Path.EndsWith(".woff2", StringComparison.Ordinal))))]);
 
-    public static string Folder(MathOptions options) => $"/{options.Output}/{Version}/";
+    private static string Folder(MathOptions options) => options.Output.Length == 0 ? $"/{Version}/" : $"/{options.Output}/{Version}/";
+
+    /// <summary>
+    /// The element that loads the stylesheet.
+    /// </summary>
+    public static string Link(MathOptions options) => $"<link rel=\"stylesheet\" href=\"{WebUtility.HtmlEncode(Folder(options))}katex.css\">";
 
     /// <summary>
     /// The files a page with a formula needs: <c>katex.css</c>, its fonts and the license.
@@ -61,7 +75,16 @@ internal static class FormulaRenderer
     /// </summary>
     public static (string Html, string? Error, int Offset) Render(string tex, bool display, MathOptions options)
     {
-        var result = Library.Render(tex, display ? "true" : "false", Macros(options));
+        string result;
+
+        try
+        {
+            result = Library.Render(tex, display ? "true" : "false", Macros(options));
+        }
+        catch (DouzeException e)
+        {
+            return ("", e.Message, -1);
+        }
 
         if (result[0] == '+')
         {

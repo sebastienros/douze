@@ -181,7 +181,8 @@ internal static class HtmlSearchExtractor
                 || (scopeMode == ScopeMode.BodyTag && tagName.Equals("nav", StringComparison.OrdinalIgnoreCase));
 
             var openedPre = tagName.Equals("pre", StringComparison.OrdinalIgnoreCase);
-            var openedTitleTag = htmlTitle is null && tagName.Equals("title", StringComparison.OrdinalIgnoreCase);
+            // Not the <title> of an SVG.
+            var openedTitleTag = htmlTitle is null && ignoreDepth == 0 && tagName.Equals("title", StringComparison.OrdinalIgnoreCase);
             var headingLevel = (scopeDepth > 0 && ignoreDepth == 0 && preDepth == 0 && activeHeadingLevel == 0)
                 ? GetHeadingLevel(tagName)
                 : 0;

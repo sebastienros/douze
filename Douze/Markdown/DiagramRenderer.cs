@@ -23,8 +23,9 @@ internal static partial class DiagramRenderer
     private const double PhoneScale = 0.86;
     private const double Scale = 0.6;
 
-    internal static readonly ScriptLibrary Library = new("mermaid/mermaid.js", """
-        async function render(id, text) {
+    internal static readonly ScriptLibrary Library = new("mermaid", """
+        import mermaid from './mermaid.mjs';
+        globalThis.render = async (id, text) => {
           try {
             const draw = (theme) => mermaid.render(id, text, { config: { deterministic: true, theme } });
             const light = await draw('default');
@@ -33,7 +34,7 @@ internal static partial class DiagramRenderer
           } catch (e) {
             return ['!', e.line || 0, e.column || 0, e.shortMessage || e.message].join('\0');
           }
-        }
+        };
         """);
 
     /// <summary>
@@ -48,7 +49,16 @@ internal static partial class DiagramRenderer
     /// type, when null.</param>
     public static Result Render(string id, string source, string? title)
     {
-        var parts = Library.Render(id, source).Split('\0');
+        string[] parts;
+
+        try
+        {
+            parts = Library.Render(id, source).Split('\0');
+        }
+        catch (DouzeException e)
+        {
+            return new Result("", "", e.Message, 0, 0);
+        }
 
         if (parts[0] == "!")
         {
@@ -128,16 +138,22 @@ internal static partial class DiagramRenderer
         return $"{merged.AsSpan(0, root)}<style>{WebUtility.HtmlEncode(css.ToString()).Replace("&#39;", "'", StringComparison.Ordinal).Replace("&quot;", "\"", StringComparison.Ordinal)}</style>{merged.AsSpan(root)}";
     }
 
+    /// <summary>
+    /// Whether the drawings have the same elements, with the same attributes but for colors: Mermaid writes the color of a
+    /// label on a node with its own fill in the theme that needs it.
+    /// </summary>
     private static bool Same(MatchCollection light, MatchCollection dark)
     {
         return light.Count == dark.Count && light.Zip(dark).All(x => x.First.Value == x.Second.Value
-            || x.First.Groups[1].Value == x.Second.Groups[1].Value && Attributes().Matches(x.First.Value).Select(a => a.Groups[1].Value).SequenceEqual(Attributes().Matches(x.Second.Value).Select(a => a.Groups[1].Value)));
+            || x.First.Groups[1].Value == x.Second.Groups[1].Value && Names(x.First).SequenceEqual(Names(x.Second)));
+
+        static IEnumerable<string> Names(Match tag) => Attributes().Matches(tag.Value).Select(x => x.Groups[1].Value).Where(x => x is not ("fill" or "stroke"));
     }
 
     private static string MergeTags(string light, MatchCollection lightTags, MatchCollection darkTags, StringBuilder lightRule, StringBuilder darkRule)
     {
         var builder = new StringBuilder(light.Length);
-        var colors = new Dictionary<(string, string), string>();
+        var colors = new Dictionary<(string?, string?), string>();
         var last = 0;
 
         for (var i = 0; i < lightTags.Count; i++)
@@ -149,38 +165,51 @@ internal static partial class DiagramRenderer
                 continue;
             }
 
-            var others = Attributes().Matches(darkTags[i].Value);
-            var index = 0;
+            var others = Attributes().Matches(darkTags[i].Value).ToDictionary(x => x.Groups[1].Value, x => x.Groups[2].Value, StringComparer.Ordinal);
+            var nameEnd = 1 + tag.Groups[1].Length;
 
-            builder.Append(light, last, tag.Index - last);
-            builder.Append(Attributes().Replace(tag.Value, attribute =>
+            builder.Append(light, last, tag.Index - last).Append(tag.ValueSpan[..nameEnd]);
+
+            var attributes = Attributes().Replace(tag.Value[nameEnd..], attribute =>
             {
-                var (name, value, other) = (attribute.Groups[1].Value, attribute.Groups[2].Value, others[index++].Groups[2].Value);
+                var (name, value) = (attribute.Groups[1].Value, attribute.Groups[2].Value);
 
-                if (value == other)
+                if (others.Remove(name, out var other) && value == other)
                 {
                     return attribute.Value;
                 }
 
-                if (name == "style")
-                {
-                    return $" style=\"{WebUtility.HtmlEncode(MergeStyles(WebUtility.HtmlDecode(value), WebUtility.HtmlDecode(other), lightRule, darkRule))}\"";
-                }
+                return name == "style"
+                    ? $" style=\"{WebUtility.HtmlEncode(MergeStyles(WebUtility.HtmlDecode(value), WebUtility.HtmlDecode(other!), lightRule, darkRule))}\""
+                    : $" {name}=\"var({Variable(value, other)})\"";
+            });
 
-                if (!colors.TryGetValue((value, other), out var variable))
-                {
-                    colors[(value, other)] = variable = $"--c{colors.Count}";
-                    lightRule.Append(variable).Append(':').Append(WebUtility.HtmlDecode(value)).Append(';');
-                    darkRule.Append(variable).Append(':').Append(WebUtility.HtmlDecode(other)).Append(';');
-                }
+            // The colors of the dark drawing only.
+            foreach (var (name, value) in others)
+            {
+                builder.Append(CultureInfo.InvariantCulture, $" {name}=\"var({Variable(null, value)})\"");
+            }
 
-                return $" {name}=\"var({variable})\"";
-            }));
-
+            builder.Append(attributes);
             last = tag.Index + tag.Length;
         }
 
         return builder.Append(light, last, light.Length - last).ToString();
+
+        string Variable(string? value, string? other)
+        {
+            if (!colors.TryGetValue((value, other), out var variable))
+            {
+                colors[(value, other)] = variable = $"--c{colors.Count}";
+                lightRule.Append(variable).Append(':').Append(Color(value)).Append(';');
+                darkRule.Append(variable).Append(':').Append(Color(other)).Append(';');
+            }
+
+            return variable;
+
+            // A color that a theme does not write is inherited, which is what an attribute whose variable is not set does.
+            static string Color(string? value) => value == null ? "initial" : WebUtility.HtmlDecode(value);
+        }
     }
 
     /// <summary>

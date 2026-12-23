@@ -134,11 +134,77 @@ public class DiagramTests
     [Fact]
     public void DrawingsThatDifferByMoreThanValuesKeepTheLightOne()
     {
-        var svg = DiagramRenderer.Merge("d", "<svg id=\"d\"><g fill=\"#111\"/></svg>", "<svg id=\"d\"><g/></svg>", 100);
+        var svg = DiagramRenderer.Merge("d", "<svg id=\"d\"><g fill=\"#111\"/></svg>", "<svg id=\"d\"><path/></svg>", 100);
 
         Assert.Contains("background:#fff", svg);
         Assert.Contains("<g fill=\"#111\"/>", svg);
         Assert.DoesNotContain("data-theme", svg);
+    }
+
+    [Theory]
+    [InlineData("flowchart LR\n A-->B\n style A fill:#f9f")]
+    [InlineData("flowchart LR\n A-->B\n style A fill:#111")]
+    [InlineData("stateDiagram-v2\n classDef c fill:#f00\n [*] --> S\n class S c")]
+    [InlineData("classDiagram\n class A\n style A fill:#0f0")]
+    public async Task ANodeWithItsOwnColorKeepsBothThemes(string source)
+    {
+        var svg = Svg(await RenderAsync(Fence(source)));
+
+        Assert.DoesNotContain("background:#fff", svg);
+        Assert.Contains("[data-theme=dark]", svg);
+        XElement.Parse(svg);
+    }
+
+    [Fact]
+    public void AColorOfOneDrawingIsInheritedInTheOther()
+    {
+        var svg = DiagramRenderer.Merge("d", "<svg id=\"d\"><text x=\"0\">a</text></svg>", "<svg id=\"d\"><text fill=\"#000\" x=\"0\">a</text></svg>", 100);
+
+        Assert.Contains("<text fill=\"var(--c0)\" x=\"0\">a</text>", svg);
+        Assert.Contains("--c0:initial;}", svg);
+        Assert.Contains("[data-theme=dark] #d{--c0:#000;}", svg);
+    }
+
+    [Theory]
+    [InlineData("flowchart LR\n A[\"<img src=x onerror=alert(1)>\"]-->B[\"<script>alert(1)</script>\"]")]
+    [InlineData("flowchart LR\n A-->B\n click A \"javascript:alert(1)\"")]
+    [InlineData("%%{init:{\"securityLevel\":\"loose\"}}%%\nflowchart LR\n A[\"<b onclick=alert(1)>x</b>\"]-->B\n click A \"javascript:alert(1)\"")]
+    [InlineData("%%{init:{\"themeCSS\":\"</style><script>alert(1)</script>\"}}%%\nflowchart LR\n A-->B")]
+    [InlineData("%%{init:{\"themeVariables\":{\"mainBkg\":\"red;}</style><script>alert(1)</script>\"}}}%%\nflowchart LR\n A-->B")]
+    [InlineData("%%{init:{\"fontFamily\":\"x</style><script>alert(1)</script>\"}}%%\nflowchart LR\n A-->B")]
+    [InlineData("flowchart LR\n accTitle: </title><script>alert(1)</script>\n accDescr: </desc><script>alert(1)</script>\n A-->B")]
+    [InlineData("pie title x\" onload=\"alert(1)\n \"a\": 1")]
+    [InlineData("classDiagram\n class A\n link A \"javascript:alert(1)\" \"tip\"")]
+    [InlineData("flowchart LR\n A@{img: \"javascript:alert(1)\", label: \"x\"}\n A-->B")]
+    [InlineData("gantt\n dateFormat YYYY-MM-DD\n section S\n T :a1, 2024-01-01, 3d\n click a1 href \"javascript:alert(1)\"")]
+    public async Task ADiagramCannotPutAScriptInThePage(string source)
+    {
+        var html = await RenderAsync(Fence(source, " title=\"</figcaption><script>alert(1)</script>\""));
+
+        // What a browser reads as an element or an attribute, not as text.
+        Assert.DoesNotContain("<script", html);
+        Assert.DoesNotContain("<img", html);
+        var svg = XElement.Parse(Svg(html));
+        Assert.DoesNotContain(svg.DescendantsAndSelf().Attributes(), x => x.Name.LocalName.StartsWith("on", StringComparison.OrdinalIgnoreCase) || x.Value.StartsWith("javascript:", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(1, Regex.Count(html, "</style>"));
+    }
+
+    [Fact]
+    public async Task OnlyTheModulesOfTheTypesOfThePageAreLoaded()
+    {
+        var library = new Douze.Scripting.ScriptLibrary("mermaid", """
+            import mermaid from './mermaid.mjs';
+            globalThis.render = async (text) => (await mermaid.render('d', text, { config: { deterministic: true } })).svg;
+            """);
+
+        Assert.Empty(library.Modules);
+        library.Render("pie\n \"a\": 1");
+        Assert.Contains("chunks/diagram-pie.mjs", library.Modules);
+        Assert.DoesNotContain("chunks/diagram-flowchart.mjs", library.Modules);
+        await Task.WhenAll(Enumerable.Range(0, 8).Select(x => Task.Run(() => library.Render($"flowchart LR\n A{x}-->B"))));
+        Assert.InRange(library.Pooled, 1, 8);
+        library.Trim();
+        Assert.Equal(1, library.Pooled);
     }
 
     [Fact]
@@ -148,6 +214,7 @@ public class DiagramTests
             .RenderAsync("Energy $E=mc^2$.\n\n" + Fence("flowchart LR\n A[Commit]-->B"), null, null);
         var section = Assert.Single(HtmlSearchExtractor.Extract(html, [2], indexCode: true, new HashSet<string>()).Sections);
 
+        Assert.Null(HtmlSearchExtractor.Extract(await RenderAsync(Fence("flowchart LR\n accTitle: Not the page\n A-->B")), [2], indexCode: true, new HashSet<string>()).Title);
         Assert.Equal("Energy E=mc2.", section.Text);
         Assert.Equal("flowchart LR A[Commit]-->B", section.Code);
 

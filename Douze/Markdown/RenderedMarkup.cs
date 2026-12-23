@@ -108,7 +108,7 @@ internal sealed class RenderedMarkup(MarkdownOptions options, MarkupCache cache,
 
             // Before the first formula: the stylesheet of a page without one is not needed. A page rendered in several
             // parts (the bodies of shortcodes) may have it more than once; a browser loads it once.
-            renderer.Write("<link rel=\"stylesheet\" href=\"").WriteEscapeUrl(FormulaRenderer.Folder(math)).Write("katex.css\">");
+            renderer.Write(FormulaRenderer.Link(math));
 
             if (step != null)
             {

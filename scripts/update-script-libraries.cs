@@ -46,19 +46,23 @@ foreach (var (name, version, integrity) in packages)
         {
             "LICENSE" => $"{name}/LICENSE.txt",
             "THIRD_PARTY_NOTICES" => $"{name}/THIRD_PARTY_NOTICES.txt",
-            "dist/katex.min.js" or "dist/mermaid.min.js" => $"{name}/{name}.js",
+            "dist/katex.min.js" => $"{name}/{name}.js",
+            // Mermaid by modules, one per type of diagram, without those that draw as text.
+            "dist/mermaid.esm.min.mjs" => $"{name}/{name}.mjs",
+            _ when path.StartsWith("dist/chunks/", StringComparison.Ordinal) && path.Count(x => x == '/') == 2 && !path.Contains("ascii", StringComparison.Ordinal) => $"{name}/{path["dist/".Length..]}",
             "dist/katex.min.css" => $"{name}/katex.css",
             _ when path.StartsWith("dist/fonts/", StringComparison.Ordinal) && path.EndsWith(".woff2", StringComparison.Ordinal) => $"{name}/fonts/{Path.GetFileName(path)}",
             _ => null,
         };
 
-        if (target == null || entry.DataStream is not { } data)
+        if (target == null)
         {
             continue;
         }
 
+        // An empty file, which Mermaid has one of, has no stream.
         using var memory = new MemoryStream();
-        data.CopyTo(memory);
+        entry.DataStream?.CopyTo(memory);
         files[target] = memory.ToArray();
     }
 }
@@ -73,6 +77,35 @@ if (css.Contains(".ttf", StringComparison.Ordinal) || files.Keys.Count(x => x.En
 }
 
 files["katex/katex.css"] = Encoding.UTF8.GetBytes($"/*! KaTeX {packages[0].Version}, MIT License: see LICENSE.txt */\n{css.TrimEnd()}\n.katex-display{{overflow:auto hidden}}\n");
+
+// Only the modules that Mermaid imports, from its entry point: most of the others are for drawing as text.
+var reachable = new HashSet<string>(StringComparer.Ordinal);
+var pending = new Stack<string>(["mermaid/mermaid.mjs"]);
+
+while (pending.TryPop(out var module))
+{
+    if (module.Contains("ascii", StringComparison.Ordinal) || !reachable.Add(module))
+    {
+        continue;
+    }
+
+    if (!files.TryGetValue(module, out var content))
+    {
+        throw new InvalidOperationException($"'{module}' is imported, but is not in the package");
+    }
+
+    var folder = module[..(module.LastIndexOf('/') + 1)];
+
+    foreach (Match import in Regex.Matches(Encoding.UTF8.GetString(content), "\"(?:\\./)?(chunks/)?([\\w-]+\\.mjs)\""))
+    {
+        pending.Push((import.Groups[1].Success ? "mermaid/chunks/" : folder) + import.Groups[2].Value);
+    }
+}
+
+foreach (var module in files.Keys.Where(x => x.EndsWith(".mjs", StringComparison.Ordinal) && !reachable.Contains(x)).ToList())
+{
+    files.Remove(module);
+}
 
 using (var zip = new ZipArchive(File.Create(output), ZipArchiveMode.Create))
 {

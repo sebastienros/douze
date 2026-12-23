@@ -11,7 +11,7 @@ namespace Douze.Liquid;
 /// </summary>
 /// <remarks>
 /// A fence is a line of three or more backticks or tildes (a backtick fence's info string has no backtick), after any
-/// indentation and <c>&gt;</c> prefixes, so that fences in list items and block quotes are found too; it ends at the
+/// indentation, list markers and <c>&gt;</c> prefixes, so that fences in list items and block quotes are found too; it ends at the
 /// next line of at least as many of the same character followed by nothing but spaces, or at the end of the text. TeX
 /// has <c>{{</c> and <c>{%</c> too: with <c>math</c>, the formulas of <see cref="MathExtension"/> are protected like
 /// fences, but for an inline one that starts with them: <c>${{ a }}/${{ b }}</c> is two prices.
@@ -52,7 +52,7 @@ internal sealed class FenceTable
 
             var line = text.AsSpan(position, lineEnd - position);
             var closed = false;
-            var formula = math && MathExtension.IsBlock(SkipPrefix(line), out closed);
+            var formula = math && MathExtension.IsBlock(SkipMarkers(line), out closed);
 
             if (!TryOpen(line, out var fence, out var length) && !formula)
             {
@@ -180,9 +180,29 @@ internal sealed class FenceTable
 
     private static ReadOnlySpan<char> SkipPrefix(ReadOnlySpan<char> line) => line.TrimStart(" \t>");
 
+    /// <summary>
+    /// What is after the indentation, the quotes and the markers of the lists that start on the line.
+    /// </summary>
+    private static ReadOnlySpan<char> SkipMarkers(ReadOnlySpan<char> line)
+    {
+        while (true)
+        {
+            line = SkipPrefix(line);
+            var marker = line.IndexOfAnyExceptInRange('0', '9') is >= 1 and <= 9 and var digits && line[digits] is '.' or ')' ? digits + 1
+                : !line.IsEmpty && line[0] is '-' or '*' or '+' ? 1 : 0;
+
+            if (marker == 0 || marker >= line.Length || line[marker] is not (' ' or '\t'))
+            {
+                return line;
+            }
+
+            line = line[marker..];
+        }
+    }
+
     private static bool TryOpen(ReadOnlySpan<char> line, out char fence, out int length)
     {
-        line = SkipPrefix(line);
+        line = SkipMarkers(line);
         fence = line.IsEmpty ? '\0' : line[0];
         length = 0;
 

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -902,8 +903,13 @@ internal sealed class Scheduler
             return ResultKey.Compute(Node.Definition, inputs, _version, Node.Step.ReadsContent, [.. inputFiles.Select(x => x.SourcePath)]);
         }
 
+        // What the units with several outputs published.
+        private readonly ConcurrentDictionary<(FPath Path, FileRef Ref, FPath? SourcePath), bool> _published = new();
+
         /// <summary>
-        /// Publishes the outputs of a unit: the contribution of a reduce step, then the files, to the channel.
+        /// Publishes the outputs of a unit: the contribution of a reduce step, then the files, to the channel. A file that
+        /// several units add (<see cref="StepContext.AddOutput"/>: the fonts of formulas, an image variant) is published
+        /// once: each unit keeps it in its result, and the steps after this one see one file.
         /// </summary>
         private async Task EmitAsync(FileList files, CancellationToken ct)
         {
@@ -917,6 +923,11 @@ internal sealed class Scheduler
             // Without the slot: a full channel waits for its consumer, whose units need slots to empty it.
             for (var i = 0; i < files.Count; i++)
             {
+                if (files.Count > 1 && files[i] is { Variant: null } file && !_published.TryAdd((file.Path, file.Ref, file.SourcePath), true))
+                {
+                    continue;
+                }
+
                 await Output.WriteAsync(files[i], ct);
             }
 

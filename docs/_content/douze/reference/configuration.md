@@ -224,7 +224,8 @@ The names are Markdig's: `common`, `advanced`, `alerts`, `pipetables`, `gfm-pipe
 `tasklists`, `diagrams`, `nofollowlinks`, `noopenerlinks`, `noreferrerlinks`, `nohtml`, `yaml`, `nonascii-noescape`,
 `autolinks`, `globalization`, `cjk-friendly-emphasis`, plus `none`, and `strikethrough`, Douze's `emphasisextras`
 without subscript, superscript, inserted and marked text. `advanced` is Markdig's set without `autoidentifiers`:
-heading ids are the [headings step](steps/headings.md)'s.
+heading ids are the [headings step](steps/headings.md)'s. `mathematics` and `diagrams` write markup for a script of the site,
+and are not needed for `math` and `mermaid`.
 
 | Error | Cause |
 |---|---|

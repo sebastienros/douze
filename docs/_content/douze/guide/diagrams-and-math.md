@@ -40,7 +40,7 @@ flowchart LR
 ```
 
 Every diagram type of Mermaid 13 works: flowcharts, sequence, class, state and entity relationship diagrams, Gantt charts,
-pies, mind maps, timelines, Git graphs and the others.
+pies, mind maps, timelines, Git graphs and the others. They are drawn as Mermaid draws them in a browser.
 
 ```mermaid
 sequenceDiagram
@@ -180,6 +180,22 @@ error: markdown: /index.md: /_content/index.md(12,8): diagram: Expected a node i
 error: markdown: /index.md: /_content/index.md(20,3): formula: Undefined control sequence: \fracc
 ```
 
+A formula or a diagram that takes more than a minute, or 4 GB of memory, is an error too. Mermaid has limits of its own, such as
+50,000 characters for the source of a diagram.
+
+## Limits
+
+- A formula in the label of a diagram is shown as it is written, with a warning.
+- `click` with a function does nothing, since the page has no script. `click` with a link works.
+- Labels are measured with the widths of Arial. In a script that Arial does not have, such as Chinese or Japanese, a node may be
+  a little too wide or too narrow for its text.
+- An inline formula is on one line of the page.
+
+## Build time
+
+The first formula or diagram of a build that is not in the [cache](cache.md) takes about half a second, then a formula takes
+about 4 milliseconds and a diagram 16. Pages render in parallel, and an unchanged formula or diagram comes from the cache.
+
 ## With Liquid
 
 Liquid runs before Markdown, and LaTeX has double braces too. Douze leaves the content of `mermaid` and `math` fences, `$$`
@@ -189,7 +205,17 @@ blocks and `$` formulas to them. One case is ambiguous: `${{ price }}` is a pric
 Formulas and diagrams work in [shortcode](shortcodes.md) bodies, `{% markdown %}` blocks and included Markdown files, like
 the rest of Markdown.
 
+## Security
+
+A diagram cannot run a script in the page: HTML in labels is text, and `javascript:` links are refused, in formulas too. A diagram
+can show an image from another site, as Markdown can.
+
 ## Your own script
 
 To render `mermaid` fences with a script of the site instead, leave `mermaid` off: a fence is then
 `<pre class="mermaid">`, as `code.passthrough` says (see [Code fences](markdown.md#code-fences)).
+
+## Related
+
+- [`markdown` in douze.yml](../reference/configuration.md#markdown), the [markdown step](../reference/steps/markdown.md)
+- [Markdown](markdown.md), [Syntax highlighting](syntax-highlighting.md), [Images](images.md)

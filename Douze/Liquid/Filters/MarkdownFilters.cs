@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using Douze.Liquid.Tags;
+using Douze.Markdown;
 using Fluid;
 using Fluid.Values;
 
@@ -52,7 +53,7 @@ internal static class MarkdownFilters
 
         var html = await TagRendering.RenderMarkdownAsync(input.ToStringValue(context), context, inline: false, "strip_markdown");
 
-        return StringValue.Create(StripTags(Markdown.RenderedMarkup.WithoutCopies(html)).Trim());
+        return StringValue.Create(StripTags(RenderedMarkup.WithoutCopies(html)).Trim());
     }
 
     /// <summary>
@@ -76,7 +77,15 @@ internal static class MarkdownFilters
 
         var html = await TagRendering.RenderMarkdownAsync(markdown, context, inline: false, "excerpt");
 
-        return StringValue.Create(FirstParagraph(html), encode: false);
+        var paragraph = FirstParagraph(html);
+
+        // The stylesheet is linked before the first formula of the text, which may be above the paragraph.
+        if (TagRendering.RequireStep(context, "excerpt").Build.Site.Markdown.Math is { } math && paragraph.Contains("class=\"katex\"", StringComparison.Ordinal) && !paragraph.Contains("<link", StringComparison.Ordinal))
+        {
+            paragraph = FormulaRenderer.Link(math) + paragraph;
+        }
+
+        return StringValue.Create(paragraph, encode: false);
     }
 
     /// <summary>

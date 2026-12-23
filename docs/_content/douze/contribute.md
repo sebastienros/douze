@@ -116,7 +116,13 @@ dotnet run scripts/update-textmate.cs
 ```
 
 `scripts/update-script-libraries.cs` does the same for KaTeX and Mermaid (`Douze/Scripting/libraries.zip`). A new version is
-also set in `FormulaRenderer.cs` or `DiagramRenderer.cs`, which is in the cache keys.
+also set in `FormulaRenderer.cs` or `DiagramRenderer.cs`, which is in the cache keys. The test `RenderingTests` then fails with
+the diagrams and formulas whose rendering changed: look at them before you accept them.
+
+```bash
+dotnet run --project Douze -- serve -s Douze.Tests/Fixtures/diagrams-and-math
+UPDATE_RENDERING=1 dotnet test --filter-class Douze.Tests.Markdown.RenderingTests
+```
 
 ## See also
 
