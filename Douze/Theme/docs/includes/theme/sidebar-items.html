@@ -1,13 +1,19 @@
-{%- comment -%} The `items` of the sidebar, as nested lists. A group with items is a section that opens and closes. {%- endcomment -%}
+{%- comment -%}
+  The `items` of the sidebar, as nested lists. A group is a section that opens and closes; when it has a page of its own,
+  `group_link`, that is the first of its list.
+{%- endcomment -%}
 <ul>
+{%- if group_link and group_link != "" %}
+<li><a href="{{ group_link }}">{{ text.overview | default: en.overview }}</a></li>
+{%- endif %}
 {%- for item in items %}
 {%- assign link = item | nav_link: locale -%}
 {%- if with_base_path and link -%}{%- assign link = link | relative_url -%}{%- endif %}
 <li>
 {%- if item.items -%}
 <details{% unless item.collapsed %} open{% endunless %}><summary>{{ item | nav_label: locale }}</summary>
-{%- if link %}<ul><li><a href="{{ link }}">{{ text.overview | default: en.overview }}</a></li></ul>{% endif -%}
-{%- include "theme/sidebar-items.html", items: item.items -%}
+{%- assign link = link | default: "" -%}
+{%- include "theme/sidebar-items.html", items: item.items, group_link: link -%}
 </details>
 {%- else -%}
 <a href="{{ link }}">{{ item | nav_label: locale }}</a>

@@ -228,6 +228,9 @@ public class ThemeTests : CacheTestBase
         Assert.Contains("data-links-ignore", page);
         Assert.Contains("class=\"breadcrumbs\"", page);
 
+        Assert.Contains("<summary>Guide</summary><ul>\n<li><a href=\"/guide/\">Overview</a></li>\n<li><a href=\"/guide/deep/\"", page);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(page, "Overview"));
+
         // The page of a group is its first one.
         Assert.Contains("rel=\"prev\" href=\"/guide/\"", page);
         Assert.Contains("rel=\"next\" href=\"/guide/deep/\"", await ReadAsync("/guide/index.html"));
