@@ -683,6 +683,40 @@ Parsing alone (native AOT, the standard GC, one thread), from the text or the by
 - Most of the gain is the missing layer: `YamlHelper` builds the nodes from the tokens of `Utf8YamlReader`, where the
   SharpYaml version built a model (events, scalars, elements) first.
 
+### The assets step, 2026-12-23
+
+4 vCPU Linux container, 16 GB, native AOT, Satori GC. **main** is 81e0881; the order was main, branch, main for each row
+(two values: the spread of the same binary). Medians of 5 runs at 4,000 pages and of 3 at 32,000, synthetic site, which
+does not use the step.
+
+| Site | Mode | main (s) | branch (s) | main user (s) | branch user (s) | main RSS (MB) | branch RSS (MB) |
+|---|---|---:|---:|---:|---:|---:|---:|
+| synthetic 4000 | clean | 1.53, 1.73 | 1.65 | 3.87, 4.16 | 4.00 | 342, 371 | 336 |
+| synthetic 4000 | warm | 0.35, 0.33 | 0.33 | 0.63, 0.61 | 0.59 | 168, 172 | 170 |
+| synthetic 4000 | edit | 0.47, 0.48 | 0.49 | 0.80, 0.76 | 0.79 | 190, 188 | 192 |
+| synthetic 32000 | clean | 13.42, 12.80 | 13.58 | 36.06, 34.27 | 35.97 | 1770, 1822 | 1719 |
+| synthetic 32000 | warm | 2.55, 2.11 | 2.15 | 5.07, 4.21 | 4.44 | 695, 706 | 706 |
+| synthetic 32000 | edit | 3.24, 3.50 | 3.60 | 5.63, 6.17 | 6.04 | 882, 890 | 871 |
+
+The same 4,000 pages with 500 more assets (200 images, 50 fonts, 125 stylesheets and 125 modules that import each other;
+a throwaway script), every page naming one stylesheet; the time of the build, and of the step in it, medians of 5:
+
+| Assets | Clean (s) | Nothing changed (s) | A stylesheet no page names (s) | A stylesheet every page names (s) | A script (s) |
+|---|---:|---:|---:|---:|---:|
+| copied | 1.81 | 0.34 | 0.45 | 0.45 | 0.43 |
+| hashed | 1.82, step 0.15 | 0.41 | 0.46, step 0.10 | 1.49, step 0.10 | 0.47, step 0.10 |
+| bundled | 1.90, step 0.55 | 0.37 | 0.81, step 0.47 | 1.98, step 0.45 | 0.79, step 0.46 |
+
+- A site without the step pays nothing measurable: every difference is within or next to the spread of main.
+- Hashing 500 files and rewriting the references of 250 costs nothing measurable either: the step runs while the pages
+  are read and rendered.
+- Bundling adds 0.1 s to a clean build. esbuild runs once, 0.2 s for the 250 files while pages render on the same 4
+  cores; an edit runs it again for all of them, which adds 0.35 s to a rebuild of this site.
+- A new name renders again the 4,101 pages that name the file (1.49 s). Without a hash, as in `douze serve`, none is.
+
+The documentation site: its stylesheets and script go from 36,136 to 29,416 bytes (9,737 to 8,075 compressed with
+gzip -9), and from 3 requests to 2.
+
 ## Findings
 
 Measured on the engine of phase 1b. None of these are fixed here (phase B owns only `bench/`); they feed phase 5.

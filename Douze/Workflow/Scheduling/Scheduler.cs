@@ -388,6 +388,16 @@ internal sealed class Scheduler
                     ? _scheduler._graph.Ancestors(Name).Select(x => _runners[_scheduler._graph[x].Index]).OrderByDescending(x => x.Node.Index).ToArray()
                     : [];
                 await Task.WhenAll(ancestors.Select(x => x.ContributionReady.Task)).WaitAsync(token);
+
+                // A reduce step that failed contributed nothing: the units would run without its values, and report
+                // errors that follow from the first, before the channels tell that the step did not succeed.
+                if (Context.Options.Failure != FailurePolicy.KeepGoing && ancestors.Any(x => x.Node.Step.EffectiveShape == StepShape.Reduce && x.Run.Errors.Count > 0))
+                {
+                    _upstreamUnavailable = true;
+                    await _stepCts.CancelAsync();
+                    token.ThrowIfCancellationRequested();
+                }
+
                 Run.Scopes = ScopeSet.Merge(ancestors.Select(x => x.Run.Contributions).ToArray(), Context.BaseScopes);
 
                 Run.State = StepState.Running;

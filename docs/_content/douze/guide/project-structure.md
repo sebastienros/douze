@@ -56,7 +56,8 @@ site:
 Every file of the content folder goes through the workflow. Markdown (`.md`), HTML (`.html`) and Liquid (`.liquid`)
 files are pages: their front matter is read, they are rendered as Liquid, and the HTML ones get their layouts. The data
 files (`.yml`, `.yaml`, `.json`, `.xml`) are folder data, not published: their top-level keys apply to the pages of
-their folder and its subfolders. Every other file, such as an image, a stylesheet or a font, is copied as it is.
+their folder and its subfolders. Every other file, such as an image, a stylesheet or a font, is copied as it is, unless an
+[`assets` step](assets.md) hashes, bundles or minifies it.
 
 The content folder is removed from output paths: `_content/blog/first-post.md` is published at `/blog/first-post/`.
 

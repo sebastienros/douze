@@ -31,7 +31,7 @@ during the build (a `run` line that starts with a template). Douze runs nothing 
 looked up on the `PATH`, or relative to the step's `cwd` when it is a path, and its version is not checked. `doctor`
 exits with 1 when a requirement is missing, so a CI job can run it first, and with 2 when `douze.yml` is invalid. It takes `-s`, `-w` and `--cache-dir`.
 
-`douze tools install` downloads the tools that steps would download on first use (the TypeScript engine, the Roslyn
+`douze tools install` downloads the tools that steps would download on first use (the TypeScript engine, esbuild, Dart Sass, the Roslyn
 language server, gopls, the `tool` of command steps) into `<cache>/tools/`, for an offline machine or a CI cache:
 
 ```sh

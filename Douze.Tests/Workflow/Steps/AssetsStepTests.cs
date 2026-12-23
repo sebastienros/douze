@@ -507,7 +507,7 @@ public sealed partial class AssetsStepTests : CacheTestBase
         await WriteAsync("/_includes/base.html", "<link href=\"{{ 'assets/code.css' | asset_url }}\">");
         await WriteAsync("/_data/layout.json", "\"base.html\"");
         await BuildCachedAsync(StepTestBase.Workflow(
-            Step("data", "data", inputs: ["_data/**"]),
+            Step("data", "data", inputs: ["_data/**"], with: With(("scope", NodeValue.Create("site")))),
             Step("pages", "frontmatter", inputs: ["*.md"], needs: ["data"]),
             Step("markdown", "markdown", needs: ["pages"]),
             Step("highlight", "highlight", needs: ["markdown"], with: With(("stylesheet", NodeValue.Create("assets/code.css")))),

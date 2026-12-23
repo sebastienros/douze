@@ -691,7 +691,16 @@ internal sealed partial class AssetsStep : Step, IReduceStep, IReplayObserver
     private static List<Asset> Replace(Set set, List<Asset> assets, ToolOutput output, FPath root)
     {
         var replaced = new List<Asset>();
-        var known = assets.ToDictionary(x => WrittenPath(x.StagePath), StringComparer.Ordinal);
+        var known = new Dictionary<string, Asset>(StringComparer.Ordinal);
+
+        foreach (var asset in assets)
+        {
+            if (!known.TryAdd(WrittenPath(asset.StagePath), asset))
+            {
+                throw new DouzeException($"'{known[WrittenPath(asset.StagePath)]}' and '{asset}' differ by their extension only, and esbuild writes both as '.js': rename one");
+            }
+        }
+
 
         foreach (var (written, text) in output.Files)
         {
@@ -757,7 +766,7 @@ internal sealed partial class AssetsStep : Step, IReduceStep, IReplayObserver
                 lineStart = i + 1;
             }
 
-            counted = Math.Max(counted, lineStart);
+            counted = reference.Start;
             edits.Add(new MapEdit(line, reference.Start - lineStart, reference.Length, value.Length));
         }
 

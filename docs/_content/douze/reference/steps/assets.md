@@ -82,7 +82,8 @@ the service workers `sw.js` and `service-worker.js`, `*.html`, `*.map`, files th
 | `assets["/css/site.css"].integrity` | stylesheets and scripts: `sha384-...`, or empty in a watch session without `hash` |
 | `assets["/css/part.css"].bundled` | a file that is only a part of another one: the path of that one |
 
-A page depends on the values it reads only. When a stylesheet changes, the pages that reference it are rendered again
+A site has one `assets` step: the steps after two of them would see the names of the nearest one only. A page depends on
+the values it reads only. When a stylesheet changes, the pages that reference it are rendered again
 if its name changes, and none are when names have no hash.
 
 ### Manifest

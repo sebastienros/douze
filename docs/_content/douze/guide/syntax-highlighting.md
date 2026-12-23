@@ -47,6 +47,9 @@ steps:
 <link rel="stylesheet" href="/assets/code.css">
 ```
 
+An [`assets` step](assets.md) after `highlight` can hash it, and bundle it with a stylesheet that imports it
+(`@import "./code.css"`).
+
 The step reads the HTML that `markdown` wrote, so it only finds fences in `.html` files after that step (its default
 `match` is `**/*.html`). Other `<pre>` elements, such as `<pre class="mermaid">`, are left alone.
 

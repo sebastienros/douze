@@ -152,7 +152,8 @@ Files whose name is a convention, such as `robots.txt`, `favicon.ico`, `CNAME` a
 - Scripts that build a URL at run time. Write it in the page (`data-worker="{{ "/assets/worker.js" | asset_url }}"`),
   use `new URL("./worker.js", import.meta.url)`, which is rewritten, or fetch the
   [manifest](../reference/steps/assets.md#manifest).
-- Icons named by a web app manifest. Make it a template, which can use the filters: `site.webmanifest.liquid`.
+- Icons named by a web app manifest. Make it a template, which can use the filters: `_content/manifest.json.liquid`
+  is written as `/manifest.json`.
 
 ## Sass
 
