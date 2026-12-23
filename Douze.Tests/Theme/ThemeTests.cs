@@ -240,10 +240,10 @@ public class ThemeTests : CacheTestBase
     }
 
     [Fact]
-    public async Task WithoutASidebarThePagesHaveNone()
+    public async Task ASiteCanHaveNoSidebar()
     {
         await WriteSiteAsync();
-        await Source.DeleteFileAsync("/_data/sidebar.yml");
+        await Source.WriteTextFileAsync("/_data/sidebar.yml", "false");
         await BuildSiteAsync();
         Assert.Contains("sidebar--menu-only", await ReadAsync("/guide/index.html"));
         Assert.DoesNotContain("data-links-ignore", await ReadAsync("/guide/index.html"));
