@@ -1,4 +1,5 @@
 ﻿using System.Text;
+using System.Xml.Linq;
 using Douze.DotNetApi;
 using Douze.Nodes;
 using Douze.Progress;
@@ -94,6 +95,19 @@ internal sealed class DotNetApiStep : Step, IReduceStep, IReplayObserver
             }
         }
 
+        var documents = new Dictionary<VirtualFile, XElement>();
+
+        await Parallel.ForEachAsync(xmls, options, async (xml, ct) =>
+        {
+            await using var stream = await xml.Content.OpenReadAsync(ct);
+            var root = DocSet.Load(stream, xml.Path.FullName);
+
+            lock (documents)
+            {
+                documents[xml] = root;
+            }
+        });
+
         // The documentation of the assemblies first, so that it wins over the files that document what they inherit.
         var docs = new DocSet();
         var paired = new HashSet<VirtualFile>();
@@ -113,7 +127,7 @@ internal sealed class DotNetApiStep : Step, IReduceStep, IReplayObserver
 
             if (xmls.FirstOrDefault(x => string.Equals(x.Path.FullName, xmlPath, StringComparison.OrdinalIgnoreCase)) is { } xml)
             {
-                await AddAsync(docs, xml, ct);
+                docs.Add(documents[xml]);
                 paired.Add(xml);
             }
             else
@@ -126,12 +140,12 @@ internal sealed class DotNetApiStep : Step, IReduceStep, IReplayObserver
         {
             if (!paired.Contains(xml))
             {
-                await AddAsync(docs, xml, ct);
+                docs.Add(documents[xml]);
             }
         }
 
         var builder = new ApiNodeBuilder(_url, _memberPages, _external, docs);
-        var api = builder.Build([.. assemblies.OrderBy(x => x.Name, StringComparer.Ordinal)]);
+        var api = builder.Build([.. assemblies.OrderBy(x => x.Name, StringComparer.Ordinal)], context.Build.MaxDegreeOfParallelism, ct);
 
         warnings.AddRange(builder.Warnings);
 
@@ -174,12 +188,6 @@ internal sealed class DotNetApiStep : Step, IReduceStep, IReplayObserver
         }
 
         return Hash128.Combine(hashes);
-    }
-
-    private static async ValueTask AddAsync(DocSet docs, VirtualFile xml, CancellationToken ct)
-    {
-        await using var stream = await xml.Content.OpenReadAsync(ct);
-        docs.Add(stream, xml.Path.FullName);
     }
 
     private static bool IsExtension(VirtualFile file, string extension)

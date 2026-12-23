@@ -45,6 +45,12 @@ public abstract class Holder<T>
     {
     }
 
+    /// <summary>An overload that <see cref="TextHolder"/> does not override.</summary>
+    /// <param name="count">A count.</param>
+    public void Accept(int count)
+    {
+    }
+
     /// <summary>Hidden by <see cref="TextHolder"/>.</summary>
     public void Reset()
     {

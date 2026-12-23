@@ -10,6 +10,15 @@ internal partial class NodeObject : Node
     public NodeObject() { }
 
     /// <summary>
+    ///   Initializes an empty <see cref="NodeObject"/> with room for <paramref name="capacity"/> properties.
+    /// </summary>
+    /// <param name="capacity">How many properties it will have, about.</param>
+    public NodeObject(int capacity)
+    {
+        _items = new KeyValuePair<string, Node?>[capacity];
+    }
+
+    /// <summary>
     ///   Initializes a new instance of the <see cref="NodeObject"/> class that contains the specified <paramref name="properties"/>.
     /// </summary>
     /// <param name="properties">The properties to be added.</param>
@@ -23,31 +32,28 @@ internal partial class NodeObject : Node
 
     internal bool TryGetItem(string propertyName, out Node? node)
     {
-        if (_dictionary != null && _dictionary.TryGetValue(propertyName, out node))
-        {
-            return true;
-        }
-
-        node = null;
-        return false;
+        var at = IndexOf(propertyName);
+        node = at < 0 ? null : DeferredNode.Resolve(_items[at].Value);
+        return at >= 0;
     }
 
     internal Node? GetItem(string propertyName)
     {
-        if (_dictionary != null && _dictionary.TryGetValue(propertyName, out var value))
-        {
-            return value;
-        }
-
-        // Return null for missing properties.
-        return null;
+        // Null for a missing property.
+        return TryGetItem(propertyName, out var value) ? value : null;
     }
 
     internal void SetItem(string propertyName, Node? value)
     {
-        InitializeIfRequired();
-        Debug.Assert(_dictionary != null);
-        _dictionary[propertyName] = value;
+        if (IndexOf(propertyName) is >= 0 and var at)
+        {
+            _items[at] = new(_items[at].Key, value);
+        }
+        else
+        {
+            Append(propertyName, value);
+        }
+
         HashCache.Reset();
     }
 
@@ -60,12 +66,7 @@ internal partial class NodeObject : Node
     {
         var obj = new NodeObject();
 
-        if (_dictionary == null)
-        {
-            return obj;
-        }
-
-        foreach (var item in _dictionary)
+        foreach (var item in this)
         {
             obj.Add(item.Key, item.Value?.Clone());
         }
@@ -78,16 +79,12 @@ internal partial class NodeObject : Node
     /// </summary>
     public NodeObject ShallowClone()
     {
-        var obj = new NodeObject();
-
-        if (_dictionary == null)
+        return new NodeObject
         {
-            return obj;
-        }
-
-        obj._dictionary = new Dictionary<string, Node?>(_dictionary);
-
-        return obj;
+            _items = Items.ToArray(),
+            _count = _count,
+            _index = _index == null ? null : new Dictionary<string, int>(_index, StringComparer.Ordinal),
+        };
     }
 
     public void Merge(NodeObject? node, MergeSettings? mergeSettings = null)
@@ -200,14 +197,14 @@ internal partial class NodeObject : Node
 
     public override int GetHashCode()
     {
-        if (_dictionary == null)
+        if (_count == 0)
         {
             return 0;
         }
 
         var hashCode = new HashCode();
 
-        foreach (var item in _dictionary)
+        foreach (var item in this)
         {
             hashCode.Add(item.Key);
             hashCode.Add(item.Value);

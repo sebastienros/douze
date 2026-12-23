@@ -37,7 +37,7 @@ const memberKinds = { fields: "field", constructors: "constructor", properties: 
 
 const slug = (text) => text.toLowerCase().replace(/[^a-z0-9._-]+/g, "-");
 const encode = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-const link = (url, html) => (url ? `<a href="${url}">${html}</a>` : html);
+const link = (url, html) => (url ? `<a href="${encode(String(url))}">${html}</a>` : html);
 
 // Urls first: a comment or a type links to any item by its TypeDoc id. One page per type, members are its anchors.
 const urls = new Map();

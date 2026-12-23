@@ -341,6 +341,7 @@ internal sealed class ApiPagesStep : Step, IReduceStep
             [PermalinkResolver.Key] = path.FullName,
             ["layout"] = _layout,
             ["keywords"] = names,
+            [MiniSearchStep.SymbolsKey] = true,
             ["item"] = item,
         };
 

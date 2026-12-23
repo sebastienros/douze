@@ -165,7 +165,7 @@ public sealed partial class ApiPagesTests : DotNetApiTestBase
         // Without what the type overrides (Accept(T) as Accept(string)) and hides (Reset).
         var inherited = Assert.Single((NodeArray)Type(api, "Contoso.Widgets.Constructs.TextHolder")["inheritedMembers"]!)!;
         Assert.Equal("Holder<T>", Text(inherited["type"], "name"));
-        Assert.Equal(["Value", "Copy()"], Names(inherited["members"]));
+        Assert.Equal(["Value", "Accept(int)", "Copy()"], Names(inherited["members"]));
 
         // An interface has the members of those it extends; a sealed class no protected member.
         Assert.Equal(["Perimeter", "Area()"], Names(((NodeArray)Type(api, "Contoso.Widgets.Constructs.ICompositeShape")["inheritedMembers"]!)[0]!["members"]));
@@ -303,8 +303,11 @@ public sealed partial class ApiPagesTests : DotNetApiTestBase
         Assert.Equal(["/api/contoso.widgets.drawing.canvas/index.html", "/api/contoso.widgets.drawing/index.html"], Executed(result, "render"));
         Assert.Empty(Executed(result, "markdown"));
 
-        // What was replayed and what ran is what a clean build writes.
+        // What was replayed and what ran is what a clean build writes, the index of the search too.
+        var search = await PageAsync("/search/index.json");
+        Assert.Contains("Paints widgets on a", search);
         Assert.Equal(await LayoutsAsync(await BuildCachedAsync(workflow, cache: false, parallelism: 1)), await LayoutsAsync(result));
+        Assert.Equal(await PageAsync("/search/index.json"), search);
     }
 
     [Theory]
@@ -381,6 +384,29 @@ public sealed partial class ApiPagesTests : DotNetApiTestBase
         await BuildCachedAsync(DotNetSite());
         Assert.Contains("Draws a <code>Gone</code>.", await PageAsync("/api/contoso.widgets.drawing.canvas/index.html"));
         Assert.Single(Messages, x => x.Message.Contains("the documentation references 'Gone', which the compiler could not resolve"));
+    }
+
+    [Fact]
+    public async Task TheSiteDoesNotDependOnTheParallelism()
+    {
+        await CopySampleAsync();
+        await WriteBytesAsync("/lib/Markdig.dll", await File.ReadAllBytesAsync(typeof(Markdig.Markdown).Assembly.Location, TestContext.Current.CancellationToken));
+        var xml = await File.ReadAllTextAsync(SampleXml, TestContext.Current.CancellationToken);
+        await Source.WriteTextFileAsync("/lib/Contoso.Widgets.xml", xml.Replace("Draws a widget.", "<see cref=\"!:Zero\"/> <see cref=\"!:Gone\"/>.").Replace("Grows the widget.", "<see cref=\"!:Missing\"/>."));
+
+        async Task<(Dictionary<string, string> Pages, string Search, string[] Warnings)> BuildAsync(int parallelism)
+        {
+            Messages.Clear();
+            var result = await BuildCachedAsync(DotNetSite(), cache: false, parallelism);
+            return (await LayoutsAsync(result), await PageAsync("/search/index.json"), [.. Messages.Select(x => x.Message).Where(x => x.Contains("could not resolve"))]);
+        }
+
+        var one = await BuildAsync(1);
+        var many = await BuildAsync(8);
+        Assert.Equal(one.Pages, many.Pages);
+        Assert.Equal(one.Search, many.Search);
+        Assert.Equal(3, one.Warnings.Length);
+        Assert.Equal(one.Warnings, many.Warnings);
     }
 
     [Fact]

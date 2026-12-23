@@ -1,6 +1,8 @@
-﻿using System.Text;
+﻿using System.Collections.Concurrent;
+using System.Text;
 using System.Xml.Linq;
 using Douze.Nodes;
+using Douze.Workflow;
 
 namespace Douze.DotNetApi;
 
@@ -39,8 +41,16 @@ internal sealed class ApiNodeBuilder
     private readonly Dictionary<string, string> _urls = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _anchors = new(StringComparer.Ordinal);
     private readonly HashSet<string> _slugs = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, Node> _typeRefs = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _unresolved = new(StringComparer.Ordinal);
+
+    // The nodes that many types and members share, made by the types that are built in parallel.
+    private readonly ConcurrentDictionary<string, Node> _typeRefs = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<ApiMember, NodeObject> _memberRefs = new();
+    private readonly ConcurrentDictionary<string, NodeArray> _modifiers = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<ApiMember, NodeObject> _extensionRefs = new();
+    private readonly ConcurrentDictionary<string, bool> _unresolved = new(StringComparer.Ordinal);
+
+    // Most lists are empty: nodes are not changed once published, so one serves them all.
+    private static readonly NodeArray Empty = new();
 
     // The extension methods of the assemblies by the ID of the type they extend.
     private readonly Dictionary<string, List<ApiMember>> _extensions = new(StringComparer.Ordinal);
@@ -60,7 +70,10 @@ internal sealed class ApiNodeBuilder
     /// </summary>
     public List<string> Warnings { get; } = [];
 
-    public NodeObject Build(IReadOnlyList<ApiAssembly> assemblies)
+    /// <param name="assemblies">The assemblies, sorted by name.</param>
+    /// <param name="maxDegreeOfParallelism">How many types are turned into nodes, and hashed, at once.</param>
+    /// <param name="ct">Cancels the build.</param>
+    public NodeObject Build(IReadOnlyList<ApiAssembly> assemblies, int maxDegreeOfParallelism = 1, CancellationToken ct = default)
     {
         foreach (var assembly in assemblies)
         {
@@ -143,12 +156,36 @@ internal sealed class ApiNodeBuilder
         var allGroups = new NodeArray();
         var ids = new NodeObject();
 
-        foreach (var type in types)
+        // Everything a node is made from is read only by now: the types are independent.
+        var built = new TypeNodes[types.Count];
+
+        Parallel.For(0, types.Count, new ParallelOptions { MaxDegreeOfParallelism = maxDegreeOfParallelism, CancellationToken = ct }, i =>
         {
-            var node = TypeNode(type, derived[type.Id], groupsByType[type], allGroups, ids);
-            typeNodes[type] = node;
+            built[i] = TypeNode(types[i], derived[types[i].Id], groupsByType[types[i]]);
+            NodeHash.Of(built[i].Node);
+        });
+
+        for (var i = 0; i < built.Length; i++)
+        {
+            var (node, groups, members) = built[i];
+            typeNodes[types[i]] = node;
             allTypes.Add(node);
-            ids[type.Id] = node;
+            ids[types[i].Id] = node;
+
+            foreach (var group in groups)
+            {
+                allGroups.Add(group);
+            }
+
+            foreach (var (id, member) in members)
+            {
+                ids[id] = member;
+            }
+        }
+
+        foreach (var cref in _unresolved.Keys.Order(StringComparer.Ordinal))
+        {
+            Warnings.Add($"the documentation references '{cref[2..]}', which the compiler could not resolve: it is written without a link");
         }
 
         var namespaceNodes = new NodeArray();
@@ -221,11 +258,15 @@ internal sealed class ApiNodeBuilder
 
     private static string GroupKey(ApiMember member) => "O:" + member.DeclaringType.Id[2..] + "." + member.MetadataName;
 
-    private NodeObject TypeNode(ApiType type, IEnumerable<ApiType> derivedTypes, List<List<ApiMember>> groups, NodeArray allGroups, NodeObject ids)
+    private sealed record TypeNodes(NodeObject Node, List<NodeObject> Groups, List<(string Id, NodeObject Node)> Members);
+
+    private TypeNodes TypeNode(ApiType type, IEnumerable<ApiType> derivedTypes, List<List<ApiMember>> groups)
     {
+        var allGroups = new List<NodeObject>();
+        var members = new List<(string Id, NodeObject Node)>(type.Members.Count);
         var doc = _docs.Resolve(type.Id, Inherited);
 
-        var node = new NodeObject
+        var node = new NodeObject(capacity: 40)
         {
             ["kind"] = type.Kind,
             ["id"] = type.Id,
@@ -238,7 +279,7 @@ internal sealed class ApiNodeBuilder
             ["assembly"] = type.Assembly.Name,
             ["url"] = _urls[type.Id],
             ["accessibility"] = type.Accessibility,
-            ["modifiers"] = Strings(type.Modifiers),
+            ["modifiers"] = Modifiers(type.Modifiers),
             ["signature"] = type.Signature.ToString(),
             ["signatureHtml"] = type.Signature.ToHtml(x => Url(x.DefinitionId)),
             ["interfaces"] = TypeRefs(type.Interfaces),
@@ -297,7 +338,7 @@ internal sealed class ApiNodeBuilder
                 var memberNode = MemberNode(member, title);
                 lists[member.Kind].Add(memberNode);
                 overloads.Add(memberNode);
-                ids[member.Id] = memberNode;
+                members.Add((member.Id, memberNode));
             }
 
             if (type.Kind == "enum")
@@ -316,21 +357,21 @@ internal sealed class ApiNodeBuilder
             });
         }
 
-        node["constructors"] = lists["constructor"];
-        node["properties"] = lists["property"];
-        node["methods"] = lists["method"];
-        node["events"] = lists["event"];
-        node["fields"] = lists["field"];
-        node["operators"] = lists["operator"];
+        node["constructors"] = OrEmpty(lists["constructor"]);
+        node["properties"] = OrEmpty(lists["property"]);
+        node["methods"] = OrEmpty(lists["method"]);
+        node["events"] = OrEmpty(lists["event"]);
+        node["fields"] = OrEmpty(lists["field"]);
+        node["operators"] = OrEmpty(lists["operator"]);
 
-        return node;
+        return new TypeNodes(node, allGroups, members);
     }
 
     private NodeObject MemberNode(ApiMember member, string title)
     {
         var doc = _docs.Resolve(member.Id, Inherited);
 
-        var node = new NodeObject
+        var node = new NodeObject(capacity: 22)
         {
             ["kind"] = member.Kind,
             ["id"] = member.Id,
@@ -340,7 +381,7 @@ internal sealed class ApiNodeBuilder
             ["url"] = _urls[member.Id],
             ["anchor"] = _anchors[member.Id],
             ["accessibility"] = member.Accessibility,
-            ["modifiers"] = Strings(member.Modifiers),
+            ["modifiers"] = Modifiers(member.Modifiers),
             ["signature"] = member.Signature.ToString(),
             ["signatureHtml"] = member.Signature.ToHtml(x => Url(x.DefinitionId)),
             ["declaringType"] = TypeRef(member.DeclaringType.Ref),
@@ -407,12 +448,12 @@ internal sealed class ApiNodeBuilder
                 continue;
             }
 
-            var item = new NodeObject { ["type"] = Link(cref) };
+            var item = new NodeObject(capacity: 2) { ["type"] = Link(cref) };
             Set(item, "description", _html.Render(exception));
             exceptions.Add(item);
         }
 
-        node["exceptions"] = exceptions;
+        node["exceptions"] = OrEmpty(exceptions);
 
         var seeAlso = new NodeArray();
 
@@ -434,7 +475,7 @@ internal sealed class ApiNodeBuilder
             }
         }
 
-        node["seeAlso"] = seeAlso;
+        node["seeAlso"] = OrEmpty(seeAlso);
     }
 
     private NodeObject Link(string cref)
@@ -470,12 +511,12 @@ internal sealed class ApiNodeBuilder
             array.Add(node);
         }
 
-        return array;
+        return OrEmpty(array);
     }
 
     private NodeObject Returns(ApiTypeRef type, string? modifier, XElement? doc)
     {
-        var node = new NodeObject { ["type"] = TypeRef(type) };
+        var node = new NodeObject(capacity: 2) { ["type"] = TypeRef(type) };
         Set(node, "modifier", modifier);
         Set(node, "description", _html.Render(doc?.Element("returns")));
         return node;
@@ -500,7 +541,7 @@ internal sealed class ApiNodeBuilder
             array.Add(node);
         }
 
-        return array;
+        return OrEmpty(array);
     }
 
     private string ConstraintHtml(ApiConstraint constraint)
@@ -531,8 +572,8 @@ internal sealed class ApiNodeBuilder
         var (bases, interfaces) = Ancestors(type);
         var seen = new HashSet<string>(type.Members.Select(Key), StringComparer.Ordinal);
 
-        // The parameters of a member of a generic base type are written with its type parameters: an override of one is
-        // known by its name and the number of its parameters.
+        // The parameters of a member of a generic base type are written with its type parameters, and those of its
+        // override with the arguments: such an override is known by its name and the number of its parameters.
         var overridden = new HashSet<(string, int)>(type.Members.Where(x => x.IsOverride).Select(x => (x.InheritedName, x.Parameters.Count)));
 
         foreach (var ancestor in type.Kind == "interface" ? interfaces : bases)
@@ -546,7 +587,7 @@ internal sealed class ApiNodeBuilder
 
             foreach (var member in Sort(local.Members))
             {
-                if (member.Kind is "constructor" or "operator" || member.ExplicitInterface != null || type.IsSealed && member.Accessibility != "public" || overridden.Contains((member.InheritedName, member.Parameters.Count)) || !seen.Add(Key(member)))
+                if (member.Kind is "constructor" or "operator" || member.ExplicitInterface != null || type.IsSealed && member.Accessibility != "public" || member.ParametersId.Contains('`') && overridden.Contains((member.InheritedName, member.Parameters.Count)) || !seen.Add(Key(member)))
                 {
                     continue;
                 }
@@ -562,7 +603,7 @@ internal sealed class ApiNodeBuilder
             }
         }
 
-        return result;
+        return OrEmpty(result);
 
         static string Key(ApiMember member) => member.InheritedName + member.ParametersId;
     }
@@ -586,13 +627,16 @@ internal sealed class ApiNodeBuilder
 
         foreach (var member in Sort(ids.SelectMany(x => _extensions.GetValueOrDefault(x) ?? []).Distinct()))
         {
-            var node = MemberRef(member);
-            node["declaringType"] = TypeRef(member.DeclaringType.Ref);
-            Set(node, "summary", _html.Render(_docs.Resolve(member.Id, Inherited)?.Element("summary")));
-            result.Add(node);
+            result.Add(_extensionRefs.GetOrAdd(member, x =>
+            {
+                var node = MemberRef(x).ShallowClone();
+                node["declaringType"] = TypeRef(x.DeclaringType.Ref);
+                Set(node, "summary", _html.Render(_docs.Resolve(x.Id, Inherited)?.Element("summary")));
+                return node;
+            }));
         }
 
-        return result;
+        return OrEmpty(result);
     }
 
     private void FindExtensionMethods(IEnumerable<ApiType> types)
@@ -625,14 +669,14 @@ internal sealed class ApiNodeBuilder
     /// </summary>
     private NodeObject MemberRef(ApiMember member)
     {
-        return new NodeObject
+        return _memberRefs.GetOrAdd(member, x => new NodeObject
         {
-            ["kind"] = member.Kind,
-            ["id"] = member.Id,
-            ["name"] = member.Name,
-            ["displayName"] = member.DisplayName,
-            ["url"] = _urls[member.Id],
-        };
+            ["kind"] = x.Kind,
+            ["id"] = x.Id,
+            ["name"] = x.Name,
+            ["displayName"] = x.DisplayName,
+            ["url"] = _urls[x.Id],
+        });
     }
 
     private static void Obsolete(NodeObject node, string? obsolete)
@@ -794,7 +838,7 @@ internal sealed class ApiNodeBuilder
             array.Add(TypeRef(type));
         }
 
-        return array;
+        return OrEmpty(array);
     }
 
     /// <summary>
@@ -827,8 +871,7 @@ internal sealed class ApiNodeBuilder
             Set(node, "url", Url(target.DefinitionId));
         }
 
-        _typeRefs[key] = node;
-        return node;
+        return _typeRefs.GetOrAdd(key, node);
     }
 
     /// <summary>
@@ -871,10 +914,7 @@ internal sealed class ApiNodeBuilder
     {
         if (cref.StartsWith("!:", StringComparison.Ordinal))
         {
-            if (_unresolved.Add(cref))
-            {
-                Warnings.Add($"the documentation references '{cref[2..]}', which the compiler could not resolve: it is written without a link");
-            }
+            _unresolved.TryAdd(cref, true);
 
             return (cref[2..], null);
         }
@@ -1034,6 +1074,13 @@ internal sealed class ApiNodeBuilder
         }
     }
 
+    private NodeArray Modifiers(List<string> modifiers)
+    {
+        return modifiers.Count == 0 ? Empty : _modifiers.GetOrAdd(string.Join(' ', modifiers), static (_, x) => Strings(x), modifiers);
+    }
+
+    private static NodeArray OrEmpty(NodeArray array) => array.Count == 0 ? Empty : array;
+
     private static NodeArray Strings(IEnumerable<string> values)
     {
         var array = new NodeArray();
@@ -1043,7 +1090,7 @@ internal sealed class ApiNodeBuilder
             array.Add(value);
         }
 
-        return array;
+        return OrEmpty(array);
     }
 
     private static void Set(NodeObject node, string key, string? value)

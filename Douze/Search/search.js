@@ -80,14 +80,15 @@
     return match ? normalize(match[0].split(".").filter(Boolean).pop() || "") : "";
   }
 
-  // A query without a space may be a symbol, whose parts in camel case are searched one by one: what has exactly its
-  // name comes before what has all of its parts.
+  // A query without a space may be a symbol, whose parts in camel case are searched one by one: in the pages that
+  // document symbols, what has exactly its name comes before what has all of its parts. Prose is left alone.
   function symbolBoost(query) {
     const name = /\s/.test(query) ? "" : symbolName(query);
     if (!name) return undefined;
     return (id, term, doc) => {
-      if (doc && doc.heading) return symbolName(doc.heading) === name ? 3 : 1;
-      return doc && symbolName(doc.title) === name ? 4 : 1;
+      if (!doc || !doc.symbol) return 1;
+      if (doc.heading) return symbolName(doc.heading) === name ? 3 : 1;
+      return symbolName(doc.title) === name ? 4 : 1;
     };
   }
 
@@ -278,7 +279,7 @@
         boost: defaultBoost,
         weights: { fuzzy: 0.45, prefix: 0.75 },
         combineWith: "AND",
-        boostDocument: symbolBoost(trimmed),
+        boostDocument: opts.symbols ? symbolBoost(trimmed) : undefined,
         ...userOpts,
       };
 

@@ -1216,15 +1216,26 @@ internal sealed class Scheduler
         {
             try
             {
-                var outputs = ImmutableArray.CreateBuilder<CachedOutput>(files.Count);
+                var outputs = new CachedOutput[files.Count];
 
-                for (var i = 0; i < files.Count; i++)
+                if (files.Count < 64)
                 {
-                    outputs.Add(await replay.Cache.StoreOutputAsync(files[i], inputFiles, ct));
+                    for (var i = 0; i < files.Count; i++)
+                    {
+                        outputs[i] = await replay.Cache.StoreOutputAsync(files[i], inputFiles, ct);
+                    }
+                }
+                else
+                {
+                    // One unit made a whole section of the site.
+                    await Parallel.ForAsync(0, files.Count, new ParallelOptions { MaxDegreeOfParallelism = Context.MaxDegreeOfParallelism, CancellationToken = ct }, async (i, ct) =>
+                    {
+                        outputs[i] = await replay.Cache.StoreOutputAsync(files[i], inputFiles, ct);
+                    });
                 }
 
-                var scope = contributions == null ? null : replay.Cache.StoreScope(contributions);
-                replay.Cache.Put(resultKey, new CachedUnit(Name, key.Unit, dependencies.Hash, outputs.MoveToImmutable(), scope), dependencies);
+                var scope = contributions == null ? null : replay.Cache.StoreScope(contributions, Context.MaxDegreeOfParallelism);
+                replay.Cache.Put(resultKey, new CachedUnit(Name, key.Unit, dependencies.Hash, ImmutableCollectionsMarshal.AsImmutableArray(outputs), scope), dependencies);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {

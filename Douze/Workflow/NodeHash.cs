@@ -1,6 +1,8 @@
+using System.Buffers;
 using System.Buffers.Binary;
 using System.IO.Hashing;
 using Douze.Nodes;
+using Douze.Workflow.Cache;
 
 namespace Douze.Workflow;
 
@@ -29,6 +31,10 @@ internal static class NodeHash
             case null:
                 return (Null, 1);
 
+            // Stored apart, so larger than what is not.
+            case DeferredNode deferred:
+                return (deferred.Hash, NodeSerializer.SeparateSize + 1);
+
             case NodeObject obj:
                 if (obj.HashCache.TryGet(out var objectHash, out var objectSize))
                 {
@@ -56,10 +62,13 @@ internal static class NodeHash
 
     private static (Hash128, long) MeasureObject(NodeObject obj)
     {
-        var properties = obj.ToArray();
-        Array.Sort(properties, static (a, b) => string.CompareOrdinal(a.Key, b.Key));
+        var count = obj.Count;
+        var rented = ArrayPool<KeyValuePair<string, Node?>>.Shared.Rent(count);
+        var properties = rented.AsSpan(0, count);
+        obj.Items.CopyTo(properties);
+        properties.Sort(static (a, b) => string.CompareOrdinal(a.Key, b.Key));
 
-        var hash = new XxHash128();
+        var hash = HashPool.Rent();
         Span<byte> buffer = stackalloc byte[16];
         long size = 1;
 
@@ -76,12 +85,13 @@ internal static class NodeHash
             size += property.Key.Length + childSize + 2;
         }
 
-        return (Hash128.FromUInt128(hash.GetCurrentHashAsUInt128()), size);
+        ArrayPool<KeyValuePair<string, Node?>>.Shared.Return(rented, clearArray: true);
+        return (HashPool.Finish(hash), size);
     }
 
     private static (Hash128, long) MeasureArray(NodeArray array)
     {
-        var hash = new XxHash128();
+        var hash = HashPool.Rent();
         Span<byte> buffer = stackalloc byte[16];
         long size = 1;
 
@@ -95,7 +105,7 @@ internal static class NodeHash
             size += childSize;
         }
 
-        return (Hash128.FromUInt128(hash.GetCurrentHashAsUInt128()), size);
+        return (HashPool.Finish(hash), size);
     }
 
     private static (Hash128, long) MeasureValue(Node node)
@@ -181,10 +191,29 @@ internal static class NodeHash
 
     private static Hash128 Text(char tag, string text)
     {
-        var hash = new XxHash128();
+        var hash = HashPool.Rent();
         Span<byte> prefix = [(byte)tag];
         hash.Append(prefix);
         Hash128.AppendText(hash, text);
-        return Hash128.FromUInt128(hash.GetCurrentHashAsUInt128());
+        return HashPool.Finish(hash);
+    }
+
+    /// <summary>
+    /// The hashers of a thread: one per level of nesting of the node it hashes, used again for the next nodes.
+    /// </summary>
+    private static class HashPool
+    {
+        [ThreadStatic]
+        private static Stack<XxHash128>? _free;
+
+        public static XxHash128 Rent() => (_free ??= new()).TryPop(out var hash) ? hash : new XxHash128();
+
+        public static Hash128 Finish(XxHash128 hash)
+        {
+            var value = Hash128.FromUInt128(hash.GetCurrentHashAsUInt128());
+            hash.Reset();
+            _free!.Push(hash);
+            return value;
+        }
     }
 }
