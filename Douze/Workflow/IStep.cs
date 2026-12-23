@@ -34,6 +34,12 @@ internal abstract class Step : IAsyncDisposable
     public StepShape EffectiveShape => Definition.GroupBy is null ? NativeShape : StepShape.Group;
 
     /// <summary>
+    /// Whether the entering files that the step does not consume pass through it. A step on a branch of its own, whose
+    /// outputs join files that the other branch may have changed, drops them.
+    /// </summary>
+    public virtual bool PassesThrough => true;
+
+    /// <summary>
     /// What the results of the step depend on beyond its definition and its inputs, part of every result key: for a
     /// command, the hash of its <c>version</c> and of its <c>sources</c>. Read once <see cref="InitializeAsync"/> ran.
     /// </summary>

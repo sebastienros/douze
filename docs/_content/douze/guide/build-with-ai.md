@@ -21,109 +21,48 @@ The build then writes three things next to your pages:
 - a Markdown twin of each page, at the page's url followed by `.md`: `/guide/intro/` has
   `/guide/intro/index.html.md`.
 
-## What a twin contains
+![The start of the llms.txt of this site: its title, its summary, and the pages of the Tutorial section with their descriptions](/douze/assets/llms-txt.png)
 
-The twin of a page is its Markdown after Liquid ran: variables, includes and shortcodes are resolved, links lead to
-other twins, and the markup for highlighters is gone. This page:
+A twin is the page's Markdown with variables, includes and shortcodes resolved, links that lead to other twins, and
+no markup for highlighters. See [what it keeps and changes](../reference/steps/llms.md#markdown-twins).
 
-````md title="_content/guide/intro.md"
----
-title: Introduction
-description: What the product does.
-tags: [start]
----
-Version {{ product.version }} needs the [command line](install.md).
+## Settings
 
-:::tip[In a hurry?]
-Run this:
-
-```bash title="Terminal" {1}
-product init
-```
-:::
-````
-
-has this twin:
-
-````md title="_site/guide/intro/index.html.md"
----
-title: Introduction
-description: What the product does.
-url: https://example.com/guide/intro/
----
-
-# Introduction
-
-Version 2.0 needs the [command line](https://example.com/guide/install/index.html.md).
-
-> **Tip: In a hurry?**
->
-> Run this:
->
-> ```bash title="Terminal"
-> product init
-> ```
-````
-
-## Choose the pages
-
-Pages generated from data, the 404 page and pages with `draft: true` are left out. Set `llms` in the front matter of a
-page, or in a data file for a whole folder, to change what is in:
-
-```yaml title="_content/changelog/changelog.yml"
-llms: optional
-```
-
-- `llms: false` leaves pages out.
-- `llms: optional` lists them last, in the `Optional` section of `llms.txt`, and leaves them out of `llms-full.txt`.
-- `llms: true` includes pages that are left out by default, such as the pages of a paginated template.
-
-## Sections and large sites
-
-The sections of `llms.txt` are the top-level items of the site data `sidebar`, the same file that
-[your navigation](navigation.md) reads. Without one, each folder is a section. Settings change the rest:
+- **Pages.** Generated pages, the 404 page and drafts are left out. `llms: false` in the front matter of a page, or in
+  the data file of a folder, leaves out more; `llms: optional` lists pages last and keeps them out of `llms-full.txt`;
+  `llms: true` includes a page that is left out by default.
+- **Sections** are the top-level items of the site data `sidebar`, which [your navigation](navigation.md) can share, or
+  your folders without it.
+- **Large sites.** `llms-full.txt` stops at 25 MB, with a warning. `full: sections` writes a file per section.
 
 ```yaml title="douze.yml"
 site:
   url: https://example.com
   llms:
-    title: My product
-    description: Documentation of My product, a tool for teams.
-    sidebar: nav
+    description: Documentation of My product.
     full: sections
-    max-size: 5MB
 ```
 
-`full: sections` writes a full file for each section (`llms-full/guide.txt`), better for a large site. A full file stops
-at `max-size` (25 MB by default), links to the pages that did not fit, and the build warns about it. See
-[every setting](../reference/configuration.md#sitellms).
-
-On a [multilingual site](internationalization.md), each locale has its own files: `/ja/llms.txt`.
+The [configuration reference](../reference/configuration.md#sitellms) has every setting. On a
+[multilingual site](internationalization.md), each locale has its own files.
 
 ## Copy as Markdown
 
-Each page with a twin says so in its `<head>`, for agents and scripts:
-
-```html
-<link rel="alternate" type="text/markdown" href="index.html.md">
-```
-
-A button that copies the page as Markdown needs nothing else:
+Each page names its twin in a `<link rel="alternate" type="text/markdown">`. A button in a layout can copy it:
 
 ```html title="_includes/base.html"
 {% if markdown_url %}
-<button type="button" id="copy-markdown">Copy as Markdown</button>
+<button type="button" onclick="copyMarkdown()">Copy as Markdown</button>
 <script>
-  document.getElementById("copy-markdown").addEventListener("click", async () => {
-    const twin = document.querySelector('link[rel="alternate"][type="text/markdown"]').href;
-    const response = await fetch(twin);
-    if (response.ok) await navigator.clipboard.writeText(await response.text());
-  });
+  async function copyMarkdown() {
+    const twin = document.querySelector('link[type="text/markdown"]').href;
+    await navigator.clipboard.writeText(await (await fetch(twin)).text());
+  }
 </script>
 {% endif %}
 ```
 
-`markdown_url` is the path of the twin, nil when the page has none.
+![The title of a page of this site with a Copy as Markdown button on its right](/douze/assets/copy-as-markdown.png)
 
 ## Tips for AI agents
 

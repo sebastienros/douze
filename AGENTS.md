@@ -34,6 +34,7 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
   Both steps write to the output folder themselves and emit `FileContent.FromWritten`, which the cache does not store
   (`CachedOutput.Written`): the twins of a large site never stay in memory, and the full file is written as a stream. A
   step that does this calls `WriteStep.RecordWrittenAsync`, so that its result is replayed only while the file is there.
+  They are a side branch before `write`: `Step.PassesThrough` is false, so that files they do not consume reach `write` once.
 - `Douze/Workflow/LocaleSet.cs`: `site.locales` (`BuildContext.Locales`, `LocaleSet.None` without the section), also exposed to templates as `site.locales` in the settings scope.
 - `Douze/Workflow/Steps/`: the built-in steps (`uses:` ids `data`, `frontmatter`, `parse`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `liquid`, `layout`, `images`, `image-map`, `pictures`, `social-image`, `write`). A step or a tag that produces a file besides what its unit returns (an image variant) adds it with `StepContext.AddOutput`: it is stored and replayed with the unit, and `write` accepts identical files (same `FileRef`) for one path, written once.
 - `Douze/Cli/`: the command line (`CommandLine`, `BuildCommand`, `WatchCommand` for `watch` and `serve`, `DoctorCommand`, `ToolsCommand` for `tools install`), `WorkflowSource` (finds the site options and the workflow), `ViewSelector`.

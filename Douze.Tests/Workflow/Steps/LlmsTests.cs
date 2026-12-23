@@ -347,9 +347,31 @@ public class LlmsTests : CacheTestBase
     }
 
     [Fact]
+    public async Task FilesThatOtherStepsChangeDoNotPassThroughTheTwins()
+    {
+        await PageAsync("a.md", "A");
+        await PageAsync("other/b.md", "B");
+        await WriteAsync("/_content/site.css", "a { color: %COLOR% }");
+
+        await BuildSiteAsync(steps: """
+            steps:
+              pages: { inputs: "_content/**", uses: frontmatter }
+              permalink: { needs: pages, uses: permalink }
+              markdown: { needs: permalink, uses: markdown }
+              colors: { needs: markdown, uses: replace, match: "**/*.css", with: { tokens: { "%COLOR%": red } } }
+              some-twins: { needs: permalink, uses: markdown-twins, match: "a/**" }
+              llms: { needs: some-twins, uses: llms }
+              write: { needs: [colors, some-twins, llms], uses: write }
+            """);
+
+        Assert.Equal("a { color: red }", await ReadAsync("/site.css"));
+        Assert.Equal(["/a/index.html", "/a/index.html.md", "/llms-full.txt", "/llms.txt", "/other/b/index.html", "/site.css"], (await TestSession.SnapshotAsync(Output)).Keys);
+    }
+
+    [Fact]
     public async Task AFullFileStopsAtItsSizeAndSaysSo()
     {
-        _llms = new() { MaxSize = 700 };
+        _llms = new() { MaxSize = 800 };
 
         for (var i = 0; i < 5; i++)
         {
@@ -360,9 +382,10 @@ public class LlmsTests : CacheTestBase
         var full = await ReadAsync("/llms-full.txt");
 
         Assert.Equal(["title: Page 0", "title: Page 1"], Lines(full, "title: "));
-        Assert.EndsWith("\n---\n\nThis file stops at its size limit. The other pages:\n\n- [Page 2](https://example.com/p2/index.html.md)\n- [Page 3](https://example.com/p3/index.html.md)\n- [Page 4](https://example.com/p4/index.html.md)\n", full);
+        Assert.EndsWith("\n---\n\nThis file stops at its size limit: 3 of 5 pages are not in it. [llms.txt](https://example.com/llms.txt) lists them all.\n", full);
+        Assert.InRange(System.Text.Encoding.UTF8.GetByteCount(full), 600, 800);
 
-        const string warning = "/llms-full.txt is limited to 700 bytes: 3 of 5 pages are not in it; set 'full: sections' for a file per section, or raise 'max-size' in 'site.llms', or mark pages 'llms: optional'";
+        const string warning = "/llms-full.txt is limited to 800 bytes: 3 of 5 pages are not in it; set 'full: sections' for a file per section, or raise 'max-size' in 'site.llms', or mark pages 'llms: optional'";
         Assert.Equal([warning], Warnings());
 
         // A replay reports it again.

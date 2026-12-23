@@ -19,6 +19,7 @@ const types = {
   ".png": "image/png",
   ".xml": "application/xml",
   ".txt": "text/plain; charset=utf-8",
+  ".md": "text/markdown; charset=utf-8",
   ".wasm": "application/wasm",
   ".pf_meta": "application/octet-stream",
   ".pf_fragment": "application/octet-stream",

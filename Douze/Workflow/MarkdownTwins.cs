@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Douze.FileSystems;
 using Douze.Nodes;
 using Douze.Workflow.Steps;
@@ -10,7 +11,7 @@ internal enum TwinKind { None, Page, Optional }
 /// The Markdown twins of the pages (<c>site.llms</c>): which pages have one, where it is, and how the links of a twin are
 /// written. The twin of <c>/guide/index.html</c> is <c>/guide/index.html.md</c>, the url that llmstxt.org proposes.
 /// </summary>
-internal static class MarkdownTwins
+internal static partial class MarkdownTwins
 {
     /// <summary>
     /// The key of a page that leaves it out (<c>false</c>), marks it optional (<c>optional</c>) or includes a page left out
@@ -88,7 +89,7 @@ internal static class MarkdownTwins
     {
         var end = html.IndexOf("</head>", StringComparison.OrdinalIgnoreCase);
 
-        if (end < 0 || html.AsSpan(0, end).IndexOf("text/markdown", StringComparison.OrdinalIgnoreCase) >= 0)
+        if (end < 0 || AlternateLink().IsMatch(html.AsSpan(0, end)))
         {
             return html;
         }
@@ -197,6 +198,9 @@ internal static class MarkdownTwins
             return node is NodeObject collections && collections[CollectStep.Urls] is NodeObject byUrl && byUrl.TryGetItem(url, out var item) ? item as NodeObject : null;
         }
     }
+
+    [GeneratedRegex(@"<link\s[^>]*text/markdown", RegexOptions.IgnoreCase)]
+    private static partial Regex AlternateLink();
 
     private static bool HasScheme(string url)
     {

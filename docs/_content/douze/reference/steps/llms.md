@@ -51,6 +51,47 @@ includes and shortcodes are resolved, and the text of the author stays as it was
 | A link to a page (`setup.md`, `/guide/setup/`) | The absolute url of its twin, or of the page when it has none |
 | Other links and images | Absolute urls, from `site.url` |
 
+For example, this page:
+
+````md title="_content/guide/intro.md"
+---
+title: Introduction
+description: What the product does.
+tags: [start]
+---
+Version {{ product.version }} needs the [command line](install.md).
+
+:::tip[In a hurry?]
+Run this:
+
+```bash title="Terminal" {1}
+product init
+```
+:::
+````
+
+has this twin:
+
+````md title="_site/guide/intro/index.html.md"
+---
+title: Introduction
+description: What the product does.
+url: https://example.com/guide/intro/
+---
+
+# Introduction
+
+Version 2.0 needs the [command line](https://example.com/guide/install/index.html.md).
+
+> **Tip: In a hurry?**
+>
+> Run this:
+>
+> ```bash title="Terminal"
+> product init
+> ```
+````
+
 An HTML page is converted whole, or its `<main>` element when it has one. The conversion keeps headings, paragraphs,
 lists, tables, quotes, code with its language, links and images. It drops scripts, styles, `<nav>`, buttons,
 `<svg>`, and elements that are `hidden` or `aria-hidden="true"`. Tabs are the content of each tab after its label, when
@@ -79,8 +120,8 @@ From the twins, the step writes, in the folder `output` of the settings:
 Without a sidebar, each first folder with several pages is a section, named by the title of its index page or by the
 folder, and the other pages are in `Pages`.
 
-A full file never exceeds `max-size`: it holds whole pages, ends with links to the pages that did not fit, and the
-build reports it:
+A full file never exceeds `max-size`: it holds whole pages, ends with a note and a link to `llms.txt` when some
+did not fit, and the build reports it:
 
 ```txt
 warning: llms: /llms-full.txt is limited to 25 MB: 312 of 9000 pages are not in it; set 'full: sections' for a file per section, or raise 'max-size' in 'site.llms', or mark pages 'llms: optional'
@@ -107,6 +148,9 @@ The link is relative, so it works on any host and in any folder. Layouts also se
 twins. The first `write` step and every `check-links` step receive the files of both, so
 [check-links](check-links.md) also checks the links of the twins and of `llms.txt`. `douze --print-workflow` prints the
 result.
+
+Unlike other steps, these two do not pass on the files they do not consume: the pages and the assets reach `write` by
+the other steps.
 
 To place the steps yourself, declare them: when `steps` has one, the setting adds none.
 

@@ -683,6 +683,25 @@ Parsing alone (native AOT, the standard GC, one thread), from the text or the by
 - Most of the gain is the missing layer: `YamlHelper` builds the nodes from the tokens of `Utf8YamlReader`, where the
   SharpYaml version built a model (events, scalars, elements) first.
 
+### Output for language models (`site.llms`), 2026-12-23
+
+Linux x64 container, 4 cores, 16 GB, native AOT `douze`, the synthetic sites. "Off" is the branch on a site without the
+setting, "on" the same site with `llms: { max-size: none }`: a twin per post, `llms.txt` and `llms-full.txt` (20 MB for 4,000
+pages, 159 MB for 32,000). Main and the branch alternated; medians of 5 runs at 4,000 pages (two series of main), of 1 to 3 at
+32,000.
+
+| Build | Main: wall (s), peak (MB) | Off | On |
+|---|---:|---:|---:|
+| 4,000, clean | 1.39 to 1.49, 318 to 324 | 1.47, 298 | 2.44, 349 |
+| 4,000, warm | 0.27 to 0.28, 163 to 167 | 0.30, 173 | 0.46, 202 |
+| 4,000, edit | 0.38 to 0.39, 189 to 190 | 0.37, 194 | 0.75, 262 |
+| 32,000, clean | 11.3 to 11.4, 1779 to 1977 | 10.5, 1858 | 19.6, 2084 |
+| 32,000, warm | 2.1 to 2.7, 701 to 703 | 2.2, 702 | 4.1, 946 |
+| 32,000, edit | 2.7, 871 | 2.7, 872 | 5.9, 1453 |
+
+A site without the setting costs the same. With it, a build writes twice as many files; an edit reads every twin again to
+write the full file (1.8 s of the `llms` step at 32,000 pages), whose size does not show in the memory of a clean build.
+
 ## Findings
 
 Measured on the engine of phase 1b. None of these are fixed here (phase B owns only `bench/`); they feed phase 5.

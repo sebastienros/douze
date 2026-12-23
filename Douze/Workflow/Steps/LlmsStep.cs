@@ -41,6 +41,9 @@ internal sealed class LlmsStep : Step, IReduceStep, IReplayObserver
 
     public override GlobSet DefaultMatch => Twins;
 
+    // The files reach the write step through the other steps, which may change them.
+    public override bool PassesThrough => false;
+
     public override Hash128 CacheVersion => _version;
 
     /// <exception cref="DouzeException">The step is in the workflow of a site without <c>site.llms</c>.</exception>
@@ -205,32 +208,30 @@ internal sealed class LlmsStep : Step, IReduceStep, IReplayObserver
 
         async ValueTask<string> WriteFullAsync(string path, string start, List<Page> list)
         {
-            // Whole pages, up to the limit; the reader finds the others by their links.
+            // Whole pages, up to the limit, which the note at the end is part of; the reader finds the others in llms.txt.
+            var limit = _options.MaxSize ?? long.MaxValue;
             var size = (long)Encoding.UTF8.GetByteCount(start);
-            var count = 0;
-
-            while (count < list.Count && size + 1 + list[count].Twin.Content.Length!.Value is var next && (_options.MaxSize is not { } max || next <= max))
-            {
-                size = next;
-                count++;
-            }
-
+            var count = list.Count;
             var end = "";
 
-            if (count < list.Count)
+            if (size + list.Sum(x => 1 + x.Twin.Content.Length!.Value) > limit)
             {
-                var builder = new StringBuilder("\n---\n\nThis file stops at its size limit. The other pages:\n\n");
+                size += Encoding.UTF8.GetByteCount(Note(list.Count));
+                count = 0;
 
-                foreach (var page in list.Skip(count))
+                while (count < list.Count && size + 1 + list[count].Twin.Content.Length!.Value is var next && next <= limit)
                 {
-                    builder.Append($"- [{HtmlToMarkdown.Escape(page.Title)}]({MarkdownTwins.Absolute(MarkdownTwins.Escape(page.Twin.Path.FullName), context)})\n");
+                    size = next;
+                    count++;
                 }
 
-                end = builder.ToString();
+                end = Note(list.Count - count);
 
                 var advice = _options.Full == LlmsFull.Single ? "set 'full: sections' for a file per section, or raise 'max-size'" : "raise 'max-size'";
-                warnings.Add($"{path} is limited to {LlmsOptions.FormatSize(_options.MaxSize!.Value)}: {list.Count - count} of {list.Count} pages are not in it; {advice} in 'site.llms', or mark pages 'llms: optional'");
+                warnings.Add($"{path} is limited to {LlmsOptions.FormatSize(limit)}: {list.Count - count} of {list.Count} pages are not in it; {advice} in 'site.llms', or mark pages 'llms: optional'");
             }
+
+            string Note(int left) => $"\n---\n\nThis file stops at its size limit: {left} of {list.Count} pages are not in it. [{IndexName}]({MarkdownTwins.Absolute(MarkdownTwins.Escape(folder + IndexName), context)}) lists them all.\n";
 
             var target = new FPath(path);
             var content = await WriteStreamAsync(target, start, list.Take(count), end, context, ct);

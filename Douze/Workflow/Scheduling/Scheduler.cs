@@ -624,7 +624,7 @@ internal sealed class Scheduler
                 Run.AddConsumed();
                 await consume(file);
             }
-            else
+            else if (Node.Step.PassesThrough)
             {
                 // Not consumed: passed through at once, without waiting for the step.
                 Run.AddPassedThrough();

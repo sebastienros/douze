@@ -39,6 +39,9 @@ internal sealed class MarkdownTwinsStep : Step, IMapStep
 
     public override GlobSet DefaultMatch => Pages;
 
+    // The files reach the write step through the other steps, which may change them.
+    public override bool PassesThrough => false;
+
     public override Hash128 CacheVersion => _version;
 
     public override ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
