@@ -30,7 +30,7 @@ internal static class DoctorCommand
             return ExitCodes.Usage;
         }
 
-        var results = await Requirements.CheckAsync(graph, context, cancellation.Token);
+        var results = await Requirements.CheckAsync(graph, context, cancellation.Token, needs: true);
         output.Write(Format(results));
 
         return results.Any(x => x.IsMissing) ? ExitCodes.BuildErrors : ExitCodes.Success;

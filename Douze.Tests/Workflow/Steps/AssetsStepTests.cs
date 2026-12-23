@@ -259,21 +259,26 @@ public sealed partial class AssetsStepTests : CacheTestBase
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task IncrementalEqualsClean(bool bundle)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task IncrementalEqualsClean(bool bundle, bool sass)
     {
         await WriteSiteAsync();
         await WriteAsync("/_content/inline.md", "<style>{{ '/assets/css/other.css' | asset_inline }}</style>\n");
 
-        if (bundle)
+        if (sass)
         {
             await WriteAsync("/_content/assets/css/theme.scss", "@use 'vars';\n.t { color: vars.$c; }\n");
             await WriteAsync("/_content/assets/css/_vars.scss", "$c: red;\n");
+        }
+
+        if (bundle)
+        {
             await UseToolsAsync(CacheDirectory);
         }
 
-        var workflow = AssetSite(On("hash"), On("bundle", bundle), On("minify", bundle), On("sourcemap", bundle), ("inline", NodeValue.Create(4096)), ("manifest", NodeValue.Create("assets/manifest.json")));
+        var workflow = AssetSite(On("hash"), On("bundle", bundle), On("sourcemap", bundle), ("manifest", NodeValue.Create("assets/manifest.json")));
         using var session = new TestSession(Source, workflow: _ => workflow);
 
         if (bundle)
@@ -292,7 +297,7 @@ public sealed partial class AssetsStepTests : CacheTestBase
             ("/_content/assets/js/util.js", "let count = 5;\nexport const inc = () => count++;\n"),
             ("/_content/index.md", "---\ntitle: Home\nlayout: base.html\n---\nHome 2\n"),
             ("/_content/assets/js/classic.js", null),
-            .. bundle ? [("/_content/assets/css/_vars.scss", "$c: blue;\n")] : Array.Empty<(string, string?)>(),
+            .. sass ? [("/_content/assets/css/_vars.scss", "$c: blue;\n")] : Array.Empty<(string, string?)>(),
             ("/_content/assets/css/site.css", ".alone { color: red }\n"),
             ("/_content/assets/img/new.svg", null),
         ];
@@ -337,7 +342,7 @@ public sealed partial class AssetsStepTests : CacheTestBase
 
         Assert.Equal($".i {{ background: url(data:image/svg+xml;base64,{Convert.ToBase64String("<svg/>"u8)}) }}\n", await ReadAsync("/assets/css/other.css"));
 
-        await BuildCachedAsync(AssetSite(("inline", NodeValue.Create(0))));
+        await BuildCachedAsync(AssetSite(On("inline", false)));
         Assert.Contains("url(../img/logo.", await ReadAsync("/assets/css/other.css"));
     }
 
@@ -348,11 +353,13 @@ public sealed partial class AssetsStepTests : CacheTestBase
 
         foreach (var name in kept)
         {
-            await WriteAsync($"/_content/assets/{name}", "/* x */");
+            await WriteAsync($"/_content/{name}", "/* x */");
         }
 
-        await WriteAsync("/_content/assets/favicon.svg", "<svg/>");
-        await BuildCachedAsync(AssetSite(("root", NodeValue.Create("_content/assets")), ("keep", NodeValue.Create("mine/**"))));
+        await WriteAsync("/_content/favicon.svg", "<svg/>");
+        await BuildCachedAsync(StepTestBase.Workflow(
+            Step("assets", "assets", inputs: ["_content/**"], with: With(("keep", NodeValue.Create("mine/**")))),
+            Step("write", "write", needs: ["assets"])));
 
         var files = await FilesAsync();
         Assert.All(kept, x => Assert.Contains("/" + x, files));
@@ -493,7 +500,7 @@ public sealed partial class AssetsStepTests : CacheTestBase
         await WriteAsync("/_content/assets/x.png", "x");
         await WriteAsync("/_content/assets/a b.png", "y");
         Site = await SiteOptions.DetectAsync(Source, Output, null, null, new Douze.Workflow.Yaml.SiteSettings { Url = "https://example.com/docs" });
-        await BuildCachedAsync(AssetSite(("inline", NodeValue.Create(0))));
+        await BuildCachedAsync(AssetSite(On("inline", false)));
 
         var image = await PublishedAsync("/assets/x.png");
         Assert.Equal($"a {{ b: url(/docs{image}), url({image}), url('{(await PublishedAsync("/assets/a b.png")).Replace(" ", "%20")}') }}", await ReadAsync("/assets/a.css"));
@@ -569,7 +576,7 @@ public sealed partial class AssetsStepTests : CacheTestBase
         await WriteAsync("/_content/assets/shared/part.css", "p { b: url(../x.png), url(../gone.png) }");
         await WriteAsync("/_content/assets/one.css", "@import 'shared/part.css';");
         await WriteAsync("/_content/assets/a/b/two.css", "@import '/assets/shared/part.css';");
-        await BuildCachedAsync(AssetSite(On("bundle"), ("inline", NodeValue.Create(0))));
+        await BuildCachedAsync(AssetSite(On("bundle"), On("inline", false)));
 
         var image = (await PublishedAsync("/assets/x.png"))["/assets/".Length..];
         Assert.Equal($"p{{b:url({image}),url(gone.png)}}\n", await ReadAsync("/assets/one.css"));
@@ -577,23 +584,91 @@ public sealed partial class AssetsStepTests : CacheTestBase
     }
 
     [Fact]
-    public async Task MinifiesWithoutBundling()
+    public async Task ModulesWithTheMjsExtensionKeepIt()
+    {
+        await UseToolsAsync(CacheDirectory);
+        await WriteAsync("/_content/assets/js/extra.mjs", "export const value = 1 + 1;\n");
+        await WriteAsync("/_content/assets/js/main.js", "import('./extra.mjs').then(console.log);\nexport {};\n");
+        await BuildCachedAsync(AssetSite(On("bundle")));
+
+        Assert.Contains($"import(\"./{Path.GetFileName(await PublishedAsync("/assets/js/extra.mjs"))}\")", await ReadAsync("/assets/js/main.js"));
+
+        await WriteAsync("/_content/assets/js/extra.js", "export {};");
+        Assert.Contains("Two output files share the same path", await FailAsync(AssetSite(On("bundle"))));
+    }
+
+    [Fact]
+    public async Task TheMapOfAVendoredFileIsReplacedByTheOneOfItsBundle()
+    {
+        await UseToolsAsync(CacheDirectory);
+        await WriteAsync("/_content/assets/lib.css", "a { b: c }\n/*# sourceMappingURL=lib.css.map */");
+        await WriteAsync("/_content/assets/lib.css.map", """{"version":3,"sources":["old.scss"],"mappings":""}""");
+        await BuildCachedAsync(AssetSite(On("bundle"), On("sourcemap"), On("hash", false)));
+
+        // Both have the name of the stylesheet.
+        Assert.Contains("/_content/assets/lib.css", await Output.ReadAllTextAsync("/assets/lib.css.map"));
+    }
+
+    [Fact]
+    public async Task ThePackageOfTheSiteDoesNotChangeItsBundles()
+    {
+        // The cache is in the site, as by default: the temporary files of esbuild are under its package.json.
+        var folder = Path.Combine(CacheDirectory, "site");
+        await UseToolsAsync(Path.Combine(folder, ".douze"));
+        Directory.CreateDirectory(Path.Combine(folder, "_content", "assets"));
+        await File.WriteAllTextAsync(Path.Combine(folder, "package.json"), """{ "sideEffects": false }""", Ct);
+        await File.WriteAllTextAsync(Path.Combine(folder, "_content", "assets", "a.js"), "import './polyfill.js';\nconsole.log(1);", Ct);
+        await File.WriteAllTextAsync(Path.Combine(folder, "_content", "assets", "polyfill.js"), "globalThis.polyfill = 1;", Ct);
+        Site = await SiteOptions.DetectAsync(new PhysicalFileSystem(folder), Output, folder, null);
+
+        var result = await BuildAsync(AssetSite(On("bundle")), new BuildOptions { Trace = NullTraceRecorder.Instance, View = new MessageView(Messages), Cancellation = Ct });
+        Assert.True(result.Succeeded, string.Join("\n", result.Errors));
+        Assert.Contains("polyfill", await ReadAsync("/assets/a.js"));
+    }
+
+    [Fact]
+    public async Task ToolsRunAgainOnlyForTheFilesTheyRead()
     {
         await UseToolsAsync(CacheDirectory);
         await WriteSiteAsync();
-        await WriteAsync("/_content/assets/js/extra.mjs", "export const value = 1 + 1;\n");
-        await WriteAsync("/_content/assets/js/main.js", "import { value } from './extra.mjs';\nconsole.log(value);\n");
-        await BuildCachedAsync(AssetSite(On("minify")));
 
-        Assert.StartsWith($"@import\"{(await PublishedAsync("/assets/css/parts/fonts.css"))["/assets/css/".Length..]}\";", await ReadAsync("/assets/css/site.css"));
-        Assert.Equal("export const value=2;\n", await ReadAsync("/assets/js/extra.mjs"));
-        Assert.StartsWith($"import{{value as ", await ReadAsync("/assets/js/main.js"));
-        Assert.Contains($"\"./{Path.GetFileName(await PublishedAsync("/assets/js/extra.mjs"))}\"", await ReadAsync("/assets/js/main.js"));
+        // One run for both, then for the one that changed.
+        Assert.Equal(["modules styles", "scripts"], await RunsAsync());
 
-        // And bundled, where esbuild writes it as a .js file.
-        await WriteAsync("/_content/assets/js/main.js", "import('./extra.mjs').then(console.log);\nexport {};\n");
-        await BuildCachedAsync(AssetSite(On("bundle")));
-        Assert.Contains($"import(\"./{Path.GetFileName(await PublishedAsync("/assets/js/extra.mjs"))}\")", await ReadAsync("/assets/js/main.js"));
+        // Its output is the one of a run of each.
+        await WriteAsync("/_content/assets/css/theme.scss", ".t { color: red; }\n");
+        Assert.Equal(["sass", "styles"], await RunsAsync());
+
+        await WriteAsync("/_content/assets/css/other.css", ".other { color: blue }\n");
+        Assert.Equal(["styles"], await RunsAsync());
+        await WriteAsync("/_content/assets/js/util.js", "export const inc = () => 7;\n");
+        Assert.Equal(["modules"], await RunsAsync());
+        await WriteAsync("/_content/assets/js/classic.js", "function toggleMenu(a) { return a }\n");
+        Assert.Equal(["scripts"], await RunsAsync());
+        await WriteAsync("/_content/assets/css/theme.scss", ".t { color: blue; }\n");
+        Assert.Equal(["sass", "styles"], await RunsAsync());
+        await WriteAsync("/_content/assets/fonts/Inter.woff2", new string('g', 5000));
+        Assert.Empty(await RunsAsync());
+
+        async Task<string[]> RunsAsync()
+        {
+            var trace = new TraceRecorder();
+            var result = await BuildAsync(AssetSite(On("bundle")), new BuildOptions { CacheDirectory = CacheDirectory, Trace = trace, View = new MessageView(Messages), Cancellation = Ct });
+            Assert.True(result.Succeeded, string.Join("\n", result.Errors));
+            return [.. trace.Session.Events.Where(x => x.Category == "command").Select(x => x.Args.Single(a => a.Key == "command").Value).Select(x =>
+                x.Contains("sass.snapshot", StringComparison.Ordinal) ? "sass"
+                : !x.Contains("--bundle", StringComparison.Ordinal) ? "scripts"
+                : (x.Contains(".js", StringComparison.Ordinal) ? "modules " : "") + (x.Contains(".css", StringComparison.Ordinal) ? "styles" : "")).Select(x => x.Trim()).Order(StringComparer.Ordinal)];
+        }
+    }
+
+    [Theory]
+    [InlineData("target")]
+    [InlineData("entries")]
+    public void OptionsOfBundlesNeedOne(string option)
+    {
+        var e = Assert.Throws<WorkflowValidationException>(() => WorkflowGraph.Build(AssetSite((option, NodeValue.Create("x")))));
+        Assert.Contains($"option '{option}' of step 'assets' needs 'bundle: true'", e.Message);
     }
 
     [Fact]
@@ -723,23 +798,30 @@ public sealed partial class AssetsStepTests : CacheTestBase
         {
             var site = await SiteOptions.DetectAsync(Source, Output, null, null);
             await using var context = await BuildContext.CreateAsync(site, Options(cache: false), SilentProgressView.Discard, NullTraceRecorder.Instance, Ct);
-            return [.. (await Requirements.CheckAsync(WorkflowGraph.Build(workflow), context, Ct)).Select(x => (x.Requirement.Name.Split(' ')[0], x.Status.State))];
+            return [.. (await Requirements.CheckAsync(WorkflowGraph.Build(workflow), context, Ct, needs: true)).Select(x => (x.Requirement.Name.Split(' ')[0], x.Status.State))];
         }
     }
 
-    [Fact]
-    public async Task ASiteWithFiveHundredAssetsIsTheSameWhateverTheParallelism()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ASiteWithFiveHundredAssetsIsTheSameWhateverTheParallelism(bool bundle)
     {
+        if (bundle)
+        {
+            await UseToolsAsync(CacheDirectory);
+        }
+
         for (var i = 0; i < 250; i++)
         {
             await WriteAsync($"/_content/assets/{i}.png", $"image {i}");
             await WriteAsync($"/_content/assets/{i}.css", i % 10 == 0 ? $"a {{ b: url({i}.png) }}" : $"@import './{i - i % 10}.css'; a {{ b: url({i}.png) }}");
         }
 
-        var workflow = AssetSite(("inline", NodeValue.Create(0)));
+        var workflow = AssetSite(On("inline", false), On("bundle", bundle), On("sourcemap", bundle));
         await BuildCachedAsync(workflow, cache: false, parallelism: 1);
         var expected = await TestSession.SnapshotAsync(Output);
-        Assert.Equal(500, expected.Count);
+        Assert.Equal(bundle ? 700 : 500, expected.Count);
 
         Output = new MemoryFileSystem();
         Site = null;

@@ -108,11 +108,11 @@ internal sealed class Scheduler
             else if (cache.TryGetSourceHash(path, length, date, out var hash))
             {
                 cache.PutSource(path, length, date, hash);
-                content = FileContent.FromFile(source, path, hash, null);
+                content = FileContent.FromFile(source, path, hash, null, length);
             }
             else
             {
-                content = FileContent.FromFile(source, path, null, hash => cache.PutSource(path, length, date, hash));
+                content = FileContent.FromFile(source, path, null, hash => cache.PutSource(path, length, date, hash), length);
             }
 
             files[i] = VirtualFile.FromSource(path, content, date);
@@ -389,9 +389,9 @@ internal sealed class Scheduler
                     : [];
                 await Task.WhenAll(ancestors.Select(x => x.ContributionReady.Task)).WaitAsync(token);
 
-                // A reduce step that failed contributed nothing: the units would run without its values, and report
-                // errors that follow from the first, before the channels tell that the step did not succeed.
-                if (Context.Options.Failure != FailurePolicy.KeepGoing && ancestors.Any(x => x.Node.Step.EffectiveShape == StepShape.Reduce && x.Run.Errors.Count > 0))
+                // A reduce step that failed contributed nothing. The node is skipped: here, not once the channels tell it,
+                // since its units would run without the values, and each could report an error that follows from the first.
+                if (ancestors.Any(x => x.Node.Step.EffectiveShape == StepShape.Reduce && x.Run.Errors.Count > 0))
                 {
                     _upstreamUnavailable = true;
                     await _stepCts.CancelAsync();

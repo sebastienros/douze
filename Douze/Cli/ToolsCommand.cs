@@ -46,14 +46,13 @@ internal static class ToolsCommand
                         continue;
                     }
 
-                    var status = await tool.CheckAsync(cancellation.Token);
-
-                    // The site does not need it.
-                    if (status.State == RequirementState.Unchecked)
+                    if (!await tool.IsNeededAsync(cancellation.Token))
                     {
-                        output.WriteLine($"{tool.Name}: skipped, it {status.Detail}");
+                        output.WriteLine($"{tool.Name}: skipped, the files of the site do not need it");
                         continue;
                     }
+
+                    var status = await tool.CheckAsync(cancellation.Token);
 
                     if (status.State == RequirementState.Missing)
                     {

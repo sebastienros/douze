@@ -1137,26 +1137,49 @@ were weighed:
 
 What differs from the design above:
 
-- The options are `root`, `hash`, `bundle`, `minify`, `target`, `entries`, `keep`, `inline`, `sourcemap` and `manifest`.
-  There is no `output` (a file keeps its folder), no `rewrite` (stylesheets and scripts are always rewritten) and no
-  `with.strict` (an unknown asset is always an error).
+- The options are `bundle`, `target`, `entries`, `keep`, `inline`, `hash`, `sourcemap` and `manifest`. There is no `root`
+  nor `output` (a file keeps its path in the content folder), no `rewrite` (stylesheets and scripts are always
+  rewritten), no `minify` (a bundle is minified, except in a watch session) and no `with.strict` (an unknown asset is
+  always an error).
 - An entry of `assets` is `{ url, hash, integrity }`, without `length`. `asset_url` reads `url` only, so that without a
   hash no page is rendered again when an asset changes; `asset_inline` reads `hash`.
 - The contents are not in the scope: `asset_inline` gets them from `BuildContext.AssetTexts`, filled when the step runs
   or is replayed (`IReplayObserver`).
-- esbuild does both the stylesheets and the scripts, in one process. The Lightning CSS command line fails on an
+- esbuild does both the stylesheets and the scripts. The Lightning CSS command line fails on an
   `@import` from another host, does not move relative urls to the folder of a bundle, and its output is within 0.3% of
   esbuild's once compressed (5,734 and 5,746 bytes for the stylesheet of the documentation site). It stays a `tool:` of
   command steps, as esbuild is now.
 - Scripts that are not modules are minified without being bundled: the names they declare are global. Modules are
   bundled with `--splitting`, which keeps the state of a shared module shared and `import()` lazy.
 - `CacheVersion` holds what a watch session changes (no hash, no minifying, no inlining, source maps; `asset_integrity`
-  is empty, since the browser would refuse a stylesheet replaced in the page).
+  is empty, since the browser would refuse a stylesheet replaced in the page). `hash: true` makes a session a build.
+- One run of esbuild bundles stylesheets and modules, and its output is memoized for each: an edit bundles again the
+  kind it changed. When Sass has to write stylesheets, the modules are bundled meanwhile, in a process of their own. The
+  scripts that are not modules have theirs, since they are not bundled.
+- The work in the step runs in parallel on the slots of the build (`UnitWork`): its own, and those that the pages leave
+  free. It gives its slot back while the tools run, which take slots of processes; esbuild gets as many threads as it got
+  slots. A file is published after those it references: they are ordered by level, and a level runs in parallel. Serial:
+  finding the entries, the levels, and the nodes of `assets` (10 ms for 5,000 files).
+- What the environment of the tools could change is fixed: an empty `package.json` over the files given to esbuild
+  (`"sideEffects": false` in the one of the site removed imported scripts from a bundle), no `NODE_PATH` nor `SASS_PATH`
+  of the user. The files of the packages it read, their `package.json` and the lock file of npm are dependencies.
+
+Two ways to make pages wait less were measured or weighed, and not kept:
+
+- *Pages that name no asset go ahead.* A step starts once the contributions of the steps before it are known, which is
+  what lets a replay compare them. With a contribution that is a promise, every lookup and every replay of the engine
+  would have to be able to wait. The gain is bounded: pages are read and rendered meanwhile, and only `layout` waits
+  (`bench/README.md`, "The assets step, second pass"). A site can already do it, with a `layout` step for the pages that
+  need no asset.
+- *Names before the tools end.* A name could be the hash of the input (sources, options, versions of the tools) instead
+  of the output. `asset_integrity` needs the output all the same, an edited comment would rename the file and render
+  again every page that names it, and the chunks of esbuild are not known before it runs.
 - A filter does not know its position. `FilterPositions` adds it to the `asset_*` filters as a hidden argument when a
   template that has some is parsed; other templates are not touched.
 - The Sample does not use the step: it has no stylesheet. The documentation site does.
 
-Not done: TypeScript and JSX entry points, `srcset` or other references in HTML (pages name their assets with
+Not done: more than about 900 entries on Windows, whose command lines are limited (esbuild takes its entry points there);
+TypeScript and JSX entry points, `srcset` or other references in HTML (pages name their assets with
 `asset_url`), Sass files read from `node_modules` tracked one by one (the lock file of the installed packages is),
 the files that `minisearch` writes, which come after the pages.
 

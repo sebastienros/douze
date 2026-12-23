@@ -431,6 +431,36 @@ public class SchedulerTests
         Assert.Equal(5, result["pages"].UnitsDone);
     }
 
+    [Theory]
+    [InlineData(nameof(FailurePolicy.Default))]
+    [InlineData(nameof(FailurePolicy.KeepGoing))]
+    [InlineData(nameof(FailurePolicy.FailFast))]
+    public async Task NoUnitRunsWithoutTheValuesOfAReduceStepThatFailed(string policy)
+    {
+        var site = await new FakeSite().WithFilesAsync("/a.md", "/b.md", "/c.md");
+        FakeMapStep? direct = null;
+        FakeMapStep? indirect = null;
+
+        // The inputs of both wait for them when the reduce step fails.
+        var graph = new FakeWorkflow()
+            .Add("pages", d => new FakeMapStep(d), inputs: ["**"])
+            .Add("values", d => new FakeReduceStep(d) { Before = ct => Task.Delay(20, ct), Fail = true }, inputs: ["**"])
+            .Add("direct", d => direct = new FakeMapStep(d) { FailWhen = _ => true }, needs: ["pages", "values"])
+            .Add("indirect", d => indirect = new FakeMapStep(d) { FailWhen = _ => true }, inputs: ["**"], needs: ["direct"])
+            .Build();
+
+        for (var i = 0; i < 20; i++)
+        {
+            var result = await site.BuildAsync(graph, Enum.Parse<FailurePolicy>(policy));
+
+            Assert.Equal("reduce failed", Assert.Single(result.Errors).Message);
+            Assert.Empty(direct!.Started);
+            Assert.Empty(indirect!.Started);
+            Assert.Equal(StepState.Skipped, result["direct"].State);
+            Assert.Equal(StepState.Skipped, result["indirect"].State);
+        }
+    }
+
     [Fact]
     public async Task SkipPropagatesTwoLevels()
     {

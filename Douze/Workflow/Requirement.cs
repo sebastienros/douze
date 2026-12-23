@@ -19,6 +19,12 @@ internal abstract class Requirement(string name, string hint)
     public abstract ValueTask<RequirementStatus> CheckAsync(CancellationToken ct);
 
     /// <summary>
+    /// Whether the site needs it, when that takes a look at its files: <c>douze doctor</c> and <c>douze tools install</c>
+    /// ask, a build does not.
+    /// </summary>
+    public virtual ValueTask<bool> IsNeededAsync(CancellationToken ct) => ValueTask.FromResult(true);
+
+    /// <summary>
     /// The message of a requirement that is missing: <c>&lt;name&gt; &lt;detail&gt;: &lt;hint&gt;</c>.
     /// </summary>
     public string Message(RequirementStatus status) => $"{Name} {status.Detail ?? "is missing"}: {Hint}";
@@ -77,9 +83,10 @@ internal static class Requirements
 {
     /// <summary>
     /// Checks the requirements of every step of <paramref name="graph"/>, in topological order then in the order each
-    /// step declares them.
+    /// step declares them. <paramref name="needs"/>: also asks each whether the site needs it, and gives one that is not
+    /// needed as unchecked.
     /// </summary>
-    public static async Task<IReadOnlyList<RequirementResult>> CheckAsync(WorkflowGraph graph, BuildContext context, CancellationToken ct)
+    public static async Task<IReadOnlyList<RequirementResult>> CheckAsync(WorkflowGraph graph, BuildContext context, CancellationToken ct, bool needs = false)
     {
         var results = new List<RequirementResult>();
 
@@ -91,7 +98,7 @@ internal static class Requirements
 
                 try
                 {
-                    status = await requirement.CheckAsync(ct);
+                    status = needs && !await requirement.IsNeededAsync(ct) ? RequirementStatus.Unchecked("is not needed by the files of the site") : await requirement.CheckAsync(ct);
                 }
                 catch (Exception e) when (e is not OperationCanceledException)
                 {

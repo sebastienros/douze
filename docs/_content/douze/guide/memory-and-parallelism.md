@@ -23,7 +23,8 @@ douze -p 4
 
 Steps do not wait for each other to finish: a page goes on to `markdown` as soon as `render` is done with it, while
 other pages are still rendering. Filter command steps run up to `-p` processes at once. The hover steps have their own
-limit, `processes` (4 language servers by default).
+limit, `processes` (4 language servers by default). The [`assets` step](../reference/steps/assets.md#performance) shares
+the same `-p` threads with the pages, and gives esbuild up to `-p` of its own.
 
 ## What uses memory
 

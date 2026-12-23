@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Douze.FileSystems;
@@ -16,11 +17,19 @@ namespace Douze.Assets;
 internal sealed record ToolOutput(SortedDictionary<string, string> Files, IReadOnlyList<(FPath Path, Hash128 Hash)> Externals);
 
 /// <summary>
+/// Files for esbuild, with entry points (paths of files). <paramref name="Extension"/>: the one of what it writes for
+/// them, <c>.css</c> or <c>.js</c>. <paramref name="Packages"/>: whether they import packages, whose files esbuild then
+/// lists, which takes it a fifth of its time.
+/// </summary>
+internal sealed record EsbuildInput(IReadOnlyList<(string Path, FileContent Content)> Files, IReadOnlyList<string> Entries, string Extension, IReadOnlyList<string> Options, bool Packages);
+
+/// <summary>
 /// Runs the tools of the <c>assets</c> step (esbuild and Sass, which <see cref="ToolInstaller"/> downloads) on a set of
 /// files: the files are written under a temporary folder at their paths, the tool runs once in it for all of them, and
-/// what it wrote is read back. The output is memoized in the disk cache by the tool, its arguments and its input.
+/// what it wrote is read back. The output is memoized in the disk cache by the tool, its arguments and its input. Called
+/// without a slot of the build: the work on the files takes one, a process takes one of those of processes.
 /// </summary>
-internal sealed class AssetTools(StepContext context, ToolInstaller installer)
+internal sealed class AssetTools(StepContext context, ToolInstaller installer, UnitWork work)
 {
     private const string Metafile = "douze-meta.json";
 
@@ -32,29 +41,78 @@ internal sealed class AssetTools(StepContext context, ToolInstaller installer)
     private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(5);
 
     private readonly BuildContext _build = context.Build;
+    private readonly Lock _cleanupLock = new();
 
     /// <summary>
-    /// Runs esbuild on <paramref name="files"/>, with <paramref name="entries"/> (paths of files) as entry points. The
-    /// outputs keep the paths of the entries.
+    /// Runs esbuild on each input whose output is not known, once for all of them. The outputs keep the paths of the
+    /// entries. An input does not change the output of another: stylesheets and scripts can be given together.
     /// </summary>
-    public Task<ToolOutput> EsbuildAsync(string unit, IReadOnlyList<(string Path, FileContent Content)> files, IEnumerable<string> entries, string[] options, CancellationToken ct)
+    public async Task<IReadOnlyList<ToolOutput>> EsbuildAsync(string unit, IReadOnlyList<EsbuildInput> inputs, int threads, CancellationToken ct)
     {
-        string[] arguments =
-        [
-            .. entries.Select(x => "." + x),
-            .. options,
-            "--outbase=.", "--outdir=../out", $"--metafile=../{Metafile}", "--log-level=warning", "--color=false", "--tsconfig-raw={}",
-        ];
+        var outputs = new ToolOutput?[inputs.Count];
+        var keys = new Hash128[inputs.Count];
 
-        return RunAsync(NpmTool.Esbuild, unit, files, _ => arguments, ct);
+        for (var i = 0; i < inputs.Count; i++)
+        {
+            keys[i] = Key(NpmTool.Esbuild, Arguments([inputs[i]]), inputs[i].Files);
+            outputs[i] = await TryGetKnownAsync(keys[i], ct);
+        }
+
+        var missing = inputs.Where((_, i) => outputs[i] == null).ToArray();
+
+        if (missing.Length == 0)
+        {
+            return outputs!;
+        }
+
+        // Its configuration is the arguments: esbuild also reads the package.json of the folders above, where the one of
+        // the site ("sideEffects": false) would remove scripts from a bundle.
+        var files = missing.SelectMany(x => x.Files).DistinctBy(x => x.Path).ToList();
+
+        if (files.All(x => x.Path != "/package.json"))
+        {
+            files.Add(("/package.json", FileContent.FromText("{}")));
+        }
+
+        var output = await RunAsync(NpmTool.Esbuild, unit, files, _ => Arguments(missing), threads, ct);
+
+        for (var i = 0; i < inputs.Count; i++)
+        {
+            if (outputs[i] == null)
+            {
+                var written = missing.Length == 1 ? output.Files : new(output.Files.Where(x => x.Key.EndsWith(inputs[i].Extension, StringComparison.Ordinal) || x.Key.EndsWith(inputs[i].Extension + ".map", StringComparison.Ordinal)).ToDictionary(), StringComparer.Ordinal);
+                outputs[i] = Remember(keys[i], new ToolOutput(written, output.Externals));
+            }
+        }
+
+        return outputs!;
+
+        string[] Arguments(IReadOnlyList<EsbuildInput> inputs) =>
+        [
+            .. inputs.SelectMany(x => x.Entries).Select(x => "." + x),
+            .. inputs.SelectMany(x => x.Options).Distinct(),
+            "--outbase=.", "--outdir=../out", .. inputs.Any(x => x.Packages) ? [$"--metafile=../{Metafile}"] : (string[])[], "--log-level=warning", "--color=false", "--tsconfig-raw={}",
+        ];
     }
 
     /// <summary>
     /// Compiles every Sass file of <paramref name="files"/> that is not a partial (<c>_name.scss</c>).
     /// </summary>
-    public Task<ToolOutput> SassAsync(IReadOnlyList<(string Path, FileContent Content)> files, bool sourceMap, CancellationToken ct)
+    public async Task<ToolOutput> SassAsync(IReadOnlyList<(string Path, FileContent Content)> files, bool sourceMap, CancellationToken ct)
     {
-        return RunAsync(NpmTool.Sass, "sass", files, binary =>
+        var key = Key(NpmTool.Sass, Arguments(null), files);
+
+        if (NodeModules != null)
+        {
+            var packages = await HashAsync(PackageLock, ct);
+            key = Hash128.Combine(key, packages);
+            context.Dependencies.RecordTemplate(PackageLock, packages);
+        }
+
+        return await TryGetKnownAsync(key, ct) ?? Remember(key, await RunAsync(NpmTool.Sass, "sass", files, Arguments, 1, ct));
+
+        // binary: the path of the tool, or null for the arguments of the key, without the paths of this machine.
+        string[] Arguments(string? binary)
         {
             var arguments = new List<string> { "--no-error-css", "--no-color", sourceMap ? "--embed-sources" : "--no-source-map" };
 
@@ -71,37 +129,32 @@ internal sealed class AssetTools(StepContext context, ToolInstaller installer)
 
             arguments.Add(".:../out");
             return [.. arguments];
-        }, ct);
+        }
     }
 
     private string? NodeModules => _build.Site.SourceDirectory is { } source && Path.Combine(source, "node_modules") is var folder && Directory.Exists(folder) ? folder : null;
 
-    // arguments: the arguments of the tool, given the path of its binary, or null for those of the key (without the
-    // paths of this machine).
-    private async Task<ToolOutput> RunAsync(NpmTool tool, string unit, IReadOnlyList<(string Path, FileContent Content)> files, Func<string?, string[]> arguments, CancellationToken ct)
+    private static Hash128 Key(NpmTool tool, string[] arguments, IReadOnlyList<(string Path, FileContent Content)> files)
     {
-        var key = new List<Hash128> { Hash128.OfStrings(["assets", tool.Name, tool.DefaultVersion, .. arguments(null)]) };
+        return Hash128.Combine([Hash128.OfStrings(["assets", tool.Name, tool.DefaultVersion, .. arguments]), .. files.SelectMany(x => new[] { Hash128.OfText(x.Path), x.Content.Hash })]);
+    }
 
-        foreach (var (path, content) in files)
-        {
-            key.Add(Hash128.OfText(path));
-            key.Add(content.Hash);
-        }
+    /// <summary>
+    /// The output of a previous run with the same key, or null.
+    /// </summary>
+    private async Task<ToolOutput?> TryGetKnownAsync(Hash128 key, CancellationToken ct)
+    {
+        return _build.Cache is { } cache && cache.TryGetMemo(context.StepName, key, out var memo) && await ReadMemoAsync(memo, ct) is { } known ? Record(known) : null;
+    }
 
-        if (tool == NpmTool.Sass && NodeModules != null)
-        {
-            var packages = await HashAsync(PackageLock, ct);
-            key.Add(packages);
-            context.Dependencies.RecordTemplate(PackageLock, packages);
-        }
+    private ToolOutput Remember(Hash128 key, ToolOutput output)
+    {
+        _build.Cache?.PutMemo(context.StepName, key, WriteMemo(output));
+        return Record(output);
+    }
 
-        var memoKey = Hash128.Combine([.. key]);
-
-        if (_build.Cache is { } cache && cache.TryGetMemo(context.StepName, memoKey, out var memo) && await ReadMemoAsync(memo, ct) is { } known)
-        {
-            return Record(known);
-        }
-
+    private async Task<ToolOutput> RunAsync(NpmTool tool, string unit, IReadOnlyList<(string Path, FileContent Content)> files, Func<string, string[]> arguments, int threads, CancellationToken ct)
+    {
         var binary = await InstallAsync(tool, ct);
         var folder = Path.Combine(_build.TempRoot, context.StepName, unit);
         var input = Path.Combine(folder, "in");
@@ -111,13 +164,28 @@ internal sealed class AssetTools(StepContext context, ToolInstaller installer)
 
         try
         {
-            foreach (var (path, content) in files)
+            await work.OnSlotAsync(async () =>
             {
-                var target = Path.Combine(input, path[1..].Replace('/', Path.DirectorySeparatorChar));
-                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                await using var stream = File.Create(target);
-                await content.CopyToAsync(stream, ct);
-            }
+                var folders = new HashSet<string>(StringComparer.Ordinal);
+
+                foreach (var (path, _) in files)
+                {
+                    if (folders.Add(AssetUrl.Directory(path)))
+                    {
+                        Directory.CreateDirectory(ToDisk(AssetUrl.Directory(path)));
+                    }
+                }
+
+                await work.ForEachAsync(files.Count, async (i, token) =>
+                {
+                    using var bytes = await files[i].Content.RentBytesAsync(token);
+                    using var file = File.OpenHandle(ToDisk(files[i].Path), FileMode.Create, FileAccess.Write);
+                    RandomAccess.Write(file, bytes.Memory.Span, 0);
+                }, ct);
+                return true;
+            }, ct);
+
+            string ToDisk(string path) => Path.Combine(input, path[1..].Replace('/', Path.DirectorySeparatorChar));
 
             var info = new ProcessStartInfo(binary)
             {
@@ -135,12 +203,30 @@ internal sealed class AssetTools(StepContext context, ToolInstaller installer)
                 info.ArgumentList.Add(argument);
             }
 
+            // The variables of the user that change what the tools find are not in the key.
+            info.Environment.Remove("SASS_PATH");
+            info.Environment.Remove("NODE_PATH");
+
             if (NodeModules is { } modules)
             {
                 info.Environment["NODE_PATH"] = modules;
             }
 
-            var result = await ProcessRunner.RunAsync(info, null, captureOutput: true, null, Timeout, _build.Trace, context.StepName, $" ({tool.Name})", ct);
+            var slots = await TakeProcessSlotsAsync(threads, ct);
+            CommandResult result;
+
+            try
+            {
+                // esbuild is a Go program: its threads, and a garbage collector that runs less often, for a process this
+                // short (a fifth less time, the same peak memory).
+                info.Environment["GOMAXPROCS"] = slots.ToString(CultureInfo.InvariantCulture);
+                info.Environment["GOGC"] = "400";
+                result = await ProcessRunner.RunAsync(info, null, captureOutput: true, null, Timeout, _build.Trace, context.StepName, $" ({tool.Name})", ct);
+            }
+            finally
+            {
+                _build.ProcessSlots.Release(slots);
+            }
 
             // Both name the files by their path in the source folder.
             var messages = result.Stderr.ReplaceLineEndings("\n").Trim();
@@ -155,33 +241,73 @@ internal sealed class AssetTools(StepContext context, ToolInstaller installer)
                 context.Log(LogLevel.Warning, $"{tool.Name}: {messages}");
             }
 
-            var written = new SortedDictionary<string, string>(StringComparer.Ordinal);
-
-            foreach (var file in Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories))
+            return await work.OnSlotAsync(async () =>
             {
-                var path = "/" + Path.GetRelativePath(output, file).Replace(Path.DirectorySeparatorChar, '/');
-                var text = await File.ReadAllTextAsync(file, ct);
-                written[path] = path.EndsWith(".map", StringComparison.Ordinal) ? LogicalSources(text, Path.GetDirectoryName(file)!, input) : text;
-            }
+                var paths = Directory.GetFiles(output, "*", SearchOption.AllDirectories);
+                var texts = new string[paths.Length];
 
-            var ran = new ToolOutput(written, tool == NpmTool.Esbuild ? await ExternalsAsync(Path.Combine(folder, Metafile), input, ct) : []);
-            _build.Cache?.PutMemo(context.StepName, memoKey, WriteMemo(ran));
-            return Record(ran);
+                await work.ForEachAsync(paths.Length, (i, _) =>
+                {
+                    var text = File.ReadAllText(paths[i]);
+                    texts[i] = paths[i].EndsWith(".map", StringComparison.Ordinal) ? LogicalSources(text, Path.GetDirectoryName(paths[i])!, input) : text;
+                    return default;
+                }, ct);
+
+                var written = new SortedDictionary<string, string>(StringComparer.Ordinal);
+
+                for (var i = 0; i < paths.Length; i++)
+                {
+                    written["/" + Path.GetRelativePath(output, paths[i]).Replace(Path.DirectorySeparatorChar, '/')] = texts[i];
+                }
+
+                return new ToolOutput(written, File.Exists(Path.Combine(folder, Metafile)) ? await ExternalsAsync(Path.Combine(folder, Metafile), input, ct) : []);
+            }, ct);
         }
         finally
         {
             if (!_build.Options.Verbose)
             {
-                try
+                // Thousands of files: the pages do not wait for it.
+                lock (_cleanupLock)
                 {
-                    Directory.Delete(folder, recursive: true);
-                }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-                {
-                    // Deleted with the temporary folder of the build.
+                    Cleanup = Task.WhenAll(Cleanup, Task.Run(() => Delete(folder), CancellationToken.None));
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// Done once the temporary files are deleted.
+    /// </summary>
+    public Task Cleanup { get; private set; } = Task.CompletedTask;
+
+    private static void Delete(string folder)
+    {
+        try
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Deleted with the temporary folder of the build.
+        }
+    }
+
+    /// <summary>
+    /// Waits for one slot of processes, and takes up to <paramref name="wanted"/> when they are free: the threads the
+    /// process may use.
+    /// </summary>
+    private async Task<int> TakeProcessSlotsAsync(int wanted, CancellationToken ct)
+    {
+        await _build.ProcessSlots.WaitAsync(ct);
+        var taken = 1;
+
+        while (taken < wanted && _build.ProcessSlots.Wait(0, CancellationToken.None))
+        {
+            taken++;
+        }
+
+        return taken;
     }
 
     private async Task<string> InstallAsync(NpmTool tool, CancellationToken ct)
@@ -231,22 +357,39 @@ internal sealed class AssetTools(StepContext context, ToolInstaller installer)
     }
 
     /// <summary>
-    /// The files of the source folder that esbuild read besides its input: the packages it resolved.
+    /// The files of the source folder that esbuild read besides its input: those of the packages it resolved, the
+    /// <c>package.json</c> that says which they are, and the list of the installed packages.
     /// </summary>
     private async Task<IReadOnlyList<(FPath, Hash128)>> ExternalsAsync(string metafile, string input, CancellationToken ct)
     {
         using var document = JsonDocument.Parse(await File.ReadAllBytesAsync(metafile, ct));
-        var externals = new List<(FPath, Hash128)>();
+        var paths = new SortedSet<string>(StringComparer.Ordinal);
 
         foreach (var entry in document.RootElement.GetProperty("inputs").EnumerateObject())
         {
             if (entry.Name.StartsWith("..", StringComparison.Ordinal) && Logical(Path.GetFullPath(Path.Combine(input, entry.Name)), input) is { } path)
             {
-                externals.Add((path, await HashAsync(path, ct)));
+                paths.Add(path);
+                paths.Add(PackageLock.FullName);
+
+                // /node_modules/@scope/name/lib/index.js: the last package of the path.
+                const string Modules = "/node_modules/";
+
+                if (path.LastIndexOf(Modules, StringComparison.Ordinal) is var start and >= 0)
+                {
+                    var name = path[(start + Modules.Length)..].Split('/');
+                    paths.Add(path[..(start + Modules.Length)] + (name[0].StartsWith('@') && name.Length > 1 ? $"{name[0]}/{name[1]}" : name[0]) + "/package.json");
+                }
             }
         }
 
-        externals.Sort(static (a, b) => a.Item1.CompareTo(b.Item1));
+        var externals = new List<(FPath, Hash128)>();
+
+        foreach (var path in paths)
+        {
+            externals.Add((path, await HashAsync(path, ct)));
+        }
+
         return externals;
     }
 

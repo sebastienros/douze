@@ -54,7 +54,7 @@ steps:
     match: "css/**"
     uses: assets
     with:
-      minify: true
+      bundle: true
   pages:
     inputs: "_content/**"
     uses: frontmatter

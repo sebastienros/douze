@@ -730,8 +730,8 @@ so that browsers can cache them forever, with the references between them rewrit
 - An unknown name is an error with the template and the line. A page depends on the assets it names only.
 - `douze serve` neither hashes nor minifies, writes source maps, and replaces an edited stylesheet without a reload.
 - Files whose name is a convention keep it (`robots.txt`, `favicon.ico`, `CNAME`, `sw.js`; `keep` adds others).
-- Other options: `root`, `hash`, `minify`, `target`, `entries`, `inline` (small files as `data:` urls in stylesheets),
-  `sourcemap`, `manifest` (a JSON file of the names).
+- Other options: `target` (the browsers esbuild writes for), `entries`, `inline` (small files as `data:` urls in
+  stylesheets), `hash`, `sourcemap`, `manifest` (a JSON file of the names).
 
 # social images
 

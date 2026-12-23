@@ -22,7 +22,7 @@ Douze some of them are templates, and some are missing. Sass, bundling, minifyin
 | `layouts/shortcodes/` | `layouts/shortcodes/` when `site.includes` is `layouts` (or `site.shortcodes`) |
 | `static/` | move its files into the content folder: files no step claims are copied |
 | `data/` | `site.data: data` (JSON, YAML, XML; not TOML or CSV) |
-| `assets/` | a folder of the content folder that an [`assets` step](../guide/assets.md) reads (or `assets/` itself: `inputs: "assets/**"`, `root: assets`) |
+| `assets/` | a folder of the content folder that an [`assets` step](../guide/assets.md) reads |
 | `css.Sass`, `js.Build`, `resources.Concat`, `minify`, `fingerprint` | the `assets` step with `bundle: true`: every file of its folder, without a call per file |
 | `$style.RelPermalink`, `$style.Data.Integrity` | `{{ "/css/site.css" \| asset_url }}`, `{{ "/css/site.css" \| asset_integrity }}` |
 | `$style.Content` in a `<style>` | `{{ "/css/critical.css" \| asset_inline }}` |

@@ -136,6 +136,7 @@ error: layout: /about/index.html: layout 'bas.liquid' not found in '/_includes/'
 ## See also
 
 - [layout step](../reference/steps/layout.md)
+- [Styles, scripts and assets](assets.md), to hash, bundle and minify what a layout links
 - [Includes and shortcodes](shortcodes.md)
 - [Data files](data.md)
 - [Template data](../reference/template-data.md)

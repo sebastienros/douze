@@ -41,13 +41,13 @@ internal abstract class FileContent
     /// <summary>
     /// Creates content that reads the file once, on first access, and then retains its bytes.
     /// </summary>
-    public static FileContent FromFile(IFileSystem fs, FPath path) => new LazyFileContent(fs, path, IsTextPath(path), null, null);
+    public static FileContent FromFile(IFileSystem fs, FPath path) => new LazyFileContent(fs, path, IsTextPath(path), null, null, null);
 
     /// <summary>
     /// Creates content that reads the file once, on first access. <paramref name="hash"/> is its hash when known (the
     /// file did not change since a previous build); otherwise <paramref name="hashed"/> receives it once computed.
     /// </summary>
-    public static FileContent FromFile(IFileSystem fs, FPath path, Hash128? hash, Action<Hash128>? hashed) => new LazyFileContent(fs, path, IsTextPath(path), hash, hashed);
+    public static FileContent FromFile(IFileSystem fs, FPath path, Hash128? hash, Action<Hash128>? hashed, long? length = null) => new LazyFileContent(fs, path, IsTextPath(path), hash, hashed, length);
 
     /// <summary>
     /// Creates content whose hash and length are known and whose bytes <paramref name="load"/> reads on first access:
@@ -299,21 +299,24 @@ internal abstract class FileContent
         private readonly FPath _path;
         private readonly Lazy<Task<byte[]>> _bytes;
         private readonly Action<Hash128>? _onHashed;
+        private readonly long? _length;
         private string? _text;
 
-        public LazyFileContent(IFileSystem fileSystem, FPath path, bool isText, Hash128? hash, Action<Hash128>? hashed)
+        // length: the one the file had when its folder was read, given before it is loaded.
+        public LazyFileContent(IFileSystem fileSystem, FPath path, bool isText, Hash128? hash, Action<Hash128>? hashed, long? length)
             : base(hash)
         {
             _fileSystem = fileSystem;
             _path = path;
             _onHashed = hashed;
+            _length = length;
             IsText = isText;
             _bytes = new Lazy<Task<byte[]>>(LoadAsync, LazyThreadSafetyMode.ExecutionAndPublication);
         }
 
         public override bool IsText { get; }
 
-        public override long? Length => _bytes.IsValueCreated && _bytes.Value.IsCompletedSuccessfully ? _bytes.Value.Result.Length : null;
+        public override long? Length => _bytes.IsValueCreated && _bytes.Value.IsCompletedSuccessfully ? _bytes.Value.Result.Length : _length;
 
         public override async ValueTask LoadAsync(CancellationToken ct)
         {

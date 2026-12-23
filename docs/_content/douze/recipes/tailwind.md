@@ -47,7 +47,7 @@ steps:
     match: "css/**"
     uses: assets
     with:
-      minify: true
+      bundle: true
   pages:
     inputs: "_content/**"
     uses: frontmatter
@@ -72,7 +72,7 @@ steps:
   from the cache otherwise.
 - `stderr: ignore`: Tailwind prints its version and its time there, which would fail the step. An error still does, by
   its exit code.
-- `assets` takes `css/site.css` from the step. It minifies it with esbuild, which Douze downloads.
+- `assets` takes `css/site.css` from the step. `bundle` minifies it with esbuild, which Douze downloads.
 
 A site with data, collections or pagination adds their steps, as in
 [Styles, scripts and assets](../guide/assets.md#hash-bundle-and-minify).

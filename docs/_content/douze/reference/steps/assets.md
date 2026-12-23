@@ -21,7 +21,7 @@ with the [`asset_url`](../liquid.md#asset_url), [`asset_integrity`](../liquid.md
 1. Compiles the Sass files (`.scss`, `.sass`) with Dart Sass. A partial (`_name.scss`) is only a part of the files
    that use it.
 2. With `bundle`, joins each stylesheet and each module with what it imports, and minifies, with
-   [esbuild](https://esbuild.github.io). It runs once for all the files.
+   [esbuild](https://esbuild.github.io).
 3. Names each file after the first 8 characters of the hash of its content, in dependency order: a font is named
    before the stylesheet that references it, so a changed font renames the stylesheet too.
 4. Replaces the references: `url(...)`, `@import` and `image-set(...)` in stylesheets; `import`, `export ... from`,
@@ -36,22 +36,22 @@ the page with `asset_url`.
 
 | Option | Type | Default | Meaning |
 |---|---|---|---|
-| `root` | string | the content folder | the folder removed from the start of the paths |
-| `hash` | boolean | `true`; `false` in a watch session | puts the hash in the names |
 | `bundle` | boolean | `false` | bundles and minifies stylesheets and scripts |
-| `minify` | boolean | the value of `bundle`; `false` in a watch session | minifies; without `bundle`, each file on its own |
-| `target` | string or list of strings | none | the [targets](https://esbuild.github.io/api/#target) that esbuild writes for, such as `[chrome110, safari16]` or `es2022`: newer syntax is lowered and CSS prefixes are added |
+| `target` | string or list of strings | none | with `bundle`, the [targets](https://esbuild.github.io/api/#target) that esbuild writes for, such as `[chrome110, safari16]` or `es2022`: newer syntax is lowered and CSS prefixes are added |
 | `entries` | glob or list of globs | none | with `bundle`, files published on their own although another file imports them |
 | `keep` | glob or list of globs | none | files that keep their name, besides [those that always do](#files-that-keep-their-name) |
-| `inline` | integer | `4096`; `0` in a watch session | the size, in bytes, up to which a file that a stylesheet names with `url(...)` is written in it as a `data:` url; `0` for none |
+| `inline` | boolean | `true` | a file of 4096 bytes or less that a stylesheet names with `url(...)` is written in it as a `data:` url |
+| `hash` | boolean | `true` | puts the hash in the names |
 | `sourcemap` | boolean | `false`; `true` in a watch session | writes a source map next to each file that a tool wrote |
 | `manifest` | string | none | the path of a JSON file with the urls of the files |
 
-The globs match the paths of the site, without `root`: `assets/js/*.js`.
+The globs match the paths of the site, without the content folder: `assets/js/*.js`.
 
-`douze watch` and `douze serve` are watch sessions: names and texts stay readable, and an edited stylesheet is
-replaced in the page without a reload. An option that is set applies everywhere, so `hash: true` hashes the names
-while you edit too.
+### In a watch session
+
+`douze watch` and `douze serve` publish files to read, whatever `bundle` and `inline` say: no hash, no minifying and no
+`data:` urls. An edited stylesheet is then replaced in the page without a reload. Set `hash: true` to get the files of a
+build in a session too.
 
 ## Entries
 
@@ -104,15 +104,31 @@ if its name changes, and none are when names have no hash.
 
 ## Requirements
 
-None for hashed names. `bundle`, `minify` and `target` need esbuild 0.28.2, and Sass files need Dart Sass 2.3.0. Douze
-downloads them from the npm registry on first use, verifies them against the integrity it pins, and keeps them in the
+None for hashed names. `bundle` needs esbuild 0.28.2, and Sass files need Dart Sass 2.3.0. Douze downloads them from the npm registry on first use, verifies them against the integrity it pins, and keeps them in the
 cache folder; Node is not needed. Dart Sass is downloaded only when the site has Sass files.
 [`douze tools install`](../cli.md#tools-install) downloads them ahead, for CI caches and offline builds.
 
 ## Caching
 
-The step runs again when one of its files changes, a package it bundled from `node_modules` included. What esbuild and
-Sass wrote is kept by their input: a changed image runs neither, and a changed script does not run Sass.
+The step runs again when one of its files changes, a package it bundled from `node_modules` included. What the tools
+wrote is kept by their input: a changed image runs none of them, a changed script does not bundle the stylesheets again,
+and neither compiles Sass.
+
+The pages that name a file are rendered again when its name changes, from the first step that reads the name (usually
+`layout`). With a stylesheet that every page names, that is every page: the price of names that can be cached forever.
+
+## Performance
+
+The step starts with the build and runs while pages are read and rendered, on the threads of
+[`-p`](../../guide/memory-and-parallelism.md). The step that uses the filters waits for all of it, for every page: a
+name is the hash of what the tools wrote, so it is not known before they end. Give `assets` only to the steps whose
+templates use the filters, so that the others do not wait.
+
+## Limits
+
+- Only stylesheets and scripts are rewritten. A path in Markdown, HTML, JSON or SVG is not.
+- TypeScript and JSX files are not entries. A stylesheet of a package that names fonts or images does not bundle.
+- With `bundle`, stylesheets cannot import each other in a cycle, and a script cannot import a stylesheet.
 
 ## Errors
 

@@ -92,7 +92,7 @@ internal static class AssetFilters
 
             // The map is named relatively to the file, and the text must not close the element it is in.
             var comment = text.LastIndexOf(extension == ".css" ? "/*# sourceMappingURL=" : "//# sourceMappingURL=", StringComparison.Ordinal);
-            text = (comment >= 0 ? text[..comment] : text).TrimEnd();
+            text = (comment >= 0 && !text.AsSpan(comment).TrimEnd().Contains('\n') ? text[..comment] : text).TrimEnd();
             text = extension == ".css" ? text.Replace("</style", "<\\/style", StringComparison.OrdinalIgnoreCase) : text.Replace("</script", "<\\/script", StringComparison.OrdinalIgnoreCase);
         }
 

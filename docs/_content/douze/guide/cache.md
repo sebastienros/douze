@@ -24,7 +24,7 @@ Build succeeded: 9 steps, 4 files written in 0.02 s, 9 units executed, 20 cached
 ```
 
 The cache is in `<source>/.douze/cache/`. Add `.douze/` to your `.gitignore`. The folder also holds `tools/`, the
-tools that steps download (language servers, Pagefind), and `tmp/`, the working folders of command steps.
+tools that steps download (language servers, Pagefind, esbuild, Dart Sass), and `tmp/`, the working folders of command steps.
 
 ## What a result depends on
 

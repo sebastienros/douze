@@ -42,7 +42,7 @@ templates.
 | `{% link %}`, `{% post_url %}` | a relative link to the `.md` file, rewritten to the page's url ([Markdown](../guide/markdown.md)) |
 | kramdown | Markdig: enable `pipetables`, `footnotes`, `smartypants` and others in `markdown` |
 | kramdown IAL `{: .note}`, auto ids | Markdig `attributes` (`{.note}`), the `headings` step |
-| Sass (`_sass`, `assets/main.scss`) | the [`assets` step](../guide/assets.md#sass): put `_sass` next to `main.scss`, use it with `@use "sass/file"` or a relative path, and remove the empty front matter |
+| Sass (`_sass`, `assets/main.scss`) | the [`assets` step](../guide/assets.md#sass): put the `_sass` folder next to `main.scss`, use its files with `@use "_sass/name"`, start their names with `_`, and remove the empty front matter of `main.scss` |
 | `jekyll-feed`, `jekyll-sitemap` | a template ([RSS](../recipes/rss.md), [sitemap](../recipes/sitemap.md)) |
 | `jekyll-seo-tag` | meta tags in the layout; images from the [`social-image` step](../guide/social-images.md) |
 | Liquid only in files with front matter | every `.md`, `.html`, `.json`, `.xml`, `.txt` and `.liquid` page is Liquid; `liquid: false` turns it off |

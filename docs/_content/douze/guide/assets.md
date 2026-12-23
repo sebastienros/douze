@@ -124,12 +124,13 @@ With `bundle: true`:
 - a script that has an `import` or an `export` is written with the modules it imports. Load it with
   `<script type="module">`;
 - a file that another one imports is not published on its own, unless [`entries`](../reference/steps/assets.md#entries)
-  names it;
-- an image or a font of 4 kB or less that a stylesheet names is written in it, which saves a request. Set `inline: 0`
-  when the content security policy of the site forbids `data:` urls.
+  names it.
 
-Without `bundle`, no tool runs: the files keep their text, and only their names and the references between them
+Without `bundle`, every file is published on its own and keeps its text: only names, and the references between files,
 change.
+
+In both cases, an image or a font of 4 kB or less that a stylesheet names is written in it, which saves a request. Set
+`inline: false` when the content security policy of the site forbids `data:` urls.
 
 ### Cache headers
 
@@ -142,7 +143,8 @@ several hosts read:
 ```
 
 Files whose name is a convention, such as `robots.txt`, `favicon.ico`, `CNAME` and the service worker `sw.js`,
-[keep it](../reference/steps/assets.md#files-that-keep-their-name). `keep` adds others.
+[keep it](../reference/steps/assets.md#files-that-keep-their-name), and `keep` adds others. They change under the same
+name: leave them out of a folder with such a header.
 
 ### What cannot follow the names
 
@@ -204,7 +206,7 @@ system fonts. See [Social images](social-images.md).
 ## While you edit
 
 In `douze serve`, the `assets` step does not hash, minify or inline, and it writes source maps, so that the browser
-shows the names and the lines of your files. Set an option to have it in the session too.
+shows the names and the lines of your files. `hash: true` publishes the files of a build there too.
 
 `douze serve` adds a live reload script to every HTML page it serves. After a rebuild:
 

@@ -30,8 +30,9 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
 - `Douze/Assets/`: the `assets` step's engine (`Workflow/Steps/AssetsStep.cs`, a reduce that contributes `assets`):
   `CssScanner` and `JsScanner` find the references of a text in one forward scan, `AssetTools` runs esbuild and Dart Sass
   once each for all their files (in a temporary folder, the output memoized by its input), `SourceMap` moves the columns
-  of a map by the references replaced. esbuild sees the urls it must not resolve as placeholders
-  (`https://douze.invalid/<n>/`), replaced once the names are known. What depends on the watch session
+  of a map by the references replaced, `UnitWork` runs work in parallel inside a unit on the slots of the build (use it
+  for that: `Parallel.ForEachAsync` in a unit goes over `-p`). esbuild sees the urls it must not resolve as urls of
+  another host (`https://douze.invalid/`), replaced once the names are known. What depends on the watch session
   (`BuildOptions.Watch`: no hash, no minifying) is part of the step's `CacheVersion`. `asset_inline` gets the texts from
   `BuildContext.AssetTexts`, which the step fills when it is replayed too. `Liquid/FilterPositions.cs` gives the
   `asset_*` filters the template and line of their errors, when a template is parsed.
