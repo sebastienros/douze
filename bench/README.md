@@ -891,14 +891,20 @@ time.
    was not measured.
 
 18. *Fixed: `Scheduler.ReadAllInputsAsync`, `ResultKey`, `Hash128.OfText`, `Utf8Blocks.Encode`.* **A barrier over a site of
-   cached files spent 60 of its 90 ms on nothing.** Before a reduce step replayed, the scheduler "loaded" 32,000 files
+   cached files spent 50 of its 90 ms on nothing.** Before a reduce step replayed, the scheduler "loaded" 32,000 files
    whose hashes were known (28 ms of `Parallel.ForEachAsync`), and the result key sorted sorted inputs again and rented
-   a buffer and an encoder per path (22 ms). `collect` paid it on every site. A text waiting at a barrier was also encoded
-   through two 64 KB buffers, whatever its size. Synthetic 32,000 pages, 4 cores, Linux, native binary, runs of main and
-   of the change alternated (medians): edit 1.91 to 1.73 s (9 runs), warm 1.46 to 1.31 s (9), clean 8.77 to 8.29 s (7),
-   a `serve` rebuild 985 to 795 ms (12). **The peak memory of a clean build is higher**, 1.84 to 2.11 GB: the shorter
-   path of `OfText` and `ResultKey` alone does it, without keeping anything more; the likely reason is that the GC runs
-   less often when less is allocated, which was not verified.
+   a buffer and an encoder per path (22 ms). `collect` paid it on every site. A text waiting at a barrier was also
+   encoded through 64 KB buffers, whatever its size. Synthetic 32,000 pages, 4 cores, Linux, native binary, runs of
+   main and of the change alternated (medians):
+
+   | Build | Runs | Wall (s) | CPU (s) | Peak RSS (MB) |
+   |---|---:|---:|---:|---:|
+   | edit | 7 | 1.98 to 1.79 | 4.04 to 3.40 | 864 to 856 |
+   | warm | 7 | 1.61 to 1.45 | 3.64 to 3.17 | 695 to 691 |
+   | clean | 5 | 9.39 to 8.33 | 28.66 to 25.44 | 1737 to 2155 |
+
+   **The peak memory of a clean build is higher.** The shorter path of `OfText` and `ResultKey` alone does it, and it
+   keeps nothing more; the likely reason is that the GC runs less often when less is allocated, which was not verified.
 
 19. **The `sitemap` step.** On the same site it adds 0.03 to 0.04 s to a warm or an edit build, and nothing that can be
    measured to a clean one. The unit alone, one page per item of a list, `--no-cache` (medians of 5 and 3 runs):
