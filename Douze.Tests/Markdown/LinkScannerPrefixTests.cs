@@ -21,6 +21,23 @@ public class LinkScannerPrefixTests
     }
 
     [Theory]
+    [InlineData("<nav data-links-ignore><a href=\"/a\" id=\"a\">a</a></nav><a href=\"/b\">b</a>", "/b")]
+    [InlineData("<nav class=\"x\" data-links-ignore><nav><a href=\"/a\">a</a></nav><navy></navy><a href=\"/a\">a</a></NAV><a href=\"/b\">b</a>", "/b")]
+    [InlineData("<nav data-links-ignore><a href=\"/a\">a</a>", "")]
+    [InlineData("<nav title=\"data-links-ignore\"><a href=\"/a\">a</a></nav>", "/a")]
+    public void SkipsIgnoredElements(string html, string expected)
+    {
+        var links = new List<HtmlLink>();
+        var anchors = new List<string>();
+        LinkScanner.Scan(html, links, anchors);
+        Assert.Equal(expected, string.Join(' ', links.Select(x => x.Url)));
+        Assert.Empty(anchors);
+
+        // Their urls still get the base path.
+        Assert.DoesNotContain("href=\"/a", LinkScanner.Prefix(html, "/p"));
+    }
+
+    [Theory]
     [InlineData("<a href=\"x/\">x</a>")]
     [InlineData("<a href=\"//e.org/\">x</a>")]
     [InlineData("<a href=\"https://e.org/x\">x</a>")]

@@ -23,6 +23,9 @@ dotnet build bench/Douze.Bench -c Release -o bench/out/bin
 # (size 20) and 200 assets. --nav index loops over collections.all[0..49] instead of 'limit: 50', --nav none drops it.
 bench/out/bin/Douze.Bench synthetic --pages 32000 --out bench/synthetic/data/32000
 
+# The same pages with the documentation theme (site.theme: docs) and a sidebar of 500 items.
+bench/out/bin/Douze.Bench theme --pages 4000 --items 500 --out bench/synthetic/data/theme
+
 # A real-world API reference data set: the JSON folders of a documentation repository (per-package .NET API files in
 # pkgs, per-module TypeScript API files in ts-modules) at origin/main, read from git objects (the checkout's branch and
 # working tree are left alone), then a site rendering its API pages.
@@ -50,6 +53,7 @@ bench/out/bin/Douze.Bench run --site bench/synthetic/data/32000 --out bench/out/
 | `synthetic N` | The site of section 9.1 through the default workflow |
 | `synthetic 32000, nav index` | The same with a nav include that indexes `collections.all[i]` instead of `for ... limit: 50` |
 | `synthetic 32000, nav none` | The same without the nav include |
+| `theme 4000` | 4,000 of these pages with the documentation theme and a sidebar of 500 pages, through the theme's workflow |
 | `API reference data only` | The 342 JSON files of the API reference (78 MB) as site data and a single page |
 | `API reference pages` | The API routes of its documentation site rendered from that data: C# package (202), type (1,810) and member kind (2,829) pages, TypeScript module (140), item (4,097) and method (10,634) pages, 19,712 in all, each with a sidebar of the 342 packages |
 
@@ -889,3 +893,15 @@ time.
    posts in Docker (0.330 to 0.325 s), within noise on macOS. Left: opening 4000 sources still takes most of the 45 to
    130 ms before the first page renders, on macOS especially; the scan could read them with fewer threads too, which
    was not measured.
+
+18. *Fixed: `DefaultWorkflow.AddThemeSteps`, `data-links-ignore`.* **A sidebar in every page costs more after the layout
+   than in it.** The documentation theme with 4,000 pages and a sidebar of 500 items, on Linux with 4 cores, native AOT,
+   median of 3 to 5 runs. Rendering the sidebar in each page instead of once per build: 5.9 against 4.3 s clean. The
+   `links` step then recorded its 500 links for each page, 2 million objects kept until `check-links`, and `minisearch`
+   read the pages with their layout. The links of the sidebar are now checked once, and the search reads the pages before
+   the layout:
+
+   | | Clean | Edit of a page | Peak RSS, clean |
+   |---|--:|--:|--:|
+   | Before | 4.60 s | 2.32 s | 2,362 MB |
+   | After | 2.95 s | 0.67 s | 1,014 MB |

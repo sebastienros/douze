@@ -89,7 +89,8 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
 - `Douze/Theme/`: the documentation theme (`site.theme: docs`) and the site of `douze new docs`, embedded files.
   `ThemeFileSystem` puts `docs/` below the source folder of the site (`content/`, `data/` and `includes/` in its folders):
   a file of the site hides the theme's of the same path, and nothing else knows about themes but
-  `DefaultWorkflow.AddThemeSteps`. `theme_nav.json` renders the sidebars once per build and locale, as site data. Links in
+  `DefaultWorkflow.AddThemeSteps`. `theme_nav.json` renders the sidebars once per build and locale, as site data, and
+  `theme_nav.html` has their links checked once (`data-links-ignore` in the pages). Links in
   its templates are written from the root (`/guide/`): the `base-path` step adds the path of `site.url`. Its behaviour in
   a browser is tested by `docs/tests/theme` (`npm run test:theme`, axe-core included).
 - `Douze/Images/`: the libvips bridge. `ImageProcessor` (one per build, `BuildContext.Images`, created on first use) probes, encodes variants (thumbnail, `keep=none`), rasterizes SVG and composites Pango text, with `Concurrency = 1` and no operation cache since the engine parallelizes per unit; `ImageFormats` reads SVG and GIF sizes without libvips; `ImageBuilder` names variants `<name>-<width>.<hash8>.<ext>`; `PictureMarkup` writes the `<picture>` of the `image` tag (`Liquid/Tags/ImageTag.cs`) and the `pictures` step.

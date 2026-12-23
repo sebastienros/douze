@@ -2,7 +2,8 @@
   The sidebar of a page, and the menu of a phone, which adds the links of the header to it (with `menu_only`, there is
   nothing else in it). `tree` is the sidebar of the page, which doc.html chooses, and `tree_name` its name.
 
-  The items are rendered once per build and language (theme_nav.json), then the link of the page is marked here.
+  The items are rendered once per build and language (theme_nav.json), then the link of the page is marked here. Their
+  links are checked once too (theme_nav.html): data-links-ignore leaves them out of the links of each page.
 {%- endcomment -%}
 {%- unless menu_only or tree == nil or tree == false -%}
 {%- assign key = locale | default: "default" -%}
@@ -18,7 +19,7 @@
   <nav class="sidebar__main" aria-label="{{ text.main_nav | default: en.main_nav }}">{% include "theme/nav.html" %}</nav>
   {%- endif %}
   {%- unless menu_only or tree == nil or tree == false %}
-  <nav aria-label="{{ text.sidebar | default: en.sidebar }}">
+  <nav aria-label="{{ text.sidebar | default: en.sidebar }}"{% if theme_nav %} data-links-ignore{% endif %}>
     {{ items_html | replace_first: link_html, active_html | raw }}
   </nav>
   <script>(()=>{const m=document.getElementById("menu"),a=m.querySelector("nav:last-of-type [aria-current=page]");for(let e=a;e;e=e.parentElement?.closest("details"))e.open=true;if(a)m.scrollTop=a.offsetTop-m.clientHeight/2})()</script>

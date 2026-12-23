@@ -15,7 +15,8 @@ internal readonly record struct HtmlLink(string Url, int Line);
 /// and <c>name</c> on <c>&lt;a&gt;</c>) of HTML with a forward scan of its tags, not a parser, like
 /// <see cref="HeadingScanner"/>. Comments and the content of <c>script</c>, <c>style</c> and <c>textarea</c> are
 /// skipped: their text is not markup. The content of <c>pre</c> and <c>code</c> is scanned, since the markup of a sample
-/// is escaped and the elements in it (a highlighted fence's) are the page's.
+/// is escaped and the elements in it (a highlighted fence's) are the page's. An element with the attribute
+/// <c>data-links-ignore</c> is skipped, with everything in it.
 /// </summary>
 internal static class LinkScanner
 {
@@ -80,6 +81,12 @@ internal static class LinkScanner
             var name = html.AsSpan(nameStart, nameEnd - nameStart);
             i = scan.ReadAttributes(nameEnd, isAnchor: name.Equals("a", StringComparison.OrdinalIgnoreCase));
 
+            if (scan.TakeIgnored())
+            {
+                i = EndOfElement(html, i, name);
+                continue;
+            }
+
             foreach (var raw in RawTextElements)
             {
                 if (name.Equals(raw, StringComparison.OrdinalIgnoreCase))
@@ -90,6 +97,35 @@ internal static class LinkScanner
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// The offset of the closing tag of the element <paramref name="name"/> whose content starts at
+    /// <paramref name="start"/>, or the end of the text. The elements of the same name in it are counted.
+    /// </summary>
+    private static int EndOfElement(string html, int start, ReadOnlySpan<char> name)
+    {
+        var depth = 1;
+
+        for (var i = html.IndexOf('<', start); i >= 0; i = html.IndexOf('<', i + 1))
+        {
+            var closes = i + 1 < html.Length && html[i + 1] == '/';
+            var tag = html.AsSpan(closes ? i + 2 : i + 1);
+
+            if (!tag.StartsWith(name, StringComparison.OrdinalIgnoreCase) || tag.Length > name.Length && (char.IsAsciiLetterOrDigit(tag[name.Length]) || tag[name.Length] == '-'))
+            {
+                continue;
+            }
+
+            depth += closes ? -1 : 1;
+
+            if (depth == 0)
+            {
+                return i;
+            }
+        }
+
+        return html.Length;
     }
 
     /// <summary>
@@ -142,6 +178,17 @@ internal static class LinkScanner
 
         private int _line = 1;
         private int _lineOffset;
+        private bool _ignored;
+
+        /// <summary>
+        /// Whether the last tag read has <c>data-links-ignore</c>.
+        /// </summary>
+        public bool TakeIgnored()
+        {
+            var ignored = _ignored;
+            _ignored = false;
+            return ignored;
+        }
 
         /// <summary>
         /// Reads the attributes of an opening tag from <paramref name="i"/>, after its name. Returns the offset after
@@ -172,6 +219,11 @@ internal static class LinkScanner
                 }
 
                 var nameEnd = i;
+
+                if (RootRelative == null && html.AsSpan(nameStart, nameEnd - nameStart).Equals("data-links-ignore", StringComparison.OrdinalIgnoreCase))
+                {
+                    _ignored = true;
+                }
 
                 while (i < html.Length && char.IsWhiteSpace(html[i]))
                 {

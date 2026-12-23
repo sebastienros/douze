@@ -44,8 +44,12 @@ public sealed class NewCommandTests : IDisposable
         Directory.CreateDirectory(Path.Combine(_root, "site"));
         File.WriteAllText(Path.Combine(_root, "site", "README.md"), "mine");
 
+        File.WriteAllText(Path.Combine(_root, "site", ".gitignore"), "bin/");
+
         Assert.Equal(ExitCodes.Success, Run("site"));
         Assert.Equal("mine", File.ReadAllText(Path.Combine(_root, "site", "README.md")));
+        Assert.Equal("bin/", File.ReadAllText(Path.Combine(_root, "site", ".gitignore")));
+        Assert.Contains("add _site/ and .douze/ to it", _output.ToString());
         Assert.Contains("douze.yml", Files("site"));
     }
 

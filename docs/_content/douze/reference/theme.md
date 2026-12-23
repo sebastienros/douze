@@ -159,7 +159,7 @@ douze theme _includes/theme/pager.html > _includes/theme/pager.html
 | `_includes/theme/sidebar.html`, `sidebar-items.html` | The sidebar, which is the menu on a phone, and its items. |
 | `_includes/theme/breadcrumbs.html`, `page-info.html`, `pager.html` | The breadcrumbs, the edit link and date, and the previous and next links. |
 | `_includes/theme/footer.html`, `search.html` | The footer and the search dialog. |
-| `_includes/theme/theme_nav.json` | The sidebars, rendered once per build for every page. |
+| `_includes/theme/theme_nav.json`, `theme_nav.html` | The sidebars, rendered once per build for every page, and for the check of their links. |
 | `_content/assets/theme.css`, `theme.js` | The styles and the scripts. |
 | `_content/404.md` | The 404 page. |
 | `_data/layout.yml` | The default layout, `theme/doc.html`. |
@@ -212,6 +212,7 @@ and these ones. `douze --print-workflow` prints them all.
 | `headings` | The ids and anchors of the headings, and the outline. |
 | `highlight` | The colors of the code, for both modes. |
 | `theme-nav-html`, `theme-nav` | The sidebars, rendered once. |
+| `theme-nav-check`, `theme-nav-links` | The links of the sidebars, checked once: a broken one is reported for `theme_nav.html`. |
 | `links`, `check-links` | Fail the build on a link that leads nowhere. |
 | `search` | The search index, one per locale. |
 | `base-path` | With a path in `site.url`: adds it to the links. |

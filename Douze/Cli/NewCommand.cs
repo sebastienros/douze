@@ -4,7 +4,8 @@ namespace Douze.Cli;
 
 /// <summary>
 /// <c>douze new docs &lt;folder&gt;</c>: writes a small documentation site, from the files embedded in Douze. The folder
-/// may exist, but not one of the files: nothing is written then, and no file is ever overwritten.
+/// may exist, but not one of the files: nothing is written then, and no file is ever overwritten. The .gitignore of an
+/// existing repository is kept.
 /// </summary>
 internal static class NewCommand
 {
@@ -25,6 +26,13 @@ internal static class NewCommand
                 .Select(x => (Path: x.Path == "gitignore" ? ".gitignore" : x.Path, x.Content))
                 .ToArray();
 
+            var keepsGitIgnore = File.Exists(Path.Combine(root, ".gitignore"));
+
+            if (keepsGitIgnore)
+            {
+                files = [.. files.Where(x => x.Path != ".gitignore")];
+            }
+
             var existing = files.Where(x => Path.Exists(Path.Combine(root, x.Path))).Select(x => x.Path).ToArray();
 
             if (existing.Length > 0)
@@ -44,6 +52,13 @@ internal static class NewCommand
             output.WriteLine($"Created a documentation site in {folder} ({files.Length} files). See it with:");
             output.WriteLine();
             output.WriteLine(root == Environment.CurrentDirectory ? "  douze serve" : $"  douze serve -s {(folder.Contains(' ') ? $"\"{folder}\"" : folder)}");
+
+            if (keepsGitIgnore)
+            {
+                output.WriteLine();
+                output.WriteLine("The folder has a .gitignore: add _site/ and .douze/ to it.");
+            }
+
             return ExitCodes.Success;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)

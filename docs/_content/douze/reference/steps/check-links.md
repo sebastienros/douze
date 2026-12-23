@@ -49,6 +49,9 @@ markup of a code sample is escaped text, so a link shown in a sample is not a li
 
 The step has no options.
 
+An element with the attribute `data-links-ignore` is skipped, with everything in it. Use it for a large menu that is the
+same in every page, and check the menu once in a page of its own: 500 links in 4,000 pages are 2 million links to check.
+
 ## check-links
 
 For each link of each page, the step resolves the url like a static file server:

@@ -196,7 +196,7 @@ public class ThemeTests : CacheTestBase
         await WriteSiteAsync();
         _settings = Locales;
         await BuildSiteAsync();
-        var shared = await TestSession.SnapshotAsync(Output);
+        var shared = await PagesAsync();
 
         // A workflow of the site may not have the steps that render it once.
         Output = new MemoryFileSystem();
@@ -204,10 +204,24 @@ public class ThemeTests : CacheTestBase
         var workflow = DefaultWorkflow.Create(Site);
         workflow = new WorkflowDefinition([.. workflow.Steps
             .Where(x => !x.Name.StartsWith("theme-nav", StringComparison.Ordinal))
-            .Select(x => x with { Needs = [.. x.Needs.Select(n => n == "theme-nav" ? "collections" : n)] })], null);
+            .Select(x => x with { Needs = [.. x.Needs.Select(n => n.StartsWith("theme-nav", StringComparison.Ordinal) ? "collections" : n).Distinct()] })], null);
         await BuildCachedAsync(workflow, cache: false);
 
-        Assert.Equal(shared, await TestSession.SnapshotAsync(Output));
+        // The links of the sidebar are then those of each page.
+        Assert.Contains(shared, x => x.Contains(" data-links-ignore", StringComparison.Ordinal));
+        Assert.Equal(shared.Select(x => x.Replace(" data-links-ignore", "")), await PagesAsync());
+
+        async Task<List<string>> PagesAsync()
+        {
+            var pages = new List<string>();
+
+            foreach (var path in (await TestSession.SnapshotAsync(Output)).Keys.Order())
+            {
+                pages.Add($"{path}\n{await ReadAsync(path)}");
+            }
+
+            return pages;
+        }
     }
 
     [Fact]
@@ -234,6 +248,20 @@ public class ThemeTests : CacheTestBase
         Site = await SiteOptions.DetectAsync(Source, Output, null, null, Settings());
         var result = await BuildAsync(options: Options(cache: false));
         Assert.Contains("broken link '/gone/'", Assert.Single(result.Errors).Message);
+    }
+
+    [Fact]
+    public async Task ABrokenLinkOfTheSidebarIsReportedOnce()
+    {
+        await WriteSiteAsync();
+        await Source.WriteTextFileAsync("/_data/sidebar.yml", "- label: Guide\n  items: [/guide/, /gone/]\n");
+        Site = await SiteOptions.DetectAsync(Source, Output, null, null, Settings());
+        var result = await BuildAsync(options: Options(cache: false));
+        var errors = Assert.Single(result.Errors).Message.Split('\n');
+        Assert.Contains("theme_nav.html: broken link '/gone/'", Assert.Single(errors, x => x.Contains("theme_nav.html", StringComparison.Ordinal)));
+
+        // The page before it links to it too.
+        Assert.Equal(2, errors.Length);
     }
 
     [Fact]

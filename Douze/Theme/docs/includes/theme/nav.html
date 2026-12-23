@@ -1,6 +1,7 @@
 <ul>
   {%- for item in theme.nav %}
   {%- assign link = item | nav_link %}
-  <li><a href="{{ link }}"{% if link == page_url %} aria-current="page"{% elsif link != home and page_url contains link %} aria-current="true"{% endif %}>{{ item | nav_label }}</a></li>
+  {%- assign start = page_url | slice: 0, link.size %}
+  <li><a href="{{ link }}"{% if link == page_url %} aria-current="page"{% elsif link != home and start == link %} aria-current="true"{% endif %}>{{ item | nav_label }}</a></li>
   {%- endfor %}
 </ul>

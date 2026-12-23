@@ -138,7 +138,8 @@ Creates `my-docs` with a home page, a few pages, a sidebar and the settings of t
 [Create a documentation site](../guide/documentation-site.md).
 
 The folder may exist and have other files. When it has one of the files to create, the command writes nothing and exits
-with 2: `error: 'my-docs' already has douze.yml; nothing was written`.
+with 2: `error: 'my-docs' already has douze.yml; nothing was written`. An existing `.gitignore` is kept: add `_site/` and
+`.douze/` to it.
 
 ### theme
 

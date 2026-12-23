@@ -113,7 +113,8 @@ internal static class DefaultWorkflow
             },
         });
 
-        // The sidebar is the same in every page but for the link of the page: it is rendered once, as data.
+        // The sidebar is the same in every page but for the link of the page: it is rendered once, as data, and its links
+        // are checked once. In each page, a site of 4,000 pages with 500 items would check 2 million links.
         steps.Add(new StepDefinition
         {
             Name = "theme-nav-html",
@@ -132,12 +133,15 @@ internal static class DefaultWorkflow
 
         steps.Add(new StepDefinition { Name = "layout", Needs = ["highlight", "theme-nav"], Uses = "layout" });
         steps.Add(new StepDefinition { Name = "links", Needs = ["layout"], Uses = "links" });
-        steps.Add(new StepDefinition { Name = "check-links", Needs = ["links"], Uses = "check-links" });
+        steps.Add(new StepDefinition { Name = "theme-nav-check", Inputs = [$"{templates}/theme_nav.html"], Needs = ["site-data", "collections"], Uses = "liquid" });
+        steps.Add(new StepDefinition { Name = "theme-nav-links", Needs = ["theme-nav-check"], Uses = "links" });
+        steps.Add(new StepDefinition { Name = "check-links", Needs = ["links", "theme-nav-links"], Uses = "check-links" });
 
         steps.Add(new StepDefinition
         {
+            // The text of the pages, without the layout around it.
             Name = "search",
-            Needs = ["links"],
+            Needs = ["headings"],
             Uses = "minisearch",
             GroupBy = site.Locales.IsEnabled ? $"{{{{ data.locale | default: '{site.Locales.Default.Key}' }}}}" : null,
             With = new NodeObject { ["output"] = NodeValue.Create(site.Locales.IsEnabled ? "search/{group}" : "search") },
