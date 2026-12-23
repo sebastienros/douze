@@ -52,7 +52,7 @@ internal static class MarkdownFilters
 
         var html = await TagRendering.RenderMarkdownAsync(input.ToStringValue(context), context, inline: false, "strip_markdown");
 
-        return StringValue.Create(StripTags(html).Trim());
+        return StringValue.Create(StripTags(Markdown.RenderedMarkup.WithoutCopies(html)).Trim());
     }
 
     /// <summary>

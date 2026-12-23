@@ -280,10 +280,53 @@ internal static partial class WorkflowLoader
                 case "images":
                     options = options with { Images = ReadImages(yaml, value, errors) };
                     break;
+
+                case "math":
+                    options = options with { Math = ReadMath(yaml, value, errors) };
+                    break;
+
+                case "mermaid":
+                    options = options with { Mermaid = ReadBool(yaml, value, "mermaid", errors) ?? false };
+                    break;
             }
         }
 
         return options;
+    }
+
+    /// <summary>
+    /// <c>math: true</c>, or a mapping of its options, which turns it on too.
+    /// </summary>
+    private static MathOptions? ReadMath(YamlSource yaml, YamlElement node, List<WorkflowValidationError> errors)
+    {
+        if (node is not YamlMapping)
+        {
+            return ReadBool(yaml, node, "math", errors) == true ? MathOptions.Default : null;
+        }
+
+        var math = MathOptions.Default;
+
+        foreach (var (key, _, value) in Section(yaml, node, "markdown.math", WorkflowSchema.MathKeys, errors))
+        {
+            if (key == "output")
+            {
+                if (ReadString(yaml, value, key, errors) is { } output)
+                {
+                    math = math with { Output = output.Trim('/') };
+                }
+            }
+            else if (ReadStringMap(yaml, value, key, errors) is { } macros)
+            {
+                foreach (var (name, nameNode, _) in macros.Where(x => !x.Key.StartsWith('\\')))
+                {
+                    errors.Add(new($"the macro '{name}' must start with '\\'", yaml.Location(nameNode)));
+                }
+
+                math = math with { Macros = math.Macros.SetItems(macros.Select(x => KeyValuePair.Create(x.Key, x.Value))) };
+            }
+        }
+
+        return math;
     }
 
     private static AsideOptions ReadAside(YamlSource yaml, YamlElement node, List<WorkflowValidationError> errors)

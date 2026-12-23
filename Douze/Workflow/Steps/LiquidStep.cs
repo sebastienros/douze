@@ -127,7 +127,7 @@ internal sealed class LiquidStep : Step, IMapStep, IGroupStep
 
         if (markdown && _protectFences)
         {
-            var protectedText = FenceTable.Protect(text, out fences);
+            var protectedText = FenceTable.Protect(text, out fences, context.Build.Site.Markdown.Math != null);
 
             if (fences != null)
             {

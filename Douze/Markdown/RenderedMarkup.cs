@@ -1,0 +1,332 @@
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.Net;
+using System.Text;
+using Douze.FileSystems;
+using Douze.Highlighting;
+using Douze.Liquid;
+using Douze.Workflow;
+using Markdig.Renderers;
+using Markdig.Renderers.Html;
+using Markdig.Syntax;
+
+namespace Douze.Markdown;
+
+/// <summary>
+/// The formulas and the diagrams of a build, rendered once each: by key, in memory for the build and as memos of the step
+/// in the disk cache.
+/// </summary>
+internal sealed class MarkupCache
+{
+    private readonly ConcurrentDictionary<Hash128, Lazy<string>> _rendered = new();
+
+    /// <summary>
+    /// The markup of <paramref name="key"/>, from <paramref name="render"/> when no build rendered it yet. Null when
+    /// <paramref name="render"/> returns null (an error, which is not kept: the build fails).
+    /// </summary>
+    public string? GetOrAdd(Hash128 key, StepContext? step, Func<string?> render)
+    {
+        var lazy = _rendered.GetOrAdd(key, _ => new Lazy<string>(() =>
+        {
+            var cache = step?.Build.Cache;
+
+            if (cache != null && cache.TryGetMemo(step!.StepName, key, out var memo))
+            {
+                return Encoding.UTF8.GetString(memo);
+            }
+
+            var markup = render();
+
+            if (markup != null)
+            {
+                cache?.PutMemo(step!.StepName, key, Encoding.UTF8.GetBytes(markup));
+            }
+
+            return markup!;
+        }));
+
+        if (lazy.Value is { } value)
+        {
+            return value;
+        }
+
+        // Each place that has the error reports it.
+        _rendered.TryRemove(key, out _);
+        return null;
+    }
+}
+
+/// <summary>
+/// The formulas and the diagrams of one render: writes their markup, adds the files they need to the outputs of the unit
+/// and collects their errors.
+/// </summary>
+/// <param name="options">The <c>markdown</c> section.</param>
+/// <param name="cache">What the build rendered already.</param>
+/// <param name="step">The unit; null for a render that is not part of a build, which adds no file.</param>
+/// <param name="warn">Receives the warnings of the diagrams.</param>
+internal sealed class RenderedMarkup(MarkdownOptions options, MarkupCache cache, StepContext? step, Action<MarkdownWarning>? warn)
+{
+    /// <summary>
+    /// The element that keeps the source of a diagram on the page.
+    /// </summary>
+    public const string SourceTag = "<pre class=\"mermaid\" hidden>";
+
+    private readonly List<(string Text, int Line, int TextLine, int Column, string Message)> _errors = [];
+    private readonly Dictionary<string, int> _ids = new(StringComparer.Ordinal);
+    private bool _hasFormula;
+
+    public bool HasErrors => _errors.Count > 0;
+
+    /// <summary>
+    /// Records an error at a position of <paramref name="text"/>, which the source of the page has too.
+    /// </summary>
+    /// <param name="text">The text as the page writes it.</param>
+    /// <param name="line">Its line in the rendered Markdown, 1 based.</param>
+    /// <param name="textLine">The line of the error in <paramref name="text"/>, 0 based.</param>
+    /// <param name="column">The column of the error in that line, 0 based.</param>
+    /// <param name="message">What is wrong.</param>
+    public void Fail(string text, int line, int textLine, int column, string message) => _errors.Add((text, line, textLine, column, message));
+
+    public void WriteFormula(HtmlRenderer renderer, string tex, bool display, int line)
+    {
+        var math = options.Math!;
+        tex = tex.Trim();
+        var key = Hash128.Combine(options.Hash, Hash128.OfStrings(["formula", display ? "display" : "inline", tex]));
+
+        var html = cache.GetOrAdd(key, step, () =>
+        {
+            var (html, error, offset) = FormulaRenderer.Render(tex, display, math);
+
+            if (error == null)
+            {
+                return html;
+            }
+
+            var before = tex.AsSpan(0, Math.Clamp(offset, 0, tex.Length));
+            Fail(tex, line, before.Count('\n'), before.Length - before.LastIndexOf('\n') - 1, $"formula: {error}");
+            return null;
+        });
+
+        if (html == null)
+        {
+            return;
+        }
+
+        if (!_hasFormula)
+        {
+            _hasFormula = true;
+
+            // Before the first formula: the stylesheet of a page without one is not needed. A page rendered in several
+            // parts (the bodies of shortcodes) may have it more than once; a browser loads it once.
+            renderer.Write("<link rel=\"stylesheet\" href=\"").WriteEscapeUrl(FormulaRenderer.Folder(math)).Write("katex.css\">");
+
+            if (step != null)
+            {
+                foreach (var file in FormulaRenderer.Files(math))
+                {
+                    step.AddOutput(file);
+                }
+            }
+        }
+
+        renderer.Write(html);
+    }
+
+    /// <summary>
+    /// Writes a <c>mermaid</c> fence: a figure with the SVG, its caption when the fence has a <c>title</c>, and the source,
+    /// hidden, for the search index and other tools that read the page.
+    /// </summary>
+    public void WriteDiagram(HtmlRenderer renderer, FencedCodeBlock fence)
+    {
+        var source = fence.Lines.ToString();
+        var title = new CodeMeta(fence.Arguments ?? "").GetString("title");
+        var key = Hash128.Combine(options.Hash, Hash128.OfStrings(["diagram", title ?? "", source]));
+        var id = $"diagram-{key.ToString()[..8]}";
+
+        var svg = cache.GetOrAdd(key, step, () =>
+        {
+            var result = DiagramRenderer.Render(id, source, title);
+
+            if (result.Error != null)
+            {
+                Fail(source, fence.Line + 2, Math.Max(result.Line, 1) - 1, Math.Max(result.Column, 1) - 1, $"diagram: {result.Error}");
+                return null;
+            }
+
+            foreach (var warning in result.Warnings.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+            {
+                warn?.Invoke(new MarkdownWarning(fence.Line + 1, 1, $"diagram: {warning}"));
+            }
+
+            return result.Svg;
+        });
+
+        if (svg == null)
+        {
+            return;
+        }
+
+        // The same diagram again on the page needs other ids.
+        if (_ids.TryGetValue(id, out var count))
+        {
+            svg = svg.Replace(id, string.Create(CultureInfo.InvariantCulture, $"{id}-{count + 1}"), StringComparison.Ordinal);
+        }
+
+        _ids[id] = count + 1;
+
+        var attributes = fence.TryGetAttributes();
+        var classes = attributes?.Classes?.Where(x => x != options.CodeClassPrefix + fence.Info).Prepend("diagram") ?? ["diagram"];
+
+        renderer.Write("<figure");
+
+        if (attributes?.Id is { } figureId)
+        {
+            renderer.Write(" id=\"").WriteEscape(figureId).Write('"');
+        }
+
+        // A diagram wider than the page scrolls, with the keyboard too.
+        renderer.Write(" class=\"").WriteEscape(string.Join(' ', classes)).Write("\"><div tabindex=\"0\" style=\"overflow-x:auto\">").Write(svg).Write("</div>");
+
+        if (title != null)
+        {
+            renderer.Write("<figcaption>").WriteEscape(title).Write("</figcaption>");
+        }
+
+        renderer.Write(SourceTag).WriteEscape(source).Write('\n').WriteLine("</pre></figure>");
+    }
+
+    /// <summary>
+    /// <paramref name="html"/> for a reader of its text: a formula keeps the text of its MathML, without the copies of it
+    /// that its TeX source and its visual HTML are, and a diagram its source, without the SVG.
+    /// </summary>
+    public static string WithoutCopies(string html)
+    {
+        html = Remove(html, "<annotation encoding=\"application/x-tex\">", "annotation");
+        html = Remove(html, "<span class=\"katex-html\"", "span");
+        return Remove(html, "<svg", "svg");
+
+        static string Remove(string html, string start, string name)
+        {
+            StringBuilder? builder = null;
+            var last = 0;
+
+            for (var i = 0; (i = html.IndexOf(start, i, StringComparison.Ordinal)) >= 0;)
+            {
+                (builder ??= new StringBuilder(html.Length)).Append(html, last, i - last);
+                last = i = HeadingScanner.SkipElement(html, name, i + 1);
+            }
+
+            return builder?.Append(html, last, html.Length - last).ToString() ?? html;
+        }
+    }
+
+    /// <summary>
+    /// The exception for the errors of the render. An error is reported at its position in the source file when the file
+    /// has the text of the formula or of the diagram: Liquid runs before Markdown, and its output has other lines.
+    /// Otherwise (a template or an include wrote it), the message quotes the text.
+    /// </summary>
+    public async ValueTask<Exception> ToExceptionAsync(VirtualFile? file, CancellationToken ct = default)
+    {
+        var path = file?.SourcePath ?? file?.Path;
+        var source = "";
+
+        if (step != null && path is { } sourcePath && (await step.Build.Source.GetFileEntryAsync(sourcePath)).Exists)
+        {
+            await using var stream = await step.Build.Source.OpenFileAsync(sourcePath);
+            using var reader = new StreamReader(stream);
+            source = (await reader.ReadToEndAsync(ct)).ReplaceLineEndings("\n");
+        }
+
+        var located = new List<(int Line, int Column, string Message)>();
+        var next = new Dictionary<string, int>(StringComparer.Ordinal);
+
+        foreach (var (text, line, textLine, column, message) in _errors)
+        {
+            var start = Find(source, text, next.GetValueOrDefault(text));
+
+            if (start < 0)
+            {
+                var first = text.Trim().Split('\n')[0];
+                located.Add((0, 0, $"{message} (line {line + textLine} of the rendered Markdown, in '{first}')"));
+                continue;
+            }
+
+            next[text] = start + 1;
+
+            // The lines of a formula in a list or a quote are indented in the file: the column is in the text's line.
+            var errorLine = source.AsSpan(0, start).Count('\n') + textLine;
+            var lineStart = 0;
+
+            for (var i = 0; i < errorLine; i++)
+            {
+                lineStart = source.IndexOf('\n', lineStart) + 1;
+            }
+
+            var lineEnd = source.IndexOf('\n', lineStart);
+            var sourceLine = source.AsSpan(lineStart, (lineEnd < 0 ? source.Length : lineEnd) - lineStart);
+            var indent = textLine == 0 ? start - lineStart : Math.Max(0, sourceLine.IndexOf(text.Split('\n')[textLine]));
+            located.Add((errorLine + 1, indent + column + 1, message));
+        }
+
+        if (located is [{ Line: > 0 } single])
+        {
+            return new TemplateRenderException(path?.FullName, single.Line, single.Column, single.Message);
+        }
+
+        return new DouzeException(string.Join(Environment.NewLine, located.Select(x => x.Line > 0 ? $"{path}({x.Line},{x.Column}): {x.Message}" : x.Message)));
+    }
+
+    /// <summary>
+    /// Where <paramref name="text"/> is in the source, or -1: after a <c>$</c> first, since a formula may be one letter.
+    /// The lines of a text in a list or a quote are indented in the source, and it is then found by its lines.
+    /// </summary>
+    private static int Find(string source, string text, int from)
+    {
+        if (text.Trim().Length == 0)
+        {
+            return -1;
+        }
+
+        for (var i = from; i < source.Length && (i = source.IndexOf(text, i, StringComparison.Ordinal)) >= 0; i++)
+        {
+            if (source.AsSpan(0, i).TrimEnd(" \t\n>").EndsWith("$"))
+            {
+                return i;
+            }
+        }
+
+        // Another short text would be found anywhere.
+        if (text.Length > 3 && from < source.Length && source.IndexOf(text, from, StringComparison.Ordinal) is >= 0 and var exact)
+        {
+            return exact;
+        }
+
+        var lines = text.Split('\n');
+
+        for (var i = from; lines.Length > 1 && lines[0].Length > 0 && i < source.Length && (i = source.IndexOf(lines[0], i, StringComparison.Ordinal)) >= 0; i++)
+        {
+            var rest = source.AsSpan(i + lines[0].Length);
+            var found = true;
+
+            foreach (var line in lines.AsSpan(1))
+            {
+                rest = rest.TrimStart(" \t");
+
+                if (!rest.StartsWith("\n") || !(rest = rest[1..].TrimStart(" \t>")).StartsWith(line.AsSpan().Trim()))
+                {
+                    found = false;
+                    break;
+                }
+
+                rest = rest[line.AsSpan().Trim().Length..];
+            }
+
+            if (found)
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+}

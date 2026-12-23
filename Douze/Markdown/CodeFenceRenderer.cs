@@ -11,15 +11,20 @@ namespace Douze.Markdown;
 /// <c>&lt;pre data-lang="csharp" data-meta="title=&amp;quot;Program.cs&amp;quot; {3-4}"&gt;&lt;code class="language-csharp"&gt;...&lt;/code&gt;&lt;/pre&gt;</c>,
 /// where <c>data-lang</c> is the first word of the info string and <c>data-meta</c> the rest, both left out when empty.
 /// A passthrough language (<c>mermaid</c>) renders as <c>&lt;pre class="mermaid"&gt;...&lt;/pre&gt;</c>, without a
-/// <c>code</c> element, and an indented block as <c>&lt;pre&gt;&lt;code&gt;</c>. The content is always escaped.
+/// <c>code</c> element, a <c>mermaid</c> fence as a diagram and a <c>math</c> fence as a formula when the site turns them
+/// on (<see cref="RenderedMarkup"/>), and an indented block as <c>&lt;pre&gt;&lt;code&gt;</c>. The content is always escaped.
 /// </summary>
 internal sealed class CodeFenceRenderer : HtmlObjectRenderer<CodeBlock>
 {
     private readonly FrozenSet<string> _passthrough;
+    private readonly bool _math;
+    private readonly bool _mermaid;
 
-    public CodeFenceRenderer(IEnumerable<string> passthroughLanguages)
+    public CodeFenceRenderer(MarkdownOptions options)
     {
-        _passthrough = passthroughLanguages.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+        _passthrough = options.PassthroughLanguages.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+        _math = options.Math != null;
+        _mermaid = options.Mermaid;
     }
 
     protected override void Write(HtmlRenderer renderer, CodeBlock obj)
@@ -29,6 +34,18 @@ internal sealed class CodeFenceRenderer : HtmlObjectRenderer<CodeBlock>
         var fence = obj as FencedCodeBlock;
         var language = fence?.Info;
         var meta = fence?.Arguments;
+
+        if (_mermaid && string.Equals(language, "mermaid", StringComparison.OrdinalIgnoreCase))
+        {
+            ((PooledHtmlRenderer)renderer).State!.Markup!.WriteDiagram(renderer, fence!);
+            return;
+        }
+
+        if (_math && string.Equals(language, "math", StringComparison.OrdinalIgnoreCase))
+        {
+            MathExtension.WriteFormula(renderer, obj.Lines.ToString(), obj.Line + 2);
+            return;
+        }
 
         if (!string.IsNullOrEmpty(language) && _passthrough.Contains(language))
         {
@@ -60,13 +77,13 @@ internal sealed class CodeFenceRenderer : HtmlObjectRenderer<CodeBlock>
     /// <summary>
     /// Replaces Markdig's code block renderer, and sets the prefix of the language class.
     /// </summary>
-    public sealed class Extension(string classPrefix, IEnumerable<string> passthroughLanguages) : IMarkdownExtension
+    public sealed class Extension(MarkdownOptions options) : IMarkdownExtension
     {
         public void Setup(MarkdownPipelineBuilder pipeline)
         {
             if (pipeline.BlockParsers.Find<Markdig.Parsers.FencedCodeBlockParser>() is { } parser)
             {
-                parser.InfoPrefix = classPrefix;
+                parser.InfoPrefix = options.CodeClassPrefix;
             }
         }
 
@@ -74,7 +91,7 @@ internal sealed class CodeFenceRenderer : HtmlObjectRenderer<CodeBlock>
         {
             if (renderer is HtmlRenderer html)
             {
-                html.ObjectRenderers.ReplaceOrAdd<CodeBlockRenderer>(new CodeFenceRenderer(passthroughLanguages));
+                html.ObjectRenderers.ReplaceOrAdd<CodeBlockRenderer>(new CodeFenceRenderer(options));
             }
         }
     }

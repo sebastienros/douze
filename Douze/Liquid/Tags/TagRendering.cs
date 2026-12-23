@@ -80,7 +80,8 @@ internal static class TagRendering
         var page = PageName(context);
 
         var html = await step.Build.Markdown.RenderAsync(markdown, file?.Metadata.Directory, Dependencies(context) ?? step.Dependencies,
-            warn: warning => step.Log(LogLevel.Warning, $"{page}: {tag}: {warning.Message}"));
+            warn: warning => step.Log(LogLevel.Warning, $"{page}: {tag}: {warning.Message}"),
+            step: step, file: file);
 
         return inline ? Inline(html) : html;
     }

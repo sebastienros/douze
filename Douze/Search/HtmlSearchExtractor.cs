@@ -19,7 +19,7 @@ internal readonly record struct ExtractedPage(string? Title, List<ExtractedSecti
 /// <summary>
 /// Extracts searchable text and heading-delimited sections from HTML with a single forward scan (no DOM allocation,
 /// AOT safe). Respects <c>data-search-body</c> (else <c>&lt;main&gt;</c>, else <c>&lt;body&gt;</c>, else the full
-/// fragment), skips <c>data-search-ignore</c>, <c>aria-hidden="true"</c>, <c>hidden</c>, configured CSS classes, and
+/// fragment), indexes the hidden source of diagrams (<c>&lt;pre class="mermaid" hidden&gt;</c>) as code, skips <c>data-search-ignore</c>, <c>aria-hidden="true"</c>, <c>hidden</c>, configured CSS classes, and
 /// non-content elements, and separates prose text from <c>&lt;pre&gt;</c> code blocks.
 /// </summary>
 internal static class HtmlSearchExtractor
@@ -36,7 +36,7 @@ internal static class HtmlSearchExtractor
 
     private static readonly HashSet<string> SkippedElements = new(StringComparer.OrdinalIgnoreCase)
     {
-        "script", "style", "noscript", "template", "svg", "canvas", "iframe", "button", "select", "textarea",
+        "script", "style", "noscript", "template", "svg", "annotation", "canvas", "iframe", "button", "select", "textarea",
     };
 
     private static readonly HashSet<string> BlockElements = new(StringComparer.OrdinalIgnoreCase)
@@ -529,7 +529,8 @@ internal static class HtmlSearchExtractor
                 else if (attrName.Equals("data-search-ignore", StringComparison.OrdinalIgnoreCase)
                     || attrName.Equals("hidden", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (!hasValue || !attrValue.Equals("false", StringComparison.OrdinalIgnoreCase))
+                    // The source of a diagram, which its SVG shows.
+                    if ((!hasValue || !attrValue.Equals("false", StringComparison.OrdinalIgnoreCase)) && !source.AsSpan(start).StartsWith(Markdown.RenderedMarkup.SourceTag))
                     {
                         ignored = true;
                     }

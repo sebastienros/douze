@@ -154,7 +154,7 @@ internal static class HeadingScanner
         var end = html.IndexOf('>', closeStart);
         end = end < 0 ? html.Length : end + 1;
 
-        heading = new Heading(depth, TextOf(html.AsSpan(openTagEnd, closeStart - openTagEnd)), id, start, openTagEnd, closeStart, end);
+        heading = new Heading(depth, TextOf(RenderedMarkup.WithoutCopies(html[openTagEnd..closeStart])), id, start, openTagEnd, closeStart, end);
         return true;
     }
 
@@ -363,7 +363,7 @@ internal static class HeadingScanner
     /// The offset after the closing tag of the element <paramref name="name"/> opened before <paramref name="i"/>,
     /// counting nested elements of the same name; the end of the text when it is not closed.
     /// </summary>
-    private static int SkipElement(string html, string name, int i)
+    internal static int SkipElement(string html, string name, int i)
     {
         var depth = 1;
 

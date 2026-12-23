@@ -111,7 +111,12 @@ internal static class MarkdownPipelineFactory
             builder.Extensions.Add(new AsideExtension(options.Aside));
         }
 
-        builder.Extensions.Add(new CodeFenceRenderer.Extension(options.CodeClassPrefix, options.PassthroughLanguages));
+        if (options.Math != null)
+        {
+            builder.Extensions.Add(new MathExtension());
+        }
+
+        builder.Extensions.Add(new CodeFenceRenderer.Extension(options));
 
         return builder.Build();
     }

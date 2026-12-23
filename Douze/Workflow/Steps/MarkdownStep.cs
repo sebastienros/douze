@@ -66,7 +66,7 @@ internal sealed class MarkdownStep : Step, IMapStep
 
     public override ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
     {
-        _renderer = _extensions is { } extensions ? context.Markdown.WithExtensions(extensions) : context.Markdown;
+        _renderer = _extensions is { } extensions ? context.Markdown.With(x => x with { Extensions = extensions }) : context.Markdown;
         return default;
     }
 
@@ -82,7 +82,8 @@ internal sealed class MarkdownStep : Step, IMapStep
         var source = file.SourcePath ?? file.Path;
 
         var html = await renderer.RenderAsync(markdown, file.Metadata.Directory, context.Dependencies,
-            warn: warning => context.Log(LogLevel.Warning, $"{source}({warning.Line},{warning.Column}): {warning.Message}"));
+            warn: warning => context.Log(LogLevel.Warning, $"{source}({warning.Line},{warning.Column}): {warning.Message}"),
+            step: context, file: file);
 
         var path = new FPath(Path.ChangeExtension(file.Path.FullName, ".html"));
 
