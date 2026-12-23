@@ -180,7 +180,9 @@ public sealed class GitStepTests : IDisposable
     [Fact]
     public async Task AnEditWithTheTimeOfTheCommitIsSeen()
     {
-        // Git marks the entry of a file that changed within the resolution of its time with a size of 0.
+        // Git marks the entry of a file that changed within the resolution of its time with a size of 0, unless the other
+        // time it compares changed too.
+        _git.Git("config", "core.trustctime", "false");
         var date = DateTime.UtcNow.AddHours(1);
         _git.Write(A, "1");
         File.SetLastWriteTimeUtc(_git.FullPath(A), date);

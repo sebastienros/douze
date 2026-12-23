@@ -34,7 +34,7 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
 - `Douze/Workflow/Steps/`: the built-in steps (`uses:` ids `data`, `frontmatter`, `parse`, `markdown`, `paginate`, `permalink`, `collect`, `liquid`, `layout`, `write`, `hover-typescript`, `hover-csharp`, `hover-go`...).
 - `Douze/CodeHover/`: what the steps that check code fences with a language server share (`LspConnection`, `LspClient`, the twoslash result format); `CodeFenceStep` holds their memo and error reporting, `CodeFenceScanner` the fence scan they share with `check-code`.
 - `Douze/Git/`: the `git` step's engine (`Workflow/Steps/GitStep.cs`; `docs/site-features-plan.md` 3.10). One `git log`
-  per repository and only for new commits; everything else (`HEAD`, the index, `shallow`, `.mailmap`) is read from
+  per repository and only for new commits (the first read of a long history is split into one per core); everything else (`HEAD`, the index, `shallow`, `.mailmap`) is read from
   files. `GitHistory` (a cache memo) holds commits before any option applies: a change of its format or of
   `GitLogParser.Arguments` needs a new `GitHistory.FormatVersion`.
 - `Douze/Validation/`: the validators of the `check-code` step (`Workflow/Steps/CheckCodeStep.cs`, `docs/site-features-plan.md` 3.20): in-process parsers by language (`CodeValidators`: Styml, System.Text.Json, `XmlReader`, the build's Fluid parser) and `WorkflowSnippet`, which checks a `douze.yml` sample with `WorkflowLoader` and `StepFactory`. `Douze/Twoslash/` is the TypeScript engine, `Douze/CodeHover/CSharp/` the C# one (Roslyn language server, generated projects, snippet wrapping). `Douze/Tools/` installs their servers. `docs/code-hover-steps.md` is the design.

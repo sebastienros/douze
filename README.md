@@ -503,8 +503,8 @@ markdown: { needs: twins, uses: markdown, match: ["**/*.md", "!**/page.md"] }
 | `content` | the file's | a template over the file's data, with the file's text as `content` |
 | `strip-regions` | `true` | removes the lines that are a single U+001E character (the markers of raw HTML regions) |
 
-`uses: git` sets the dates and the authors of pages from the history of their files, following renames, with one `git`
-process per build:
+`uses: git` sets the dates and the authors of pages from the history of their files, following renames. It reads the
+history once, then the new commits only:
 
 ```yaml
 git: { needs: pages, uses: git }   # after frontmatter, before collect

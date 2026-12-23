@@ -96,6 +96,9 @@ public sealed class GitHistoryTests : IDisposable
             Assert.True(_git.Processes <= 1);
             var clean = Describe(await _git.BuildAsync(cache: false));
             Assert.Equal(clean, incremental);
+
+            // Everything is committed, whatever the merges kept.
+            Assert.DoesNotContain(" True ", clean, StringComparison.Ordinal);
         }
     }
 

@@ -92,11 +92,11 @@ test.describe("documentation layout", () => {
     await expect(page.locator(".pager__link--next")).toHaveAttribute("href", "/douze/tutorial/3-includes-and-shortcodes/");
   });
 
-  test("shows the last update and the contributors from Git", async ({ page }) => {
+  test("shows the last update from Git, and no email address", async ({ page }) => {
     await page.goto("/douze/guide/collections/");
     await expect(page.locator(".doc__meta")).toContainText(/Last updated on|Not committed/);
-    await expect(page.locator(".doc__authors")).toContainText(/Contributors?:\s+\S/);
-    await expect(page.locator(".doc__authors")).not.toContainText("@");
+    // The contributors depend on the history of the checkout, which has one commit in pull request checks.
+    await expect(page.locator(".doc__footer")).not.toContainText("@");
   });
 
   test("highlights code and copies it", async ({ page }) => {

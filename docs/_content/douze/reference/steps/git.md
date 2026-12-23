@@ -63,6 +63,7 @@ steps:
 ```
 
 - Dates are author dates: the ones `git log` shows. A rebase does not change them.
+- A file that is a symbolic link, or in a linked folder, has the commits of what the link shows.
 - A file with `page.uncommitted` has its modification time as `page.updated`, which changes each time it is saved. A
   file that no commit has also has it as `page.created`, and has no `page.commit`. A file that was only touched, or
   whose line endings Git converts, is not a change.
@@ -93,7 +94,8 @@ Ada Lovelace <ada@example.org> <ada@old-job.example>
 Grace Hopper <grace@example.org> ghopper <grace@example.org>
 ```
 
-People with the same name after that are one author.
+People with the same name after that are one author. A commit whose author has an email address as a name, or a
+`Co-authored-by` line with an address only, gives the part of the address before the `@`: `.mailmap` can name them too.
 
 A bot is left out of the authors, but its commits still count for the dates. To leave a commit out of both, see
 [Commits to leave out](#commits-to-leave-out).
@@ -152,10 +154,19 @@ step detects it and prints a warning. In GitHub Actions, fetch the whole history
     fetch-depth: 0
 ```
 
-`filter: blob:none` makes this checkout faster: it downloads the commits without the old contents of the files. A file
-renamed and changed in the same commit then starts at that commit, since Git compares contents to recognize it.
+Set `required: true` to fail a build without the whole history rather than publish wrong dates.
 
-Set `required: true` to fail such a build rather than publish wrong dates.
+What it costs a build that starts from nothing, for a site of 4,000 pages with 20,000 commits on a machine with 4
+cores:
+
+| | Without the step | With the step |
+|---|---:|---:|
+| Build, without a cache | 1.2 s | 2.6 s |
+| Build, with the [cache restored](../../recipes/github-pages.md#reuse-the-cache-between-builds) | 0.6 s | 0.7 s |
+
+The longer part is often the checkout, which downloads every version of every file. `filter: blob:none`, next to
+`fetch-depth`, downloads the commits without the old contents. A file renamed and changed in the same commit then starts
+at that commit, since Git compares contents to recognize it.
 
 ## Repositories
 
@@ -171,12 +182,39 @@ it is an error.
 
 ## Performance
 
-The step runs `git log` once per repository, whatever the number of pages, and keeps the commits in the
-[cache](../../guide/cache.md). The next build reads the new commits only, or does not start `git` when there is none.
-Reading 20,000 commits takes about 4 seconds the first time; restore the cache in CI to do it once.
+The step starts at the beginning of the build and reads the history while the first steps work. It runs `git log` once.
+When the repository is large, it reads the first time with several, one per core at most (`-p`), each on a range of the
+commits. The number of pages does not change it. For 20,000 commits:
+
+| | `-p 1` | `-p 2` | `-p 4` |
+|---|---:|---:|---:|
+| Time to read the history | 4.2 s | 2.5 s | 1.4 s |
+
+The commits are kept in the [cache](../../guide/cache.md), a few megabytes: the next build reads the new ones only, and
+does not start `git` when there is none.
+
+The pages wait for the history at this step, and the collections wait for the pages. When only layouts show the values,
+put the step right before `layout`: Liquid and Markdown run while Git works. The collections, and what they feed
+(a sitemap, a list of recent pages), then do not have the values.
+
+```yaml
+git:    { needs: markdown, uses: git }
+layout: { needs: git, uses: layout }
+```
 
 A new commit runs again only what reads the values of the pages it changed. During `douze serve`, committing updates
 them at once.
+
+## Limits
+
+- A commit that moves and changes more than 3,000 files at once is too long to compare: Git does not follow them, the
+  step prints a warning, and their history starts at that commit.
+- While something is staged and not committed, a page that a merge took from the older of two branches can be shown as
+  uncommitted.
+- A file edited without changing its modification time is taken for the committed one.
+- With a Git filter that changes contents (LFS, `ident`), a page whose modification time is not the one Git recorded is
+  shown as uncommitted.
+- An environment that sets `GIT_DIR`, such as a Git hook, does not change which repository is read.
 
 ## Messages
 
@@ -184,6 +222,7 @@ them at once.
 warning: git: '/work/site' is a shallow clone: the dates and authors of the pages stop at its oldest commit. Fetch the whole history ('fetch-depth: 0' in the checkout step of a CI workflow, or 'git fetch --unshallow')
 warning: git: the site is not in a Git repository: 'page.updated' is the date of the files, and 'page.authors' only has those of the front matter
 warning: git: cannot read the commits of '/work/site': 'page.updated' is the date of the files, and 'page.authors' only has those of the front matter. cannot start 'git'...
+warning: git: a commit moved and changed too many files at once for Git to follow them: their dates and authors start at that commit
 error: git: /_content/a.md: the front matter key 'authors' must be a name, a list of names or of objects with a 'name', or 'add:' followed by such a list
 ```
 

@@ -36,6 +36,9 @@ steps:
   git:
     needs: pages
     uses: git
+    with:
+      # People: neither bots, nor the AI tools that commits have as co-authors.
+      ignore-authors: ["*[bot]", "*@anthropic.com"]
   permalink:
     needs: git
     uses: permalink
