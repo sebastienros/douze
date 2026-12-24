@@ -46,7 +46,7 @@ internal static class LiquidOptions
     public static DouzeParser CreateParser()
     {
 #pragma warning disable FLUID001 // statement locations are what gives errors a line and a column
-        var parser = new DouzeParser(new FluidParserOptions { TrackStatementLocations = true });
+        var parser = new DouzeParser(new FluidParserOptions { TrackStatementLocations = true, AllowLiquidTag = true });
 #pragma warning restore FLUID001
 
         MarkdownTags.Register(parser);
