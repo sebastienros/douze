@@ -75,8 +75,14 @@ internal sealed partial class SocialImageStep : Step, IMapStep
 
     public override GlobSet DefaultMatch => Pages;
 
+    // The card and its options are templates, which can render Markdown.
+    public override Hash128 CacheVersion => _renderOptions;
+
+    private Hash128 _renderOptions;
+
     public override ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
     {
+        _renderOptions = context.MarkdownVersion(Name);
         _fonts.Clear();
         _sources.Clear();
         return default;

@@ -187,7 +187,9 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
 - The url of a source file is computed by `PermalinkResolver` only, through `BuildContext.Urls` (`SourceUrls.Of`) for links
   to files: the roots and prefixes of the `permalink` steps, the locale root and the `IndexNames` (the pages named `index`
   or `README` are the index of their folder). A link to a `.md` file asks `collections:sources` first. A step that renders
-  Markdown or templates that can has `BuildContext.MarkdownVersion` in its `CacheVersion`.
+  Markdown or templates that can has `BuildContext.MarkdownVersion` in its `CacheVersion`, and is listed in
+  `ResultKeyTests`: it has the settings a render reads from the build, the folder of the shortcodes included. A new
+  property of `SiteOptions` is compared in `IncrementalBuilder.SameSite`, or a watch session ignores its changes.
 - `permalink` removes the locale root (`site.locales.root`) from the paths under it, so that locale folders are url prefixes (`/ja/x/`).
 - Pagination pages (`pagination.pages`, `page.next`, ...) only link pages generated from the same template.
 - Tags reach the build through the ambient values of the render (`AmbientKeys`: the step context, the page's model,
