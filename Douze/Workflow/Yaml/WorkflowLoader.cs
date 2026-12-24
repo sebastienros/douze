@@ -159,6 +159,12 @@ internal static partial class WorkflowLoader
                 continue;
             }
 
+            if (key == "liquid-tag")
+            {
+                site = site with { LiquidTag = ReadBool(yaml, value!, key, errors) };
+                continue;
+            }
+
             if (key == "sitemap")
             {
                 site = site with { Sitemap = ReadBool(yaml, value!, key, errors) ?? true };

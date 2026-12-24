@@ -23,6 +23,7 @@ templates.
 | `_includes/note.html` | the same |
 | `{% include note.html kind="tip" %}`, `include.kind` | `{% include 'note.html', kind: "tip" %}`, `kind` |
 | `{% include_relative x.md %}` | `{% include_markdown "./x.md" %}` for Markdown; nothing for other files |
+| Standard Liquid tags: `if`, `for`, `assign`, `capture`, `case`, `raw` | the same, and [`{% liquid %}`](../reference/liquid.md#liquid) for several tags in one, with `site.liquid-tag` |
 | `_data/nav.yml`, `site.data.nav` | `_data/nav.yml`, `nav` |
 | `page.title`, `page.x` | `title`, `x` |
 | `page.url` | `url`, which ends with `index.html` |

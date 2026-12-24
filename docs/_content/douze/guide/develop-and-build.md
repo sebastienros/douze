@@ -141,6 +141,10 @@ error: render: /blog/first/index.md(3,1): '{% endif %}' was expected
 By default, a failing step stops, the steps that need it are skipped, and the independent steps finish. `--keep-going`
 lets the failing step process its other files and report every error; `--fail-fast` stops everything at once.
 
+With `--keep-going`, the pages that did not fail are written, but not what a later step makes from all the pages, such as
+the sitemap. When a page fails before the collections are built, the pages that could show them are not written
+either. See [Failures](../reference/cli.md#failures).
+
 | Exit code | Meaning |
 |---|---|
 | `0` | The build succeeded |

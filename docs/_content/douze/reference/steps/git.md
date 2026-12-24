@@ -98,6 +98,12 @@ Grace Hopper <grace@example.org> ghopper <grace@example.org>
 People with the same name after that are one author. A commit whose author has an email address as a name, or a
 `Co-authored-by` line with an address only, gives the part of the address before the `@`: `.mailmap` can name them too.
 
+An AI tool that commits have as a co-author is an author like the others. To leave it out, add its address to the default:
+
+```yaml
+ignore-authors: ["*[bot]", "*@anthropic.com"]
+```
+
 A bot is left out of the authors, but its commits still count for the dates. To leave a commit out of both, see
 [Commits to leave out](#commits-to-leave-out).
 

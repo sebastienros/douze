@@ -298,6 +298,16 @@ By default, a failing step stops, the steps that need it are skipped, and the st
 `--keep-going` lets the failing step process its other units, so that every error is reported. `--fail-fast` stops
 the whole build on the first error. The two cannot be used together.
 
+A failed build with `--keep-going` still writes files, the same ones each time:
+
+- The steps after the failing one process the files that did not fail, up to `write`. They are reported as skipped.
+- A step that needs all its files at once (`collect`, `sitemap`, `minisearch`, a `batch` command, a step with
+  `group-by`) does not run when some are missing: its files, such as the sitemap or the search index, are not written.
+- A step that reads the data of such a step does not run either. When a page fails before `collect`, the pages that
+  could show collections are not written, rather than written with incomplete lists.
+
+A failed build deletes nothing from the output folder: the page that failed stays as an earlier build wrote it.
+
 ### Progress views
 
 ```bash

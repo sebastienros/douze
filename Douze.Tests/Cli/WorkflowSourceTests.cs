@@ -68,6 +68,7 @@ public class WorkflowSourceTests : IDisposable
               output: public
               url: https://example.com
               parallelism: 3
+              liquid-tag: true
             """);
 
         var (workflow, site) = await WorkflowSource.LoadAsync(CommandLine.Parse(["-s", _folder]), _folder);
@@ -78,6 +79,7 @@ public class WorkflowSourceTests : IDisposable
         Assert.Equal(Path.Combine(_folder, "public"), site.OutputDirectory);
         Assert.Equal("https://example.com", site.Url);
         Assert.Equal(3, site.Parallelism);
+        Assert.True(site.LiquidTag);
 
         // No 'steps': the default workflow over the folders of the 'site' section.
         Assert.Null(workflow.SourceFile);

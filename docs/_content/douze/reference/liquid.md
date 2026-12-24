@@ -8,7 +8,7 @@ Douze renders templates with [Fluid](https://github.com/sebastienros/fluid), a .
 [Liquid](https://shopify.github.io/liquid/). Every standard Liquid tag and filter works as Fluid implements it:
 `if`, `for`, `assign`, `capture`, `include`, `render`, `raw`, `date`, `map`, `where`, `sort`, `join`, `replace`,
 `size`, `default` and the others. See [Fluid's documentation](https://github.com/sebastienros/fluid#readme) for those.
-This page lists what Douze adds or changes.
+Only the [`liquid`](#liquid) tag is off by default. This page lists what Douze adds or changes.
 
 The values templates see are on the [template data](template-data.md) page. `include` and `render` load files from
 the includes folder, with `.liquid` as the default extension. `include` renders the file once, unless it has `for`:
@@ -561,6 +561,7 @@ as the argument and rendered with the page's data. The input is not read. Withou
 | [`error`](#error-and-warn) | Fails the page with a message. |
 | [`warn`](#error-and-warn) | Logs a warning. |
 | [Shortcodes](#shortcodes) | A tag per file of the shortcodes folder. |
+| [`liquid`](#liquid) | Liquid's own: several tags in one, one per line. Off by default. |
 
 ### image
 
@@ -714,3 +715,43 @@ An error while rendering names the shortcode and the page:
 `error: render: /docs/a.md: shortcode 'card' (/_includes/shortcodes/card.liquid(3,12)): ...`, and an unknown tag
 suggests a shortcode: `Unknown tag 'cardd'; did you mean 'card'?`. See
 [Includes and shortcodes](../guide/shortcodes.md).
+
+### liquid
+
+Off by default: with it, every template takes a little longer to parse, whether or not it uses the tag. Turn it on in
+`douze.yml`:
+
+```yaml title="douze.yml"
+site:
+  liquid-tag: true
+```
+
+```liquid nocheck
+{% liquid
+  assign latest = collections.post | last
+  if latest
+    echo latest.data.title
+  else
+    warn "no posts yet"
+  endif
+%}
+```
+
+Each line is a tag without its `{%` and `%}`. `echo` writes a value, encoded like `{{ }}`, and a line that starts with
+`#` is a comment. One line is enough for one tag: `{% liquid echo title %}`. Douze's tags and
+[shortcodes](#shortcodes) work like the others, paired ones included: `{% card %}...{% endcard %}` is a `card` line and
+an `endcard` line.
+
+- A tag ends with its line: its arguments cannot continue on the next one.
+- A paired tag opened in `{% liquid %}` is closed in it.
+- Nothing is written between two lines, not even a line break. In a Markdown page, two block shortcodes in a row are
+  therefore in one paragraph, as if they were on the same line: write each in a tag of its own, on its own line.
+- `error`, `warn` and the errors of Douze's tags have the position of `{% liquid`, not of the line in it. A syntax error
+  has the position of the line.
+- Fences that show the tag are kept as they are, like any Liquid in a fence, whatever the setting. The
+  [`check-code` step](steps/check-code.md) accepts it in a Liquid sample only when the setting is on.
+- The setting is for the templates of the site: pages, layouts, includes, shortcodes, permalinks and the options of
+  steps. The `run`, `env` and `enabled` fields of `douze.yml` do not have the tag.
+
+Without the setting, a template that uses the tag fails:
+`the 'liquid' tag is off: set 'liquid-tag: true' in the 'site' section of douze.yml`.
