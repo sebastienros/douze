@@ -16,7 +16,6 @@ With an installed `douze`, `douze serve -s docs` does the same. The checks that 
 cd docs
 npm ci
 npx playwright install chromium
-npm run lint          # markdownlint over the pages
 npm run check-links   # every internal link and anchor of docs/_site/douze
 npm run test:e2e      # Playwright, against docs/_site served by a small static server
 ```
@@ -62,6 +61,8 @@ cd docs && npm run test:theme
   `{% raw %}...{% endraw %}` on a page that uses shortcodes.
 - Link to other pages with relative links to their `.md` file (`../reference/cli.md#options`): Douze rewrites them to
   urls, and the link check finds the broken ones.
+- The build checks the Markdown of the pages (the `check-markdown` step): images have a text, headings skip no level, tables
+  have their cells, references are defined.
 - Asides: `:::note`, `:::tip`, `:::caution`, `:::danger` (`:::tip[A title]`), closed by `:::`. Fence titles:
   ```` ```yaml title="douze.yml" ````. Tabs: `::::tabs[Operating system]` around
   `:::tab[macOS and Linux]` ... `:::`, closed by `::::`.

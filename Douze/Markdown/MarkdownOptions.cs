@@ -50,6 +50,11 @@ internal sealed record MarkdownOptions
     /// </summary>
     public ImmutableArray<string> Extensions { get; init; } = DefaultExtensions;
 
+    /// <summary>
+    /// Whether an extension is on, by its name or as one of <c>advanced</c>.
+    /// </summary>
+    public bool HasExtension(string name) => Extensions.Contains(name) || (Extensions.Contains("advanced") && MarkdownPipelineFactory.Advanced.Contains(name));
+
     public AsideOptions Aside { get; init; } = AsideOptions.Default;
 
     /// <summary>

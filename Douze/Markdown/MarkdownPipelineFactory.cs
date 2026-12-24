@@ -76,9 +76,14 @@ internal static class MarkdownPipelineFactory
         return $"unknown Markdown extension '{name}'{suggestion}";
     }
 
-    public static MarkdownPipeline Create(MarkdownOptions options)
+    /// <param name="options">The options of the site.</param>
+    /// <param name="positions">
+    /// Whether every inline has its exact position in the source, for what reports it. Some extensions (<c>pipetables</c>)
+    /// need it, and turn it on.
+    /// </param>
+    public static MarkdownPipeline Create(MarkdownOptions options, bool positions = false)
     {
-        var builder = new MarkdownPipelineBuilder();
+        var builder = new MarkdownPipelineBuilder { PreciseSourceLocation = positions };
         var names = Expand(options.Extensions);
 
         foreach (var name in names)

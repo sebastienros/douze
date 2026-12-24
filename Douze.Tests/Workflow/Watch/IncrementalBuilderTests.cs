@@ -2,6 +2,7 @@ using Douze.FileSystems;
 using Douze.Progress;
 using Douze.Workflow;
 using Douze.Workflow.Watch;
+using Douze.Workflow.Yaml;
 using Xunit;
 using static Douze.Tests.Workflow.Cache.CacheTestBase;
 using static Douze.Tests.Workflow.Watch.TestSession;
@@ -293,5 +294,76 @@ public class IncrementalBuilderTests
         Assert.NotSame(graph, session.Builder.Graph);
         Assert.False((await session.Output.GetFileEntryAsync("/posts/a/index.html")).Exists);
         Assert.Contains("/posts/a/index.html", result.Build.Deleted.Select(x => x.FullName));
+    }
+
+    /// <summary>
+    /// A session that loads <c>/douze.yml</c> for every build, like <c>douze watch</c>.
+    /// </summary>
+    private TestSession FileSession() => new(_source, load: async output =>
+    {
+        var file = WorkflowLoader.Load(await _source.ReadAllTextAsync("/douze.yml"), "douze.yml");
+        var site = await SiteOptions.DetectAsync(_source, output, null, null, file.Site, file.Markdown, file.Vars);
+        return (file.Workflow ?? DefaultWorkflow.Create(site), site);
+    });
+
+    // The setting before and after the edit, a page that uses it, and what the page renders with each.
+    [Theory]
+    [InlineData("markdown:\n  extensions: [pipetables]", "markdown:\n  extensions: [strikethrough]", "a ~~b~~", "a ~~b~~", "a <del>b</del>")]
+    [InlineData("vars:\n  channel: beta", "vars:\n  channel: stable", "{{ vars.channel }}", "beta", "stable")]
+    [InlineData("site:\n  locales:\n    default: en\n    languages:\n      ja: { label: Old }", "site:\n  locales:\n    default: en\n    languages:\n      ja: { label: New }", "{{ site.locales.languages[1].label }}", "Old", "New")]
+    [InlineData("site:\n  shortcodes: _tags/v1", "site:\n  shortcodes: _tags/v2", "{% badge %}", "<b>v1</b>", "<b>v2</b>")]
+    public async Task AChangedSettingTakesEffectAndAnUnchangedOneKeepsTheGraph(string before, string after, string body, string expectedBefore, string expectedAfter)
+    {
+        await _source.WriteTextFileAsync("/_tags/v1/badge.liquid", "<b>v1</b>");
+        await _source.WriteTextFileAsync("/_tags/v2/badge.liquid", "<b>v2</b>");
+        await _source.WriteTextFileAsync("/_content/index.md", body);
+        await _source.WriteTextFileAsync("/_content/about.md", body);
+        await _source.WriteTextFileAsync("/douze.yml", before);
+
+        using var session = FileSession();
+        await session.BuildSuccessfullyAsync();
+        Assert.Equal($"<p>{expectedBefore}</p>", (await session.Output.ReadAllTextAsync("/index.html")).Trim());
+
+        // An edit that changes no setting: the same graph (its steps) and template loader, and nothing to run.
+        var (graph, templates) = (session.Builder.Graph, session.Builder.Templates);
+        await _source.WriteTextFileAsync("/douze.yml", $"# A comment\n{before}");
+        var unchanged = await session.BuildSuccessfullyAsync(Changes(("/douze.yml", ChangeKind.Modified)));
+
+        Assert.Same(graph, session.Builder.Graph);
+        Assert.Same(templates, session.Builder.Templates);
+        Assert.Equal(0, unchanged.Build.UnitsExecuted);
+
+        // The setting: the pages that use it are written again.
+        await _source.WriteTextFileAsync("/douze.yml", after);
+        var changed = await session.BuildSuccessfullyAsync(Changes(("/douze.yml", ChangeKind.Modified)));
+
+        Assert.Equal(["/about/index.html", "/index.html"], Changed(changed));
+        Assert.Equal($"<p>{expectedAfter}</p>", (await session.Output.ReadAllTextAsync("/index.html")).Trim());
+
+        // The pages edited afterwards render with it, and the session keeps it.
+        graph = session.Builder.Graph;
+        await _source.WriteTextFileAsync("/_content/about.md", $"edited {body}");
+        await session.BuildSuccessfullyAsync(Changes(("/_content/about.md", ChangeKind.Modified)));
+
+        Assert.Equal($"<p>edited {expectedAfter}</p>", (await session.Output.ReadAllTextAsync("/about/index.html")).Trim());
+        Assert.Same(graph, session.Builder.Graph);
+    }
+
+    [Fact]
+    public async Task AChangedLocaleRootMovesItsPages()
+    {
+        // The root is not exposed to templates: only the paths of the pages show it.
+        await _source.WriteTextFileAsync("/_content/docs/ja/x.md", "x");
+        await _source.WriteTextFileAsync("/douze.yml", "site:\n  locales:\n    default: en\n    languages:\n      ja: {}");
+
+        using var session = FileSession();
+        var first = await session.BuildSuccessfullyAsync();
+        Assert.Equal(["/docs/ja/x/index.html"], Changed(first));
+
+        await _source.WriteTextFileAsync("/douze.yml", "site:\n  locales:\n    default: en\n    root: docs\n    languages:\n      ja: {}");
+        var result = await session.BuildSuccessfullyAsync(Changes(("/douze.yml", ChangeKind.Modified)));
+
+        Assert.Equal(["/docs/ja/x/index.html", "/ja/x/index.html"], Changed(result));
+        Assert.Equal(["/docs/ja/x/index.html"], result.Build.Deleted.Select(x => x.FullName));
     }
 }

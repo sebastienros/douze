@@ -310,6 +310,26 @@ from their own file. An image that a partial shows on pages of several folders n
 
 The rules are in the [markdown step reference](../reference/steps/markdown.md#images-and-other-files).
 
+## Find mistakes
+
+Markdown shows what it does not understand as text: `##Title` without its space, or `[the guide][guide]` when nothing defines
+`guide`. The [check-markdown step](../reference/steps/check-markdown.md) reports these mistakes, and images without a text,
+skipped heading levels and tables with missing cells:
+
+```yaml title="douze.yml"
+steps:
+  check-markdown:
+    needs: render
+    uses: check-markdown
+  markdown:
+    needs: check-markdown
+    uses: markdown
+```
+
+```txt
+error: check-markdown: /docs/setup/index.md: /_content/docs/setup.md(6,1): '##Install' is not a heading: add a space after ## (heading-space)
+```
+
 ## Code fences
 
 A fence renders as `<pre data-lang="..." data-meta="..."><code class="language-...">`. `data-meta` is the rest of the

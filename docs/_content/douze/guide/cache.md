@@ -31,8 +31,8 @@ tools that steps download (language servers, Pagefind), and `tmp/`, the working 
 A unit runs again when one of these changed:
 
 - the files it received: their content and their data;
-- the step's options, and for the steps that render Markdown, the `markdown` section and the `index` and `root` of
-  the `permalink` steps, which links follow;
+- the step's options, and for the steps that render Markdown or templates, the `markdown` section, the folder of the
+  shortcodes (`site.shortcodes`), and the `index` and `root` of the `permalink` steps, which links follow;
 - the layouts, includes, shortcodes and templates it read;
 - for a page with links to `.md` files, whether each file exists. Editing the file does not render the page again,
   deleting or renaming it does;

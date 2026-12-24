@@ -25,7 +25,7 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
 
 - `Douze/Cli/`: the command line (`CommandLine`, `BuildCommand`), `WorkflowSource` (finds the site options and the workflow), `ViewSelector`.
 - `Douze/Workflow/`: the engine. `WorkflowGraph` validates a `WorkflowDefinition` and instantiates its steps; `SiteBuilder` runs it with the `Scheduling/Scheduler`, which streams files between steps by shape (`map`, `group`, `reduce`). `DefaultWorkflow` is the workflow of a site without a workflow file.
-- `Douze/Workflow/Steps/`: the built-in steps (`uses:` ids `data`, `frontmatter`, `parse`, `dotnet-api`, `api-pages`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `versions`, `version-aliases`, `replace`, `fork`, `liquid`, `layout`, `check-code`, `links`, `redirects`, `check-links`, `minisearch`, `sitemap`, `write`). `links` extracts links and anchors with `Markdown/LinkScanner`; with `base-path`, it writes the path of `site.url` before the root relative urls in the same scan. `check-links` is a metadata-only reduce that emits nothing, a branch `write` does not wait for (`docs/site-features-plan.md` 3.11).
+- `Douze/Workflow/Steps/`: the built-in steps (`uses:` ids `data`, `frontmatter`, `parse`, `dotnet-api`, `api-pages`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `versions`, `version-aliases`, `replace`, `fork`, `liquid`, `layout`, `check-code`, `check-markdown`, `links`, `redirects`, `check-links`, `minisearch`, `sitemap`, `write`). `links` extracts links and anchors with `Markdown/LinkScanner`; with `base-path`, it writes the path of `site.url` before the root relative urls in the same scan. `check-links` is a metadata-only reduce that emits nothing, a branch `write` does not wait for (`docs/site-features-plan.md` 3.11).
 - `Douze/Search/`: the `minisearch` step's engine (`Workflow/Steps/MiniSearchStep.cs`): `HtmlSearchExtractor` extracts heading-delimited prose and code sections in one forward scan, `SearchIndexWriter` writes `index.json` with `Utf8JsonWriter`, and `SearchAssets` loads the embedded `minisearch.js` (updated by `scripts/update-minisearch.cs`), `search.js` (`DouzeSearch` / `DouzeSearchUI`) and `search.css`. The sections of a page are memoized by its content (`ExtractedPageCodec`: raise its version when the extraction changes); the pages with `symbols: true` rank exact names first.
 - `Douze/Workflow/SidebarBuilder.cs`: the sidebar the `collect` step builds from the folders, in the shape the
   `nav_*` filters read: the `folder` items of a `sidebar` of the site or folder data, and the default `sidebar`, a derived
@@ -115,7 +115,10 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
   links and images (`LinkRewriter`), `{#id .class key=value}` (`AttributesExtension`, in place of Markdig's generic
   attributes: anything else in braces stays text). `Workflow/SourceUrls` is the one place that turns a source file into
   its url; a unit that only looks whether a file exists records it with `DependencyTracker.RecordExistence`.
-  `HeadingScanner` and `Slugger` give the `headings` step the headings of rendered HTML.
+  `HeadingScanner` and `Slugger` give the `headings` step the headings of rendered HTML. `MarkdownChecker` finds the mistakes
+  that Markdown shows as text for the `check-markdown` step (`Workflow/Steps/CheckMarkdownStep.cs`): it reads the document of
+  the site's pipeline, built with exact positions, and never the raw text, so that code and escaped characters are not
+  mistakes. `SourceLines` finds a line of rendered Markdown in its source file.
 - `Douze/Markdown/` also renders formulas and diagrams (`markdown.math`, `markdown.mermaid`): `MathExtension` parses formulas,
   `FormulaRenderer` converts them to MathML with `Meziantou.Framework.Markdown` (used for nothing else: Markdig renders
   Markdown), `DiagramRenderer` draws Mermaid with `Meziantou.Framework.Mermaid`, in the light and the dark theme, and merges the
@@ -143,7 +146,7 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
 - `Douze/Tracing/`: `TraceRecorder` records build, step, command and (with `--trace-units`) unit spans; `ChromeTraceWriter` writes them for Perfetto (`--trace`), `TimelineHtmlWriter` into the self-contained `timeline.html` (`--timeline`).
 - `Douze.Tests.FakeTool/`: the fake external tool of the command step tests, launched with `dotnet Douze.Tests.FakeTool.dll <mode>`; it is in `Douze.slnx` so that it builds in the configuration of the tests.
 - `bench/`: the benchmark harness (`Douze.Bench`: a synthetic site, the pages of a real-world API reference) and its results (`bench/README.md`). `bench/ssg-comparison/` compares Douze with other generators in Docker.
-- `docs/`: the documentation site (<https://sebastienros.github.io/douze/>), built by Douze itself (`docs/douze.yml`). The PR checks (`pr.yml`) build it with the pull request's Douze on every platform, a functional test of Douze, and check it on Linux (lint, links, Playwright); `docs.yml` deploys it from `main`. Pages are in `docs/_content/douze/` (`tutorial/`, `guide/`, `recipes/`, `migrate/`, `reference/`), the navigation in `docs/_data/sidebar.yml`, the theme in `docs/_includes/` and `docs/_content/douze/assets/`; `docs/README.md` has the writing rules. The design documents (`docs/*-plan.md`, `docs/code-hover-steps.md`, `docs/diagrams-and-math.md`) are not part of the site.
+- `docs/`: the documentation site (<https://sebastienros.github.io/douze/>), built by Douze itself (`docs/douze.yml`). The PR checks (`pr.yml`) build it with the pull request's Douze on every platform, a functional test of Douze, and check it on Linux (links, Playwright); `docs.yml` deploys it from `main`. Pages are in `docs/_content/douze/` (`tutorial/`, `guide/`, `recipes/`, `migrate/`, `reference/`), the navigation in `docs/_data/sidebar.yml`, the theme in `docs/_includes/` and `docs/_content/douze/assets/`; `docs/README.md` has the writing rules. The design documents (`docs/*-plan.md`, `docs/code-hover-steps.md`, `docs/diagrams-and-math.md`) are not part of the site.
 
 ## Conventions
 
@@ -190,7 +193,9 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
 - The url of a source file is computed by `PermalinkResolver` only, through `BuildContext.Urls` (`SourceUrls.Of`) for links
   to files: the roots and prefixes of the `permalink` steps, the locale root and the `IndexNames` (the pages named `index`
   or `README` are the index of their folder). A link to a `.md` file asks `collections:sources` first. A step that renders
-  Markdown or templates that can has `BuildContext.MarkdownVersion` in its `CacheVersion`.
+  Markdown or templates that can has `BuildContext.MarkdownVersion` in its `CacheVersion`, and is listed in
+  `ResultKeyTests`: it has the settings a render reads from the build, the folder of the shortcodes included. A new
+  property of `SiteOptions` is compared in `IncrementalBuilder.SameSite`, or a watch session ignores its changes.
 - `permalink` removes the locale root (`site.locales.root`) from the paths under it, so that locale folders are url prefixes (`/ja/x/`).
 - Pagination pages (`pagination.pages`, `page.next`, ...) only link pages generated from the same template.
 - Tags reach the build through the ambient values of the render (`AmbientKeys`: the step context, the page's model,
@@ -233,7 +238,7 @@ Build and serve the documentation site (`http://localhost:8080/douze/`), then ch
 
 ```bash
 dotnet run --project Douze -- serve -s docs
-cd docs && npm ci && npm run lint && npm run check-links && npm run test:e2e
+cd docs && npm ci && npm run check-links && npm run test:e2e
 ```
 
 Compare the Sample output with another branch's Douze (lines with `Generated on` are ignored); any difference must be intentional and documented in the change:

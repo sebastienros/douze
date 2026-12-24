@@ -40,6 +40,7 @@ steps:
 | [paginate](paginate.md) | map | `**/*.{html,md,json,liquid,xml,txt}` | `paginate` | Expands a paginated page into one page per chunk. |
 | [liquid](liquid.md) | map, or group with `template` | `**/*.{html,md,json,liquid,xml,txt}` | `render` | Renders files as Liquid templates, or renders a template per file or group. |
 | [fork](fork.md) | map | every file | | Passes each file through and adds a copy at another path. |
+| [check-markdown](check-markdown.md) | map | `**/*.md` | | Reports the mistakes that Markdown shows as text: links, headings, tables, images. |
 | [markdown](markdown.md) | map | `**/*.md` | `markdown` | Renders Markdown to HTML. |
 | [headings](headings.md) | map | `**/*.html` | | Gives headings ids, adds anchors, sets `headings`, `toc` and `page.heading`. |
 | [highlight](highlight.md) | map | `**/*.html` | | Highlights code fences with TextMate grammars and themes. |

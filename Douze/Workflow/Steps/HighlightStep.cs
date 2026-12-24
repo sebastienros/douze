@@ -66,6 +66,7 @@ internal sealed partial class HighlightStep : Step, IMapStep
     private string? _stylesheetText;
     private Markdown.MarkdownRenderer? _docsMarkdown;
     private Hash128 _settingsKey;
+    private Hash128 _renderOptions;
     private readonly ConcurrentDictionary<string, int> _unknownLanguages = new(StringComparer.Ordinal);
 
     public HighlightStep(StepDefinition definition) : base(definition)
@@ -153,7 +154,8 @@ internal sealed partial class HighlightStep : Step, IMapStep
 
     public override GlobSet DefaultMatch => HtmlFiles;
 
-    public override Hash128 CacheVersion => _settingsKey;
+    // The blocks are templates, and the documentation comments Markdown. The tokens, memoized by the settings, are neither.
+    public override Hash128 CacheVersion => Hash128.Combine(_settingsKey, _renderOptions);
 
     private WorkflowValidationException Error(string message) => new(message, Definition.Location);
 
@@ -175,6 +177,7 @@ internal sealed partial class HighlightStep : Step, IMapStep
     public override async ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
     {
         _build = context;
+        _renderOptions = context.MarkdownVersion(Name);
         _unknownLanguages.Clear();
         var bundle = TextMateBundle.Default;
         var keyParts = new List<string> { Version, bundle.Version, _minContrast.ToString(System.Globalization.CultureInfo.InvariantCulture) };
