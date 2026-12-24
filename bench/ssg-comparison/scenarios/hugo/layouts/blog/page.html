@@ -1,0 +1,20 @@
+{{ define "main" -}}
+<h1>{{ .Title }}</h1>
+
+<ul class="post-metadata">
+	<li><time datetime="{{ .Date.Format "2006-01-02" }}">{{ .Date.Format "02 January 2006" }}</time></li>
+	{{- range .GetTerms "tags" }}
+	<li><a href="{{ .RelPermalink }}" class="post-tag">{{ .LinkTitle }}</a></li>
+	{{- end }}
+</ul>
+
+{{ .Content }}
+{{- $previous := .PrevInSection }}
+{{- $next := .NextInSection }}
+{{- if or $previous $next }}
+<ul class="links-nextprev">
+	{{- with $previous }}<li class="links-nextprev-prev">← Previous<br> <a href="{{ .RelPermalink }}">{{ .Title }}</a></li>{{ end }}
+	{{- with $next }}<li class="links-nextprev-next">Next →<br><a href="{{ .RelPermalink }}">{{ .Title }}</a></li>{{ end }}
+</ul>
+{{- end }}
+{{- end }}

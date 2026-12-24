@@ -25,13 +25,14 @@ headings, lists, code blocks or images.
 
 ### What each generator builds
 
-Each generator starts from the starter the original article used, at its current version, and the benchmark copies
-the Markdown files where that starter keeps its posts.
+Eleventy, Astro and Jekyll start from their official starter, at its current version. Douze and Hugo each build a blog
+written for this benchmark as the equivalent of eleventy-base-blog, the Eleventy starter. The benchmark copies the
+Markdown files where each site keeps its posts.
 
 | Generator | Version | Starter | Pages for N posts | Other outputs |
 |---|---|---|---|---|
-| Douze | preview, commit `0312be5` | A blog written for this benchmark as the equivalent of eleventy-base-blog (below) | N posts, home, archive, about, tags, 404 | Atom feed, sitemap |
-| Hugo | 0.168.0 extended | The benchmark repository's quickstart: no theme, one template for posts | N posts | RSS, sitemap (Hugo's built-in templates) |
+| Douze | preview, commit `0312be5` | A blog written for this benchmark as the equivalent of eleventy-base-blog (below) | N posts, home, archive, about, tags, 404 | Atom feed, sitemap, `robots.txt` |
+| Hugo | 0.168.0 extended | A blog written for this benchmark as the equivalent of eleventy-base-blog (below) | N posts, home, archive, about, tags, 404 | Atom feed, sitemap |
 | Eleventy | 3.1.7 | [eleventy-base-blog](https://github.com/11ty/eleventy-base-blog) v9, sample posts removed | N posts, home, archive, about, tags, 404 | Atom feed with the post contents, sitemap |
 | Astro | 7.4.0 | The blog example of the Astro repository, sample posts removed | N posts, home, about, blog index | RSS feed, sitemap, one optimized image |
 | Jekyll | 4.4.1 | `jekyll new` with minima 2.5.2, the welcome post removed | N posts, home (lists every post), about, 404 | Atom feed, minima's Sass compiled |
@@ -41,8 +42,13 @@ Notes on the setup:
 - Astro's blog example requires a `description` and a `pubDate` on every post, which the Markdown files do not have.
   The collection schema gives them defaults; the files are not changed.
 - Jekyll only reads posts named `YYYY-MM-DD-title.md`, so the files are copied as `2022-07-29-<name>.md`.
-- Hugo writes only the post pages: the quickstart of the benchmark has no template for the home page or the lists.
-  This is the setup of the original article, and it gives Hugo less to do than the other blogs.
+- The original article used Hugo's quickstart, which only has a template for posts. The Hugo blog replaces it, so that
+  Hugo writes the same pages as Douze and Eleventy.
+
+:::note[The results below are older than the Hugo blog]
+They were measured on 2026-12-02 with the quickstart: Hugo wrote the N post pages, without navigation, styles or date, and
+RSS feeds of every post. They will be measured again with the Hugo blog.
+:::
 
 The Douze blog follows eleventy-base-blog page by page, with the default workflow:
 
@@ -56,6 +62,11 @@ The Douze blog follows eleventy-base-blog page by page, with the default workflo
 It leaves out what the Markdown files do not use: image processing, heading anchors and syntax highlighting. Its feed
 has the titles and links of the posts, not their contents, and the stylesheets are not bundled per page.
 
+The Hugo blog has the same pages, at the same urls, with the same stylesheet, navigation, dates, previous and next
+links, feed and sitemap entries. It uses Hugo's own features for them: menus, `partialCached` for the header and the
+stylesheets, `.PrevInSection` and `.NextInSection`, and the built-in sitemap. Two differences remain: posts with the same
+file date are not in the same order, and the texts that name the site or the generator are not the same.
+
 ### How it is measured
 
 - Each generator runs in its own Docker image, built from pinned versions. Douze is built from the repository sources
@@ -65,8 +76,10 @@ has the titles and links of the posts, not their contents, and the stylesheets a
 - The time is the wall clock of the build command only, measured inside the container. Starting the container,
   cleaning and copying are not timed.
 - Each size runs 3 times. The tables show the fastest run, as the original did, and the median.
-- Each run counts the HTML pages written. Every run of every generator wrote one page per post plus its other pages
-  (for 4000 posts: Douze and Eleventy 4005 pages, Astro and Jekyll 4003, Hugo 4000), and no build failed.
+- Each run fails if a generator does not write exactly the pages expected of it (for 4000 posts: Douze, Hugo and
+  Eleventy 4005 pages, Astro and Jekyll 4003). The script then compares the sites: Douze, Hugo and Eleventy must have the
+  same pages, archive, feed and links between posts, and each page of Douze and Hugo the same content.
+- In the results below, the runs only counted the pages (Hugo: 4000). No build failed.
 
 | Generator | Build command | Deleted before each run |
 |---|---|---|
@@ -129,8 +142,8 @@ Median of 3 runs:
 
 Douze and Hugo are close, and well ahead of the others. Hugo is faster at 250 files (0.059 s against 0.069 s), Douze
 from 500 files up. At 4000 files Douze builds the blog in 0.577 s, against 0.677 s for Hugo, 1.984 s for Jekyll, 3.367 s
-for Astro and 6.733 s for Eleventy. Hugo writes only the post pages, so it does less work for the same number of
-files.
+for Astro and 6.733 s for Eleventy. Hugo built the quickstart in these runs, not the
+blog described above.
 
 ### Rebuilds from the disk cache
 
@@ -147,10 +160,11 @@ caches were deleted before each run, as the benchmark requires.
 
 ## Caveats
 
-- The sites do not do the same work. Hugo writes only the post pages. Eleventy's base blog runs HTML transforms (image
+- Douze and Hugo build equivalent blogs, but the results above are from before the Hugo blog. The other sites do not do
+  the same work. Eleventy's base blog runs HTML transforms (image
   optimization, heading ids) over every page and puts the post contents in its feed. Astro optimizes an image and
-  bundles its assets. Jekyll compiles minima's Sass. The Douze blog is close to eleventy-base-blog, but it is written by
-  the Douze project, and it leaves out what the list above says.
+  bundles its assets. Jekyll compiles minima's Sass. The Douze and Hugo blogs are close to eleventy-base-blog, but both are
+  written by the Douze project, and they leave out what the list above says.
 - Startup is part of the time. Douze and Hugo are native executables that start in milliseconds. Eleventy and Astro
   start Node.js and `npx`, and Jekyll starts Ruby and Bundler, which accounts for much of their time at 250 files.
 - Douze and Hugo use every core of the VM. Eleventy and Jekyll do most of their work on one thread.
@@ -274,6 +288,8 @@ were not measured this way.
 
 ### Caveats
 
+- Every generator renders the tables of the pages. In the results above, Douze did not (its Markdown has no extension by
+  default) and wrote them as paragraphs; the scenario turns them on since.
 - The features are close but not equal. Eleventy and Jekyll render no table of contents, Astro's is a flat list. Prism
   and Rouge write classes and no stylesheet is shipped for them; Douze, Hugo and Astro write the colors into the HTML,
   so their pages are larger.

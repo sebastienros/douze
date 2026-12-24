@@ -3,7 +3,8 @@
 # pages of /samples/<size>. Before each run it deletes the output, the caches and the pages, then copies the pages and
 # the sidebar data in; only the build command is timed (wall clock, bash EPOCHREALTIME), along with the CPU time of
 # the build process and its children (user and sys, from bash's `times`). A build is stopped after TIMEOUT seconds
-# (default 900). Each run checks the page count, that every page has highlighted code (token spans) and heading ids.
+# (default 900). Each run checks the page count, that every page has highlighted code (token spans), heading ids
+# and a table, and that no other HTML page than the home page is written.
 # Generators with an incremental mode also get warm rebuilds (nothing changed). Writes one JSON line per run to
 # /out/<generator>.jsonl, the build logs to /out/logs/, the versions to /out/<generator>.versions.txt and one sample page
 # to /out/<generator>-sample.html.
@@ -87,15 +88,17 @@ run_build() { # command log
 }
 
 record() { # kind size run
-  local html docs highlighted ids ok=true timed_out=false
+  local html docs highlighted ids tables ok=true timed_out=false
   html=$(find "$out_dir" -name "*.html" 2>/dev/null | wc -l || true)
   docs=$(find "$out_dir/docs" -mindepth 2 -maxdepth 2 -name index.html 2>/dev/null | wc -l || true)
   highlighted=$(find "$out_dir/docs" -mindepth 2 -maxdepth 2 -name index.html -print0 2>/dev/null | xargs -0 -r grep -lE "$token" | wc -l || true)
   ids=$(find "$out_dir/docs" -mindepth 2 -maxdepth 2 -name index.html -print0 2>/dev/null | xargs -0 -r grep -l "<h2 id=\"" | wc -l || true)
+  tables=$(find "$out_dir/docs" -mindepth 2 -maxdepth 2 -name index.html -print0 2>/dev/null | xargs -0 -r grep -l "<table" | wc -l || true)
   if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then timed_out=true; fi
-  if [ "$status" -ne 0 ] || [ "$docs" -ne "$2" ] || [ "$highlighted" -ne "$2" ] || [ "$ids" -ne "$2" ]; then ok=false; fi
-  printf '{"generator":"%s","kind":"%s","size":%s,"run":%s,"seconds":%s,"cpu":%s,"exit":%s,"timeout":%s,"html":%s,"pages":%s,"highlighted":%s,"ids":%s,"ok":%s}\n' \
-    "$gen" "$1" "$2" "$3" "$seconds" "$cpu" "$status" "$timed_out" "$html" "$docs" "$highlighted" "$ids" "$ok" | tee -a "$out/$gen.jsonl"
+  if [ "$status" -ne 0 ] || [ "$docs" -ne "$2" ] || [ "$highlighted" -ne "$2" ] || [ "$ids" -ne "$2" ] \
+    || [ "$tables" -ne "$2" ] || [ "$html" -ne "$(($2 + 1))" ]; then ok=false; fi
+  printf '{"generator":"%s","kind":"%s","size":%s,"run":%s,"seconds":%s,"cpu":%s,"exit":%s,"timeout":%s,"html":%s,"pages":%s,"highlighted":%s,"ids":%s,"tables":%s,"ok":%s}\n' \
+    "$gen" "$1" "$2" "$3" "$seconds" "$cpu" "$status" "$timed_out" "$html" "$docs" "$highlighted" "$ids" "$tables" "$ok" | tee -a "$out/$gen.jsonl"
   [ "$timed_out" = false ]
 }
 

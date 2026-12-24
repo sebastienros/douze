@@ -1,0 +1,10 @@
+{{- /* Context: a dict with the posts, newest first ("posts"), and the page that lists them ("page"). */ -}}
+{{- $current := .page.RelPermalink -}}
+<ol reversed class="postlist" style="--postlist-index: {{ add (len .posts) 1 }}">
+{{- range .posts }}
+	<li class="postlist-item{{ if eq .RelPermalink $current }} postlist-item-active{{ end }}">
+		<a href="{{ .RelPermalink }}" class="postlist-link">{{ or .Title .RelPermalink }}</a>
+		<time class="postlist-date" datetime="{{ .Date.Format "2006-01-02" }}">{{ .Date.Format "January 2006" }}</time>
+	</li>
+{{- end }}
+</ol>

@@ -1,8 +1,9 @@
 # Docs-heavy scenario: Chroma highlighting (inline styles, Hugo's default) and Goldmark heading ids, both built in.
 baseURL = "https://example.com/"
-languageCode = "en"
+locale = "en"
 title = "Docs"
-disableKinds = ["taxonomy", "term", "rss", "sitemap", "robotstxt"]
+# The other generators write no page that lists the documentation pages.
+disableKinds = ["section", "taxonomy", "term", "rss", "sitemap", "robotstxt"]
 
 [markup.highlight]
   codeFences = true

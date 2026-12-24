@@ -1,4 +1,5 @@
-# Hugo (extended), the release binary from GitHub. Scenario: the benchmark repository's hugo/quickstart folder.
+# Hugo (extended), the release binary from GitHub. Scenario: scenarios/hugo, the equivalent of
+# eleventy-base-blog, as scenarios/douze is.
 ARG DEBIAN_IMAGE
 FROM ${DEBIAN_IMAGE}
 ARG HUGO_VERSION

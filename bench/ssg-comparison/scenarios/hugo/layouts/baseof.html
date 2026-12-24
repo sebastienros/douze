@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="{{ site.Language.Locale }}">
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, initial-scale=1.0">
+		<title>{{ block "title" . }}{{ or .Title site.Title }}{{ end }}</title>
+		<meta name="description" content="{{ or .Description site.Params.description }}">
+		{{- with site.Home.OutputFormats.Get "atom" }}
+		<link rel="alternate" href="{{ .RelPermalink }}" type="application/atom+xml" title="{{ site.Title }}">
+		{{- end }}
+		{{ partialCached "css.html" "css/index.css" "css/index.css" }}
+		{{- block "css" . }}{{ end }}
+	</head>
+	<body>
+		<a href="#main" id="skip-link" class="visually-hidden">Skip to main content</a>
+		{{- /* The menu marks the page it is on: one variant for the posts, which are not in it, one for each other page. */}}
+		{{ partialCached "header.html" . (cond (eq .Type "blog") .Kind .RelPermalink) }}
+
+		<main id="main">
+			{{ block "main" . }}{{ end }}
+		</main>
+
+		<footer>
+			<p><em>Built with <a href="https://gohugo.io/">Hugo</a></em></p>
+		</footer>
+	</body>
+</html>

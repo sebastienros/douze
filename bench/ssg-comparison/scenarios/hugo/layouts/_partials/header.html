@@ -1,0 +1,12 @@
+{{- $page := . -}}
+<header>
+			<a href="{{ site.Home.RelPermalink }}" class="home-link">{{ site.Title }}</a>
+			<nav>
+				<h2 class="visually-hidden">Top level navigation menu</h2>
+				<ul class="nav">
+				{{- range site.Menus.main }}
+					<li class="nav-item"><a href="{{ .URL }}"{{ if $page.IsMenuCurrent .Menu . }} aria-current="page"{{ end }}>{{ .Name }}</a></li>
+				{{- end }}
+				</ul>
+			</nav>
+		</header>

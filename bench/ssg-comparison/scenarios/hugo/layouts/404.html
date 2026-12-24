@@ -1,0 +1,11 @@
+{{ define "title" }}{{ site.Title }}{{ end }}
+
+{{ define "css" }}
+		{{ partialCached "css.html" "css/message-box.css" "css/message-box.css" }}
+{{- end }}
+
+{{ define "main" -}}
+{{ partialCached "message-box.html" . }}
+<h1>Content not found.</h1>
+<p>Go <a href="{{ site.Home.RelPermalink }}">home</a>.</p>
+{{- end }}

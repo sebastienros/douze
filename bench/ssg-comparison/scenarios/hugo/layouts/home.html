@@ -1,0 +1,17 @@
+{{ define "css" }}
+		{{ partialCached "css.html" "css/message-box.css" "css/message-box.css" }}
+{{- end }}
+
+{{ define "main" -}}
+{{ partialCached "message-box.html" . }}
+{{- $posts := (site.GetPage "/blog").RegularPages }}
+{{- $latest := first 3 $posts }}
+<h1>Latest {{ len $latest }} Post{{ if ne (len $latest) 1 }}s{{ end }}</h1>
+
+{{ partial "postslist.html" (dict "posts" $latest "page" .) }}
+
+{{- $more := sub (len $posts) 3 }}
+{{- if gt $more 0 }}
+<p>{{ $more }} more post{{ if ne $more 1 }}s{{ end }} can be found in <a href="{{ (site.GetPage "/blog").RelPermalink }}">the archive</a>.</p>
+{{- end }}
+{{- end }}

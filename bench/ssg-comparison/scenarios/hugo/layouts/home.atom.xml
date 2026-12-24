@@ -1,0 +1,22 @@
+{{- $posts := (site.GetPage "/blog").RegularPages -}}
+{{- $self := .OutputFormats.Get "atom" -}}
+{{ printf "<?xml version=\"1.0\" encoding=\"utf-8\"?>" | safeHTML }}
+<feed xmlns="http://www.w3.org/2005/Atom" xml:base="{{ .Permalink }}">
+	<title>{{ site.Title }}</title>
+	<subtitle>{{ site.Params.description }}</subtitle>
+	<link href="{{ $self.Permalink }}" rel="self" />
+	<link href="{{ .Permalink }}" />
+	{{- with index $posts 0 }}
+	<updated>{{ .Date.Format "2006-01-02T15:04:05-07:00" | safeHTML }}</updated>
+	{{- end }}
+	<id>{{ .Permalink }}</id>
+	<author><name>{{ site.Params.author.name }}</name></author>
+	{{- range first 10 $posts }}
+	<entry>
+		<title>{{ .Title }}</title>
+		<link href="{{ .Permalink }}" />
+		<updated>{{ .Date.Format "2006-01-02T15:04:05-07:00" | safeHTML }}</updated>
+		<id>{{ .Permalink }}</id>
+	</entry>
+	{{- end }}
+</feed>
