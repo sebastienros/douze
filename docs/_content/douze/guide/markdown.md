@@ -392,7 +392,8 @@ not HTML (`feed.xml`) is not rendered to HTML.
 Tags and shortcodes that produce block HTML write it as a raw region: one line that starts and ends with the U+001E
 character, its newlines replaced by U+001D. The Markdown pass keeps it as it is, blank lines included, and it stays in
 the list item or block quote of the tag. You rarely write one yourself, but it explains why a block shortcode inside a
-list keeps the list together. See [Includes and shortcodes](shortcodes.md).
+list keeps the list together. In a page that stays Markdown (`markdown: false`), the `markdown` step replaces the
+region with the HTML that the tag or shortcode wrote. See [Includes and shortcodes](shortcodes.md).
 
 ## Markdown includes
 

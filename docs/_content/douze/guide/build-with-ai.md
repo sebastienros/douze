@@ -80,8 +80,8 @@ steps:
 - `data` is merged over the copy's data: `markdown: false` keeps the `markdown` step from rendering the copy to HTML,
   and since the copy is not an `.html` file, `layout` leaves it alone.
 - Code fences are not Liquid, so a page that shows `{{ }}` in a fence keeps it in its twin.
-- The lines that mark raw HTML regions (the output of block shortcodes) are removed from the copy
-  (`strip-regions`, on by default). The HTML of the shortcode stays.
+- The output of block shortcodes is in the copy as they wrote it, without the marks that keep it apart from the
+  Markdown (`strip-regions`, on by default).
 - `content` sets another text for the copy, a template with the page's text as `content`, for instance to add the
   title as a heading: `content: "# {{ title }}\n\n{{ content }}"`.
 - `skip` leaves some pages without a copy: `skip: "draft"`.

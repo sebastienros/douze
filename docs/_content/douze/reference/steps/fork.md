@@ -25,8 +25,8 @@ For each consumed file, the step emits two files: the file itself, unchanged, an
   or `/.htaccess`.
 - The copy's data is the file's, with `data` merged over it, and `url` set to the copy's path.
 - The copy's content is the file's, or `content` rendered with the file's data and the file's text as `content`.
-- With `strip-regions` (the default), the lines that are a single U+001E character, the markers of raw HTML regions
-  that block shortcodes leave in a Markdown page, are removed from the copy's text.
+- With `strip-regions` (the default), the [raw regions](../../guide/markdown.md#raw-regions) that block shortcodes leave
+  in a Markdown page are replaced with what the shortcodes wrote.
 - A file for which `skip`, a Liquid condition, is true gets no copy (it still passes through).
 
 Templates render without HTML encoding, so paths and Markdown keep their characters.
@@ -41,7 +41,7 @@ should not process it (a `markdown` step that must not render the Markdown twin,
 | `permalink` | string (Liquid) | required | The copy's path, rendered with the file's data |
 | `data` | mapping | none | Merged over the copy's data |
 | `content` | string (Liquid) | the file's content | The copy's content, rendered with the file's data and `content`, the file's text |
-| `strip-regions` | boolean | `true` | Removes the lines that are a single U+001E character from the copy |
+| `strip-regions` | boolean | `true` | Replaces the raw regions of the copy with what the shortcodes wrote |
 | `skip` | string (Liquid condition) | none | A condition such as `draft` or `twin == false`; when it is true the file gets no copy |
 | `strict` | boolean | `false` | An undefined variable of `permalink` or `content` is an error instead of nothing |
 
