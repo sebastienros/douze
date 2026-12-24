@@ -1,4 +1,3 @@
-using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using Douze.Nodes;
 
@@ -42,18 +41,18 @@ internal sealed class ParseStep : Step, IMapStep
             return YamlHelper.ParseFile(bytes.Memory);
         }
 
-        await using var stream = await file.Content.OpenReadAsync(ct);
-
-        switch (extension)
+        if (extension == ".json")
         {
-            case ".json":
-                return JsonHelper.Convert(await JsonNode.ParseAsync(stream, cancellationToken: ct));
-
-            case ".xml":
-                return XmlHelper.Convert(await XDocument.LoadAsync(stream, LoadOptions.None, ct));
-
-            default:
-                throw new DouzeException($"unsupported data file '{file.Path}': use .yml, .yaml, .json or .xml");
+            using var bytes = await file.Content.RentBytesAsync(ct);
+            return JsonHelper.Parse(bytes.Memory.Span);
         }
+
+        if (extension == ".xml")
+        {
+            await using var stream = await file.Content.OpenReadAsync(ct);
+            return XmlHelper.Convert(await XDocument.LoadAsync(stream, LoadOptions.None, ct));
+        }
+
+        throw new DouzeException($"unsupported data file '{file.Path}': use .yml, .yaml, .json or .xml");
     }
 }

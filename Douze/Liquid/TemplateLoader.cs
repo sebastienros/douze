@@ -36,6 +36,9 @@ internal sealed class TemplateLoader : ITemplateFileProvider, ITemplateCache
     // Default templates by the path that was looked for, null when Douze has none.
     private readonly ConcurrentDictionary<FPath, IncludeFile?> _defaults = new();
 
+    // Resolved include subpaths (including extensionless .liquid/.html fallback) to avoid FPath allocations per render.
+    private readonly ConcurrentDictionary<string, Lazy<Task<Resolution>>> _includeResolutions = new(StringComparer.Ordinal);
+
     // Parsed includes by the cache key Fluid gives the template cache: the content hash of the file, which
     // GetFileInfoAsync returns as the key of its source.
     private readonly ConcurrentDictionary<string, IFluidTemplate> _includeTemplates = new(StringComparer.Ordinal);
@@ -143,13 +146,25 @@ internal sealed class TemplateLoader : ITemplateFileProvider, ITemplateCache
     /// Loads a template from the first includes folder that contains <paramref name="relativePath"/>, strips its front
     /// matter, and records it in <paramref name="deps"/>. Returns <c>null</c> when no folder contains it.
     /// </summary>
-    public async ValueTask<LoadedTemplate?> LoadAsync(FPath relativePath, DependencyTracker deps, CancellationToken ct)
+    public ValueTask<LoadedTemplate?> LoadAsync(FPath relativePath, DependencyTracker deps, CancellationToken ct)
     {
-        var resolution = await GetFileAsync(relativePath.ToRelative()).WaitAsync(ct);
+        var task = GetFileAsync(relativePath.ToRelative());
 
-        resolution.Record(deps);
+        if (task.IsCompletedSuccessfully)
+        {
+            var resolution = task.Result;
+            resolution.Record(deps);
+            return new(resolution.File?.Loaded.Value);
+        }
 
-        return resolution.File?.Loaded.Value;
+        return LoadSlowAsync(task, deps, ct);
+
+        static async ValueTask<LoadedTemplate?> LoadSlowAsync(Task<Resolution> task, DependencyTracker deps, CancellationToken ct)
+        {
+            var resolution = await task.WaitAsync(ct);
+            resolution.Record(deps);
+            return resolution.File?.Loaded.Value;
+        }
     }
 
     /// <summary>
@@ -184,6 +199,8 @@ internal sealed class TemplateLoader : ITemplateFileProvider, ITemplateCache
     /// </summary>
     public void Invalidate(FPath sourcePath)
     {
+        _includeResolutions.Clear();
+
         foreach (var entry in _files)
         {
             var resolution = entry.Value.IsValueCreated && entry.Value.Value.IsCompletedSuccessfully ? entry.Value.Value.Result : null;
@@ -209,6 +226,7 @@ internal sealed class TemplateLoader : ITemplateFileProvider, ITemplateCache
     public void InvalidateAll()
     {
         _files.Clear();
+        _includeResolutions.Clear();
         _includeTemplates.Clear();
     }
 
@@ -289,9 +307,26 @@ internal sealed class TemplateLoader : ITemplateFileProvider, ITemplateCache
         _includeTemplates.TryRemove(contentHash.ToString(), out _);
     }
 
-    async ValueTask<TemplateSourceInfo> ITemplateFileProvider.GetFileInfoAsync(string subpath, TemplateContext context, CancellationToken cancellationToken)
+    ValueTask<TemplateSourceInfo> ITemplateFileProvider.GetFileInfoAsync(string subpath, TemplateContext context, CancellationToken cancellationToken)
     {
-        var resolution = await ResolveIncludeAsync(subpath).WaitAsync(cancellationToken);
+        var task = GetIncludeResolutionAsync(subpath);
+
+        if (task.IsCompletedSuccessfully)
+        {
+            return new(FinishGetFileInfo(task.Result, subpath, context));
+        }
+
+        return GetFileInfoSlowAsync(task, subpath, context, cancellationToken);
+
+        async ValueTask<TemplateSourceInfo> GetFileInfoSlowAsync(Task<Resolution> pending, string subpath, TemplateContext context, CancellationToken ct)
+        {
+            var resolution = await pending.WaitAsync(ct);
+            return FinishGetFileInfo(resolution, subpath, context);
+        }
+    }
+
+    private TemplateSourceInfo FinishGetFileInfo(Resolution resolution, string subpath, TemplateContext context)
+    {
         var tracker = context.AmbientValues.TryGetValue(AmbientKeys.Dependencies, out var deps) ? deps as DependencyTracker : null;
 
         if (tracker != null)
@@ -304,8 +339,7 @@ internal sealed class TemplateLoader : ITemplateFileProvider, ITemplateCache
             throw new DouzeException($"include '{subpath}' not found in {string.Join(", ", _includesFolders.Select(x => $"'{x}'"))}");
         }
 
-        var bytes = file.Bytes;
-        return new TemplateSourceInfo(DateTimeOffset.MinValue, _ => new ValueTask<Stream>(new MemoryStream(bytes, writable: false)), file.ContentHash.ToString());
+        return file.SourceInfo;
     }
 
     // Fluid calls the template cache with the key of the source GetFileInfoAsync returned: the content hash. The
@@ -318,6 +352,12 @@ internal sealed class TemplateLoader : ITemplateFileProvider, ITemplateCache
     void ITemplateCache.SetTemplate(string key, DateTimeOffset lastModified, IFluidTemplate template)
     {
         _includeTemplates.TryAdd(key, template);
+    }
+
+    private Task<Resolution> GetIncludeResolutionAsync(string subpath)
+    {
+        return _includeResolutions.GetOrAdd(subpath, static (name, loader) => new Lazy<Task<Resolution>>(
+            () => loader.ResolveIncludeAsync(name), LazyThreadSafetyMode.ExecutionAndPublication), this).Value;
     }
 
     private async Task<Resolution> ResolveIncludeAsync(string subpath)
@@ -384,6 +424,11 @@ internal sealed class TemplateLoader : ITemplateFileProvider, ITemplateCache
     {
         public void Record(DependencyTracker deps)
         {
+            if (!deps.TrackDependencies)
+            {
+                return;
+            }
+
             foreach (var path in Missing)
             {
                 deps.RecordTemplate(path, DependencySet.Absent);
@@ -404,6 +449,8 @@ internal sealed class TemplateLoader : ITemplateFileProvider, ITemplateCache
             Path = path;
             Bytes = bytes;
             ContentHash = contentHash;
+            ContentHashString = contentHash.ToString();
+            SourceInfo = new TemplateSourceInfo(DateTimeOffset.MinValue, _ => new ValueTask<Stream>(new MemoryStream(bytes, writable: false)), ContentHashString);
             Loaded = new Lazy<LoadedTemplate>(() => Load(loader), LazyThreadSafetyMode.ExecutionAndPublication);
         }
 
@@ -411,6 +458,8 @@ internal sealed class TemplateLoader : ITemplateFileProvider, ITemplateCache
         public FPath Path { get; }
         public byte[] Bytes { get; }
         public Hash128 ContentHash { get; }
+        public string ContentHashString { get; }
+        public TemplateSourceInfo SourceInfo { get; }
         public Lazy<LoadedTemplate> Loaded { get; }
 
         private LoadedTemplate Load(TemplateLoader loader)

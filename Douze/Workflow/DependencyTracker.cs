@@ -19,20 +19,26 @@ internal sealed class DependencyTracker
 
     private readonly bool _enabled;
     private readonly Lock _lock = new();
-    private readonly Dictionary<FPath, Hash128> _templates = new();
-    private readonly Dictionary<(FPath Directory, string Key), LookupRecord> _lookups = new();
-    private readonly Dictionary<FPath, (long Length, DateTime LastWriteTimeUtc)> _written = new();
-    private readonly Dictionary<FPath, DateTime> _dates = new();
+    private Dictionary<FPath, Hash128>? _templates;
+    private Dictionary<(FPath Directory, string Key), LookupRecord>? _lookups;
+    private Dictionary<FPath, (long Length, DateTime LastWriteTimeUtc)>? _written;
+    private Dictionary<FPath, DateTime>? _dates;
     private List<FPath>? _present;
 
     public DependencyTracker() : this(enabled: true)
     {
     }
 
-    private DependencyTracker(bool enabled)
+    internal DependencyTracker(bool enabled)
     {
         _enabled = enabled;
     }
+
+    /// <summary>
+    /// Whether this tracker records unit dependencies (templates, scope lookups, written files, source dates).
+    /// When false, <see cref="SourceDates"/> and <see cref="Subject"/> own-read tracking still work.
+    /// </summary>
+    public bool TrackDependencies => _enabled;
 
     /// <summary>
     /// The tracker of the unit that runs: the scheduler sets it around each unit, for what reads values with no other
@@ -62,7 +68,7 @@ internal sealed class DependencyTracker
         {
             lock (_lock)
             {
-                _dates[source] = date;
+                (_dates ??= new())[source] = date;
             }
         }
 
@@ -82,7 +88,7 @@ internal sealed class DependencyTracker
 
         lock (_lock)
         {
-            _templates[path] = contentHash;
+            (_templates ??= new())[path] = contentHash;
         }
     }
 
@@ -105,7 +111,7 @@ internal sealed class DependencyTracker
             }
             else
             {
-                _templates.TryAdd(path, DependencySet.Absent);
+                (_templates ??= new()).TryAdd(path, DependencySet.Absent);
             }
         }
     }
@@ -124,10 +130,12 @@ internal sealed class DependencyTracker
 
         lock (_lock)
         {
+            var lookups = _lookups ??= new();
+
             // A reduce step resolves the same keys of the same folders for every file.
-            if (!_lookups.TryGetValue((directory, key), out var existing) || !existing.IsWhole(scopes))
+            if (!lookups.TryGetValue((directory, key), out var existing) || !existing.IsWhole(scopes))
             {
-                _lookups[(directory, key)] = LookupRecord.Whole(scopes);
+                lookups[(directory, key)] = LookupRecord.Whole(scopes);
             }
         }
     }
@@ -147,7 +155,9 @@ internal sealed class DependencyTracker
 
         lock (_lock)
         {
-            if (_lookups.TryGetValue((directory, key), out var existing))
+            var lookups = _lookups ??= new();
+
+            if (lookups.TryGetValue((directory, key), out var existing))
             {
                 if (existing.Scopes != null)
                 {
@@ -155,12 +165,12 @@ internal sealed class DependencyTracker
                 }
 
                 // Known from another set: what that set read and what is read now are not merged.
-                _lookups[(directory, key)] = LookupRecord.Whole(scopes);
+                lookups[(directory, key)] = LookupRecord.Whole(scopes);
                 return null;
             }
 
             var record = LookupRecord.Tracked(scopes);
-            _lookups[(directory, key)] = record;
+            lookups[(directory, key)] = record;
             return record.Recorder;
         }
     }
@@ -183,7 +193,7 @@ internal sealed class DependencyTracker
     /// </summary>
     public void RecordOwn(Metadata metadata, string key)
     {
-        if (!_enabled || !ReferenceEquals(metadata, Subject))
+        if (Subject == null || !ReferenceEquals(metadata, Subject))
         {
             return;
         }
@@ -211,7 +221,7 @@ internal sealed class DependencyTracker
     /// </summary>
     public void RecordPath()
     {
-        if (_enabled)
+        if (Subject != null || _enabled)
         {
             lock (_lock)
             {
@@ -225,7 +235,7 @@ internal sealed class DependencyTracker
     /// </summary>
     public void RecordAllOwn()
     {
-        if (_enabled)
+        if (Subject != null || _enabled)
         {
             lock (_lock)
             {
@@ -275,7 +285,7 @@ internal sealed class DependencyTracker
 
         lock (_lock)
         {
-            _written[path] = (length, lastWriteTimeUtc);
+            (_written ??= new())[path] = (length, lastWriteTimeUtc);
         }
     }
 
@@ -284,16 +294,21 @@ internal sealed class DependencyTracker
     /// </summary>
     public void Add(DependencySet set)
     {
-        if (!_enabled)
+        if (!_enabled || set.IsEmpty)
         {
             return;
         }
 
         lock (_lock)
         {
-            foreach (var (path, hash) in set.Templates)
+            if (!set.Templates.IsEmpty)
             {
-                _templates[path] = hash;
+                var templates = _templates ??= new();
+
+                foreach (var (path, hash) in set.Templates)
+                {
+                    templates[path] = hash;
+                }
             }
 
             if (!set.Present.IsEmpty)
@@ -301,32 +316,47 @@ internal sealed class DependencyTracker
                 (_present ??= []).AddRange(set.Present);
             }
 
-            foreach (var lookup in set.Lookups)
+            if (!set.Lookups.IsEmpty)
             {
-                if (!_lookups.TryGetValue((lookup.Directory, lookup.Key), out var existing))
+                var lookups = _lookups ??= new();
+
+                foreach (var lookup in set.Lookups)
                 {
-                    _lookups[(lookup.Directory, lookup.Key)] = LookupRecord.Known(lookup);
-                }
-                else if (existing.Scopes != null)
-                {
-                    // A key also read by this unit depends on its whole value: what each read is not merged.
-                    _lookups[(lookup.Directory, lookup.Key)] = LookupRecord.Whole(existing.Scopes);
-                }
-                else
-                {
-                    // Two sets that read other parts of one value (two posts of a list, with other links): both are kept.
-                    existing.AddKnown(lookup);
+                    if (!lookups.TryGetValue((lookup.Directory, lookup.Key), out var existing))
+                    {
+                        lookups[(lookup.Directory, lookup.Key)] = LookupRecord.Known(lookup);
+                    }
+                    else if (existing.Scopes != null)
+                    {
+                        // A key also read by this unit depends on its whole value: what each read is not merged.
+                        lookups[(lookup.Directory, lookup.Key)] = LookupRecord.Whole(existing.Scopes);
+                    }
+                    else
+                    {
+                        // Two sets that read other parts of one value (two posts of a list, with other links): both are kept.
+                        existing.AddKnown(lookup);
+                    }
                 }
             }
 
-            foreach (var (path, length, lastWriteTimeUtc) in set.Written)
+            if (!set.Written.IsEmpty)
             {
-                _written[path] = (length, lastWriteTimeUtc);
+                var written = _written ??= new();
+
+                foreach (var (path, length, lastWriteTimeUtc) in set.Written)
+                {
+                    written[path] = (length, lastWriteTimeUtc);
+                }
             }
 
-            foreach (var (path, date) in set.Dates)
+            if (!set.Dates.IsEmpty)
             {
-                _dates[path] = date;
+                var dates = _dates ??= new();
+
+                foreach (var (path, date) in set.Dates)
+                {
+                    dates[path] = date;
+                }
             }
         }
     }
@@ -336,19 +366,28 @@ internal sealed class DependencyTracker
     /// </summary>
     public DependencySet ToSet()
     {
+        if (!_enabled)
+        {
+            return DependencySet.Empty;
+        }
+
         lock (_lock)
         {
-            if (_templates.Count == 0 && _lookups.Count == 0 && _written.Count == 0 && _dates.Count == 0 && _present == null)
+            if ((_templates == null || _templates.Count == 0)
+                && (_lookups == null || _lookups.Count == 0)
+                && (_written == null || _written.Count == 0)
+                && (_dates == null || _dates.Count == 0)
+                && _present == null)
             {
                 return DependencySet.Empty;
             }
 
             // Most sets are the links of a page, without anything else.
             return new DependencySet(
-                _templates.Count == 0 ? [] : [.. _templates.Select(x => (x.Key, x.Value)).OrderBy(x => x.Key)],
-                _lookups.Count == 0 ? [] : [.. _lookups.SelectMany(x => x.Value.ToLookups(x.Key.Directory, x.Key.Key)).OrderBy(x => x.Directory).ThenBy(x => x.Key, StringComparer.Ordinal).ThenBy(x => x.Access?.Shape ?? default)],
-                _written.Count == 0 ? [] : [.. _written.Select(x => (x.Key, x.Value.Length, x.Value.LastWriteTimeUtc)).OrderBy(x => x.Key)],
-                _dates.Count == 0 ? [] : [.. _dates.Select(x => (x.Key, x.Value)).OrderBy(x => x.Key)],
+                _templates == null || _templates.Count == 0 ? [] : [.. _templates.Select(x => (x.Key, x.Value)).OrderBy(x => x.Key)],
+                _lookups == null || _lookups.Count == 0 ? [] : [.. _lookups.SelectMany(x => x.Value.ToLookups(x.Key.Directory, x.Key.Key)).OrderBy(x => x.Directory).ThenBy(x => x.Key, StringComparer.Ordinal).ThenBy(x => x.Access?.Shape ?? default)],
+                _written == null || _written.Count == 0 ? [] : [.. _written.Select(x => (x.Key, x.Value.Length, x.Value.LastWriteTimeUtc)).OrderBy(x => x.Key)],
+                _dates == null || _dates.Count == 0 ? [] : [.. _dates.Select(x => (x.Key, x.Value)).OrderBy(x => x.Key)],
                 PresentSet());
         }
     }

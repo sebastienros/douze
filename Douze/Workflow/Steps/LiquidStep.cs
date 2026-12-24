@@ -35,6 +35,8 @@ internal sealed class LiquidStep : Step, IMapStep, IGroupStep
 
     private readonly FPath? _template;
     private readonly string? _permalink;
+    private readonly Hash128 _permalinkHash;
+    private readonly bool _permalinkIsLiteral;
     private readonly NodeObject? _data;
     // Null for 'auto': the encoder of each output's content type.
     private readonly TextEncoder? _encoder;
@@ -47,6 +49,8 @@ internal sealed class LiquidStep : Step, IMapStep, IGroupStep
 
         _template = options.GetString("template") is { } template ? new FPath(template).ToRelative() : (FPath?)null;
         _permalink = options.GetString("permalink");
+        _permalinkHash = _permalink != null ? Hash128.OfText(_permalink) : default;
+        _permalinkIsLiteral = _permalink != null && !HasLiquidSyntax(_permalink);
 
         _encoder = options.GetString("encode", "auto") switch
         {
@@ -122,6 +126,13 @@ internal sealed class LiquidStep : Step, IMapStep, IGroupStep
         }
 
         var text = await file.Content.ReadTextAsync(ct);
+
+        // Plain content with no Liquid delimiters ({{ / {% / {#) renders verbatim with no reads or captures.
+        if (!HasLiquidSyntax(text))
+        {
+            return FileList.Of(file);
+        }
+
         var markdown = file.EffectiveContentType == "text/markdown";
         FenceTable? fences = null;
         var hash = file.ContentHash;
@@ -133,6 +144,12 @@ internal sealed class LiquidStep : Step, IMapStep, IGroupStep
             if (fences != null)
             {
                 text = protectedText;
+
+                if (!HasLiquidSyntax(text))
+                {
+                    return FileList.Of(file);
+                }
+
                 hash = Hash128.OfText(text);
             }
         }
@@ -185,6 +202,36 @@ internal sealed class LiquidStep : Step, IMapStep, IGroupStep
         return FileList.Of(file.With(Name, content: FileContent.FromText(html), metadata: newMetadata));
     }
 
+    /// <summary>
+    /// Whether <paramref name="text"/> contains any Liquid delimiter (<c>{{</c>, <c>{%</c>, or <c>{#</c>).
+    /// </summary>
+    internal static bool HasLiquidSyntax(string text)
+    {
+        var span = text.AsSpan();
+        var pos = 0;
+
+        while (pos < span.Length - 1)
+        {
+            var idx = span[pos..].IndexOf('{');
+
+            if (idx < 0 || pos + idx + 1 >= span.Length)
+            {
+                return false;
+            }
+
+            var next = span[pos + idx + 1];
+
+            if (next is '{' or '%' or '#')
+            {
+                return true;
+            }
+
+            pos += idx + 1;
+        }
+
+        return false;
+    }
+
     public async ValueTask<StepOutput> ProcessGroupAsync(FileGroup group, StepContext context, CancellationToken ct)
     {
         var files = new NodeArray();
@@ -208,10 +255,21 @@ internal sealed class LiquidStep : Step, IMapStep, IGroupStep
         // Names other than the unit resolve through the scopes, like site data in a page.
         var scopeModel = new MetadataValue(new Metadata(new NodeObject(), directory));
 
-        var permalinkTemplate = context.Build.Templates.GetOrParse(Hash128.OfText(_permalink!), _permalink!, $"permalink of step '{Name}'");
-        var permalinkContext = context.CreateTemplateContext(scopeModel, file, ct);
-        permalinkContext.SetValue(name, new NodeObjectValue(model));
-        var path = FPath.Combine(FPath.Root, await permalinkTemplate.Template.RenderAsync(permalinkContext, NullEncoder.Default));
+        string renderedPermalink;
+
+        if (_permalinkIsLiteral)
+        {
+            renderedPermalink = _permalink!;
+        }
+        else
+        {
+            var permalinkTemplate = context.Build.Templates.GetOrParse(_permalinkHash, _permalink!, $"permalink of step '{Name}'");
+            var permalinkContext = context.CreateTemplateContext(scopeModel, file, ct);
+            permalinkContext.SetValue(name, new NodeObjectValue(model));
+            renderedPermalink = await permalinkTemplate.Template.RenderAsync(permalinkContext, NullEncoder.Default);
+        }
+
+        var path = FPath.Combine(FPath.Root, renderedPermalink);
 
         if (string.IsNullOrEmpty(Path.GetExtension(path.FullName)))
         {

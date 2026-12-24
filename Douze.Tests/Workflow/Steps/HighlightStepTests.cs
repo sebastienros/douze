@@ -192,4 +192,64 @@ public sealed class HighlightStepTests : CacheTestBase
         e = Assert.Throws<WorkflowValidationException>(() => WorkflowGraph.Build(Highlight(StepTestBase.With(("templates", new NodeObject { ["frame"] = NodeValue.Create("x") })))));
         Assert.Equal("option 'templates' of step 'highlight' has an unknown template 'frame': block or popup", e.Errors.Single().Message);
     }
+
+    [Fact]
+    public async Task DefaultRendererMatchesLiquidTemplatesByteForByte()
+    {
+        var assembly = typeof(Douze.Workflow.Steps.HighlightStep).Assembly;
+        static string ReadEmbedded(System.Reflection.Assembly a, string name)
+        {
+            using var s = a.GetManifestResourceStream(name)!;
+            using var r = new StreamReader(s);
+            return r.ReadToEnd();
+        }
+
+        await Source.WriteTextFileAsync("/_includes/ref-block.liquid", ReadEmbedded(assembly, "highlight/block.liquid"));
+        await Source.WriteTextFileAsync("/_includes/ref-popup.liquid", ReadEmbedded(assembly, "highlight/popup.liquid"));
+
+        var twoslash = """{"code":"const answer = 42;\nanswer.toFixed();","nodes":[{"type":"hover","start":6,"length":6,"line":0,"character":6,"text":"const answer: 42","docs":"The **answer** & <more> 'quoted' +1.","tags":[["see","the 'question' +1"]]},{"type":"error","start":25,"length":7,"line":1,"character":7,"code":2339,"text":"Nope & <bad> 'x'+1.","level":"error"}]}""";
+        var doc =
+            Fence("csharp", "var x = \"a & b < c > d 'e' + 1\"; // comment", "title=\"App's + <Main>.cs\" {1} showLineNumbers startLineNumber=5")
+            + Fence("bash", "# comment\necho 'hello' && true")
+            + Fence("js", "let a = 1;\nlet b = 2;\nlet c = 3;\nlet d = 4;", """{1} ins={2} del={"Gone's + <1>":3} "c" /(d) =/ collapse={2-3}""")
+            + Fence("js", "const plain = 1;", "frame=none")
+            + $"<pre data-lang=\"ts\" data-meta=\"twoslash\" data-twoslash=\"{WebUtility.HtmlEncode(twoslash)}\"><code>const answer = 42;\nanswer.toFixed();</code></pre>\n";
+
+        var directHtml = await RenderAsync(doc, path: "/docs/direct.md");
+        var liquidHtml = await RenderAsync(doc, StepTestBase.With(("templates", new NodeObject
+        {
+            ["block"] = NodeValue.Create("ref-block.liquid"),
+            ["popup"] = NodeValue.Create("ref-popup.liquid"),
+        })), path: "/docs/liquid.md");
+
+        Assert.Equal(liquidHtml, directHtml);
+    }
+
+    [Fact]
+    public async Task HighlightSharesResultAcrossLocaleFallbackVariants()
+    {
+        var locales = new LocaleSet(
+            new Locale("en", "English", "en", "ltr", ""),
+            [new Locale("fr", "French", "fr", "ltr", "/fr")],
+            rootFolder: "docs",
+            fallback: true,
+            strings: LocaleSet.DefaultStrings);
+
+        await Source.WriteTextFileAsync("/docs/a.md", Fence("csharp", "var x = 1;"));
+
+        var workflow = StepTestBase.Workflow(
+            StepTestBase.Step("pages", "frontmatter", inputs: ["docs/**"]),
+            StepTestBase.Step("permalink", "permalink", needs: ["pages"]),
+            StepTestBase.Step("collect", "collect", needs: ["permalink"]),
+            StepTestBase.Step("localize", "localize", needs: ["permalink", "collect"]),
+            StepTestBase.Step("markdown", "markdown", needs: ["localize"]),
+            StepTestBase.Step("highlight", "highlight", needs: ["markdown"]));
+
+        var site = await SiteOptions.DetectAsync(Source, Output, null, null, new Douze.Workflow.Yaml.SiteSettings { Locales = locales });
+        var result = await SiteBuilder.BuildAsync(workflow, site, new BuildOptions { KeepFiles = true, View = SilentProgressView.Discard });
+
+        Assert.True(result.Succeeded, string.Join("\n", result.Errors));
+        Assert.Equal(1, result["highlight"].UnitsExecuted);
+        Assert.Equal(1, result["highlight"].UnitsShared);
+    }
 }

@@ -39,13 +39,23 @@ internal sealed class ReplayState
     /// <param name="hash">The hash of <paramref name="dependencies"/>, which the index has: computing it again costs more than the check.</param>
     /// <param name="dependencies">What the result depends on.</param>
     /// <param name="ct">Stops waiting.</param>
-    public async ValueTask<bool> IsUnchangedAsync(string step, ScopeSet scopes, Hash128 hash, DependencySet dependencies, CancellationToken ct)
+    public ValueTask<bool> IsUnchangedAsync(string step, ScopeSet scopes, Hash128 hash, DependencySet dependencies, CancellationToken ct)
     {
         if (dependencies.IsEmpty)
         {
-            return true;
+            return new(true);
         }
 
+        if (!dependencies.Present.IsEmpty)
+        {
+            return IsUnchangedWithPresentAsync(step, scopes, hash, dependencies, ct);
+        }
+
+        return CheckRestAsync(step, scopes, hash, dependencies, ct);
+    }
+
+    private async ValueTask<bool> IsUnchangedWithPresentAsync(string step, ScopeSet scopes, Hash128 hash, DependencySet dependencies, CancellationToken ct)
+    {
         // The links of a page: checked without a task or an entry in the memo, since most sets have only them and are
         // those of one page.
         foreach (var path in dependencies.Present)
@@ -61,12 +71,25 @@ internal sealed class ReplayState
             return true;
         }
 
+        return await CheckRestAsync(step, scopes, hash, dependencies, ct);
+    }
+
+    private ValueTask<bool> CheckRestAsync(string step, ScopeSet scopes, Hash128 hash, DependencySet dependencies, CancellationToken ct)
+    {
         if (!dependencies.Written.IsEmpty)
         {
-            return await CheckAsync(scopes, dependencies).WaitAsync(ct);
+            return new(CheckAsync(scopes, dependencies).WaitAsync(ct));
         }
 
-        return await _checked.GetOrAdd((step, hash), static (_, state) => state.This.CheckAsync(state.Scopes, state.Dependencies), (This: this, Scopes: scopes, Dependencies: dependencies)).WaitAsync(ct);
+        var key = (step, hash);
+
+        if (_checked.TryGetValue(key, out var existing) && existing.IsCompletedSuccessfully)
+        {
+            return new(existing.Result);
+        }
+
+        var task = _checked.GetOrAdd(key, static (_, state) => state.This.CheckAsync(state.Scopes, state.Dependencies), (This: this, Scopes: scopes, Dependencies: dependencies));
+        return task.IsCompletedSuccessfully ? new(task.Result) : new(task.WaitAsync(ct));
     }
 
     private async Task<bool> CheckAsync(ScopeSet scopes, DependencySet dependencies)

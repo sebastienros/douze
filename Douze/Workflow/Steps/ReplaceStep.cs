@@ -1,3 +1,4 @@
+using System.Buffers;
 using Douze.Liquid;
 using Douze.Nodes;
 using Fluid;
@@ -15,8 +16,11 @@ internal sealed class ReplaceStep : Step, IMapStep
 {
     private static readonly GlobSet Pages = GlobSet.Parse(["**/*.md", "**/*.html"]);
 
-    private readonly (string Token, string Template)[] _tokens;
+    private readonly TokenEntry[] _tokens;
+    private readonly SearchValues<string> _search;
     private readonly GlobSet? _skip;
+
+    private readonly record struct TokenEntry(string Token, string Template, Hash128 Hash, bool IsLiteral, string SourceName);
 
     public ReplaceStep(StepDefinition definition) : base(definition)
     {
@@ -28,7 +32,9 @@ internal sealed class ReplaceStep : Step, IMapStep
             throw new WorkflowValidationException($"step '{Name}' needs the option 'tokens', a mapping of tokens to values", definition.Location);
         }
 
-        var list = new List<(string, string)>(tokens.Count);
+        var list = new TokenEntry[tokens.Count];
+        var keys = new string[tokens.Count];
+        var index = 0;
 
         foreach (var (token, value) in tokens)
         {
@@ -46,10 +52,14 @@ internal sealed class ReplaceStep : Step, IMapStep
                 _ => throw new WorkflowValidationException($"the value of token '{token}' of step '{Name}' must be a string", definition.Location),
             };
 
-            list.Add((token, text));
+            var isLiteral = !LiquidStep.HasLiquidSyntax(text);
+            list[index] = new TokenEntry(token, text, isLiteral ? default : Hash128.OfText(text), isLiteral, $"token '{token}' of step '{Name}'");
+            keys[index] = token;
+            index++;
         }
 
-        _tokens = [.. list];
+        _tokens = list;
+        _search = SearchValues.Create(keys, StringComparison.Ordinal);
     }
 
     public override StepShape NativeShape => StepShape.Map;
@@ -83,22 +93,44 @@ internal sealed class ReplaceStep : Step, IMapStep
         }
 
         var text = await file.Content.ReadTextAsync(ct);
-        string? result = null;
 
-        foreach (var (token, value) in _tokens)
+        // Single vectorized scan skips files containing none of the configured tokens.
+        var firstHit = text.AsSpan().IndexOfAny(_search);
+
+        if (firstHit < 0)
         {
-            var current = result ?? text;
+            return FileList.Of(file);
+        }
 
-            if (!current.Contains(token, StringComparison.Ordinal))
+        string? result = null;
+        MetadataValue? model = null;
+
+        for (var i = 0; i < _tokens.Length; i++)
+        {
+            var entry = _tokens[i];
+            var current = result ?? text;
+            var start = result == null ? firstHit : 0;
+
+            if (current.IndexOf(entry.Token, start, StringComparison.Ordinal) < 0)
             {
                 continue;
             }
 
-            var template = context.Build.Templates.GetOrParse(Hash128.OfText(value), value, $"token '{token}' of step '{Name}'");
-            var templateContext = context.CreateTemplateContext(new MetadataValue(file.Metadata), file, ct);
-            var replacement = await template.Template.RenderAsync(templateContext, NullEncoder.Default);
+            string replacement;
 
-            result = current.Replace(token, replacement, StringComparison.Ordinal);
+            if (entry.IsLiteral)
+            {
+                replacement = entry.Template;
+            }
+            else
+            {
+                var template = context.Build.Templates.GetOrParse(entry.Hash, entry.Template, entry.SourceName);
+                model ??= new MetadataValue(file.Metadata);
+                var templateContext = context.CreateTemplateContext(model, file, ct);
+                replacement = await template.Template.RenderAsync(templateContext, NullEncoder.Default);
+            }
+
+            result = current.Replace(entry.Token, replacement, StringComparison.Ordinal);
         }
 
         return result == null ? FileList.Of(file) : FileList.Of(file.With(Name, content: FileContent.FromText(result)));

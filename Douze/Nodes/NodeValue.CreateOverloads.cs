@@ -1,20 +1,50 @@
-﻿namespace Douze.Nodes;
+namespace Douze.Nodes;
 
 internal partial class NodeValue
 {
-    /// <summary>
-    ///   Initializes a new instance of the <see cref="NodeValue"/> class that contains the specified value.
-    /// </summary>
-    /// <param name="value">The underlying value of the new <see cref="NodeValue"/> instance.</param>
-    /// <returns>The new instance of the <see cref="NodeValue"/> class that contains the specified value.</returns>
-    public static NodeValue Create(bool value) => new NodeValue<bool>(value);
+    private static readonly NodeValue<bool> TrueNode = new(true);
+    private static readonly NodeValue<bool> FalseNode = new(false);
+    private static readonly NodeValue<string> EmptyStringNode = new("");
+    private static readonly NodeValue<int>[] SmallInts = CreateSmallInts();
+    private static readonly NodeValue<long>[] SmallLongs = CreateSmallLongs();
+
+    private static NodeValue<int>[] CreateSmallInts()
+    {
+        var values = new NodeValue<int>[256];
+
+        for (var i = 0; i < values.Length; i++)
+        {
+            values[i] = new NodeValue<int>(i);
+        }
+
+        return values;
+    }
+
+    private static NodeValue<long>[] CreateSmallLongs()
+    {
+        var values = new NodeValue<long>[256];
+
+        for (var i = 0; i < values.Length; i++)
+        {
+            values[i] = new NodeValue<long>(i);
+        }
+
+        return values;
+    }
 
     /// <summary>
     ///   Initializes a new instance of the <see cref="NodeValue"/> class that contains the specified value.
     /// </summary>
     /// <param name="value">The underlying value of the new <see cref="NodeValue"/> instance.</param>
     /// <returns>The new instance of the <see cref="NodeValue"/> class that contains the specified value.</returns>
-    public static NodeValue? Create(bool? value) => value.HasValue ? new NodeValue<bool>(value.Value) : null;
+    public static NodeValue Create(bool value) => value ? TrueNode : FalseNode;
+
+    /// <summary>
+    ///   Initializes a new instance of the <see cref="NodeValue"/> class that contains the specified value.
+    /// </summary>
+    /// <param name="value">The underlying value of the new <see cref="NodeValue"/> instance.</param>
+    /// <returns>The new instance of the <see cref="NodeValue"/> class that contains the specified value.</returns>
+    public static NodeValue? Create(bool? value) => value.HasValue ? Create(value.Value) : null;
 
     /// <summary>
     ///   Initializes a new instance of the <see cref="NodeValue"/> class that contains the specified value.
@@ -133,28 +163,28 @@ internal partial class NodeValue
     /// </summary>
     /// <param name="value">The underlying value of the new <see cref="NodeValue"/> instance.</param>
     /// <returns>The new instance of the <see cref="NodeValue"/> class that contains the specified value.</returns>
-    public static NodeValue Create(int value) => new NodeValue<int>(value);
+    public static NodeValue Create(int value) => (uint)value < (uint)SmallInts.Length ? SmallInts[value] : new NodeValue<int>(value);
 
     /// <summary>
     ///   Initializes a new instance of the <see cref="NodeValue"/> class that contains the specified value.
     /// </summary>
     /// <param name="value">The underlying value of the new <see cref="NodeValue"/> instance.</param>
     /// <returns>The new instance of the <see cref="NodeValue"/> class that contains the specified value.</returns>
-    public static NodeValue? Create(int? value) => value.HasValue ? new NodeValue<int>(value.Value) : null;
+    public static NodeValue? Create(int? value) => value.HasValue ? Create(value.Value) : null;
 
     /// <summary>
     ///   Initializes a new instance of the <see cref="NodeValue"/> class that contains the specified value.
     /// </summary>
     /// <param name="value">The underlying value of the new <see cref="NodeValue"/> instance.</param>
     /// <returns>The new instance of the <see cref="NodeValue"/> class that contains the specified value.</returns>
-    public static NodeValue Create(long value) => new NodeValue<long>(value);
+    public static NodeValue Create(long value) => (ulong)value < (ulong)SmallLongs.Length ? SmallLongs[value] : new NodeValue<long>(value);
 
     /// <summary>
     ///   Initializes a new instance of the <see cref="NodeValue"/> class that contains the specified value.
     /// </summary>
     /// <param name="value">The underlying value of the new <see cref="NodeValue"/> instance.</param>
     /// <returns>The new instance of the <see cref="NodeValue"/> class that contains the specified value.</returns>
-    public static NodeValue? Create(long? value) => value.HasValue ? new NodeValue<long>(value.Value) : null;
+    public static NodeValue? Create(long? value) => value.HasValue ? Create(value.Value) : null;
 
     /// <summary>
     ///   Initializes a new instance of the <see cref="NodeValue"/> class that contains the specified value.
@@ -191,7 +221,7 @@ internal partial class NodeValue
     /// </summary>
     /// <param name="value">The underlying value of the new <see cref="NodeValue"/> instance.</param>
     /// <returns>The new instance of the <see cref="NodeValue"/> class that contains the specified value.</returns>
-    public static NodeValue? Create(string? value) => value != null ? new NodeValue<string>(value) : null;
+    public static NodeValue? Create(string? value) => value == null ? null : value.Length == 0 ? EmptyStringNode : new NodeValue<string>(value);
 
     /// <summary>
     ///   Initializes a new instance of the <see cref="NodeValue"/> class that contains the specified value.

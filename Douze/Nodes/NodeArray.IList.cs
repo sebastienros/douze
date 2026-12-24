@@ -1,4 +1,4 @@
-﻿using System.Collections;
+using System.Collections;
 
 namespace Douze.Nodes;
 
@@ -7,7 +7,7 @@ internal sealed partial class NodeArray : Node, IList<Node?>
     /// <summary>
     ///   Gets the number of elements contained in the <see cref="NodeArray"/>.
     /// </summary>
-    public int Count => List.Count;
+    public int Count => _list?.Count ?? 0;
 
     /// <summary>
     ///   Adds a <see cref="Node"/> to the end of the <see cref="NodeArray"/>.
@@ -26,8 +26,11 @@ internal sealed partial class NodeArray : Node, IList<Node?>
     /// </summary>
     public void Clear()
     {
-        List.Clear();
-        HashCache.Reset();
+        if (_list != null)
+        {
+            _list.Clear();
+            HashCache.Reset();
+        }
     }
 
     /// <summary>
@@ -37,7 +40,7 @@ internal sealed partial class NodeArray : Node, IList<Node?>
     /// <returns>
     ///   <see langword="true"/> if <paramref name="item"/> is found in the <see cref="NodeArray"/>; otherwise, <see langword="false"/>.
     /// </returns>
-    public bool Contains(Node? item) => List.Contains(item);
+    public bool Contains(Node? item) => _list != null && _list.Contains(item);
 
     /// <summary>
     ///   The object to locate in the <see cref="NodeArray"/>.
@@ -46,7 +49,7 @@ internal sealed partial class NodeArray : Node, IList<Node?>
     /// <returns>
     ///  The index of item if found in the list; otherwise, -1.
     /// </returns>
-    public int IndexOf(Node? item) => List.IndexOf(item);
+    public int IndexOf(Node? item) => _list?.IndexOf(item) ?? -1;
 
     /// <summary>
     ///   Inserts an element into the <see cref="NodeArray"/> at the specified index.
@@ -73,7 +76,7 @@ internal sealed partial class NodeArray : Node, IList<Node?>
     /// </returns>
     public bool Remove(Node? item)
     {
-        if (List.Remove(item))
+        if (_list != null && _list.Remove(item))
         {
             HashCache.Reset();
             return true;
@@ -117,13 +120,13 @@ internal sealed partial class NodeArray : Node, IList<Node?>
     ///   The number of elements in the source ICollection is greater than the available space from <paramref name="index"/>
     ///   to the end of the destination <paramref name="array"/>.
     /// </exception>
-    void ICollection<Node?>.CopyTo(Node?[] array, int index) => List.CopyTo(array, index);
+    void ICollection<Node?>.CopyTo(Node?[] array, int index) => _list?.CopyTo(array, index);
 
     /// <summary>
     ///   Returns an enumerator that iterates through the <see cref="NodeArray"/>.
     /// </summary>
     /// <returns>A <see cref="IEnumerator{Node}"/> for the <see cref="Node"/>.</returns>
-    public IEnumerator<Node?> GetEnumerator() => List.GetEnumerator();
+    public IEnumerator<Node?> GetEnumerator() => _list?.GetEnumerator() ?? Enumerable.Empty<Node?>().GetEnumerator();
 
     /// <summary>
     ///   Returns an enumerator that iterates through the <see cref="NodeArray"/>.
@@ -131,7 +134,7 @@ internal sealed partial class NodeArray : Node, IList<Node?>
     /// <returns>
     ///   A <see cref="IEnumerator"/> for the <see cref="NodeArray"/>.
     /// </returns>
-    IEnumerator IEnumerable.GetEnumerator() => ((IEnumerable)List).GetEnumerator();
+    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 
     /// <summary>
     ///   Returns <see langword="false"/>.

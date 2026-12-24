@@ -71,6 +71,10 @@ internal sealed class CodeBlockSettings
 
     public required IReadOnlyList<CodeTheme> Themes { get; init; }
 
+    private Color[]? _themeBackgrounds;
+
+    internal Color[] ThemeBackgrounds => _themeBackgrounds ??= [.. Themes.Select(x => Color.Parse(x.Background))];
+
     /// <summary>
     /// The background of each marker type in each theme, which the colors of the text they mark are made readable on.
     /// </summary>
@@ -123,94 +127,131 @@ internal sealed class CodeBlockSettings
 internal sealed partial class CodeBlockBuilder(CodeBlockSettings settings, Func<string, string, ValueTask<List<Token>[]>> tokenize, Func<PopupModel, ValueTask<string>> renderPopup, Func<string, string, ValueTask<string>> renderType, Func<string, ValueTask<string>> renderDocs)
 {
     private static readonly string[] MarkerTypes = ["mark", "del", "ins"];
+    private static readonly string[] MarkerOptionKeys = ["", "mark", "ins", "del", "add", "rem"];
+    private static readonly List<JsonElement> EmptyNodes = [];
 
     public async ValueTask<CodeBlockModel> BuildAsync(string code, string language, string meta, string? twoslash, bool popup = false)
     {
-        var options = new CodeMeta(meta);
-        var lines = code.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n').Select(x => x.TrimEnd()).ToList();
+        var options = CodeMeta.ParseOrEmpty(meta);
+        var normalized = code.Contains('\r') ? code.Replace("\r\n", "\n", StringComparison.Ordinal) : code;
+        var rawLines = normalized.Split('\n');
+        var first = 0;
+        var last = rawLines.Length - 1;
 
-        while (lines.Count > 0 && lines[0].Length == 0)
+        while (first <= last && rawLines[first].AsSpan().TrimEnd().IsEmpty)
         {
-            lines.RemoveAt(0);
+            first++;
         }
 
-        while (lines.Count > 0 && lines[^1].Length == 0)
+        while (last >= first && rawLines[last].AsSpan().TrimEnd().IsEmpty)
         {
-            lines.RemoveAt(lines.Count - 1);
+            last--;
+        }
+
+        var lineObjects = new List<LineState>(Math.Max(0, last - first + 1));
+
+        for (var i = first; i <= last; i++)
+        {
+            lineObjects.Add(new LineState(rawLines[i].TrimEnd()));
         }
 
         var useDiff = false;
+        string? title = null;
+        var frame = "auto";
+        var wrap = false;
+        var preserveIndent = true;
+        var hangingIndent = 0;
+        var lineNumbers = !popup && settings.LineNumbers;
+        var startLineNumber = 1;
+        List<(string Type, string? Text, Regex? Regex)>? inlineDefinitions = null;
+        string collapseStyle = "github";
+        List<List<LineState>>? sections = null;
 
-        if (language == "diff" && options.GetString("lang") is { } diffLanguage)
+        if (options.Options.Count > 0)
         {
-            language = diffLanguage;
-            useDiff = true;
-        }
-
-        useDiff = options.GetBoolean("useDiffSyntax") ?? useDiff;
-
-        var title = options.GetString("title");
-        var frame = options.GetString("frame") is { } frameOption ? FrameType(frameOption) : "auto";
-        var wrap = options.GetBoolean("wrap") ?? false;
-        var preserveIndent = options.GetBoolean("preserveIndent") ?? true;
-        var hangingIndent = options.GetInteger("hangingIndent") ?? 0;
-        var lineNumbers = !popup && (options.GetBoolean("showLineNumbers") ?? settings.LineNumbers);
-        var startLineNumber = options.GetInteger("startLineNumber") ?? 1;
-
-        // Line markers: by line object, so that they follow lines removed above them.
-        var lineObjects = lines.Select(x => new LineState(x)).ToList();
-        var inlineDefinitions = new List<(string Type, string? Text, Regex? Regex)>();
-
-        foreach (var option in options.List(["", "mark", "ins", "del", "add", "rem"]))
-        {
-            var type = MarkerType(option.Key.Length == 0 ? "mark" : option.Key.ToLowerInvariant());
-
-            switch (option.Kind)
+            if (language == "diff" && options.GetString("lang") is { } diffLanguage)
             {
-                case MetaKind.String:
-                    inlineDefinitions.Add((type, option.Value, null));
-                    break;
-                case MetaKind.Regex:
-                    if (TryRegex(option.Value) is { } regex)
-                    {
-                        inlineDefinitions.Add((type, null, regex));
-                    }
+                language = diffLanguage;
+                useDiff = true;
+            }
 
-                    break;
-                case MetaKind.Range:
-                    string? label = null;
-                    var range = LabelPrefix().Replace(option.Value, m =>
-                    {
-                        label = m.Groups[2].Value;
-                        return "";
-                    }, 1);
-                    var numbers = ParseRange(range);
+            useDiff = options.GetBoolean("useDiffSyntax") ?? useDiff;
 
-                    for (var i = 0; i < numbers.Count; i++)
-                    {
-                        if (numbers[i] - 1 is var index && index >= 0 && index < lineObjects.Count)
+            title = options.GetString("title");
+            frame = options.GetString("frame") is { } frameOption ? FrameType(frameOption) : "auto";
+            wrap = options.GetBoolean("wrap") ?? false;
+            preserveIndent = options.GetBoolean("preserveIndent") ?? true;
+            hangingIndent = options.GetInteger("hangingIndent") ?? 0;
+            lineNumbers = !popup && (options.GetBoolean("showLineNumbers") ?? settings.LineNumbers);
+            startLineNumber = options.GetInteger("startLineNumber") ?? 1;
+
+            // Line markers: by line object, so that they follow lines removed above them.
+            foreach (var option in options.List(MarkerOptionKeys))
+            {
+                var type = MarkerType(option.Key.Length == 0 ? "mark" : option.Key.ToLowerInvariant());
+
+                switch (option.Kind)
+                {
+                    case MetaKind.String:
+                        (inlineDefinitions ??= []).Add((type, option.Value, null));
+                        break;
+                    case MetaKind.Regex:
+                        if (TryRegex(option.Value) is { } regex)
                         {
-                            lineObjects[index].Markers.Add((type, i == 0 || numbers[i] - numbers[i - 1] != 1 ? label : null));
+                            (inlineDefinitions ??= []).Add((type, null, regex));
                         }
-                    }
 
-                    break;
+                        break;
+                    case MetaKind.Range:
+                        string? label = null;
+                        var range = LabelPrefix().Replace(option.Value, m =>
+                        {
+                            label = m.Groups[2].Value;
+                            return "";
+                        }, 1);
+                        var numbers = ParseRange(range);
+
+                        for (var i = 0; i < numbers.Count; i++)
+                        {
+                            if (numbers[i] - 1 is var index && index >= 0 && index < lineObjects.Count)
+                            {
+                                (lineObjects[index].Markers ??= []).Add((type, i == 0 || numbers[i] - numbers[i - 1] != 1 ? label : null));
+                            }
+                        }
+
+                        break;
+                }
+            }
+
+            // Collapsed sections, by line object.
+            var collapseRanges = string.Join(',', options.GetRanges("collapse"));
+
+            if (collapseRanges.Length > 0)
+            {
+                var styleOption = options.GetString("collapseStyle")?.ToLowerInvariant();
+                collapseStyle = styleOption is "collapsible-start" or "collapsible-end" or "collapsible-auto" or "github"
+                    ? styleOption
+                    : "github";
+                sections = ParseSections(collapseRanges)
+                    .Select(x => lineObjects.Skip(x.From - 1).Take(x.To - x.From + 1).ToList())
+                    .Where(x => x.Count > 0)
+                    .ToList();
             }
         }
-
-        // Collapsed sections, by line object.
-        var collapseStyle = options.GetString("collapseStyle")?.ToLowerInvariant() is "collapsible-start" or "collapsible-end" or "collapsible-auto" or "github"
-            ? options.GetString("collapseStyle")!.ToLowerInvariant()
-            : "github";
-        var sections = ParseSections(string.Join(',', options.GetRanges("collapse")))
-            .Select(x => lineObjects.Skip(x.From - 1).Take(x.To - x.From + 1).ToList())
-            .Where(x => x.Count > 0)
-            .ToList();
 
         // Diff syntax: +/- at the start of lines are markers, unless the code looks like a real diff file.
         if (language == "diff" || useDiff)
         {
-            var realDiff = lineObjects.Take(4).Any(x => RealDiffLine().IsMatch(x.Text));
+            var realDiff = false;
+
+            for (var i = 0; i < Math.Min(4, lineObjects.Count); i++)
+            {
+                if (RealDiffLine().IsMatch(lineObjects[i].Text))
+                {
+                    realDiff = true;
+                    break;
+                }
+            }
 
             if (!realDiff)
             {
@@ -229,7 +270,7 @@ internal sealed partial class CodeBlockBuilder(CodeBlockSettings settings, Func<
 
                     if (marker != null)
                     {
-                        line.Markers.Add((marker, null));
+                        (line.Markers ??= []).Add((marker, null));
                     }
                 }
             }
@@ -245,14 +286,25 @@ internal sealed partial class CodeBlockBuilder(CodeBlockSettings settings, Func<
         {
             var titleIsFileName = title != null && FileNameFromComment($"// {title}", language) != null;
 
-            if (titleIsFileName || lineObjects.Take(4).Any(x => Shebang().IsMatch(x.Text)))
+            if (titleIsFileName)
             {
                 frame = "code";
+            }
+            else
+            {
+                for (var i = 0; i < Math.Min(4, lineObjects.Count); i++)
+                {
+                    if (Shebang().IsMatch(lineObjects[i].Text))
+                    {
+                        frame = "code";
+                        break;
+                    }
+                }
             }
         }
 
         // Twoslash: the code without its notations replaces the lines, and the nodes annotate them.
-        var nodes = new List<JsonElement>();
+        Dictionary<int, List<JsonElement>>? nodesByLine = null;
         JsonDocument? twoslashDocument = null;
 
         if (twoslash != null)
@@ -270,53 +322,156 @@ internal sealed partial class CodeBlockBuilder(CodeBlockSettings settings, Func<
                 lineObjects.RemoveRange(twoslashLines.Length, lineObjects.Count - twoslashLines.Length);
             }
 
-            nodes.AddRange(twoslashDocument.RootElement.GetProperty("nodes").EnumerateArray());
+            foreach (var node in twoslashDocument.RootElement.GetProperty("nodes").EnumerateArray())
+            {
+                var lineIndex = node.GetProperty("line").GetInt32();
+                nodesByLine ??= [];
+
+                if (!nodesByLine.TryGetValue(lineIndex, out var list))
+                {
+                    nodesByLine[lineIndex] = list = [];
+                }
+
+                list.Add(node);
+            }
         }
 
         using var _ = twoslashDocument;
 
         // Tokens, of the code as it now is.
-        var text = string.Join('\n', lineObjects.Select(x => x.Text));
-        var tokenized = CodeBlockSettings.ShellLanguages.Contains(language) ? Placeholder().Replace(text, "X$1X") : text;
+        string text;
+
+        if (lineObjects.Count == 0)
+        {
+            text = "";
+        }
+        else if (lineObjects.Count == 1)
+        {
+            text = lineObjects[0].Text;
+        }
+        else
+        {
+            var totalLen = lineObjects.Count - 1;
+
+            for (var i = 0; i < lineObjects.Count; i++)
+            {
+                totalLen += lineObjects[i].Text.Length;
+            }
+
+            var textBuilder = new StringBuilder(totalLen);
+
+            for (var i = 0; i < lineObjects.Count; i++)
+            {
+                if (i > 0)
+                {
+                    textBuilder.Append('\n');
+                }
+
+                textBuilder.Append(lineObjects[i].Text);
+            }
+
+            text = textBuilder.ToString();
+        }
+
+        var tokenized = CodeBlockSettings.ShellLanguages.Contains(language) && text.Contains('<') ? Placeholder().Replace(text, "X$1X") : text;
         var tokens = await tokenize(tokenized, language);
         var resolvedFrame = frame == "auto" ? (CodeBlockSettings.TerminalLanguages.Contains(language) ? "terminal" : "code") : frame;
 
         // Lines.
-        var rendered = new List<CodeLine>(lineObjects.Count);
+        var rendered = new CodeLine[lineObjects.Count];
+        var lineBuilder = new StringBuilder(128);
+        var maxLineLength = 0;
 
         for (var i = 0; i < lineObjects.Count; i++)
         {
             var line = lineObjects[i];
-            var marker = line.Markers.Count == 0 ? default : line.Markers.MaxBy(x => Array.IndexOf(MarkerTypes, x.Type));
-            var html = await RenderLineAsync(line.Text, i, tokens[i], marker.Type, inlineDefinitions, nodes, language);
-            var indent = wrap && (preserveIndent || hangingIndent > 0) ? (preserveIndent ? LeadingSpaces(line.Text) : 0) + hangingIndent : 0;
-            rendered.Add(new CodeLine(html, line.Text, i + startLineNumber, marker.Type, marker.Type == null ? null : line.Markers.Where(x => x.Type == marker.Type).Select(x => x.Label).FirstOrDefault(x => x != null), indent));
-        }
 
-        var modelSections = new List<CodeSection>();
-
-        foreach (var section in sections)
-        {
-            var indices = section.Select(x => lineObjects.IndexOf(x)).Where(x => x >= 0).ToList();
-
-            if (indices.Count == 0)
+            if (line.Text.Length > maxLineLength)
             {
-                continue;
+                maxLineLength = line.Text.Length;
             }
 
-            var from = indices.Min() + 1;
-            var to = indices.Max() + 1;
-            var sectionIndent = options.GetBoolean("collapsePreserveIndent") is false
-                ? 0
-                : lineObjects.Skip(from - 1).Take(to - from + 1).Where(x => x.Text.Trim().Length > 0).Select(x => LeadingSpaces(x.Text)).DefaultIfEmpty(0).Min();
-            var style = collapseStyle == "collapsible-auto" ? (to >= lineObjects.Count ? "collapsible-end" : "collapsible-start") : collapseStyle;
-            modelSections.Add(new CodeSection(from, to, style, sectionIndent));
+            string? markerType = null;
+            string? markerLabel = null;
+
+            if (line.Markers is { Count: > 0 } lineMarkers)
+            {
+                var bestRank = -1;
+
+                for (var m = 0; m < lineMarkers.Count; m++)
+                {
+                    var rank = Array.IndexOf(MarkerTypes, lineMarkers[m].Type);
+
+                    if (rank > bestRank)
+                    {
+                        bestRank = rank;
+                        markerType = lineMarkers[m].Type;
+                    }
+                }
+
+                if (markerType != null)
+                {
+                    for (var m = 0; m < lineMarkers.Count; m++)
+                    {
+                        if (lineMarkers[m].Type == markerType && lineMarkers[m].Label != null)
+                        {
+                            markerLabel = lineMarkers[m].Label;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            List<JsonElement>? lineNodes = null;
+            nodesByLine?.TryGetValue(i, out lineNodes);
+
+            string html;
+
+            if (inlineDefinitions == null && lineNodes == null)
+            {
+                html = RenderLineFast(lineBuilder, line.Text, tokens[i], markerType);
+            }
+            else
+            {
+                html = await RenderLineAsync(line.Text, tokens[i], markerType, inlineDefinitions, lineNodes ?? EmptyNodes, language);
+            }
+
+            var indent = wrap && (preserveIndent || hangingIndent > 0) ? (preserveIndent ? LeadingSpaces(line.Text) : 0) + hangingIndent : 0;
+            rendered[i] = new CodeLine(html, line.Text, i + startLineNumber, markerType, markerLabel, indent);
+        }
+
+        IReadOnlyList<CodeSection> modelSections = [];
+
+        if (sections is { Count: > 0 })
+        {
+            var builtSections = new List<CodeSection>(sections.Count);
+
+            foreach (var section in sections)
+            {
+                var indices = section.Select(x => lineObjects.IndexOf(x)).Where(x => x >= 0).ToList();
+
+                if (indices.Count == 0)
+                {
+                    continue;
+                }
+
+                var from = indices.Min() + 1;
+                var to = indices.Max() + 1;
+                var sectionIndent = options.GetBoolean("collapsePreserveIndent") is false
+                    ? 0
+                    : lineObjects.Skip(from - 1).Take(to - from + 1).Where(x => x.Text.Trim().Length > 0).Select(x => LeadingSpaces(x.Text)).DefaultIfEmpty(0).Min();
+                var style = collapseStyle == "collapsible-auto" ? (to >= lineObjects.Count ? "collapsible-end" : "collapsible-start") : collapseStyle;
+                builtSections.Add(new CodeSection(from, to, style, sectionIndent));
+            }
+
+            builtSections.Sort((a, b) => a.From.CompareTo(b.From));
+            modelSections = builtSections;
         }
 
         // The code to copy: without the comment lines of a terminal.
         var copy = text;
 
-        if (settings.CopyTerminalWithoutComments && resolvedFrame == "terminal")
+        if (settings.CopyTerminalWithoutComments && resolvedFrame == "terminal" && copy.Contains('#'))
         {
             copy = TerminalComment().Replace(copy, "").Trim();
         }
@@ -331,15 +486,121 @@ internal sealed partial class CodeBlockBuilder(CodeBlockSettings settings, Func<
             wrap,
             lineNumbers,
             rendered,
-            [.. modelSections.OrderBy(x => x.From)],
-            lineObjects.Count == 0 ? 0 : lineObjects.Max(x => x.Text.Length),
+            modelSections,
+            maxLineLength,
             popup);
     }
 
     private sealed class LineState(string text)
     {
         public string Text { get; set; } = text;
-        public List<(string Type, string? Label)> Markers { get; } = [];
+        public List<(string Type, string? Label)>? Markers { get; set; }
+    }
+
+    /// <summary>
+    /// Fast linear single-pass line renderer when a line has no inline markers or twoslash annotations: emits the
+    /// optional indent span followed by merged styled token spans directly into a reused <see cref="StringBuilder"/>.
+    /// </summary>
+    private string RenderLineFast(StringBuilder builder, string text, List<Token> lineTokens, string? lineMarker)
+    {
+        if (text.Length == 0)
+        {
+            return "";
+        }
+
+        builder.Clear();
+        var indent = LeadingSpaces(text);
+
+        if (indent > 0)
+        {
+            builder.Append("<span class=\"indent\">");
+            Html.AppendEncoded(builder, text.AsSpan(0, indent));
+            builder.Append("</span>");
+
+            if (indent >= text.Length)
+            {
+                return builder.ToString();
+            }
+        }
+
+        var adjustContrast = lineMarker != null && settings.MinContrast > 0;
+        var pos = indent;
+        string? lastStyle = null;
+        var spanOpen = false;
+
+        for (var i = 0; i < lineTokens.Count && pos < text.Length; i++)
+        {
+            var token = lineTokens[i];
+
+            if (token.End <= pos)
+            {
+                continue;
+            }
+
+            var start = Math.Max(token.Start, pos);
+
+            if (start > pos)
+            {
+                // Gap with no token: plain unstyled text.
+                if (spanOpen)
+                {
+                    builder.Append("</span>");
+                    spanOpen = false;
+                    lastStyle = null;
+                }
+
+                Html.AppendEncoded(builder, text.AsSpan(pos, start - pos));
+                pos = start;
+            }
+
+            var end = Math.Min(token.End, text.Length);
+
+            if (end <= pos)
+            {
+                continue;
+            }
+
+            var style = adjustContrast
+                ? FormatStyleWithContrast(token.Styles, lineMarker, null)
+                : token.Css ?? CodeTokenizer.FormatStyle(token.Styles);
+
+            if (!string.Equals(style, lastStyle, StringComparison.Ordinal))
+            {
+                if (spanOpen)
+                {
+                    builder.Append("</span>");
+                    spanOpen = false;
+                }
+
+                if (style.Length > 0)
+                {
+                    builder.Append("<span style=\"").Append(style).Append("\">");
+                    spanOpen = true;
+                }
+
+                lastStyle = style;
+            }
+
+            Html.AppendEncoded(builder, text.AsSpan(pos, end - pos));
+            pos = end;
+        }
+
+        if (pos < text.Length)
+        {
+            if (spanOpen)
+            {
+                builder.Append("</span>");
+                spanOpen = false;
+            }
+
+            Html.AppendEncoded(builder, text.AsSpan(pos, text.Length - pos));
+        }
+        else if (spanOpen)
+        {
+            builder.Append("</span>");
+        }
+
+        return builder.ToString();
     }
 
     /// <summary>
@@ -348,10 +609,10 @@ internal sealed partial class CodeBlockBuilder(CodeBlockSettings settings, Func<
     /// markers (<c>&lt;mark&gt;</c>, <c>&lt;ins&gt;</c>, <c>&lt;del&gt;</c>, split at the boundaries of the annotations
     /// inside them: <c>open-start</c>, <c>open-end</c>) and its twoslash annotations (the popup template).
     /// </summary>
-    private async ValueTask<string> RenderLineAsync(string text, int lineIndex, List<Token> lineTokens, string? lineMarker, List<(string Type, string? Text, Regex? Regex)> inlineDefinitions, List<JsonElement> nodes, string language)
+    private async ValueTask<string> RenderLineAsync(string text, List<Token> lineTokens, string? lineMarker, List<(string Type, string? Text, Regex? Regex)>? inlineDefinitions, List<JsonElement> lineNodes, string language)
     {
         // Inline markers, flattened: a later type wins where markers overlap, markers of a type merge.
-        var markers = FlattenMarkers(FindInlineMarkers(text, inlineDefinitions));
+        var markers = inlineDefinitions != null ? FlattenMarkers(FindInlineMarkers(text, inlineDefinitions)) : [];
 
         // Twoslash nodes of the line.
         var hovers = new List<(int Start, int End, JsonElement Node)>();
@@ -359,9 +620,8 @@ internal sealed partial class CodeBlockBuilder(CodeBlockSettings settings, Func<
         var underlines = new List<(int Start, int End)>();
         var after = new List<JsonElement>();
         JsonElement? tag = null;
-        var lineNodes = nodes.Where(x => x.GetProperty("line").GetInt32() == lineIndex).ToList();
-        var errors = lineNodes.Where(x => Type(x) == "error").ToList();
-        var queries = lineNodes.Where(x => Type(x) == "query").ToList();
+        var errors = lineNodes.Count == 0 ? [] : lineNodes.Where(x => Type(x) == "error").ToList();
+        var queries = lineNodes.Count == 0 ? [] : lineNodes.Where(x => Type(x) == "query").ToList();
 
         foreach (var node in lineNodes)
         {
@@ -432,7 +692,7 @@ internal sealed partial class CodeBlockBuilder(CodeBlockSettings settings, Func<
         };
 
         var builder = new StringBuilder();
-        await RenderRangeAsync(builder, text, 0, text.Length, 0, layers, points, lineTokens, lineMarker, markers, language);
+        await RenderRangeAsync(builder, text, 0, text.Length, 0, layers, points, lineTokens, lineMarker, markers, language, indent);
 
         var html = builder.ToString();
 
@@ -458,7 +718,7 @@ internal sealed partial class CodeBlockBuilder(CodeBlockSettings settings, Func<
 
     private sealed record Layer(string Kind, List<LayerRange> Ranges);
 
-    private async ValueTask RenderRangeAsync(StringBuilder builder, string text, int start, int end, int layerIndex, List<Layer> layers, int[] points, List<Token> tokens, string? lineMarker, List<(int Start, int End, string Type)> markers, string language)
+    private async ValueTask RenderRangeAsync(StringBuilder builder, string text, int start, int end, int layerIndex, List<Layer> layers, int[] points, List<Token> tokens, string? lineMarker, List<(int Start, int End, string Type)> markers, string language, int indent)
     {
         if (start >= end)
         {
@@ -467,7 +727,7 @@ internal sealed partial class CodeBlockBuilder(CodeBlockSettings settings, Func<
 
         if (layerIndex == layers.Count)
         {
-            AppendTokens(builder, text, start, end, points, tokens, lineMarker, markers);
+            AppendTokens(builder, text, start, end, points, tokens, lineMarker, markers, indent);
             return;
         }
 
@@ -484,91 +744,82 @@ internal sealed partial class CodeBlockBuilder(CodeBlockSettings settings, Func<
                 continue;
             }
 
-            await RenderRangeAsync(builder, text, position, rangeStart, layerIndex + 1, layers, points, tokens, lineMarker, markers, language);
+            await RenderRangeAsync(builder, text, position, rangeStart, layerIndex + 1, layers, points, tokens, lineMarker, markers, language, indent);
 
-            var inner = new StringBuilder();
-            await RenderRangeAsync(inner, text, rangeStart, rangeEnd, layerIndex + 1, layers, points, tokens, lineMarker, markers, language);
-
-            switch (layer.Kind)
+            if (layer.Kind == "indent")
             {
-                case "marker":
-                    var classes = new List<string>();
+                builder.Append("<span class=\"indent\">");
+                Html.AppendEncoded(builder, text.AsSpan(rangeStart, rangeEnd - rangeStart));
+                builder.Append("</span>");
+            }
+            else
+            {
+                var inner = new StringBuilder();
+                await RenderRangeAsync(inner, text, rangeStart, rangeEnd, layerIndex + 1, layers, points, tokens, lineMarker, markers, language, indent);
 
-                    if (rangeStart > range.Start)
-                    {
-                        classes.Add("open-start");
-                    }
+                switch (layer.Kind)
+                {
+                    case "marker":
+                        var openStart = rangeStart > range.Start;
+                        var openEnd = rangeEnd < range.End;
+                        var type = (string)range.Data!;
+                        builder.Append('<').Append(type);
 
-                    if (rangeEnd < range.End)
-                    {
-                        classes.Add("open-end");
-                    }
+                        if (openStart || openEnd)
+                        {
+                            builder.Append(" class=\"");
 
-                    var type = (string)range.Data!;
-                    builder.Append('<').Append(type);
+                            if (openStart)
+                            {
+                                builder.Append("open-start");
+                            }
 
-                    if (classes.Count > 0)
-                    {
-                        builder.Append(" class=\"").Append(string.Join(' ', classes)).Append('"');
-                    }
+                            if (openEnd)
+                            {
+                                if (openStart)
+                                {
+                                    builder.Append(' ');
+                                }
 
-                    builder.Append('>').Append(inner).Append("</").Append(type).Append('>');
-                    break;
-                case "indent":
-                    builder.Append("<span class=\"indent\">").Append(Html.Encode(text.AsSpan(rangeStart, rangeEnd - rangeStart))).Append("</span>");
-                    break;
-                case "highlight":
-                    builder.Append(await renderPopup(new PopupModel("highlight", inner.ToString(), null, null, [], null, null, null, null, rangeStart, [], null)));
-                    break;
-                case "underline":
-                    builder.Append(await renderPopup(new PopupModel("underline", inner.ToString(), null, null, [], null, null, null, null, rangeStart, [], null)));
-                    break;
-                case "hover":
-                    builder.Append(await RenderInfoAsync("hover", (JsonElement)range.Data!, inner.ToString(), language));
-                    break;
+                                builder.Append("open-end");
+                            }
+
+                            builder.Append('"');
+                        }
+
+                        builder.Append('>').Append(inner).Append("</").Append(type).Append('>');
+                        break;
+                    case "highlight":
+                        builder.Append(await renderPopup(new PopupModel("highlight", inner.ToString(), null, null, [], null, null, null, null, rangeStart, [], null)));
+                        break;
+                    case "underline":
+                        builder.Append(await renderPopup(new PopupModel("underline", inner.ToString(), null, null, [], null, null, null, null, rangeStart, [], null)));
+                        break;
+                    case "hover":
+                        builder.Append(await RenderInfoAsync("hover", (JsonElement)range.Data!, inner.ToString(), language));
+                        break;
+                }
             }
 
             position = rangeEnd;
         }
 
-        await RenderRangeAsync(builder, text, position, end, layerIndex + 1, layers, points, tokens, lineMarker, markers, language);
+        await RenderRangeAsync(builder, text, position, end, layerIndex + 1, layers, points, tokens, lineMarker, markers, language, indent);
     }
 
     /// <summary>
     /// The segments of [start, end) as spans of their styles; white space alone in the indentation has none.
     /// </summary>
-    private void AppendTokens(StringBuilder builder, string text, int start, int end, int[] points, List<Token> tokens, string? lineMarker, List<(int Start, int End, string Type)> markers)
+    private void AppendTokens(StringBuilder builder, string text, int start, int end, int[] points, List<Token> tokens, string? lineMarker, List<(int Start, int End, string Type)> markers, int indent)
     {
-        var indent = LeadingSpaces(text);
-
         if (end <= indent)
         {
-            builder.Append(Html.Encode(text.AsSpan(start, end - start)));
+            Html.AppendEncoded(builder, text.AsSpan(start, end - start));
             return;
         }
 
         string? lastStyle = null;
-        var run = new StringBuilder();
-
-        void Flush()
-        {
-            if (run.Length == 0)
-            {
-                return;
-            }
-
-            if (lastStyle is { Length: > 0 })
-            {
-                builder.Append("<span style=\"").Append(lastStyle).Append("\">").Append(run).Append("</span>");
-            }
-            else
-            {
-                builder.Append(run);
-            }
-
-            run.Clear();
-        }
-
+        var spanOpen = false;
         var index = Array.BinarySearch(points, start);
 
         for (var p = index < 0 ? ~index : index; p < points.Length - 1 && points[p] < end; p++)
@@ -581,52 +832,102 @@ internal sealed partial class CodeBlockBuilder(CodeBlockSettings settings, Func<
                 continue;
             }
 
-            var style = StyleAt(segmentStart, tokens, lineMarker, markers, text.Length);
+            var style = StyleAt(segmentStart, tokens, lineMarker, markers);
 
-            if (style != lastStyle)
+            if (!string.Equals(style, lastStyle, StringComparison.Ordinal))
             {
-                Flush();
+                if (spanOpen)
+                {
+                    builder.Append("</span>");
+                    spanOpen = false;
+                }
+
+                if (style.Length > 0)
+                {
+                    builder.Append("<span style=\"").Append(style).Append("\">");
+                    spanOpen = true;
+                }
+
                 lastStyle = style;
             }
 
-            run.Append(Html.Encode(text.AsSpan(segmentStart, segmentEnd - segmentStart)));
+            Html.AppendEncoded(builder, text.AsSpan(segmentStart, segmentEnd - segmentStart));
         }
 
-        Flush();
+        if (spanOpen)
+        {
+            builder.Append("</span>");
+        }
     }
 
     /// <summary>
     /// The style attribute of the character at <paramref name="index"/>: per theme, the token's color (made readable
     /// on the marker under it) and font style.
     /// </summary>
-    private string StyleAt(int index, List<Token> tokens, string? lineMarker, List<(int Start, int End, string Type)> markers, int length)
+    private string StyleAt(int index, List<Token> tokens, string? lineMarker, List<(int Start, int End, string Type)> markers)
     {
-        var token = tokens.FirstOrDefault(x => x.Start <= index && x.End > index);
+        Token token = default;
+
+        for (var i = 0; i < tokens.Count; i++)
+        {
+            var candidate = tokens[i];
+
+            if (candidate.Start <= index && candidate.End > index)
+            {
+                token = candidate;
+                break;
+            }
+
+            if (candidate.Start > index)
+            {
+                break;
+            }
+        }
 
         if (token.Styles == null)
         {
             return "";
         }
 
-        var inlineMarker = markers.FirstOrDefault(x => x.Start <= index && x.End > index).Type;
-        var builder = new StringBuilder();
+        string? inlineMarker = null;
 
-        for (var t = 0; t < token.Styles.Length; t++)
+        for (var i = 0; i < markers.Count; i++)
         {
-            var style = token.Styles[t];
-            var color = style.Color;
+            var marker = markers[i];
 
-            if ((lineMarker != null || inlineMarker != null) && settings.MinContrast > 0)
+            if (marker.Start <= index && marker.End > index)
             {
-                var theme = settings.Themes[t];
-                var background = Color.Parse(theme.Background);
-                var lineBackground = (lineMarker != null ? settings.MarkerBackgrounds[lineMarker][t] : new Color(0, 0, 0, 0)).OnBackground(background);
-                var combined = (inlineMarker != null ? settings.MarkerBackgrounds[inlineMarker][t] : new Color(0, 0, 0, 0)).OnBackground(lineBackground);
+                inlineMarker = marker.Type;
+                break;
+            }
+        }
 
-                if (Color.TryParse(color, out var parsed))
-                {
-                    color = Color.EnsureContrast(parsed, combined, settings.MinContrast);
-                }
+        if ((lineMarker == null && inlineMarker == null) || settings.MinContrast <= 0)
+        {
+            return token.Css ?? CodeTokenizer.FormatStyle(token.Styles);
+        }
+
+        return FormatStyleWithContrast(token.Styles, lineMarker, inlineMarker);
+    }
+
+    private string FormatStyleWithContrast(TokenStyle[] styles, string? lineMarker, string? inlineMarker)
+    {
+        var backgrounds = settings.ThemeBackgrounds;
+        var lineColors = lineMarker != null ? settings.MarkerBackgrounds[lineMarker] : null;
+        var inlineColors = inlineMarker != null ? settings.MarkerBackgrounds[inlineMarker] : null;
+        var builder = new StringBuilder(styles.Length * 16);
+
+        for (var t = 0; t < styles.Length; t++)
+        {
+            var style = styles[t];
+            var color = style.Color;
+            var background = backgrounds[t];
+            var lineBackground = (lineColors != null ? lineColors[t] : new Color(0, 0, 0, 0)).OnBackground(background);
+            var combined = (inlineColors != null ? inlineColors[t] : new Color(0, 0, 0, 0)).OnBackground(lineBackground);
+
+            if (Color.TryParse(color, out var parsed))
+            {
+                color = Color.EnsureContrast(parsed, combined, settings.MinContrast);
             }
 
             if (builder.Length > 0)
@@ -1004,11 +1305,10 @@ internal sealed partial class CodeBlockBuilder(CodeBlockSettings settings, Func<
         ["textContent"] = ["markdown", "md", "mdx"],
     };
 
-    private static readonly Regex FileNameComment = new(
-        @"^\s*(?://|#(?!!)|<!--|/\*)\s*(?:((?![a-z]:).*?)(?:：|:(?!//)))?\s*((?:[a-z]:)?[\w./~%[\]+\\-]*(?:\.(?:"
-        + string.Join('|', LanguageGroups.Values.SelectMany(x => x).Order(StringComparer.Ordinal))
-        + @"))?)\s*(?:-->|\*/)?\s*$",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    [GeneratedRegex(
+        @"^\s*(?://|#(?!!)|<!--|/\*)\s*(?:((?![a-z]:).*?)(?:：|:(?!//)))?\s*((?:[a-z]:)?[\w./~%[\]+\\-]*(?:\.(?:ansi|astro|bash|bat|batch|cjs|cmd|console|css|csv|env|fish|htm|html|ini|js|json|jsx|less|markdown|md|mdx|mjs|nu|nushell|powershell|ps|ps1|psd1|psm1|sass|scss|sh|shell|shellscript|shellsession|styl|stylus|svelte|toml|ts|tsx|typescript|vb|vue|vue-html|xml|xsl|yaml|yml|zsh))?)\s*(?:-->|\*/)?\s*$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex FileNameComment();
 
     /// <summary>
     /// The file name of a comment such as <c>// src/app.ts</c> or <c># file: config.yml</c>, when it looks like one for
@@ -1016,7 +1316,24 @@ internal sealed partial class CodeBlockBuilder(CodeBlockSettings settings, Func<
     /// </summary>
     private static string? FileNameFromComment(string line, string language)
     {
-        var match = FileNameComment.Match(line);
+        // Fast reject: almost all code lines do not start with a comment token.
+        var trimmed = line.AsSpan().TrimStart();
+
+        if (trimmed.Length < 2)
+        {
+            return null;
+        }
+
+        var c0 = trimmed[0];
+
+        if (!((c0 == '/' && (trimmed[1] == '/' || trimmed[1] == '*'))
+            || (c0 == '#' && trimmed[1] != '!')
+            || (c0 == '<' && trimmed.StartsWith("<!--", StringComparison.Ordinal))))
+        {
+            return null;
+        }
+
+        var match = FileNameComment().Match(line);
         var prefix = match.Groups[1].Value;
         var name = match.Success ? match.Groups[2].Value : "";
 
@@ -1123,20 +1440,46 @@ internal sealed partial class CodeBlockBuilder(CodeBlockSettings settings, Func<
 /// </summary>
 internal static class Html
 {
+    private static readonly System.Buffers.SearchValues<char> Special = System.Buffers.SearchValues.Create("&<>\"");
+
     public static string Encode(ReadOnlySpan<char> text)
     {
-        if (text.IndexOfAny("&<>\"") < 0)
+        if (text.IndexOfAny(Special) < 0)
         {
             return text.ToString();
         }
 
         var builder = new StringBuilder(text.Length + 16);
-
-        foreach (var c in text)
-        {
-            builder.Append(c switch { '&' => "&amp;", '<' => "&lt;", '>' => "&gt;", '"' => "&quot;", _ => c.ToString() });
-        }
-
+        AppendEncoded(builder, text);
         return builder.ToString();
+    }
+
+    public static void AppendEncoded(StringBuilder builder, ReadOnlySpan<char> text)
+    {
+        while (!text.IsEmpty)
+        {
+            var idx = text.IndexOfAny(Special);
+
+            if (idx < 0)
+            {
+                builder.Append(text);
+                return;
+            }
+
+            if (idx > 0)
+            {
+                builder.Append(text[..idx]);
+            }
+
+            builder.Append(text[idx] switch
+            {
+                '&' => "&amp;",
+                '<' => "&lt;",
+                '>' => "&gt;",
+                _ => "&quot;",
+            });
+
+            text = text[(idx + 1)..];
+        }
     }
 }

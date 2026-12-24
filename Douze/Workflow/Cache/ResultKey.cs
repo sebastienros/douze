@@ -23,27 +23,109 @@ internal static class ResultKey
     /// </summary>
     public static Hash128 Compute(StepDefinition definition, ImmutableArray<FileRef> inputs, Hash128 commandVersion, bool contents = true, IReadOnlyList<FPath?>? sources = null)
     {
-        var hashes = new Hash128[inputs.Length * 4 + 3];
-        var i = 0;
+        return Compute(Hash128.OfText(definition.Name), definition.ConfigHash, inputs, commandVersion, contents, sources);
+    }
 
-        hashes[i++] = Hash128.OfText(definition.Name);
-        hashes[i++] = definition.ConfigHash;
+    internal static Hash128 Compute(Hash128 stepNameHash, Hash128 configHash, ImmutableArray<FileRef> inputs, Hash128 commandVersion, bool contents, IReadOnlyList<FPath?>? sources)
+    {
+        var count = inputs.Length;
 
-        var order = Order(inputs);
-
-        for (var n = 0; n < inputs.Length; n++)
+        if (count == 1)
         {
-            var index = order?[n] ?? n;
-            var input = inputs[index];
-            hashes[i++] = Hash128.OfText(input.Path.FullName);
-            hashes[i++] = contents ? input.ContentHash : Hash128.Empty;
-            hashes[i++] = input.MetadataHash;
-            hashes[i++] = sources?[index] is { } source ? Hash128.OfText(source.FullName) : Hash128.Empty;
+            var input = inputs[0];
+            Span<Hash128> single = stackalloc Hash128[7];
+            single[0] = stepNameHash;
+            single[1] = configHash;
+            single[2] = Hash128.OfText(input.Path.FullName);
+            single[3] = contents ? input.ContentHash : Hash128.Empty;
+            single[4] = input.MetadataHash;
+            single[5] = sources != null && sources[0] is { } source ? Hash128.OfText(source.FullName) : Hash128.Empty;
+            single[6] = commandVersion;
+            return Hash128.Combine(single);
         }
 
-        hashes[i++] = commandVersion;
+        if (count == 0)
+        {
+            Span<Hash128> empty = stackalloc Hash128[3];
+            empty[0] = stepNameHash;
+            empty[1] = configHash;
+            empty[2] = commandVersion;
+            return Hash128.Combine(empty);
+        }
 
-        return Hash128.Combine(hashes.AsSpan(0, i));
+        var order = Order(inputs);
+        var total = count * 4 + 3;
+        var hashes = total <= 32 ? null : new Hash128[total];
+        Span<Hash128> buffer = hashes != null ? hashes : stackalloc Hash128[total];
+        var i = 0;
+
+        buffer[i++] = stepNameHash;
+        buffer[i++] = configHash;
+
+        for (var k = 0; k < count; k++)
+        {
+            var index = order?[k] ?? k;
+            var input = inputs[index];
+            buffer[i++] = Hash128.OfText(input.Path.FullName);
+            buffer[i++] = contents ? input.ContentHash : Hash128.Empty;
+            buffer[i++] = input.MetadataHash;
+            buffer[i++] = sources != null && sources[index] is { } source ? Hash128.OfText(source.FullName) : Hash128.Empty;
+        }
+
+        buffer[i++] = commandVersion;
+
+        return Hash128.Combine(buffer);
+    }
+
+    internal static Hash128 ComputeFromFiles(Hash128 stepNameHash, Hash128 configHash, ImmutableArray<FileRef> inputs, Hash128 commandVersion, bool contents, IReadOnlyList<VirtualFile> files)
+    {
+        var count = inputs.Length;
+
+        if (count == 1)
+        {
+            var input = inputs[0];
+            Span<Hash128> single = stackalloc Hash128[7];
+            single[0] = stepNameHash;
+            single[1] = configHash;
+            single[2] = Hash128.OfText(input.Path.FullName);
+            single[3] = contents ? input.ContentHash : Hash128.Empty;
+            single[4] = input.MetadataHash;
+            single[5] = files[0].SourcePath is { } source ? Hash128.OfText(source.FullName) : Hash128.Empty;
+            single[6] = commandVersion;
+            return Hash128.Combine(single);
+        }
+
+        if (count == 0)
+        {
+            Span<Hash128> empty = stackalloc Hash128[3];
+            empty[0] = stepNameHash;
+            empty[1] = configHash;
+            empty[2] = commandVersion;
+            return Hash128.Combine(empty);
+        }
+
+        var order = Order(inputs);
+        var total = count * 4 + 3;
+        var hashes = total <= 32 ? null : new Hash128[total];
+        Span<Hash128> buffer = hashes != null ? hashes : stackalloc Hash128[total];
+        var i = 0;
+
+        buffer[i++] = stepNameHash;
+        buffer[i++] = configHash;
+
+        for (var k = 0; k < count; k++)
+        {
+            var index = order?[k] ?? k;
+            var input = inputs[index];
+            buffer[i++] = Hash128.OfText(input.Path.FullName);
+            buffer[i++] = contents ? input.ContentHash : Hash128.Empty;
+            buffer[i++] = input.MetadataHash;
+            buffer[i++] = files[index].SourcePath is { } source ? Hash128.OfText(source.FullName) : Hash128.Empty;
+        }
+
+        buffer[i++] = commandVersion;
+
+        return Hash128.Combine(buffer);
     }
 
     /// <summary>
@@ -63,7 +145,13 @@ internal static class ResultKey
             return null;
         }
 
-        var order = Enumerable.Range(0, inputs.Length).ToArray();
+        var order = new int[inputs.Length];
+
+        for (var i = 0; i < order.Length; i++)
+        {
+            order[i] = i;
+        }
+
         Array.Sort(order, (a, b) => inputs[a].Path.CompareTo(inputs[b].Path));
         return order;
     }

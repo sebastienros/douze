@@ -17,6 +17,8 @@ namespace Douze.Workflow;
 internal static class NodeHash
 {
     private static readonly Hash128 Null = Hash128.OfText("null");
+    private static readonly Hash128 EmptyObject = Hash128.Of("o"u8);
+    private static readonly Hash128 EmptyArray = Hash128.Of("a"u8);
 
     public static Hash128 Of(Node? node) => Measure(node).Hash;
 
@@ -62,10 +64,20 @@ internal static class NodeHash
     private static (Hash128, long) MeasureObject(NodeObject obj)
     {
         var count = obj.Count;
+
+        if (count == 0)
+        {
+            return (EmptyObject, 1);
+        }
+
         var rented = ArrayPool<KeyValuePair<string, Node?>>.Shared.Rent(count);
         var properties = rented.AsSpan(0, count);
         obj.Items.CopyTo(properties);
-        properties.Sort(static (a, b) => string.CompareOrdinal(a.Key, b.Key));
+
+        if (count > 1)
+        {
+            properties.Sort(static (a, b) => string.CompareOrdinal(a.Key, b.Key));
+        }
 
         var hash = new HashWriter(stackalloc byte[HashWriter.BufferSize]);
         long size = 1;
@@ -95,14 +107,21 @@ internal static class NodeHash
 
     private static (Hash128, long) MeasureArray(NodeArray array)
     {
+        var count = array.Count;
+
+        if (count == 0)
+        {
+            return (EmptyArray, 1);
+        }
+
         var hash = new HashWriter(stackalloc byte[HashWriter.BufferSize]);
         long size = 1;
 
         hash.Append((byte)'a');
 
-        foreach (var item in array)
+        for (var i = 0; i < count; i++)
         {
-            var (child, childSize) = Measure(item);
+            var (child, childSize) = Measure(array[i]);
             hash.Append(child);
             size += childSize;
         }

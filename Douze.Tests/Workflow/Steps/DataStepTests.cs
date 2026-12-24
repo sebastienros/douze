@@ -86,4 +86,39 @@ public class DataStepTests : StepTestBase
         Assert.Equal("C", result.Resolve(page, "title")!.GetValue<string>());
         Assert.Equal("b.html", result.Resolve(page, "layout")!.GetValue<string>());
     }
+
+    [Fact]
+    public void JsonHelperParseHandlesBomTypesEscapedDuplicateAndInvalidJson()
+    {
+        var json = "\uFEFF" + """
+            {
+              "items": [
+                { "name": "a", "count": 1, "flag": true, "empty": null },
+                { "name": "b", "count": 2.5, "flag": false, "empty": "" }
+              ],
+              "escaped\nkey": "val",
+              "dup": 1,
+              "dup": 2
+            }
+            """;
+
+        var bytes = System.Text.Encoding.UTF8.GetBytes(json);
+        var root = Assert.IsType<NodeObject>(JsonHelper.Parse(bytes));
+        var items = Assert.IsType<NodeArray>(root["items"]);
+
+        Assert.Equal(2, items.Count);
+        Assert.Equal("a", items[0]!["name"]!.GetValue<string>());
+        Assert.Equal(1m, items[0]!["count"]!.GetValue<decimal>());
+        Assert.True(items[0]!["flag"]!.GetValue<bool>());
+        Assert.Null(items[0]!["empty"]);
+        Assert.Equal("b", items[1]!["name"]!.GetValue<string>());
+        Assert.Equal(2.5m, items[1]!["count"]!.GetValue<decimal>());
+        Assert.False(items[1]!["flag"]!.GetValue<bool>());
+        Assert.Equal("", items[1]!["empty"]!.GetValue<string>());
+        Assert.Equal("val", root["escaped\nkey"]!.GetValue<string>());
+        Assert.Equal(2m, root["dup"]!.GetValue<decimal>());
+
+        Assert.ThrowsAny<System.Text.Json.JsonException>(() => JsonHelper.Parse("{\"a\":1} trailing"u8));
+        Assert.ThrowsAny<System.Text.Json.JsonException>(() => JsonHelper.Parse(""u8));
+    }
 }

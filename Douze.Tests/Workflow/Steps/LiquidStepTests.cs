@@ -297,4 +297,30 @@ public class LiquidStepTests : StepTestBase
 
         Assert.Equal("\n```\n{{ x }}\n```\n", Outputs(result["render"]).Single().Metadata.Own["sample"]!.GetValue<string>());
     }
+
+    [Fact]
+    public async Task PlainTextAndFenceOnlyLiquidSkipsParsing()
+    {
+        await Source.WriteTextFileAsync("/plain.md", "# Hello\n\nJust markdown, no liquid.");
+        await Source.WriteTextFileAsync("/fenced.md", "# Code\n\n```yaml\nrun: ${{ github.sha }}\n```\n");
+
+        TemplateLoader? loader = null;
+        var definition = Workflow(Step("pages", "frontmatter", inputs: ["**"]), Step("render", "liquid", needs: ["pages"]), Step("spy", "spy", needs: ["render"]));
+        var graph = WorkflowGraph.Build(definition, d => d.Name != "spy" ? StepFactory.Create(d) : new FakeMapStep(d)
+        {
+            Process = (f, c, _) =>
+            {
+                loader = c.Build.Templates;
+                return new(FileList.Of(f));
+            },
+        });
+
+        var result = await SiteBuilder.BuildAsync(graph, await SiteOptions.DetectAsync(Source, Output, null, null), new BuildOptions { KeepFiles = true, View = SilentProgressView.Discard, Trace = NullTraceRecorder.Instance });
+
+        Assert.True(result.Succeeded, string.Join("\n", result.Errors));
+        Assert.Equal(0, loader!.ParsedCount);
+        var byPath = Outputs(result["render"]).ToDictionary(x => x.Path.FullName);
+        Assert.Equal("# Hello\n\nJust markdown, no liquid.", await TextAsync(byPath["/plain.md"]));
+        Assert.Equal("# Code\n\n```yaml\nrun: ${{ github.sha }}\n```\n", await TextAsync(byPath["/fenced.md"]));
+    }
 }

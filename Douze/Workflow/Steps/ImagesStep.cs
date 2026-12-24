@@ -18,6 +18,7 @@ internal sealed class ImagesStep : Step, IMapStep
     private readonly int? _quality;
     private readonly string? _output;
     private ImageRequest? _request;
+    private Hash128 _cacheVersion = Hash128.Empty;
 
     public ImagesStep(StepDefinition definition) : base(definition)
     {
@@ -50,9 +51,7 @@ internal sealed class ImagesStep : Step, IMapStep
     /// <summary>
     /// The request, which includes the defaults of the <c>markdown</c> section: they are not in the step's definition.
     /// </summary>
-    public override Hash128 CacheVersion => _request == null
-        ? Hash128.Empty
-        : Hash128.OfText($"{string.Join(',', _request.Widths)}|{string.Join(',', _request.Formats)}|{_request.Quality}|{_request.Output}");
+    public override Hash128 CacheVersion => _cacheVersion;
 
     public override ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
     {
@@ -63,6 +62,7 @@ internal sealed class ImagesStep : Step, IMapStep
             _formats ?? defaults.Formats,
             _quality ?? defaults.Quality,
             _output is { } output ? StepPaths.Directory(output) : defaults.Output).Validate();
+        _cacheVersion = Hash128.OfText($"{string.Join(',', _request.Widths)}|{string.Join(',', _request.Formats)}|{_request.Quality}|{_request.Output}");
 
         return default;
     }

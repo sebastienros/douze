@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Net;
 using System.Text;
 using Douze.FileSystems;
@@ -18,7 +19,10 @@ internal sealed class PicturesStep : Step, IMapStep
     private static readonly GlobSet HtmlFiles = GlobSet.Parse(["**/*.html"]);
 
     // Replaced by the markup, or written by it.
-    private static readonly string[] Replaced = ["src", "srcset", "width", "height", "alt", "class", "loading", "decoding", "sizes"];
+    private static readonly FrozenSet<string> Replaced = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "src", "srcset", "width", "height", "alt", "class", "loading", "decoding", "sizes",
+    }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     public PicturesStep(StepDefinition definition) : base(definition)
     {
@@ -58,16 +62,15 @@ internal sealed class PicturesStep : Step, IMapStep
         AccessRecorder? recorder = null;
         UrlRoot[]? roots = null;
 
-        var builder = new StringBuilder(html.Length);
+        StringBuilder? builder = null;
         var position = 0;
-        var changed = false;
 
         foreach (var tag in ImgScanner.Scan(html))
         {
-            if (tag.Attribute("src") is not { } encoded
-                || WebUtility.HtmlDecode(encoded) is not { } src
-                || ImageSources.Resolve(src, file.Metadata.Directory, build.Site.ContentFolder) is null
-                || tag.InPicture)
+            if (tag.InPicture
+                || tag.Attribute("src") is not { } encoded
+                || Decode(encoded) is not { } src
+                || ImageSources.Resolve(src, file.Metadata.Directory, build.Site.ContentFolder) is null)
             {
                 continue;
             }
@@ -92,21 +95,33 @@ internal sealed class PicturesStep : Step, IMapStep
                 continue;
             }
 
-            var options = new PictureOptions(
-                tag.Attribute("alt") is { } alt ? WebUtility.HtmlDecode(alt) : null,
-                tag.Attribute("sizes") is { } sizes ? WebUtility.HtmlDecode(sizes) : null,
-                tag.Attribute("class") is { } cssClass ? WebUtility.HtmlDecode(cssClass) : null,
-                tag.Attribute("loading") is { } loading ? WebUtility.HtmlDecode(loading) : build.Site.Markdown.Images.Loading ?? "lazy",
-                tag.Attribute("decoding") is { } decoding ? WebUtility.HtmlDecode(decoding) : "async",
-                [.. tag.Attributes.Where(x => !Replaced.Contains(x.Name, StringComparer.OrdinalIgnoreCase))]);
+            List<(string Name, string? EncodedValue)>? passthrough = null;
 
+            for (var i = 0; i < tag.Attributes.Count; i++)
+            {
+                var attr = tag.Attributes[i];
+
+                if (!Replaced.Contains(attr.Name))
+                {
+                    (passthrough ??= []).Add(attr);
+                }
+            }
+
+            var options = new PictureOptions(
+                tag.Attribute("alt") is { } alt ? Decode(alt) : null,
+                tag.Attribute("sizes") is { } sizes ? Decode(sizes) : null,
+                tag.Attribute("class") is { } cssClass ? Decode(cssClass) : null,
+                tag.Attribute("loading") is { } loading ? Decode(loading) : build.Site.Markdown.Images.Loading ?? "lazy",
+                tag.Attribute("decoding") is { } decoding ? Decode(decoding) : "async",
+                passthrough is { Count: > 0 } ? passthrough : []);
+
+            builder ??= new StringBuilder(html.Length);
             builder.Append(html, position, tag.Start - position);
             builder.Append(PictureMarkup.Write(set, null, options));
             position = tag.End;
-            changed = true;
         }
 
-        if (!changed)
+        if (builder == null)
         {
             return FileList.Of(file);
         }
@@ -143,6 +158,8 @@ internal sealed class PicturesStep : Step, IMapStep
 
         return null;
     }
+
+    private static string Decode(string value) => value.Contains('&') ? WebUtility.HtmlDecode(value) : value;
 }
 
 /// <summary>
@@ -154,47 +171,76 @@ internal static class ImgScanner
 {
     internal sealed record ImgTag(int Start, int End, bool InPicture, IReadOnlyList<(string Name, string? EncodedValue)> Attributes)
     {
-        public string? Attribute(string name) => Attributes.FirstOrDefault(x => string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase)).EncodedValue;
-    }
+        public string? Attribute(string name)
+        {
+            for (var i = 0; i < Attributes.Count; i++)
+            {
+                var attr = Attributes[i];
 
-    private static readonly string[] Skipped = ["pre", "code", "script", "style", "textarea"];
+                if (string.Equals(attr.Name, name, StringComparison.OrdinalIgnoreCase))
+                {
+                    return attr.EncodedValue;
+                }
+            }
+
+            return null;
+        }
+    }
 
     public static List<ImgTag> Scan(string html)
     {
         var tags = new List<ImgTag>();
         var index = 0;
-        var inPicture = false;
+        var pictureDepth = 0;
 
         while ((index = html.IndexOf('<', index)) >= 0)
         {
-            if (string.CompareOrdinal(html, index, "<!--", 0, 4) == 0)
+            if (index + 1 >= html.Length)
+            {
+                break;
+            }
+
+            var first = html[index + 1];
+
+            if (first == '!' && string.CompareOrdinal(html, index, "<!--", 0, 4) == 0)
             {
                 var close = html.IndexOf("-->", index + 4, StringComparison.Ordinal);
                 index = close < 0 ? html.Length : close + 3;
                 continue;
             }
 
-            if (FindSkipped(html, index) is { } skipped)
+            if (first == '/')
             {
-                var close = html.IndexOf($"</{skipped}", index + 1, StringComparison.OrdinalIgnoreCase);
+                if (pictureDepth > 0 && IsCloseTag(html, index, "picture"))
+                {
+                    pictureDepth--;
+                }
+
+                index++;
+                continue;
+            }
+
+            var skippedClose = SkippedCloseTag(html, index, first);
+
+            if (skippedClose != null)
+            {
+                var close = html.IndexOf(skippedClose, index + 1, StringComparison.OrdinalIgnoreCase);
                 index = close < 0 ? html.Length : close + 2;
                 continue;
             }
 
-            if (IsTag(html, index, "img") && ReadTag(html, index, inPicture) is { } tag)
+            if (first is 'p' or 'P' && IsTag(html, index, "picture"))
+            {
+                pictureDepth++;
+                index += 8;
+                continue;
+            }
+
+            if (first is 'i' or 'I' && IsTag(html, index, "img") && ReadTag(html, index, pictureDepth > 0) is { } tag)
             {
                 tags.Add(tag);
                 index = tag.End;
                 continue;
-            }
-
-            if (IsTag(html, index, "picture"))
-            {
-                inPicture = true;
-            }
-            else if (IsTag(html, index, "/picture"))
-            {
-                inPicture = false;
             }
 
             index++;
@@ -203,18 +249,15 @@ internal static class ImgScanner
         return tags;
     }
 
-    private static string? FindSkipped(string html, int index)
+    private static string? SkippedCloseTag(string html, int index, char first) => first switch
     {
-        foreach (var name in Skipped)
-        {
-            if (IsTag(html, index, name))
-            {
-                return name;
-            }
-        }
-
-        return null;
-    }
+        'p' or 'P' when IsTag(html, index, "pre") => "</pre",
+        'c' or 'C' when IsTag(html, index, "code") => "</code",
+        's' or 'S' when IsTag(html, index, "script") => "</script",
+        's' or 'S' when IsTag(html, index, "style") => "</style",
+        't' or 'T' when IsTag(html, index, "textarea") => "</textarea",
+        _ => null,
+    };
 
     private static bool IsTag(string html, int index, string name)
     {
@@ -222,6 +265,14 @@ internal static class ImgScanner
         return end < html.Length
             && string.Compare(html, index + 1, name, 0, name.Length, StringComparison.OrdinalIgnoreCase) == 0
             && (char.IsWhiteSpace(html[end]) || html[end] is '>' or '/');
+    }
+
+    private static bool IsCloseTag(string html, int index, string name)
+    {
+        var end = index + 2 + name.Length;
+        return end < html.Length
+            && string.Compare(html, index + 2, name, 0, name.Length, StringComparison.OrdinalIgnoreCase) == 0
+            && (char.IsWhiteSpace(html[end]) || html[end] == '>');
     }
 
     private static ImgTag? ReadTag(string html, int start, bool inPicture)

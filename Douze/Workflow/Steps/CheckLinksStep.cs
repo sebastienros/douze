@@ -89,47 +89,44 @@ internal sealed class CheckLinksStep : Step, IReduceStep, IReplayObserver
             targets[file.Path.FullName] = file;
         }
 
-        // Pages are checked in parallel, each with its own lists. Files are sorted by path and links by line: put
-        // together in the order of the files, the errors are in a stable order.
-        var anchors = new ConcurrentDictionary<VirtualFile, HashSet<string>>();
-        var results = new (List<string>? Errors, List<(string Page, string Url, int Line)>? External)[files.Count];
+        var anchorSets = new ConcurrentDictionary<VirtualFile, HashSet<string>>();
+        var errors = new List<string>();
+        var external = new List<(string Page, string Url, int Line)>();
 
-        Parallel.For(0, files.Count, new ParallelOptions { MaxDegreeOfParallelism = context.Build.MaxDegreeOfParallelism, CancellationToken = ct }, index =>
+        // Files are sorted by path and links by line: check files in parallel and merge in file order to stay deterministic.
+        if (files.Count >= 64)
         {
-            var file = files[index];
+            var perFileErrors = new List<string>?[files.Count];
+            var perFileExternal = new List<(string Page, string Url, int Line)>?[files.Count];
 
-            if (_skip?.IsMatch(file.Path) == true || !file.Metadata.TryGetOwn(LinksStep.LinksKey, out var node) || node is not NodeArray links)
+            Parallel.For(0, files.Count, new ParallelOptions { MaxDegreeOfParallelism = context.Build.MaxDegreeOfParallelism, CancellationToken = ct }, i =>
             {
-                return;
-            }
+                CheckFile(files[i], targets, anchorSets, ref perFileErrors[i], ref perFileExternal[i]);
+            });
 
-            var page = file.SourcePath is { } source && source != file.Path ? $"{file.Path.FullName} ({source.FullName})" : file.Path.FullName;
-
-            foreach (var item in links)
+            for (var i = 0; i < files.Count; i++)
             {
-                if (item is not NodeObject { } link || link["url"] is not NodeValue<string> { Value: var url })
+                if (perFileErrors[i] is { } fileErrors)
                 {
-                    continue;
+                    errors.AddRange(fileErrors);
                 }
 
-                var line = link["line"] switch { NodeValue<int> { Value: var i } => i, NodeValue<long> { Value: var l } => (int)l, _ => 0 };
-
-                if (Check(file, url, targets, anchors) is { } error)
+                if (perFileExternal[i] is { } fileExternal)
                 {
-                    if (error.Length == 0)
-                    {
-                        (results[index].External ??= []).Add((page, url, line));
-                    }
-                    else
-                    {
-                        (results[index].Errors ??= []).Add($"{page}: {error} (line {line})");
-                    }
+                    external.AddRange(fileExternal);
                 }
             }
-        });
+        }
+        else
+        {
+            for (var i = 0; i < files.Count; i++)
+            {
+                List<string>? fileErrors = errors;
+                List<(string Page, string Url, int Line)>? fileExternal = external;
+                CheckFile(files[i], targets, anchorSets, ref fileErrors, ref fileExternal);
+            }
+        }
 
-        var errors = results.SelectMany(x => x.Errors ?? []).ToList();
-        var external = results.SelectMany(x => x.External ?? []).ToList();
         var warnings = new List<string>();
 
         if (_external && external.Count > 0)
@@ -169,6 +166,44 @@ internal sealed class CheckLinksStep : Step, IReduceStep, IReplayObserver
         return new StepOutput(FileList.None);
     }
 
+    private void CheckFile(
+        VirtualFile file,
+        Dictionary<string, VirtualFile> targets,
+        ConcurrentDictionary<VirtualFile, HashSet<string>> anchorSets,
+        ref List<string>? errors,
+        ref List<(string Page, string Url, int Line)>? external)
+    {
+        if (_skip?.IsMatch(file.Path) == true || !file.Metadata.TryGetOwn(LinksStep.LinksKey, out var node) || node is not NodeArray links)
+        {
+            return;
+        }
+
+        string? page = null;
+
+        for (var i = 0; i < links.Count; i++)
+        {
+            if (links[i] is not NodeObject link || link["url"] is not NodeValue<string> { Value: var url })
+            {
+                continue;
+            }
+
+            if (Check(file, url, targets, anchorSets) is { } error)
+            {
+                page ??= file.SourcePath is { } source && source != file.Path ? $"{file.Path.FullName} ({source.FullName})" : file.Path.FullName;
+                var line = link["line"] switch { NodeValue<int> { Value: var n } => n, NodeValue<long> { Value: var l } => (int)l, _ => 0 };
+
+                if (error.Length == 0)
+                {
+                    (external ??= []).Add((page, url, line));
+                }
+                else
+                {
+                    (errors ??= []).Add($"{page}: {error} (line {line})");
+                }
+            }
+        }
+    }
+
     /// <summary>
     /// Logs the warnings of a replayed check again.
     /// </summary>
@@ -196,7 +231,7 @@ internal sealed class CheckLinksStep : Step, IReduceStep, IReplayObserver
             url = "https:" + url;
         }
 
-        if (Scheme(url) is { } scheme)
+        if (url.Length > 0 && url[0] is not ('/' or '#' or '?') && Scheme(url) is { } scheme)
         {
             return (scheme is "http" or "https") && _external && !_ignorePrefixes.Any(x => url.StartsWith(x, StringComparison.Ordinal)) ? "" : null;
         }
@@ -216,10 +251,8 @@ internal sealed class CheckLinksStep : Step, IReduceStep, IReplayObserver
         }
         else
         {
-            // Most links are the path of a page as it is.
-            var resolved = _ignore == null && path[0] == '/' && targets.ContainsKey(path[^1] == '/' ? path + "index.html" : path)
-                ? path
-                : Resolve(page.Path, Uri.UnescapeDataString(path));
+            var unescaped = path.Contains('%') ? Uri.UnescapeDataString(path) : path;
+            var resolved = Resolve(page.Path, unescaped);
 
             if (resolved != null && _ignore?.IsMatch(new FPath(resolved)) == true)
             {
@@ -242,15 +275,31 @@ internal sealed class CheckLinksStep : Step, IReduceStep, IReplayObserver
             return null;
         }
 
-        var id = Uri.UnescapeDataString(fragment);
-
+        var id = fragment.Contains('%') ? Uri.UnescapeDataString(fragment) : fragment;
         // The members of a large type link to each other: a set, not a search of the list for each link.
-        if (anchorSets.GetOrAdd(target, static (_, x) => [.. x.OfType<NodeValue<string>>().Select(a => a.Value)], anchors).Contains(id))
+        var set = anchorSets.GetOrAdd(target, static (_, array) => BuildAnchorSet(array), anchors);
+
+        if (set.Contains(id))
         {
             return null;
         }
 
         return display == null ? $"missing anchor '#{fragment}'" : $"missing anchor '#{fragment}' in '{display}'";
+
+        static HashSet<string> BuildAnchorSet(NodeArray array)
+        {
+            var set = new HashSet<string>(array.Count, StringComparer.Ordinal);
+
+            for (var i = 0; i < array.Count; i++)
+            {
+                if (array[i] is NodeValue<string> { Value: var anchor })
+                {
+                    set.Add(anchor);
+                }
+            }
+
+            return set;
+        }
     }
 
     /// <summary>
@@ -277,6 +326,13 @@ internal sealed class CheckLinksStep : Step, IReduceStep, IReplayObserver
     /// </summary>
     internal static string? Resolve(FPath page, string path)
     {
+        if (path.Length > 0 && path[0] == '/'
+            && !path.Contains("/.", StringComparison.Ordinal)
+            && !path.Contains("//", StringComparison.Ordinal))
+        {
+            return path;
+        }
+
         if (!path.StartsWith('/'))
         {
             var folder = page.FullName[..(page.FullName.LastIndexOf('/') + 1)];

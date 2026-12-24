@@ -51,7 +51,7 @@ internal static class StepSummary
         var cached = result.UnitsReplayed > 0 ? $", {result.UnitsReplayed} cached" : "";
         cached += result.UnitsShared > 0 ? $", {result.UnitsShared} shared" : "";
 
-        return $"Build succeeded: {Plural(result.Steps.Count, "step")}, {Plural(result.Outputs.Count, "file")} written in {seconds} s, {Plural(result.UnitsExecuted, "unit")} executed{cached}";
+        return $"Build succeeded: {Plural(result.Steps.Count, "step")}, {Plural(result.FilesWritten, "file")} written in {seconds} s, {Plural(result.UnitsExecuted, "unit")} executed{cached}";
     }
 
     /// <summary>

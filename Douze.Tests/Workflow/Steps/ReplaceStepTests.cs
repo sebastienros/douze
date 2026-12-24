@@ -89,4 +89,18 @@ public class ReplaceStepTests : StepTestBase
 
         Assert.Contains("step 'versions' needs the option 'tokens'", error.Message);
     }
+
+    [Fact]
+    public async Task LiteralAndChainedTokensRespectOrder()
+    {
+        await Source.WriteTextFileAsync("/_data/versions.yml", "tag: v2");
+        await Source.WriteTextFileAsync("/docs/a.md", "start %FIRST% end");
+
+        var result = await BuildSuccessfullyAsync(Replace(Tokens(
+            ("%FIRST%", "%SECOND%-lit"),
+            ("%SECOND%", "{{ versions.tag }}"),
+            ("%UNUSED%", "{{ missing.field }}"))));
+
+        Assert.Equal("start v2-lit end", await TextAsync(Outputs(result["versions"]).Single()));
+    }
 }

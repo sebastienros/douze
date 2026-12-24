@@ -57,6 +57,34 @@ internal static partial class CodeValidators
         ["liquid"] = Liquid,
     }.ToFrozenDictionary(StringComparer.Ordinal);
 
+    private static readonly JsonDocumentOptions JsonStrictOptions = new()
+    {
+        CommentHandling = JsonCommentHandling.Disallow,
+        AllowTrailingCommas = false,
+        AllowDuplicateProperties = false,
+    };
+
+    private static readonly JsonDocumentOptions JsoncOptions = new()
+    {
+        CommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true,
+        AllowDuplicateProperties = false,
+    };
+
+    private static readonly XmlReaderSettings XmlFragmentSettings = new()
+    {
+        ConformanceLevel = ConformanceLevel.Fragment,
+        DtdProcessing = DtdProcessing.Ignore,
+        XmlResolver = null,
+    };
+
+    private static readonly XmlReaderSettings XmlDocumentSettings = new()
+    {
+        ConformanceLevel = ConformanceLevel.Document,
+        DtdProcessing = DtdProcessing.Ignore,
+        XmlResolver = null,
+    };
+
     /// <summary>
     /// Every document of a YAML stream, and the keys of its mappings: a key defined twice in a mapping is an error.
     /// </summary>
@@ -76,33 +104,33 @@ internal static partial class CodeValidators
             return [new CodeError(e.Line, e.Column, e.Reason)];
         }
 
-        var errors = new List<CodeError>();
+        List<CodeError>? errors = null;
 
-        foreach (var document in documents)
+        for (var i = 0; i < documents.Count; i++)
         {
-            AddDuplicateKeys(document, errors);
+            AddDuplicateKeys(documents[i], ref errors);
         }
 
-        return errors;
+        return errors is { Count: > 0 } ? errors : [];
     }
 
-    private static void AddDuplicateKeys(YamlElement? node, List<CodeError> errors)
+    private static void AddDuplicateKeys(YamlElement? node, ref List<CodeError>? errors)
     {
         switch (node)
         {
             case YamlMapping mapping:
-                var keys = new HashSet<string>(StringComparer.Ordinal);
+                HashSet<string>? keys = mapping.Count > 1 ? new HashSet<string>(mapping.Count, StringComparer.Ordinal) : null;
 
                 foreach (var (key, value) in mapping)
                 {
                     // '<<' merges a mapping: it is not a key of the data.
-                    if (key is YamlValue { Value: var text } && text != "<<" && !keys.Add(text))
+                    if (keys != null && key is YamlValue { Value: var text } && text != "<<" && !keys.Add(text))
                     {
-                        errors.Add(new CodeError(key.Line, key.Column, $"duplicate key '{text}'"));
+                        (errors ??= []).Add(new CodeError(key.Line, key.Column, $"duplicate key '{text}'"));
                     }
 
-                    AddDuplicateKeys(key, errors);
-                    AddDuplicateKeys(value, errors);
+                    AddDuplicateKeys(key, ref errors);
+                    AddDuplicateKeys(value, ref errors);
                 }
 
                 break;
@@ -110,7 +138,7 @@ internal static partial class CodeValidators
             case YamlSequence sequence:
                 foreach (var item in sequence)
                 {
-                    AddDuplicateKeys(item, errors);
+                    AddDuplicateKeys(item, ref errors);
                 }
 
                 break;
@@ -125,12 +153,7 @@ internal static partial class CodeValidators
     {
         try
         {
-            using var _ = JsonDocument.Parse(code, new JsonDocumentOptions
-            {
-                CommentHandling = comments ? JsonCommentHandling.Skip : JsonCommentHandling.Disallow,
-                AllowTrailingCommas = comments,
-                AllowDuplicateProperties = false,
-            });
+            using var _ = JsonDocument.Parse(code, comments ? JsoncOptions : JsonStrictOptions);
 
             return [];
         }
@@ -148,18 +171,29 @@ internal static partial class CodeValidators
     /// </summary>
     public static IReadOnlyList<CodeError> CheckJsonLines(string code)
     {
-        var errors = new List<CodeError>();
+        List<CodeError>? errors = null;
         var lines = code.Split('\n');
 
         for (var i = 0; i < lines.Length; i++)
         {
-            if (lines[i].Trim().Length > 0)
+            if (lines[i].AsSpan().Trim().Length > 0)
             {
-                errors.AddRange(CheckJson(lines[i], comments: false).Select(x => x with { Line = i + 1, Column = x.Line > 0 ? x.Column : 0 }));
+                var lineErrors = CheckJson(lines[i], comments: false);
+
+                if (lineErrors.Count > 0)
+                {
+                    errors ??= [];
+
+                    for (var j = 0; j < lineErrors.Count; j++)
+                    {
+                        var x = lineErrors[j];
+                        errors.Add(x with { Line = i + 1, Column = x.Line > 0 ? x.Column : 0 });
+                    }
+                }
             }
         }
 
-        return errors;
+        return errors is { Count: > 0 } ? errors : [];
     }
 
     /// <summary>
@@ -168,16 +202,9 @@ internal static partial class CodeValidators
     /// </summary>
     public static IReadOnlyList<CodeError> CheckXml(string code, bool fragment)
     {
-        var settings = new XmlReaderSettings
-        {
-            ConformanceLevel = fragment ? ConformanceLevel.Fragment : ConformanceLevel.Document,
-            DtdProcessing = DtdProcessing.Ignore,
-            XmlResolver = null,
-        };
-
         try
         {
-            using var reader = XmlReader.Create(new StringReader(code), settings);
+            using var reader = XmlReader.Create(new StringReader(code), fragment ? XmlFragmentSettings : XmlDocumentSettings);
 
             while (reader.Read())
             {

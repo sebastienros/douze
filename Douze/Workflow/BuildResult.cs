@@ -33,9 +33,15 @@ internal sealed class BuildResult
     public IReadOnlyList<StepRun> Steps { get; }
 
     /// <summary>
-    /// The refs of the files that reached <c>write</c> steps, sorted by path.
+    /// The refs of the files that reached <c>write</c> steps, sorted by path. Empty when
+    /// <see cref="BuildOptions.RecordResults"/> is false.
     /// </summary>
     public IReadOnlyList<FileRef> Outputs { get; }
+
+    /// <summary>
+    /// The number of files written by <c>write</c> steps, available even when <see cref="Outputs"/> is not recorded.
+    /// </summary>
+    public int FilesWritten => Outputs.Count > 0 ? Outputs.Count : Steps.Where(x => x.Node.Definition.Uses == "write").Sum(x => x.FilesOut);
 
     /// <summary>
     /// The merged contributions of every step.

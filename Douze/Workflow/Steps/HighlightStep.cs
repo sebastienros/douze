@@ -1,7 +1,7 @@
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
-using System.Text.RegularExpressions;
 using Douze.FileSystems;
 using Douze.Highlighting;
 using Douze.Liquid;
@@ -33,9 +33,11 @@ namespace Douze.Workflow.Steps;
 /// of the output: a stylesheet of the themes for the default markup).</para>
 /// <para>The tokens of each fence are memoized in the disk cache by its language, code and the step's settings.</para>
 /// </remarks>
-internal sealed partial class HighlightStep : Step, IMapStep
+internal sealed class HighlightStep : Step, IMapStep
 {
     private const string Version = "1";
+
+    private static readonly SearchValues<char> NonLfLineEndings = SearchValues.Create("\r\u0085\u2028\u2029");
 
     // The grammars of Tint.Grammars, which the tokens depend on.
     private static readonly string TintVersion = $"tint@{typeof(Tint.Grammars.TintGrammars).Assembly.GetName().Version}";
@@ -61,10 +63,8 @@ internal sealed partial class HighlightStep : Step, IMapStep
     private BuildContext? _build;
     private CodeTokenizer? _tokenizer;
     private CodeBlockSettings? _settings;
-    private ParsedTemplate? _defaultBlock;
-    private ParsedTemplate? _defaultPopup;
     private string? _stylesheetText;
-    private Markdown.MarkdownRenderer? _docsMarkdown;
+    private Lazy<Markdown.MarkdownRenderer>? _docsMarkdown;
     private Hash128 _settingsKey;
     private Hash128 _renderOptions;
     private readonly ConcurrentDictionary<string, int> _unknownLanguages = new(StringComparer.Ordinal);
@@ -153,6 +153,8 @@ internal sealed partial class HighlightStep : Step, IMapStep
     public override StepShape NativeShape => StepShape.Map;
 
     public override GlobSet DefaultMatch => HtmlFiles;
+
+    public override bool RecordsOwnReads => true;
 
     // The blocks are templates, and the documentation comments Markdown. The tokens, memoized by the settings, are neither.
     public override Hash128 CacheVersion => Hash128.Combine(_settingsKey, _renderOptions);
@@ -255,13 +257,12 @@ internal sealed partial class HighlightStep : Step, IMapStep
         keyParts.AddRange(markers.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => $"{x.Key}\0{string.Join(',', x.Value.Select(c => c.ToHex()))}"));
         keyParts.Add($"{_titleFromComment}\0{_copyTerminalComments}\0{_lineNumbers}\0{_tabWidth}\0{_stylesheet}");
 
-        // Documentation comments are GitHub Flavored Markdown, their HTML shown as text.
-        _docsMarkdown = context.Markdown.With(x => x with { Extensions = ["gfm-pipetables", "strikethrough", "autolinks", "tasklists", "footnotes", "nohtml"], Math = null, Mermaid = false });
+        // Documentation comments are GitHub Flavored Markdown, their HTML shown as text; built lazily on first use.
+        _docsMarkdown = new Lazy<Markdown.MarkdownRenderer>(() =>
+            context.Markdown.With(x => x with { Extensions = ["gfm-pipetables", "strikethrough", "autolinks", "tasklists", "footnotes", "nohtml"], Math = null, Mermaid = false }));
 
-        _defaultBlock = ParseDefault(context, "block.liquid");
-        _defaultPopup = ParseDefault(context, "popup.liquid");
-        keyParts.Add(_defaultBlock.Hash.ToString());
-        keyParts.Add(_defaultPopup.Hash.ToString());
+        keyParts.Add(DefaultTemplateHash("block.liquid").ToString());
+        keyParts.Add(DefaultTemplateHash("popup.liquid").ToString());
 
         if (_stylesheet != null)
         {
@@ -283,13 +284,17 @@ internal sealed partial class HighlightStep : Step, IMapStep
         return default;
     }
 
-    private static ParsedTemplate ParseDefault(BuildContext context, string name)
+    private static readonly Hash128 DefaultBlockHash = ReadDefaultHash("block.liquid");
+    private static readonly Hash128 DefaultPopupHash = ReadDefaultHash("popup.liquid");
+
+    private static Hash128 DefaultTemplateHash(string name) => name == "block.liquid" ? DefaultBlockHash : DefaultPopupHash;
+
+    private static Hash128 ReadDefaultHash(string name)
     {
         using var stream = typeof(HighlightStep).Assembly.GetManifestResourceStream($"highlight/{name}")
             ?? throw new InvalidOperationException($"the resource highlight/{name} is missing");
         using var reader = new StreamReader(stream);
-        var text = reader.ReadToEnd();
-        return context.Templates.GetOrParse(Hash128.OfText(text), text, $"(douze)/highlight/{name}");
+        return Hash128.OfText(reader.ReadToEnd());
     }
 
     private async ValueTask<byte[]?> ReadSourceAsync(BuildContext context, FPath path, string kind)
@@ -339,7 +344,7 @@ internal sealed partial class HighlightStep : Step, IMapStep
         foreach (var fence in fences)
         {
             builder.Append(html, last, fence.Start - last);
-            builder.Append(await renderer.RenderFenceAsync(fence.Language, fence.Meta, fence.Code, fence.Twoslash, popup: false));
+            builder.Append(await renderer.RenderFenceAsync(fence.Language, fence.Meta, fence.Code, fence.Twoslash, isPopup: false));
             last = fence.End;
         }
 
@@ -356,28 +361,31 @@ internal sealed partial class HighlightStep : Step, IMapStep
 
     private async ValueTask<FenceRenderer> CreateRendererAsync(VirtualFile file, StepContext context, CancellationToken ct)
     {
-        async ValueTask<ParsedTemplate> LoadAsync(FPath? path, ParsedTemplate fallback)
+        async ValueTask<IFluidTemplate?> LoadCustomAsync(FPath? path)
         {
             if (path is not { } p)
             {
-                return fallback;
+                return null;
             }
 
             var loaded = await context.Build.Templates.LoadAsync(p, context.Dependencies, ct)
                 ?? throw new DouzeException($"step '{Name}': the template '{p}' does not exist in the includes folder");
-            return loaded.Template;
+            return loaded.Template.Template;
         }
 
-        var block = await LoadAsync(_blockTemplate, _defaultBlock!);
-        var popup = await LoadAsync(_popupTemplate, _defaultPopup!);
-        var templateContext = context.CreateTemplateContext(new MetadataValue(file.Metadata), file, ct);
-        return new FenceRenderer(this, context, templateContext, block.Template, popup.Template);
+        var block = await LoadCustomAsync(_blockTemplate);
+        var popup = await LoadCustomAsync(_popupTemplate);
+        var templateContext = block != null || popup != null
+            ? context.CreateTemplateContext(new MetadataValue(file.Metadata), file, ct)
+            : null;
+        return new FenceRenderer(this, context, templateContext, block, popup);
     }
 
     /// <summary>
-    /// Renders the fences of one page: highlights them, renders their popups and their blocks with the templates.
+    /// Renders the fences of one page: highlights them, renders their popups and their blocks directly when using the
+    /// default markup, or with the custom Liquid templates when configured.
     /// </summary>
-    private sealed class FenceRenderer(HighlightStep step, StepContext context, TemplateContext templateContext, IFluidTemplate block, IFluidTemplate popup)
+    private sealed class FenceRenderer(HighlightStep step, StepContext context, TemplateContext? templateContext, IFluidTemplate? block, IFluidTemplate? popup)
     {
         /// <summary>
         /// The code (fences, popup types) tokenized by this page, and taken from the cache.
@@ -386,29 +394,35 @@ internal sealed partial class HighlightStep : Step, IMapStep
 
         public int Memoized { get; private set; }
 
-        public async ValueTask<string> RenderFenceAsync(string language, string meta, string code, string? twoslash, bool popup)
+        public async ValueTask<string> RenderFenceAsync(string language, string meta, string code, string? twoslash, bool isPopup)
         {
-            if (step._tabWidth > 0)
+            if (step._tabWidth > 0 && code.Contains('\t'))
             {
                 code = code.Replace("\t", new string(' ', step._tabWidth), StringComparison.Ordinal);
             }
 
             var builder = new CodeBlockBuilder(step._settings!, TokenizeAsync, RenderPopupAsync, RenderTypeAsync, RenderDocsAsync);
-            var model = await builder.BuildAsync(code, language, meta, twoslash, popup);
-            templateContext.SetValue("code", ToValue(model));
+            var model = await builder.BuildAsync(code, language, meta, twoslash, isPopup);
+
+            if (block == null)
+            {
+                return RenderDefaultBlock(model);
+            }
+
+            templateContext!.SetValue("code", ToValue(model));
 
             // A template file's last line break is not the block's.
             return (await block.RenderAsync(templateContext, OutputEncoders.Html)).TrimEnd('\r', '\n');
         }
 
-        private ValueTask<string> RenderTypeAsync(string code, string language) => RenderFenceAsync(language, "", code, null, popup: true);
+        private ValueTask<string> RenderTypeAsync(string code, string language) => RenderFenceAsync(language, "", code, null, isPopup: true);
 
         private async ValueTask<string> RenderDocsAsync(string markdown)
         {
-            var html = (await step._docsMarkdown!.RenderAsync(markdown, null)).TrimEnd();
+            var html = (await step._docsMarkdown!.Value.RenderAsync(markdown, null)).TrimEnd();
 
             // The fences of the documentation, highlighted as types are.
-            var fences = step.FindFences(html);
+            var fences = FindFences(html);
 
             if (fences.Count == 0)
             {
@@ -421,7 +435,7 @@ internal sealed partial class HighlightStep : Step, IMapStep
             foreach (var fence in fences)
             {
                 builder.Append(html, last, fence.Start - last);
-                builder.Append(await RenderFenceAsync(fence.Language, "", fence.Code, null, popup: true));
+                builder.Append(await RenderFenceAsync(fence.Language, "", fence.Code, null, isPopup: true));
                 last = fence.End;
             }
 
@@ -431,6 +445,11 @@ internal sealed partial class HighlightStep : Step, IMapStep
 
         private async ValueTask<string> RenderPopupAsync(PopupModel node)
         {
+            if (popup == null)
+            {
+                return RenderDefaultPopup(node);
+            }
+
             var values = new Dictionary<string, FluidValue>(StringComparer.Ordinal)
             {
                 ["kind"] = StringValue.Create(node.Kind),
@@ -458,7 +477,7 @@ internal sealed partial class HighlightStep : Step, IMapStep
             };
 
             // A popup renders inside a line of a block: the block's value is restored after it.
-            var code = templateContext.GetValue("code");
+            var code = templateContext!.GetValue("code");
             templateContext.SetValue("node", Object(values));
             var html = (await popup.RenderAsync(templateContext, OutputEncoders.Html)).TrimEnd('\r', '\n');
             templateContext.SetValue("code", code);
@@ -477,18 +496,25 @@ internal sealed partial class HighlightStep : Step, IMapStep
             }
 
             var cache = context.Build.Cache;
-            var key = Hash128.Combine(step._settingsKey, Hash128.OfStrings([grammar, code]));
 
-            if (cache != null && cache.TryGetMemo(step.Name, key, out var memo) && TokenCodec.TryRead(memo, tokenizer.Themes.Count) is { } cached)
+            if (cache != null)
             {
-                Memoized++;
-                return ValueTask.FromResult(cached);
+                var key = Hash128.Combine(step._settingsKey, Hash128.OfStrings([grammar, code]));
+
+                if (cache.TryGetMemo(step.Name, key, out var memo) && TokenCodec.TryRead(memo, tokenizer.Themes.Count) is { } cached)
+                {
+                    Memoized++;
+                    return ValueTask.FromResult(cached);
+                }
+
+                Tokenized++;
+                var cachedTokens = tokenizer.Tokenize(code, grammar);
+                cache.PutMemo(step.Name, key, TokenCodec.Write(cachedTokens));
+                return ValueTask.FromResult(cachedTokens);
             }
 
             Tokenized++;
-            var tokens = tokenizer.Tokenize(code, grammar);
-            cache?.PutMemo(step.Name, key, TokenCodec.Write(tokens));
-            return ValueTask.FromResult(tokens);
+            return ValueTask.FromResult(tokenizer.Tokenize(code, grammar));
         }
 
         private static FluidValue Raw(string html) => StringValue.Create(html, false);
@@ -572,65 +598,355 @@ internal sealed partial class HighlightStep : Step, IMapStep
         }
     }
 
+    /// <summary>
+    /// Renders Douze's default <c>block.liquid</c> markup directly without allocating Fluid values or interpreting the
+    /// template; byte-identical to <c>Douze/Highlighting/Templates/block.liquid</c>.
+    /// </summary>
+    internal static string RenderDefaultBlock(CodeBlockModel model)
+    {
+        var estimated = 256 + model.Copy.Length;
+
+        for (var i = 0; i < model.Lines.Count; i++)
+        {
+            estimated += model.Lines[i].Html.Length + 32;
+        }
+
+        var sb = new StringBuilder(estimated);
+        sb.Append("<figure class=\"code code-");
+        AppendHtml(sb, model.Frame);
+
+        if (model.Title != null)
+        {
+            sb.Append(" has-title");
+        }
+
+        sb.Append("\" data-language=\"");
+        AppendHtml(sb, model.Language);
+        sb.Append("\">");
+
+        if (model.Title != null || model.Frame == "terminal")
+        {
+            sb.Append("<figcaption class=\"code-title\">");
+
+            if (model.Title != null)
+            {
+                AppendHtml(sb, model.Title);
+            }
+
+            sb.Append("</figcaption>");
+        }
+
+        sb.Append(model.Wrap ? "<pre class=\"wrap\"><code>" : "<pre><code>");
+
+        var lines = model.Lines;
+        var index = 0;
+
+        for (var s = 0; s < model.Sections.Count; s++)
+        {
+            var section = model.Sections[s];
+            var fromIndex = section.From - 1;
+
+            if (fromIndex > index)
+            {
+                AppendLines(sb, lines, index, fromIndex, model.LineNumbers);
+            }
+
+            var sectionCount = section.To - fromIndex;
+            sb.Append("<details class=\"code-section\"><summary>")
+                .Append(sectionCount)
+                .Append(sectionCount == 1 ? " line</summary>" : " lines</summary>");
+            AppendLines(sb, lines, fromIndex, section.To, model.LineNumbers);
+            sb.Append("</details>");
+            index = section.To;
+        }
+
+        if (index < lines.Count)
+        {
+            AppendLines(sb, lines, index, lines.Count, model.LineNumbers);
+        }
+
+        sb.Append("</code></pre>");
+
+        if (!model.Popup && model.Frame != "none")
+        {
+            sb.Append("<button class=\"code-copy\" type=\"button\" title=\"Copy\" data-code=\"");
+            AppendHtml(sb, model.Copy);
+            sb.Append("\">Copy</button>");
+        }
+
+        sb.Append("</figure>");
+        return sb.ToString();
+
+        static void AppendLines(StringBuilder sb, IReadOnlyList<CodeLine> lines, int start, int end, bool lineNumbers)
+        {
+            for (var i = start; i < end; i++)
+            {
+                var line = lines[i];
+                sb.Append("<span class=\"line");
+
+                if (line.Marker != null)
+                {
+                    sb.Append(' ');
+                    AppendHtml(sb, line.Marker);
+                }
+
+                sb.Append('"');
+
+                if (line.Label != null)
+                {
+                    sb.Append(" data-label=\"");
+                    AppendHtml(sb, line.Label);
+                    sb.Append('"');
+                }
+
+                sb.Append('>');
+
+                if (lineNumbers)
+                {
+                    sb.Append("<span class=\"line-number\" aria-hidden=\"true\">").Append(line.Number).Append("</span>");
+                }
+
+                sb.Append(line.Html).Append("</span>\n");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Renders Douze's default <c>popup.liquid</c> markup directly; byte-identical to
+    /// <c>Douze/Highlighting/Templates/popup.liquid</c>.
+    /// </summary>
+    internal static string RenderDefaultPopup(PopupModel node)
+    {
+        var sb = new StringBuilder(128);
+
+        switch (node.Kind)
+        {
+            case "hover":
+                sb.Append("<span class=\"twoslash-hover\" tabindex=\"0\">")
+                    .Append(node.Content)
+                    .Append("<span class=\"twoslash-popup\" role=\"tooltip\">")
+                    .Append(node.Type)
+                    .Append(node.Docs);
+
+                for (var i = 0; i < node.Tags.Count; i++)
+                {
+                    var tag = node.Tags[i];
+                    sb.Append("<p class=\"twoslash-tag\"><b>@");
+                    AppendHtml(sb, tag.Name);
+                    sb.Append("</b> ").Append(tag.Html).Append("</p>");
+                }
+
+                sb.Append("</span></span>");
+                break;
+
+            case "query":
+                sb.Append("<span class=\"twoslash-query\">")
+                    .Append(node.Type)
+                    .Append(node.Docs)
+                    .Append("</span>");
+                break;
+
+            case "error":
+                sb.Append("<span class=\"twoslash-error twoslash-error-");
+                AppendHtml(sb, node.Level);
+                sb.Append("\">");
+
+                if (node.Code != null)
+                {
+                    AppendHtml(sb, node.Code);
+                    sb.Append(": ");
+                }
+
+                AppendHtml(sb, node.Text);
+                sb.Append("</span>");
+                break;
+
+            case "underline":
+                sb.Append("<span class=\"twoslash-error-underline\">")
+                    .Append(node.Content)
+                    .Append("</span>");
+                break;
+
+            case "highlight":
+                sb.Append("<span class=\"twoslash-highlighted\">")
+                    .Append(node.Content)
+                    .Append("</span>");
+                break;
+
+            case "tag":
+                sb.Append("<span class=\"twoslash-tag twoslash-tag-");
+                AppendHtml(sb, node.Name);
+                sb.Append("\">")
+                    .Append(node.Content)
+                    .Append("<span class=\"twoslash-tag-text\">");
+                AppendHtml(sb, node.Text);
+                sb.Append("</span></span>");
+                break;
+
+            case "completion":
+                sb.Append("<span class=\"twoslash-completions\">");
+
+                for (var i = 0; i < node.Completions.Count; i++)
+                {
+                    sb.Append("<span class=\"twoslash-completion\">");
+                    AppendHtml(sb, node.Completions[i].Name);
+                    sb.Append("</span>");
+                }
+
+                sb.Append("</span>");
+                break;
+        }
+
+        return sb.ToString();
+    }
+
+    private static void AppendHtml(StringBuilder sb, string? text)
+    {
+        if (!string.IsNullOrEmpty(text))
+        {
+            sb.Append(OutputEncoders.Html.Encode(text));
+        }
+    }
+
     private sealed record Fence(int Start, int End, string Language, string Meta, string Code, string? Twoslash);
-
-    [GeneratedRegex(@"\G<pre((?:\s+data-(?:lang|meta|twoslash)=""[^""]*"")*)\s*><code(?:\s[^>]*)?>")]
-    private static partial Regex FenceStart();
-
-    [GeneratedRegex(@"data-(lang|meta|twoslash)=""([^""]*)""")]
-    private static partial Regex FenceAttribute();
 
     /// <summary>
     /// The fences of a page, as the <c>markdown</c> step writes them: a <c>&lt;pre&gt;</c> with only <c>data-lang</c>,
     /// <c>data-meta</c> and <c>data-twoslash</c> attributes (or none) whose only child is a <c>&lt;code&gt;</c> holding
     /// escaped text. Other <c>&lt;pre&gt;</c> elements (<c>class="mermaid"</c>, highlighted code) are left alone.
     /// </summary>
-    private List<Fence> FindFences(string html)
+    private static List<Fence> FindFences(string html)
     {
         var fences = new List<Fence>();
+        var span = html.AsSpan();
         var index = 0;
 
         while ((index = html.IndexOf("<pre", index, StringComparison.Ordinal)) >= 0)
         {
-            var start = FenceStart().Match(html, index);
+            var p = index + 4;
+            int langStart = -1, langLen = 0;
+            int metaStart = -1, metaLen = 0;
+            int twoStart = -1, twoLen = 0;
+            var valid = false;
 
-            if (!start.Success)
+            while (p < html.Length)
+            {
+                var wsStart = p;
+
+                while (p < html.Length && char.IsWhiteSpace(html[p]))
+                {
+                    p++;
+                }
+
+                if (p < html.Length && html[p] == '>')
+                {
+                    p++;
+                    valid = true;
+                    break;
+                }
+
+                if (p == wsStart)
+                {
+                    break;
+                }
+
+                int kind;
+                int valStart;
+
+                if (span[p..].StartsWith("data-lang=\"", StringComparison.Ordinal))
+                {
+                    kind = 1;
+                    valStart = p + 11;
+                }
+                else if (span[p..].StartsWith("data-meta=\"", StringComparison.Ordinal))
+                {
+                    kind = 2;
+                    valStart = p + 11;
+                }
+                else if (span[p..].StartsWith("data-twoslash=\"", StringComparison.Ordinal))
+                {
+                    kind = 3;
+                    valStart = p + 15;
+                }
+                else
+                {
+                    break;
+                }
+
+                var valEnd = html.IndexOf('"', valStart);
+
+                if (valEnd < 0)
+                {
+                    break;
+                }
+
+                switch (kind)
+                {
+                    case 1:
+                        langStart = valStart;
+                        langLen = valEnd - valStart;
+                        break;
+                    case 2:
+                        metaStart = valStart;
+                        metaLen = valEnd - valStart;
+                        break;
+                    default:
+                        twoStart = valStart;
+                        twoLen = valEnd - valStart;
+                        break;
+                }
+
+                p = valEnd + 1;
+            }
+
+            if (!valid || !span[p..].StartsWith("<code", StringComparison.Ordinal))
             {
                 index += 4;
                 continue;
             }
 
-            var contentStart = start.Index + start.Length;
+            p += 5;
+            int contentStart;
+
+            if (p < html.Length && html[p] == '>')
+            {
+                contentStart = p + 1;
+            }
+            else if (p < html.Length && char.IsWhiteSpace(html[p]))
+            {
+                var gt = html.IndexOf('>', p + 1);
+
+                if (gt < 0)
+                {
+                    index += 4;
+                    continue;
+                }
+
+                contentStart = gt + 1;
+            }
+            else
+            {
+                index += 4;
+                continue;
+            }
+
             var end = html.IndexOf("</code></pre>", contentStart, StringComparison.Ordinal);
 
-            if (end < 0 || html.AsSpan(contentStart, end - contentStart).Contains('<'))
+            if (end < 0 || span.Slice(contentStart, end - contentStart).Contains('<'))
             {
                 index = contentStart;
                 continue;
             }
 
-            string language = "", meta = "";
-            string? twoslash = null;
+            var language = langStart >= 0 ? DecodeSlice(html, langStart, langLen) : "";
+            var meta = metaStart >= 0 ? DecodeSlice(html, metaStart, metaLen) : "";
+            var twoslash = twoStart >= 0 ? DecodeSlice(html, twoStart, twoLen) : null;
+            var code = DecodeSlice(html, contentStart, end - contentStart);
 
-            foreach (Match attribute in FenceAttribute().Matches(start.Groups[1].Value))
+            if (code.AsSpan().IndexOfAny(NonLfLineEndings) >= 0)
             {
-                var value = WebUtility.HtmlDecode(attribute.Groups[2].Value);
-
-                switch (attribute.Groups[1].Value)
-                {
-                    case "lang":
-                        language = value;
-                        break;
-                    case "meta":
-                        meta = value;
-                        break;
-                    default:
-                        twoslash = value;
-                        break;
-                }
+                code = code.ReplaceLineEndings("\n");
             }
-
-            var code = WebUtility.HtmlDecode(html[contentStart..end]).ReplaceLineEndings("\n");
 
             if (code.EndsWith('\n'))
             {
@@ -638,10 +954,22 @@ internal sealed partial class HighlightStep : Step, IMapStep
             }
 
             fences.Add(new Fence(index, end + "</code></pre>".Length, language, meta, code, twoslash));
-            index = end;
+            index = end + "</code></pre>".Length;
         }
 
         return fences;
+
+        static string DecodeSlice(string source, int start, int length)
+        {
+            if (length == 0)
+            {
+                return "";
+            }
+
+            var slice = source.AsSpan(start, length);
+            var raw = source.Substring(start, length);
+            return slice.Contains('&') ? WebUtility.HtmlDecode(raw) : raw;
+        }
     }
 
     /// <summary>

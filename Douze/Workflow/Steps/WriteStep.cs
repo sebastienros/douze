@@ -77,8 +77,18 @@ internal sealed class WriteStep : Step, IMapStep, IReplayObserver, ICompletionOb
     {
         var writing = new TaskCompletionSource<FileMetadata?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var output = context.Build.Output;
+        var isReadFrom = file.Content.IsReadFrom(output, file.Path);
         long? length = null;
         FileMetadata? written;
+
+        // Encode once and hash the rented UTF-8/raw bytes before Register (which reads file.Ref), avoiding a second encode when writing.
+        var hasPreRented = !file.Content.IsHashKnown && !isReadFrom;
+        using var preRented = hasPreRented ? await file.Content.RentBytesAsync(ct) : default;
+
+        if (hasPreRented)
+        {
+            file.Content.SetHashIfUnknown(Hash128.Of(preRented.Memory.Span));
+        }
 
         var (turn, existing) = Register(file, writing.Task);
 
@@ -102,18 +112,33 @@ internal sealed class WriteStep : Step, IMapStep, IReplayObserver, ICompletionOb
 
                 // Otherwise it was written there by a write step before this one: writing it again would truncate what it
                 // reads.
-                if (!file.Content.IsReadFrom(output, file.Path))
+                if (!isReadFrom)
                 {
-                    // Creates the directory too.
-                    using var bytes = await file.Content.RentBytesAsync(ct);
-                    await output.WriteFileAsync(file.Path, bytes.Memory);
-                    length = bytes.Memory.Length;
-
-                    // A file is known by its length and time: the one it replaces must not be taken for it.
-                    while (replaced != null && await output.GetFileMetadataAsync(file.Path) is var now && now.Length == replaced.Length && now.LastWriteTimeUtc == replaced.LastWriteTimeUtc)
+                    if (hasPreRented)
                     {
-                        await Task.Delay(1, ct);
+                        await output.WriteFileAsync(file.Path, preRented.Memory);
+                        length = preRented.Memory.Length;
+
+                        // A file is known by its length and time: the one it replaces must not be taken for it.
+                        while (replaced != null && await output.GetFileMetadataAsync(file.Path) is var now && now.Length == replaced.Length && now.LastWriteTimeUtc == replaced.LastWriteTimeUtc)
+                        {
+                            await Task.Delay(1, ct);
+                            await output.WriteFileAsync(file.Path, preRented.Memory);
+                        }
+                    }
+                    else
+                    {
+                        // Creates the directory too.
+                        using var bytes = await file.Content.RentBytesAsync(ct);
                         await output.WriteFileAsync(file.Path, bytes.Memory);
+                        length = bytes.Memory.Length;
+
+                        // A file is known by its length and time: the one it replaces must not be taken for it.
+                        while (replaced != null && await output.GetFileMetadataAsync(file.Path) is var now && now.Length == replaced.Length && now.LastWriteTimeUtc == replaced.LastWriteTimeUtc)
+                        {
+                            await Task.Delay(1, ct);
+                            await output.WriteFileAsync(file.Path, bytes.Memory);
+                        }
                     }
                 }
 
@@ -123,7 +148,7 @@ internal sealed class WriteStep : Step, IMapStep, IReplayObserver, ICompletionOb
             }
             catch (Exception e)
             {
-                writing.SetException(e);
+                writing.TrySetException(e);
                 throw;
             }
         }
@@ -134,7 +159,7 @@ internal sealed class WriteStep : Step, IMapStep, IReplayObserver, ICompletionOb
             context.Dependencies.RecordWritten(file.Path, written.Length, written.LastWriteTimeUtc);
         }
 
-        if (file.Content.IsReadFrom(output, file.Path))
+        if (isReadFrom)
         {
             return FileList.Of(file);
         }

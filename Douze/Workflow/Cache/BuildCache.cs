@@ -54,18 +54,21 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
     // Created on first use and read without the lock: volatile, so a reader that sees it sees it constructed.
     private volatile PackFile? _writer;
 
-    private readonly ConcurrentDictionary<BlobId, BlobEntry> _written = new();
+    private readonly ConcurrentDictionary<BlobId, BlobEntry> _written;
     // The blobs being written by this build, with the task of their writer: a blob is written once, and the other puts
-    // of it wait for that write (WriteOnce).
+    // of it wait for that write (WriteOnce). Completed entries are removed so the table stays bounded to in-flight writes.
     private readonly ConcurrentDictionary<BlobId, Task> _writing = new();
     private ConcurrentDictionary<Hash128, byte> _reused;
-    private readonly ConcurrentDictionary<Hash128, CachedUnit> _put = new();
+    private readonly ConcurrentDictionary<Hash128, CachedUnit> _put;
     private readonly ConcurrentDictionary<Hash128, DependencySet> _dependencies = new();
     private ConcurrentDictionary<FPath, SourceStat> _sources;
     private readonly ConcurrentDictionary<Hash128, Metadata> _metadata = new();
     private readonly ConcurrentDictionary<Hash128, Lazy<Node>> _nodes = new();
     private readonly ConcurrentDictionary<Hash128, (string Owner, Hash128 Value)> _memos = new();
     private readonly ConcurrentDictionary<string, byte> _memoOwners = new(StringComparer.Ordinal);
+
+    [ThreadStatic]
+    private static MemoryStream? t_serializeBuffer;
 
     private BuildCache(string directory, FileStream lockFile, IProgressView view, CacheIndex previous, TimeProvider time)
     {
@@ -76,6 +79,10 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
         _view = view;
         _previous = previous;
         _packs = new PackFile?[previous.Packs.Count];
+        var concurrency = Environment.ProcessorCount;
+        var initialCapacity = Math.Max(256, previous.Units.Count);
+        _written = new(concurrency, initialCapacity);
+        _put = new(concurrency, initialCapacity);
         (_reused, _sources) = NewBuildSets(previous);
     }
 
@@ -140,7 +147,8 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
 
         try
         {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 1 << 16);
+            var raw = File.ReadAllBytes(path);
+            using var stream = new MemoryStream(raw, writable: false);
             var index = CacheIndex.Read(stream, StepDefinition.DouzeVersion);
 
             if (index == null)
@@ -335,34 +343,80 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
     /// is always stored without <paramref name="inputContents"/>, for a step whose result key leaves the contents of its
     /// inputs out: the input can have another one when the result is replayed.
     /// </summary>
-    public ValueTask<CachedOutput> StoreOutputAsync(VirtualFile file, IReadOnlyList<VirtualFile> inputs, CancellationToken ct, bool inputContents = true)
+    public async ValueTask<CachedOutput> StoreOutputAsync(VirtualFile file, IReadOnlyList<VirtualFile> inputs, CancellationToken ct, bool inputContents = true)
     {
-        return StoreOutputAsync(file, inputContents && inputs.Any(x => x.ContentHash == file.ContentHash), inputs.Any(x => x.MetadataHash == file.MetadataHash), ct);
-    }
+        Hash128 contentHash;
+        long? knownLength = file.Content.Length;
+        var inputCount = inputs.Count;
 
-    /// <summary>
-    /// <see cref="StoreOutputAsync(VirtualFile, IReadOnlyList{VirtualFile}, CancellationToken, bool)"/> for a unit with many
-    /// inputs: the inputs are looked up instead of scanned for each output.
-    /// </summary>
-    public ValueTask<CachedOutput> StoreOutputAsync(VirtualFile file, InputIndex inputs, CancellationToken ct, bool inputContents = true)
-    {
-        return StoreOutputAsync(file, inputContents && inputs.Contents.ContainsKey(file.ContentHash), inputs.Metadata.ContainsKey(file.MetadataHash), ct);
-    }
+        var sameContentRef = false;
 
-    private async ValueTask<CachedOutput> StoreOutputAsync(VirtualFile file, bool hasContent, bool hasMetadata, CancellationToken ct)
-    {
-        var contentHash = file.ContentHash;
-        var metadataHash = file.MetadataHash;
-
-        if (!hasContent)
+        if (inputContents)
         {
-            var id = new BlobId(BlobKind.Content, contentHash);
-
-            await WriteOnceAsync(id, async () =>
+            for (var i = 0; i < inputCount; i++)
             {
-                using var bytes = await file.Content.RentBytesAsync(ct);
-                Append(id, bytes.Memory.Span, []);
-            });
+                if (ReferenceEquals(inputs[i].Content, file.Content))
+                {
+                    sameContentRef = true;
+                    break;
+                }
+            }
+        }
+
+        if (sameContentRef)
+        {
+            contentHash = file.ContentHash;
+        }
+        else if (!file.Content.IsHashKnown)
+        {
+            // Encode/read once and hash the rented bytes directly instead of hashing text then re-encoding for the pack.
+            using var bytes = await file.Content.RentBytesAsync(ct);
+            var span = bytes.Memory.Span;
+            contentHash = Hash128.Of(span);
+            file.Content.SetHashIfUnknown(contentHash);
+            knownLength = span.Length;
+
+            if (!inputContents || !HasContentHash(inputs, contentHash))
+            {
+                var id = new BlobId(BlobKind.Content, contentHash);
+
+                if (!Exists(id))
+                {
+                    WriteOnceBytes(id, span);
+                }
+            }
+        }
+        else
+        {
+            contentHash = file.ContentHash;
+
+            if (!inputContents || !HasContentHash(inputs, contentHash))
+            {
+                var id = new BlobId(BlobKind.Content, contentHash);
+
+                if (!Exists(id))
+                {
+                    await WriteOnceAsync(id, async () =>
+                    {
+                        using var bytes = await file.Content.RentBytesAsync(ct);
+                        Append(id, bytes.Memory.Span, []);
+                    });
+
+                    knownLength ??= file.Content.Length;
+                }
+            }
+        }
+
+        var metadataHash = file.MetadataHash;
+        var hasMetadata = false;
+
+        for (var i = 0; i < inputCount; i++)
+        {
+            if (ReferenceEquals(inputs[i].Metadata, file.Metadata) || inputs[i].MetadataHash == metadataHash)
+            {
+                hasMetadata = true;
+                break;
+            }
         }
 
         if (!hasMetadata)
@@ -370,9 +424,83 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
             PutMetadata(file.Metadata);
         }
 
-        var length = file.Content.Length ?? (await file.Content.ReadBytesAsync(ct)).Length;
+        var length = knownLength ?? file.Content.Length ?? (await file.Content.ReadBytesAsync(ct)).Length;
 
         return new CachedOutput(file.Path, contentHash, length, file.Content.IsText, metadataHash, file.ContentType, file.SourcePath, file.LastWriteTimeUtc);
+    }
+
+    /// <summary>
+    /// <see cref="StoreOutputAsync(VirtualFile, IReadOnlyList{VirtualFile}, CancellationToken, bool)"/> for a unit with many
+    /// inputs: the inputs are looked up instead of scanned for each output.
+    /// </summary>
+    public async ValueTask<CachedOutput> StoreOutputAsync(VirtualFile file, InputIndex inputs, CancellationToken ct, bool inputContents = true)
+    {
+        Hash128 contentHash;
+        long? knownLength = file.Content.Length;
+
+        if (!file.Content.IsHashKnown)
+        {
+            // Encode/read once and hash the rented bytes directly instead of hashing text then re-encoding for the pack.
+            using var bytes = await file.Content.RentBytesAsync(ct);
+            var span = bytes.Memory.Span;
+            contentHash = Hash128.Of(span);
+            file.Content.SetHashIfUnknown(contentHash);
+            knownLength = span.Length;
+
+            if (!inputContents || !inputs.Contents.ContainsKey(contentHash))
+            {
+                var id = new BlobId(BlobKind.Content, contentHash);
+
+                if (!Exists(id))
+                {
+                    WriteOnceBytes(id, span);
+                }
+            }
+        }
+        else
+        {
+            contentHash = file.ContentHash;
+
+            if (!inputContents || !inputs.Contents.ContainsKey(contentHash))
+            {
+                var id = new BlobId(BlobKind.Content, contentHash);
+
+                if (!Exists(id))
+                {
+                    await WriteOnceAsync(id, async () =>
+                    {
+                        using var bytes = await file.Content.RentBytesAsync(ct);
+                        Append(id, bytes.Memory.Span, []);
+                    });
+
+                    knownLength ??= file.Content.Length;
+                }
+            }
+        }
+
+        var metadataHash = file.MetadataHash;
+
+        if (!inputs.Metadata.ContainsKey(metadataHash))
+        {
+            PutMetadata(file.Metadata);
+        }
+
+        var length = knownLength ?? file.Content.Length ?? (await file.Content.ReadBytesAsync(ct)).Length;
+
+        return new CachedOutput(file.Path, contentHash, length, file.Content.IsText, metadataHash, file.ContentType, file.SourcePath, file.LastWriteTimeUtc);
+    }
+
+    private static bool HasContentHash(IReadOnlyList<VirtualFile> inputs, Hash128 hash)
+    {
+        for (var i = 0; i < inputs.Count; i++)
+        {
+            if (inputs[i].ContentHash == hash)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -452,8 +580,10 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
         FileContent? content = null;
         Metadata? metadata = null;
 
-        foreach (var input in inputs)
+        for (var i = 0; i < inputs.Count; i++)
         {
+            var input = inputs[i];
+
             if (inputContents && input.Path == output.Path && input.ContentHash == output.Content && input.MetadataHash == output.Metadata)
             {
                 return input;
@@ -500,19 +630,24 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
     {
         public InputIndex(IReadOnlyList<VirtualFile> inputs)
         {
-            foreach (var input in inputs)
+            Files = new(inputs.Count);
+            Contents = new(inputs.Count);
+            Metadata = new(inputs.Count);
+
+            for (var i = 0; i < inputs.Count; i++)
             {
+                var input = inputs[i];
                 Files.TryAdd(input.Ref, input);
                 Contents.TryAdd(input.ContentHash, input.Content);
                 Metadata.TryAdd(input.MetadataHash, input.Metadata);
             }
         }
 
-        public Dictionary<FileRef, VirtualFile> Files { get; } = [];
+        public Dictionary<FileRef, VirtualFile> Files { get; }
 
-        public Dictionary<Hash128, FileContent> Contents { get; } = [];
+        public Dictionary<Hash128, FileContent> Contents { get; }
 
-        public Dictionary<Hash128, Metadata> Metadata { get; } = [];
+        public Dictionary<Hash128, Metadata> Metadata { get; }
     }
 
     /// <summary>
@@ -521,8 +656,9 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
     /// </summary>
     public ScopeSet RestoreScope(CachedScope scope, IReadOnlyList<VirtualFile> inputs)
     {
-        foreach (var input in inputs)
+        for (var i = 0; i < inputs.Count; i++)
         {
+            var input = inputs[i];
             _metadata.TryAdd(input.MetadataHash, input.Metadata);
         }
 
@@ -570,17 +706,29 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
     {
         var id = new BlobId(BlobKind.Node, hash);
 
+        if (Exists(id))
+        {
+            return;
+        }
+
         WriteOnce(id, () =>
         {
             var children = new ChildCollector(this);
-            using var memory = new MemoryStream();
+            var memory = RentSerializeBuffer();
 
-            using (var writer = new BinaryWriter(memory, Encoding.UTF8, leaveOpen: true))
+            try
             {
-                NodeSerializer.Write(writer, node, children);
-            }
+                using (var writer = new BinaryWriter(memory, Encoding.UTF8, leaveOpen: true))
+                {
+                    NodeSerializer.Write(writer, node, children);
+                }
 
-            Append(id, memory.GetBuffer().AsSpan(0, (int)memory.Length), children.ToArray());
+                Append(id, memory.GetBuffer().AsSpan(0, (int)memory.Length), children.ToArray());
+            }
+            finally
+            {
+                ReturnSerializeBuffer(memory);
+            }
         });
     }
 
@@ -588,21 +736,88 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
     {
         var id = new BlobId(BlobKind.Metadata, metadata.Hash);
 
+        if (Exists(id))
+        {
+            return;
+        }
+
         WriteOnce(id, () =>
         {
             var children = new ChildCollector(this);
-            using var memory = new MemoryStream();
+            var memory = RentSerializeBuffer();
 
-            using (var writer = new BinaryWriter(memory, Encoding.UTF8, leaveOpen: true))
+            try
             {
-                NodeSerializer.WriteMetadata(writer, metadata, children);
-            }
+                using (var writer = new BinaryWriter(memory, Encoding.UTF8, leaveOpen: true))
+                {
+                    NodeSerializer.WriteMetadata(writer, metadata, children);
+                }
 
-            Append(id, memory.GetBuffer().AsSpan(0, (int)memory.Length), children.ToArray());
+                Append(id, memory.GetBuffer().AsSpan(0, (int)memory.Length), children.ToArray());
+            }
+            finally
+            {
+                ReturnSerializeBuffer(memory);
+            }
         });
     }
 
+    private static MemoryStream RentSerializeBuffer()
+    {
+        var buffer = t_serializeBuffer;
+
+        if (buffer != null)
+        {
+            t_serializeBuffer = null;
+            buffer.Position = 0;
+            buffer.SetLength(0);
+            return buffer;
+        }
+
+        return new MemoryStream(4096);
+    }
+
+    private static void ReturnSerializeBuffer(MemoryStream buffer)
+    {
+        if (buffer.Capacity <= 512 * 1024)
+        {
+            t_serializeBuffer = buffer;
+        }
+    }
+
     private bool Exists(BlobId id) => _previous.Blobs.ContainsKey(id) || _written.ContainsKey(id);
+
+    /// <summary>
+    /// Writes a contiguous span blob once without allocating a closure or copying the span.
+    /// </summary>
+    private void WriteOnceBytes(BlobId id, ReadOnlySpan<byte> data)
+    {
+        var mine = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var writing = _writing.GetOrAdd(id, mine.Task);
+
+        if (writing != mine.Task)
+        {
+            writing.GetAwaiter().GetResult();
+            return;
+        }
+
+        try
+        {
+            if (!Exists(id))
+            {
+                Append(id, data, []);
+            }
+
+            mine.SetResult();
+            _writing.TryRemove(new KeyValuePair<BlobId, Task>(id, mine.Task));
+        }
+        catch (Exception e)
+        {
+            _writing.TryRemove(new KeyValuePair<BlobId, Task>(id, mine.Task));
+            mine.SetException(e);
+            throw;
+        }
+    }
 
     /// <summary>
     /// Writes the blob <paramref name="id"/> unless it exists: the first put of a blob writes it, and the others wait
@@ -628,8 +843,13 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
 
         try
         {
-            write();
+            if (!Exists(id))
+            {
+                write();
+            }
+
             mine.SetResult();
+            _writing.TryRemove(new KeyValuePair<BlobId, Task>(id, mine.Task));
         }
         catch (Exception e)
         {
@@ -660,8 +880,13 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
 
         try
         {
-            await write();
+            if (!Exists(id))
+            {
+                await write();
+            }
+
             mine.SetResult();
+            _writing.TryRemove(new KeyValuePair<BlobId, Task>(id, mine.Task));
         }
         catch (Exception e)
         {
@@ -949,10 +1174,14 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
 
         var previous = _previous;
         var index = new CacheIndex();
+        index.Units.EnsureCapacity(previous.Units.Count);
+        index.Dependencies.EnsureCapacity(previous.Dependencies.Count);
+        index.Sources.EnsureCapacity(previous.Sources.Count);
+        index.Memos.EnsureCapacity(previous.Memos.Count);
 
         // The blobs the units use, and their children.
-        var live = new HashSet<BlobId>();
-        var pending = new Stack<BlobId>();
+        var live = new HashSet<BlobId>(previous.Blobs.Count);
+        var pending = new Stack<BlobId>(previous.Blobs.Count);
 
         void Use(BlobId id)
         {
@@ -993,7 +1222,9 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
             Use(new BlobId(BlobKind.Content, memo.Value));
         }
 
-        var entries = new Dictionary<BlobId, BlobEntry>();
+        var entries = new Dictionary<BlobId, BlobEntry>(previous.Blobs.Count);
+        var used = 0L;
+        var packUsed = new bool[previous.Packs.Count];
 
         while (pending.TryPop(out var id))
         {
@@ -1004,6 +1235,8 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
             }
 
             entries[id] = entry;
+            used += entry.Location.Length;
+            packUsed[entry.Location.Pack] = true;
 
             foreach (var child in entry.Children)
             {
@@ -1017,9 +1250,19 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
         }
 
         // Packs: the ones that still hold a used blob; mostly unused packs are compacted into a new one.
-        var used = entries.Values.Sum(x => (long)x.Location.Length);
-        var packs = entries.Values.Select(x => x.Location.Pack).Distinct().Order().ToArray();
-        var total = packs.Sum(x => new FileInfo(Path.Combine(_directory, PacksFolder, previous.Packs[x])).Length);
+        var total = 0L;
+        var keptPackCount = 0;
+
+        for (var p = 0; p < packUsed.Length; p++)
+        {
+            if (packUsed[p])
+            {
+                keptPackCount++;
+                total += new FileInfo(Path.Combine(_directory, PacksFolder, previous.Packs[p])).Length;
+            }
+        }
+
+        index.Blobs.EnsureCapacity(entries.Count);
 
         if (total > 4 << 20 && used < total / 2)
         {
@@ -1034,19 +1277,34 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
 
             compacted.Flush();
         }
+        else if (keptPackCount == packUsed.Length)
+        {
+            index.Packs.AddRange(previous.Packs);
+
+            foreach (var (id, entry) in entries)
+            {
+                index.Blobs[id] = entry;
+            }
+        }
         else
         {
-            var packNumbers = new Dictionary<int, int>();
+            var packNumbers = new int[packUsed.Length];
 
-            foreach (var pack in packs)
+            for (var p = 0; p < packUsed.Length; p++)
             {
-                packNumbers[pack] = index.Packs.Count;
-                index.Packs.Add(previous.Packs[pack]);
+                if (packUsed[p])
+                {
+                    packNumbers[p] = index.Packs.Count;
+                    index.Packs.Add(previous.Packs[p]);
+                }
             }
 
             foreach (var (id, entry) in entries)
             {
-                index.Blobs[id] = entry with { Location = entry.Location with { Pack = packNumbers[entry.Location.Pack] } };
+                var mapped = packNumbers[entry.Location.Pack];
+                index.Blobs[id] = mapped == entry.Location.Pack
+                    ? entry
+                    : entry with { Location = entry.Location with { Pack = mapped } };
             }
         }
 
@@ -1132,20 +1390,65 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
     /// </summary>
     private sealed class ChildCollector(BuildCache cache) : INodeStore
     {
-        private readonly List<BlobId> _children = [];
+        private List<BlobId>? _children;
+        private HashSet<BlobId>? _seen;
 
         public void PutNode(Node node, Hash128 hash)
         {
             cache.PutNode(node, hash);
-            _children.Add(new BlobId(BlobKind.Node, hash));
+            Add(new BlobId(BlobKind.Node, hash));
         }
 
         public void PutMetadata(Metadata metadata)
         {
             cache.PutMetadata(metadata);
-            _children.Add(new BlobId(BlobKind.Metadata, metadata.Hash));
+            Add(new BlobId(BlobKind.Metadata, metadata.Hash));
         }
 
-        public ImmutableArray<BlobId> ToArray() => [.. _children.Distinct()];
+        private void Add(BlobId id)
+        {
+            if (_children == null)
+            {
+                _children = [id];
+                return;
+            }
+
+            if (_seen != null)
+            {
+                if (_seen.Add(id))
+                {
+                    _children.Add(id);
+                }
+
+                return;
+            }
+
+            if (_children.Count < 8)
+            {
+                for (var i = 0; i < _children.Count; i++)
+                {
+                    if (_children[i] == id)
+                    {
+                        return;
+                    }
+                }
+
+                _children.Add(id);
+                return;
+            }
+
+            _seen = new HashSet<BlobId>(_children);
+
+            if (_seen.Add(id))
+            {
+                _children.Add(id);
+            }
+        }
+
+        public ImmutableArray<BlobId> ToArray() => _children == null
+            ? []
+            : _children.Count == 1
+                ? [_children[0]]
+                : [.. _children];
     }
 }

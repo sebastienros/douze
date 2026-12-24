@@ -21,26 +21,30 @@ internal sealed class HeadingsStep : Step, IMapStep
     private static readonly GlobSet HtmlFiles = GlobSet.Parse(["**/*.html"]);
 
     private readonly bool _anchors;
-    private readonly string _anchorClass;
+    private readonly string _encodedAnchorClass;
     private readonly string _anchorLabel;
     private readonly string _anchorHtml;
-    private readonly string? _wrapperClass;
+    private readonly string? _encodedWrapperClass;
     private readonly IReadOnlyList<string> _skipClasses;   // elements with these classes are not the page's content (components)
     private readonly IReadOnlyList<string> _ignoreClasses; // elements with these classes are not part of a heading's text (badges)
-    private readonly ImmutableArray<int> _levels;
+    private readonly int _levelMask;
 
     public HeadingsStep(StepDefinition definition) : base(definition)
     {
         var options = new WithOptions(definition, "anchors", "anchor-class", "anchor-label", "anchor-html", "wrapper-class", "levels", "skip-classes", "ignore-classes");
 
         _anchors = options.GetBool("anchors");
-        _anchorClass = options.GetString("anchor-class", "heading-anchor")!;
+        _encodedAnchorClass = HeadingScanner.EncodeAttribute(options.GetString("anchor-class", "heading-anchor")!);
         _anchorLabel = options.GetString("anchor-label", "Link to this heading")!;
         _anchorHtml = options.GetString("anchor-html", "#")!;
-        _wrapperClass = options.GetString("wrapper-class");
+        _encodedWrapperClass = options.GetString("wrapper-class") is { } wrapper ? HeadingScanner.EncodeAttribute(wrapper) : null;
         _skipClasses = options.GetStrings("skip-classes");
         _ignoreClasses = options.GetStrings("ignore-classes");
-        _levels = ReadLevels(definition);
+
+        foreach (var level in ReadLevels(definition))
+        {
+            _levelMask |= 1 << level;
+        }
     }
 
     public override StepShape NativeShape => StepShape.Map;
@@ -63,32 +67,41 @@ internal sealed class HeadingsStep : Step, IMapStep
         // Ids the page sets itself are reserved first, so that a generated one never takes them.
         var scope = new Slugger.Scope();
 
-        foreach (var heading in headings)
+        for (var i = 0; i < headings.Count; i++)
         {
-            if (heading.Id != null)
+            if (headings[i].Id != null)
             {
-                scope.Reserve(heading.Id);
+                scope.Reserve(headings[i].Id!);
             }
         }
 
-        var ids = headings.Select(x => x.Id ?? scope.Unique(Slugger.Slug(x.Text))).ToArray();
-        var index = headings.Select((x, i) => (x.Start, i)).ToDictionary(x => x.Start, x => x.i);
+        var ids = new string[headings.Count];
+        string? title = null;
 
-        var anchorClass = HeadingScanner.EncodeAttribute(_anchorClass);
+        for (var i = 0; i < headings.Count; i++)
+        {
+            var heading = headings[i];
+            ids[i] = heading.Id ?? scope.Unique(Slugger.Slug(heading.Text));
+
+            if (title == null && heading.Depth == 1)
+            {
+                title = heading.Text;
+            }
+        }
+
+        var wrapper = _encodedWrapperClass;
 
         // Without a wrapper class the anchor is appended inside the heading; with one, the heading and the anchor are
         // wrapped in <div class="<wrapper> level-hN">, the anchor after the heading (the markup of documentation themes).
-        var wrapper = _wrapperClass is { } w ? HeadingScanner.EncodeAttribute(w) : null;
-
         var rewritten = HeadingScanner.Rewrite(
             html,
             headings,
-            x => ids[index[x.Start]],
-            x => _anchors && wrapper == null ? Anchor(x) : null,
-            x => wrapper != null ? $"<div class=\"{wrapper} level-h{x.Depth}\">" : null,
-            x => wrapper != null ? $"{(_anchors ? Anchor(x) : "")}</div>" : null);
+            (_, i) => ids[i],
+            (x, i) => _anchors && wrapper == null ? Anchor(x, ids[i]) : null,
+            wrapper != null ? (x, _) => $"<div class=\"{wrapper} level-h{x.Depth}\">" : null,
+            wrapper != null ? (x, i) => $"{(_anchors ? Anchor(x, ids[i]) : "")}</div>" : null);
 
-        string Anchor(Heading x) => $"<a class=\"{anchorClass}\" href=\"#{HeadingScanner.EncodeAttribute(ids[index[x.Start]])}\"><span aria-hidden=\"true\">{_anchorHtml}</span><span class=\"sr-only\">{HeadingScanner.EncodeAttribute(_anchorLabel.Replace("{text}", x.Text))}</span></a>";
+        string Anchor(Heading x, string id) => $"<a class=\"{_encodedAnchorClass}\" href=\"#{HeadingScanner.EncodeAttribute(id)}\"><span aria-hidden=\"true\">{_anchorHtml}</span><span class=\"sr-only\">{HeadingScanner.EncodeAttribute(_anchorLabel.Replace("{text}", x.Text))}</span></a>";
 
         var all = new NodeArray();
 
@@ -103,7 +116,6 @@ internal sealed class HeadingsStep : Step, IMapStep
         }
 
         var toc = Toc(headings, ids);
-        var title = headings.FirstOrDefault(x => x.Depth == 1).Text;
 
         context.Dependencies.RecordOwn("page");
 
@@ -125,7 +137,7 @@ internal sealed class HeadingsStep : Step, IMapStep
     }
 
     /// <summary>
-    /// The headings of <see cref="_levels"/> as a tree: a heading is a child of the closest previous one of a lower
+    /// The headings of <see cref="_levelMask"/> as a tree: a heading is a child of the closest previous one of a lower
     /// depth.
     /// </summary>
     private NodeArray Toc(List<Heading> headings, string[] ids)
@@ -137,7 +149,7 @@ internal sealed class HeadingsStep : Step, IMapStep
         {
             var heading = headings[i];
 
-            if (!_levels.Contains(heading.Depth))
+            if ((_levelMask & (1 << heading.Depth)) == 0)
             {
                 continue;
             }

@@ -13,7 +13,7 @@ namespace Douze.Workflow;
 /// </summary>
 internal sealed class Glob
 {
-    private readonly Regex _regex;
+    private readonly Regex? _regex;
 
     // What every matching path (without its leading '/') starts and ends with: most paths are rejected without the
     // regular expression, which is interpreted under native AOT. 'prefix/**' matches the folder itself too, without
@@ -21,19 +21,53 @@ internal sealed class Glob
     private readonly string _literalPrefix;
     private readonly string _literalSuffix;
 
-    // For '**/*.md' and '**/*.{md,html}', the patterns of the built-in steps: the ends that decide the match alone.
+    // Fast paths avoiding interpreted Regex in NativeAOT:
+    private readonly bool _matchAll;
+    private readonly string? _literalBody;       // no wildcards at all
+    private readonly string? _folderPrefix;      // "prefix/**" -> matches "prefix" or "prefix/..."
+    private readonly string _endingsDirPrefix;   // "" for "**/*..." or "prefix/" for "prefix/**/*..."
     private readonly string[]? _endings;
+    private readonly string? _simplePattern;     // pattern with only *, **, ?, literals (no [, {, \)
 
-    private Glob(string pattern, bool negated, Regex regex, string fixedPrefix, string body)
+    private Glob(string pattern, bool negated, Regex? regex, string fixedPrefix, string body)
     {
         Pattern = pattern;
         Negated = negated;
-        _regex = regex;
         FixedPrefix = fixedPrefix;
         _literalPrefix = fixedPrefix[1..].TrimEnd('/');
         _literalSuffix = GetLiteralSuffix(body);
-        _endings = GetEndings(body);
         LiteralPath = body.AsSpan().IndexOfAny("*?[{\\") < 0 ? "/" + body : null;
+
+        if (body == "**")
+        {
+            _matchAll = true;
+            _endingsDirPrefix = "";
+        }
+        else if (LiteralPath != null)
+        {
+            _literalBody = body;
+            _endingsDirPrefix = "";
+        }
+        else if (TryGetFolderPrefix(body, out var folderPrefix))
+        {
+            _folderPrefix = folderPrefix;
+            _endingsDirPrefix = "";
+        }
+        else if (TryGetEndings(body, out var endingsDirPrefix, out var endings))
+        {
+            _endingsDirPrefix = endingsDirPrefix;
+            _endings = endings;
+        }
+        else if (body.AsSpan().IndexOfAny("[{\\") < 0 && !body.Contains("**/**", StringComparison.Ordinal))
+        {
+            _simplePattern = body;
+            _endingsDirPrefix = "";
+        }
+        else
+        {
+            _regex = regex;
+            _endingsDirPrefix = "";
+        }
     }
 
     public bool Negated { get; }
@@ -89,7 +123,15 @@ internal sealed class Glob
         new Translator(body, offset, regex).Translate();
         regex.Append('$');
 
-        return new Glob(pattern, negated, new Regex(regex.ToString(), RegexOptions.CultureInvariant | RegexOptions.Singleline), GetFixedPrefix(body), body);
+        var compiled = body == "**"
+            || body.AsSpan().IndexOfAny("*?[{\\") < 0
+            || TryGetFolderPrefix(body, out _)
+            || TryGetEndings(body, out _, out _)
+            || (body.AsSpan().IndexOfAny("[{\\") < 0 && !body.Contains("**/**", StringComparison.Ordinal))
+            ? null
+            : new Regex(regex.ToString(), RegexOptions.CultureInvariant | RegexOptions.Singleline);
+
+        return new Glob(pattern, negated, compiled, GetFixedPrefix(body), body);
     }
 
     /// <summary>
@@ -101,8 +143,34 @@ internal sealed class Glob
         var value = path.FullName;
         var span = value.StartsWith('/') ? value.AsSpan(1) : value.AsSpan();
 
+        if (_matchAll)
+        {
+            return true;
+        }
+
+        if (_literalBody != null)
+        {
+            return span.SequenceEqual(_literalBody);
+        }
+
+        if (_folderPrefix != null)
+        {
+            return span.StartsWith(_folderPrefix, StringComparison.Ordinal)
+                && (span.Length == _folderPrefix.Length || span[_folderPrefix.Length] == '/');
+        }
+
         if (_endings != null)
         {
+            if (_endingsDirPrefix.Length > 0)
+            {
+                if (!span.StartsWith(_endingsDirPrefix, StringComparison.Ordinal))
+                {
+                    return false;
+                }
+
+                span = span[_endingsDirPrefix.Length..];
+            }
+
             foreach (var ending in _endings)
             {
                 if (span.EndsWith(ending, StringComparison.Ordinal))
@@ -114,12 +182,166 @@ internal sealed class Glob
             return false;
         }
 
-        return span.StartsWith(_literalPrefix, StringComparison.Ordinal)
-            && span.EndsWith(_literalSuffix, StringComparison.Ordinal)
-            && _regex.IsMatch(span);
+        if (!span.StartsWith(_literalPrefix, StringComparison.Ordinal)
+            || !span.EndsWith(_literalSuffix, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (_simplePattern != null)
+        {
+            return MatchSimple(_simplePattern.AsSpan(), span);
+        }
+
+        return _regex!.IsMatch(span);
     }
 
     public override string ToString() => Pattern;
+
+    private static bool TryGetFolderPrefix(string body, out string folderPrefix)
+    {
+        if (body.Length > 3 && body.EndsWith("/**", StringComparison.Ordinal))
+        {
+            var prefix = body[..^3];
+
+            if (prefix.AsSpan().IndexOfAny("*?[{\\") < 0)
+            {
+                folderPrefix = prefix;
+                return true;
+            }
+        }
+
+        folderPrefix = "";
+        return false;
+    }
+
+    private static bool MatchSimple(ReadOnlySpan<char> pattern, ReadOnlySpan<char> text)
+    {
+        var pi = 0;
+        var ti = 0;
+
+        while (pi < pattern.Length)
+        {
+            var c = pattern[pi];
+
+            if (c == '*')
+            {
+                var isDouble = pi + 1 < pattern.Length && pattern[pi + 1] == '*';
+
+                if (!isDouble)
+                {
+                    pi++;
+
+                    var slash = text[ti..].IndexOf('/');
+                    var maxEnd = slash < 0 ? text.Length : ti + slash;
+
+                    if (pi == pattern.Length)
+                    {
+                        return maxEnd == text.Length;
+                    }
+
+                    // Single '*' matches [^/]*
+                    for (var k = ti; k <= maxEnd; k++)
+                    {
+                        if (MatchSimple(pattern[pi..], text[k..]))
+                        {
+                            return true;
+                        }
+                    }
+
+                    return false;
+                }
+
+                var atSegmentStart = pi == 0 || pattern[pi - 1] == '/';
+                var end = pi + 2;
+                var atSegmentEnd = end == pattern.Length || pattern[end] == '/';
+
+                if (atSegmentStart && atSegmentEnd)
+                {
+                    if (end == pattern.Length)
+                    {
+                        // Leading "**" (trailing "/**" was handled at '/')
+                        return true;
+                    }
+
+                    // "**/" matches zero or more directory segments
+                    var next = pattern[(end + 1)..];
+
+                    if (MatchSimple(next, text[ti..]))
+                    {
+                        return true;
+                    }
+
+                    var search = ti;
+
+                    while (search < text.Length)
+                    {
+                        var slash = text[search..].IndexOf('/');
+
+                        if (slash < 0)
+                        {
+                            break;
+                        }
+
+                        search += slash + 1;
+
+                        if (MatchSimple(next, text[search..]))
+                        {
+                            return true;
+                        }
+                    }
+
+                    return false;
+                }
+
+                // "**" inside a segment matches ".*"
+                var rest = pattern[end..];
+
+                if (rest.IsEmpty)
+                {
+                    return true;
+                }
+
+                for (var k = ti; k <= text.Length; k++)
+                {
+                    if (MatchSimple(rest, text[k..]))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+
+            if (c == '?')
+            {
+                if (ti >= text.Length || text[ti] == '/')
+                {
+                    return false;
+                }
+
+                pi++;
+                ti++;
+                continue;
+            }
+
+            // "prefix/**" matches "prefix" itself as well as anything beneath "prefix/".
+            if (c == '/' && pi + 3 == pattern.Length && pattern[pi + 1] == '*' && pattern[pi + 2] == '*')
+            {
+                return ti == text.Length || text[ti] == '/';
+            }
+
+            if (ti >= text.Length || text[ti] != c)
+            {
+                return false;
+            }
+
+            pi++;
+            ti++;
+        }
+
+        return ti == text.Length;
+    }
 
     private static string GetFixedPrefix(string body)
     {
@@ -149,46 +371,76 @@ internal sealed class Glob
     }
 
     /// <summary>
-    /// The ends a path must have to match <c>**/*</c> followed by a literal without <c>/</c>, or by literals around one
-    /// group of literal alternatives (<c>**/*.{md,html}</c>): any path ending with one of them matches, since
-    /// <c>**/*</c> matches any path. Null for other patterns.
+    /// The ends a path must have to match <c>[prefix/]**/*</c> followed by a literal without <c>/</c>, or by literals
+    /// around one group of literal alternatives (<c>docs/**/*.&#123;md,html&#125;</c>): any path under <c>prefix/</c>
+    /// ending with one of them matches, since <c>**/*</c> matches any path beneath it.
     /// </summary>
-    private static string[]? GetEndings(string body)
+    private static bool TryGetEndings(string body, out string dirPrefix, out string[] endings)
     {
-        if (!body.StartsWith("**/*", StringComparison.Ordinal))
-        {
-            return null;
-        }
+        string rest;
 
-        var rest = body[4..];
+        if (body.StartsWith("**/*", StringComparison.Ordinal))
+        {
+            dirPrefix = "";
+            rest = body[4..];
+        }
+        else
+        {
+            var marker = body.IndexOf("/**/*", StringComparison.Ordinal);
+
+            if (marker <= 0 || body.AsSpan(0, marker).IndexOfAny("*?[{\\") >= 0)
+            {
+                dirPrefix = "";
+                endings = [];
+                return false;
+            }
+
+            dirPrefix = body[..(marker + 1)]; // includes trailing '/'
+            rest = body[(marker + 5)..];
+        }
 
         if (rest.AsSpan().IndexOfAny("*?[]\\/") >= 0)
         {
-            return null;
+            dirPrefix = "";
+            endings = [];
+            return false;
         }
 
         var open = rest.IndexOf('{');
 
         if (open < 0)
         {
-            return rest.Contains('}') || rest.Contains(',') ? null : [rest];
+            if (rest.Contains('}') || rest.Contains(','))
+            {
+                dirPrefix = "";
+                endings = [];
+                return false;
+            }
+
+            endings = [rest];
+            return true;
         }
 
         var close = rest.IndexOf('}');
 
         if (close < open || rest.IndexOf('{', open + 1) >= 0 || rest.IndexOf('}', close + 1) >= 0)
         {
-            return null;
+            dirPrefix = "";
+            endings = [];
+            return false;
         }
 
         var (head, tail) = (rest[..open], rest[(close + 1)..]);
 
         if (head.Contains(',') || tail.Contains(','))
         {
-            return null;
+            dirPrefix = "";
+            endings = [];
+            return false;
         }
 
-        return [.. rest[(open + 1)..close].Split(',').Select(x => head + x + tail)];
+        endings = [.. rest[(open + 1)..close].Split(',').Select(x => head + x + tail)];
+        return true;
     }
 
     private ref struct Translator
