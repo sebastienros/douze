@@ -102,14 +102,14 @@ internal sealed class CheckCodeStep : Step, IMapStep, IReplayObserver
 
     public override bool ReadsScopes => false;
 
-    // A new shortcode makes a Liquid sample valid.
+    // A new shortcode makes a Liquid sample valid, and so does site.liquid-tag.
     public override Hash128 CacheVersion => _cacheVersion;
 
     public override ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
     {
         _build = context;
         _parser = context.Templates.Parser;
-        _cacheVersion = _validators.ContainsValue(CodeValidators.Liquid) ? context.Shortcodes.Hash : Hash128.Empty;
+        _cacheVersion = _validators.ContainsValue(CodeValidators.Liquid) ? Hash128.Combine(context.Shortcodes.Hash, new Hash128(context.Site.LiquidTag ? 1u : 0u, 0)) : Hash128.Empty;
         return default;
     }
 

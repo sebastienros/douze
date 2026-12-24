@@ -12,7 +12,9 @@ namespace Douze.Liquid;
 /// </summary>
 internal static class LiquidOptions
 {
-    public static TemplateOptions Create(TemplateLoader loader)
+    /// <param name="loader">The templates of the build.</param>
+    /// <param name="date">The date of the build (<c>--date</c>), which <c>now</c> is; the current time when it is null.</param>
+    public static TemplateOptions Create(TemplateLoader loader, DateTimeOffset? date = null)
     {
         var builder = new TemplateOptionsBuilder().AddFilter("slug", SlugFilter.Slugify);
 
@@ -21,6 +23,8 @@ internal static class LiquidOptions
         LocaleFilters.Register(builder);
         NavigationFilters.Register(builder);
         CollectionFilters.Register(builder);
+        TaxonomyFilters.Register(builder);
+        FeedFilters.Register(builder);
 
         builder = builder
             .WithJsonSerializerOptions(DouzeJsonContext.Default.Options)
@@ -32,6 +36,11 @@ internal static class LiquidOptions
         HtmlFilters.Register(builder);
         MarkdownFilters.Register(builder);
         ImageFilters.Register(builder);
+
+        if (date is { } now)
+        {
+            builder.WithNow(() => now);
+        }
 
         return builder.Build();
     }

@@ -30,7 +30,7 @@ public sealed class DevServerTests : IAsyncDisposable
     /// <summary>
     /// Starts a server on a free port: another process may take the port between the probe and the start.
     /// </summary>
-    internal static DevServer StartServer(string root, LiveReload reload)
+    internal static DevServer StartServer(string root, LiveReload reload, string basePath = "")
     {
         for (var attempt = 0; ; attempt++)
         {
@@ -39,7 +39,7 @@ public sealed class DevServerTests : IAsyncDisposable
             var port = ((IPEndPoint)probe.LocalEndpoint).Port;
             probe.Stop();
 
-            var server = new DevServer(() => root, port, reload);
+            var server = new DevServer(() => root, port, reload, () => basePath);
 
             try
             {
@@ -57,6 +57,53 @@ public sealed class DevServerTests : IAsyncDisposable
         var fullPath = Path.Combine(_root, path.TrimStart('/'));
         Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
         File.WriteAllText(fullPath, content);
+    }
+
+    [Fact]
+    public async Task ServesTheSiteUnderItsBasePath()
+    {
+        Write("/index.html", "home");
+        Write("/guide/index.html", "guide");
+        Write("/404.html", "missing");
+        Write("/project/index.html", "a section");
+
+        await using var server = StartServer(_root, _reload, "/project");
+        using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = new Uri(server.Url) };
+
+        Assert.StartsWith("home", await client.GetStringAsync("/project/", Ct));
+        Assert.StartsWith("guide", await client.GetStringAsync("/project/guide/", Ct));
+
+        // A folder of the site can have the same name.
+        Assert.StartsWith("a section", await client.GetStringAsync("/project/project/", Ct));
+
+        using var root = await client.GetAsync("/", Ct);
+        Assert.Equal("/project/", root.Headers.Location?.OriginalString);
+
+        using var folder = await client.GetAsync("/project/guide", Ct);
+        Assert.Equal("/project/guide/", folder.Headers.Location?.OriginalString);
+
+        using var missing = await client.GetAsync("/project/nope/", Ct);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        Assert.StartsWith("missing", await missing.Content.ReadAsStringAsync(Ct));
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/projects/", Ct)).StatusCode);
+
+        // A link without the base path is as broken as on the host.
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/guide/", Ct)).StatusCode);
+    }
+
+    [Fact]
+    public async Task TheBasePathCanBeEncoded()
+    {
+        Write("/guide/index.html", "guide");
+
+        await using var server = StartServer(_root, _reload, "/%C3%A9quipe%20a");
+        using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = new Uri(server.Url) };
+
+        Assert.StartsWith("guide", await client.GetStringAsync("/%C3%A9quipe%20a/guide/", Ct));
+        using var root = await client.GetAsync("/", Ct);
+        Assert.Equal("/%C3%A9quipe%20a/", root.Headers.Location?.OriginalString);
+        using var folder = await client.GetAsync("/%C3%A9quipe%20a/guide", Ct);
+        Assert.Equal("/%C3%A9quipe%20a/guide/", folder.Headers.Location?.OriginalString);
     }
 
     [Fact]
@@ -163,6 +210,10 @@ public sealed class DevServerTests : IAsyncDisposable
         _reload.Notify(["/blog/a/index.html", "/index.html", "/styles.css", "/a \"b\".html"]);
 
         Assert.Equal("{\"type\":\"changed\",\"changed\":[\"/blog/a/\",\"/\",\"/styles.css\",\"/a \\u0022b\\u0022.html\"]}", await events.ReadAsync(Ct));
+
+        // The pages of a site served under a folder have it in their address.
+        _reload.Notify(["/index.html"], "/my%20project");
+        Assert.Equal("{\"type\":\"changed\",\"changed\":[\"/my project/\"]}", await events.ReadAsync(Ct));
     }
 
     [Fact]

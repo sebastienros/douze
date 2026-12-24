@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
+using Douze.ApiReference;
 using Douze.FileSystems;
 using Douze.Nodes;
 using Douze.Workflow;
@@ -13,7 +14,8 @@ internal sealed record ParsedTemplate(IFluidTemplate Template, Hash128 Hash);
 internal sealed record LoadedTemplate(FPath Path, ParsedTemplate Template, NodeObject FrontMatter, Hash128 ContentHash);
 
 /// <summary>
-/// Parses templates once per distinct content, and loads layouts, includes and templates from the includes folders.
+/// Parses templates once per distinct content, and loads layouts, includes and templates from the includes folders, then
+/// from the includes of Douze (<see cref="BuiltInIncludes"/>).
 /// Also the file provider and template cache of Fluid's <c>{% include %}</c> and <c>{% render %}</c>.
 /// </summary>
 internal sealed class TemplateLoader : ITemplateFileProvider, ITemplateCache
@@ -30,6 +32,9 @@ internal sealed class TemplateLoader : ITemplateFileProvider, ITemplateCache
 
     // Files of the includes folders by relative path, read once, with the paths looked for before them.
     private readonly ConcurrentDictionary<FPath, Lazy<Task<Resolution>>> _files = new();
+
+    // Default templates by the path that was looked for, null when Douze has none.
+    private readonly ConcurrentDictionary<FPath, IncludeFile?> _defaults = new();
 
     // Parsed includes by the cache key Fluid gives the template cache: the content hash of the file, which
     // GetFileInfoAsync returns as the key of its source.
@@ -148,6 +153,31 @@ internal sealed class TemplateLoader : ITemplateFileProvider, ITemplateCache
     }
 
     /// <summary>
+    /// The default template of Douze for a path that no includes folder has (<see cref="ApiAssets"/>), or <c>null</c>.
+    /// It is part of Douze: a unit does not depend on it, but on the absence of the files looked for before it.
+    /// </summary>
+    public LoadedTemplate? LoadDefault(FPath relativePath, DependencyTracker deps) => Default(relativePath, deps)?.Loaded.Value;
+
+    private IncludeFile? Default(FPath relativePath, DependencyTracker? deps)
+    {
+        var file = _defaults.GetOrAdd(relativePath, path =>
+        {
+            var bytes = ApiAssets.Template(path);
+            return bytes == null ? null : new IncludeFile(this, FPath.Combine(new FPath("/(default)/"), path.ToRelative()), bytes, Hash128.Of(bytes));
+        });
+
+        // A site without an includes folder looks at its root: the folder may be created for this very file.
+        if (file != null && deps != null && _includesFolders.Contains(FPath.Root))
+        {
+            var path = FPath.Combine(SiteOptions.DefaultIncludesFolder, relativePath.ToRelative()).FullName;
+            deps.RecordTemplate(new FPath(Path.ChangeExtension(path, ".liquid")), DependencySet.Absent);
+            deps.RecordTemplate(new FPath(Path.ChangeExtension(path, ".html")), DependencySet.Absent);
+        }
+
+        return file;
+    }
+
+    /// <summary>
     /// Forgets a source file that changed, was added or was deleted (watch mode): the names that resolved to it, the
     /// names that resolved to nothing (they may resolve to it now), and the parsed include of its content. A directory
     /// path forgets every file under it.
@@ -262,13 +292,14 @@ internal sealed class TemplateLoader : ITemplateFileProvider, ITemplateCache
     async ValueTask<TemplateSourceInfo> ITemplateFileProvider.GetFileInfoAsync(string subpath, TemplateContext context, CancellationToken cancellationToken)
     {
         var resolution = await ResolveIncludeAsync(subpath).WaitAsync(cancellationToken);
+        var tracker = context.AmbientValues.TryGetValue(AmbientKeys.Dependencies, out var deps) ? deps as DependencyTracker : null;
 
-        if (context.AmbientValues.TryGetValue(AmbientKeys.Dependencies, out var deps) && deps is DependencyTracker tracker)
+        if (tracker != null)
         {
             resolution.Record(tracker);
         }
 
-        if (resolution.File is not { } file)
+        if ((resolution.File ?? Default(new FPath(subpath), tracker)) is not { } file)
         {
             throw new DouzeException($"include '{subpath}' not found in {string.Join(", ", _includesFolders.Select(x => $"'{x}'"))}");
         }
@@ -341,7 +372,8 @@ internal sealed class TemplateLoader : ITemplateFileProvider, ITemplateCache
             return new Resolution(new IncludeFile(this, path, bytes, Hash128.Of(bytes)), missing.ToImmutable());
         }
 
-        return new Resolution(null, missing.ToImmutable());
+        // Not a file of the site: an include of Douze.
+        return new Resolution(BuiltInIncludes.TryGet(relativePath) is { } builtIn ? new IncludeFile(this, relativePath, builtIn, Hash128.Of(builtIn)) { IsBuiltIn = true } : null, missing.ToImmutable());
     }
 
     /// <summary>
@@ -357,7 +389,8 @@ internal sealed class TemplateLoader : ITemplateFileProvider, ITemplateCache
                 deps.RecordTemplate(path, DependencySet.Absent);
             }
 
-            if (File != null)
+            // A built-in include only changes with Douze, whose version is that of the cache.
+            if (File is { IsBuiltIn: false })
             {
                 deps.RecordTemplate(File.Path, File.ContentHash);
             }
@@ -374,6 +407,7 @@ internal sealed class TemplateLoader : ITemplateFileProvider, ITemplateCache
             Loaded = new Lazy<LoadedTemplate>(() => Load(loader), LazyThreadSafetyMode.ExecutionAndPublication);
         }
 
+        public bool IsBuiltIn { get; init; }
         public FPath Path { get; }
         public byte[] Bytes { get; }
         public Hash128 ContentHash { get; }

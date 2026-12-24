@@ -1,0 +1,23 @@
+<h2 id="api-{{ title | slug }}">{{ title }}</h2>
+{%- assign typed = true %}
+{%- if title == "Constructors" %}{% assign typed = false %}{% endif %}
+<table class="api-table" data-search-ignore>
+  <thead data-search-ignore><tr><th>Name</th>{% if typed %}<th>Type</th>{% endif %}<th>Description</th></tr></thead>
+  <tbody>
+  {%- for member in list %}
+    <tr>
+      <td><a href="{{ member.url }}"><code>{{ member.displayName | default: member.name }}</code></a>{% if member.obsolete %} <span class="api-badge api-badge--obsolete">Obsolete</span>{% endif %}</td>
+      {%- if typed %}
+      <td>{% if member.type %}<code>{{ member.type.html | raw }}</code>{% elsif member.returns %}<code>{{ member.returns.type.html | raw }}</code>{% endif %}{% if member.value %} = <code>{{ member.value }}</code>{% endif %}</td>
+      {%- endif %}
+      <td>{{ member.summary | raw }}</td>
+    </tr>
+  {%- endfor %}
+  </tbody>
+</table>
+{%- for member in list %}
+{%- assign page = member.url | split: "#" | first %}
+{%- if page == item.url %}
+{% include 'api/details', member: member, tag: "h3" %}
+{%- endif %}
+{%- endfor %}

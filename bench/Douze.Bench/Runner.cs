@@ -10,7 +10,7 @@ namespace Douze.Bench;
 /// <c>/usr/bin/time -v</c> on Linux and <see cref="Process.PeakWorkingSet64"/> on Windows. The cache mode says what each
 /// build starts from: <c>clean</c>, no output folder and no cache; <c>warm</c>, the output and cache of a previous
 /// build of the same site; <c>edit</c> and <c>tag</c>, the same after appending a paragraph to one page, or changing its
-/// tags.
+/// tags; <c>sidebar</c>, after adding an item to <c>_data/sidebar.yml</c>.
 /// </summary>
 internal static partial class Runner
 {
@@ -21,9 +21,9 @@ internal static partial class Runner
 
     public static async Task<int> RunAsync(string site, string outDir, string? douze, int repeat, string? label, string cache, IReadOnlyList<string> extra)
     {
-        if (cache is not ("clean" or "warm" or "edit" or "tag"))
+        if (cache is not ("clean" or "warm" or "edit" or "tag" or "sidebar"))
         {
-            throw new BenchException($"--cache must be 'clean', 'warm', 'edit' or 'tag', not '{cache}'");
+            throw new BenchException($"--cache must be 'clean', 'warm', 'edit', 'tag' or 'sidebar', not '{cache}'");
         }
 
         douze ??= FindDefaultBinary();
@@ -58,6 +58,9 @@ internal static partial class Runner
                     break;
                 case "edit":
                     File.AppendAllText(page!, $"\nEdited for run {i + 1}.\n");
+                    break;
+                case "sidebar":
+                    File.AppendAllText(Path.Combine(siteDir, "_data", "sidebar.yml"), $"- label: Edited for run {i + 1}\n  link: https://example.org/{i + 1}\n");
                     break;
                 case "tag":
                     File.WriteAllText(page!, TagLine().Replace(File.ReadAllText(page!), $"tags: [edited-{i + 1}]", 1));

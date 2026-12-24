@@ -59,6 +59,17 @@ internal sealed class ReplaceStep : Step, IMapStep
     // The values are rendered with the file's model; the skip glob reads the path (recorded).
     public override bool RecordsOwnReads => true;
 
+    // The values are templates, which can render Markdown.
+    public override Hash128 CacheVersion => _renderOptions;
+
+    private Hash128 _renderOptions;
+
+    public override ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
+    {
+        _renderOptions = context.MarkdownVersion(Name);
+        return default;
+    }
+
     public async ValueTask<FileList> ProcessAsync(VirtualFile file, StepContext context, CancellationToken ct)
     {
         if (_skip != null)

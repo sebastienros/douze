@@ -1,0 +1,4 @@
+---
+title: Advanced
+---
+Advanced text.

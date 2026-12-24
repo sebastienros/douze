@@ -7,6 +7,9 @@ Markdown writes a link as a plain `<a href="...">`. An external link is one whos
 links inside the site are root-relative (`/docs/`) or relative. Two approaches mark them: a CSS selector, which needs
 no change to the HTML, or a class and attributes added by the layout.
 
+For a single link, the [`attributes` extension](../guide/markdown.md#custom-ids-and-attributes) is enough:
+`[Liquid](https://shopify.github.io/liquid/){.external target=_blank rel=noopener}`.
+
 ## With CSS only
 
 An attribute selector matches the links by their `href`, and `::after` adds the icon:

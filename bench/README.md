@@ -23,6 +23,9 @@ dotnet build bench/Douze.Bench -c Release -o bench/out/bin
 # (size 20) and 200 assets. --nav index loops over collections.all[0..49] instead of 'limit: 50', --nav none drops it.
 bench/out/bin/Douze.Bench synthetic --pages 32000 --out bench/synthetic/data/32000
 
+# The same pages with the documentation theme (site.theme: docs) and a sidebar of 500 items.
+bench/out/bin/Douze.Bench theme --pages 4000 --items 500 --out bench/synthetic/data/theme
+
 # A real-world API reference data set: the JSON folders of a documentation repository (per-package .NET API files in
 # pkgs, per-module TypeScript API files in ts-modules) at origin/main, read from git objects (the checkout's branch and
 # working tree are left alone), then a site rendering its API pages.
@@ -40,6 +43,16 @@ bench/out/bin/Douze.Bench run --site bench/synthetic/data/32000 --out bench/out/
 bench/out/bin/Douze.Bench run --site bench/synthetic/data/32000 --out bench/out/site --cache edit
 ```
 
+### Comparing two versions
+
+The version of `douze` has the id of its commit, and is in every key of the cache. Two builds of the same code with other
+ids differ by up to 25% in time and 30% in peak memory on a warm build of 32,000 pages, the same from run to run: more runs
+do not show it. Give both versions the same id, and compare them with a second one too:
+
+```bash
+dotnet publish Douze -c Release -r linux-x64 -o /tmp/before -p:SourceRevisionId=1111111111111111111111111111111111111111
+```
+
 `run` measures with `/usr/bin/time -l` on macOS, `/usr/bin/time -v` on Linux and `Process.PeakWorkingSet64`
 (sampled) on Windows. Peak RSS is the douze process only.
 
@@ -50,6 +63,7 @@ bench/out/bin/Douze.Bench run --site bench/synthetic/data/32000 --out bench/out/
 | `synthetic N` | The site of section 9.1 through the default workflow |
 | `synthetic 32000, nav index` | The same with a nav include that indexes `collections.all[i]` instead of `for ... limit: 50` |
 | `synthetic 32000, nav none` | The same without the nav include |
+| `theme 4000` | 4,000 of these pages with the documentation theme and a sidebar of 500 pages, through the theme's workflow |
 | `API reference data only` | The 342 JSON files of the API reference (78 MB) as site data and a single page |
 | `API reference pages` | The API routes of its documentation site rendered from that data: C# package (202), type (1,810) and member kind (2,829) pages, TypeScript module (140), item (4,097) and method (10,634) pages, 19,712 in all, each with a sidebar of the 342 packages |
 
@@ -683,6 +697,134 @@ Parsing alone (native AOT, the standard GC, one thread), from the text or the by
 - Most of the gain is the missing layer: `YamlHelper` builds the nodes from the tokens of `Utf8YamlReader`, where the
   SharpYaml version built a model (events, scalars, elements) first.
 
+### API reference without templates, 2026-12-23
+
+Linux x64, 4 cores, 16 GB, native AOT `douze`, median of 5 runs, `main` (81e0881) and the branch alternating. The
+reference is 16 assemblies of the .NET reference pack: 2,840 pages. "Recipe" is a site with its own templates that
+paginates over `api.types`; "same steps" is `api-pages` with the steps of the recipe, and "all" adds `minisearch`,
+`links` and `check-links`. The edit changes the documentation of one extension method, which 100 pages show.
+
+| Label | Clean (s) | Warm (s) | Edit (s) | Peak RSS (MB), clean / warm / edit | Pages rendered on edit |
+|---|---:|---:|---:|---:|---:|
+| Recipe, main | 5.28 | 0.90 | 4.72 | 1078 / 870 / 1003 | 2839 |
+| Recipe, branch | 3.93 | 0.13 | 3.63 | 1062 / 159 / 1053 | 2839 |
+| `api-pages`, same steps | 2.83 | 0.23 | 1.71 | 1273 / 253 / 1118 | 100 |
+| `api-pages`, all | 4.08 | 0.23 | 2.18 | 1733 / 274 / 1396 | 100 |
+| synthetic 4000, main | 1.10 | 0.21 | 0.24 | 366 / 178 / 190 | |
+| synthetic 4000, branch | 1.02 | 0.21 | 0.22 | 326 / 160 / 169 | |
+| synthetic 32000, main | 9.27 | 1.55 | 2.05 | 1852 / 695 / 868 | |
+| synthetic 32000, branch | 8.57 | 1.40 | 1.86 | 2233 / 572 / 745 | |
+
+| Clean, no cache | -p 1 (s) | -p 2 (s) | -p 4 (s) |
+|---|---:|---:|---:|
+| Recipe, main | 11.09 | 6.59 | 3.97 |
+| `api-pages`, all | 8.01 | 4.63 | 2.94 |
+
+A rebuild of `serve` after the same edit takes 1.3 s (same steps) and 1.7 s (all), 4.3 s for the recipe on `main`. The
+session keeps 550 MB of live objects, and up to 3.3 GB of RSS at its peak.
+
+What changed: a `NodeObject` keeps its properties in an array instead of a dictionary, `NodeHash` allocates no hasher
+(finding 20), a large value of cached metadata is read when its property is (reading the title of 2,840 pages loaded everything they
+show: 1.0 s of an edit), the types of an API are made into nodes in parallel, the search keeps the sections of each
+page in the cache, and links are checked in parallel, with the links that pages share as one node.
+
+The peak is mostly the headroom of the collector: the live objects of the reference are 445 MB late in the build. The
+clean build of 32,000 pages takes 380 MB more RSS than `main` with the Satori GC, and 120 MB less with the standard GC
+(1,155 MB instead of 1,274): the branch makes less garbage, and Satori collects later.
+
+### Blog: tag pages, feeds and excerpts, 2026-12-23
+
+`Douze.Bench blog` generates 10,000 posts of 3 KB with 3 tags out of 1,000, a post list with excerpts (1,000 pages), a
+paginated page per tag, the list of tags, a page per month, related, previous and next posts in the layout, a full
+content feed, and a feed of 20 excerpts per tag. Linux container, 4 cores, native binary with Satori GC, median of 3.
+
+| Site | Cache | HTML pages | Wall (s) | User (s) | Peak RSS (MB) |
+|---|---|---:|---:|---:|---:|
+| the posts alone (`--features off`), before | clean | 10,000 | 2.08 | 4.37 | 587 |
+| the posts alone (`--features off`) | clean | 10,000 | 2.23 | 4.52 | 537 |
+| the blog | clean | 14,474 | 4.80 | 11.82 | 624 |
+| the blog, tag feeds with the full content of 50 posts (108 MB of feeds) | clean | 14,474 | 5.38 | 13.54 | 613 |
+| the blog | warm | 14,474 | 1.22 | 2.64 | 411 |
+| the blog | edit | 14,474 | 1.28 | 2.52 | 561 |
+
+- Editing the text of a post runs 14 units of 85,445: the post, and the list, tag pages and feeds that show it.
+- The content of the posts is read from their source files by the pages that show it, one at a time, so full content
+  feeds add no memory.
+
+A site that does not use these features builds in the same time as before. The synthetic site, before, after and
+before again:
+
+| Pages | Cache | Before: wall / user (s) | After: wall / user (s) | Before: wall / user (s) | Runs |
+|---:|---|---:|---:|---:|---:|
+| 4,000 | clean | 1.48 / 3.51 | 1.42 / 3.44 | 1.39 / 3.32 | 5 |
+| 4,000 | warm | 0.30 / 0.58 | 0.32 / 0.58 | 0.28 / 0.57 | 5 |
+| 4,000 | edit | 0.36 / 0.63 | 0.35 / 0.62 | 0.34 / 0.60 | 5 |
+| 32,000 | clean | 13.87 / 32.41 | 11.54 / 30.36 | 11.56 / 30.23 | 2 |
+| 32,000 | warm | 2.31 / 4.69 | 2.25 / 4.77 | 2.25 / 4.56 | 2 |
+| 32,000 | edit | 3.43 / 6.08 | 3.04 / 5.43 | 2.73 / 4.97 | 2 |
+
+#### Second pass
+
+After a review and a profile. Native binary, median of 5 runs that alternate the first version and this one.
+
+| Blog of 10,000 posts | First: wall / CPU (s) | Now: wall / CPU (s) | Peak RSS (MB) |
+| clean, `-p 1` | 9.39 / 13.94 | 6.55 / 9.79 | 586, now 610 |
+| clean, `-p 2` | 4.80 / 9.21 | 3.55 / 6.51 | 638, now 622 |
+| clean, `-p 4` | 3.13 / 7.53 | 2.44 / 5.79 | 657, now 649 |
+| warm | 0.75 / 1.83 | 0.64 / 1.55 | 374, now 371 |
+| edit of a text | 0.92 / 1.94 | 0.83 / 1.74 | 552, now 481 |
+| another tag | 0.97 / 1.89 | 0.77 / 1.56 | 470, now 457 |
+| another title | 1.31, 3,026 units | 0.92, 29 units | |
+| `douze serve`, rebuild after an edit of a text (median of 3 sessions) | 0.46 | 0.38 | |
+| clean, two tags on every post (3 runs) | 16.80 | 1.79 | |
+
+- `related` counted shared tags in a dictionary of urls, for each page of each tag: quadratic with a tag on every post.
+  It now increments an array, which is still a pass over the pages of the tags, about 1 ns each.
+- An excerpt is rendered once for the 6 lists and feeds that show it. They are kept until the build ends.
+- `pagination.pages` had the items of every page, so a title was in the data of the 1,000 pages of the post list.
+- `paginate` renders permalinks and stores its pages on the free slots. Serial: grouping itself, sorting, and the
+  `collect` step (0.2 s), which waits for every page since any list can show any post.
+- A warm build replays every unit. It costs more than the posts alone because it has 22% more units, with more
+  dependencies to check. An edit then writes the whole cache index again (19 MB).
+- Without the features, `main` and this version are the same: 1.00 and 0.98 s clean, 0.18 and 0.17 s warm on the
+  synthetic site of 4,000 pages; 1.46 and 1.51 s clean, 0.36 and 0.38 s warm on the posts alone, where this version also
+  builds the collection of the posts.
+
+### Diagrams and math, 2026-12-24
+
+Linux x64 container, 4 cores, 16 GB, native AOT `douze`. Medians, the binaries alternating run by run, each with its own
+output and cache folders.
+
+The synthetic site uses neither feature (main is 81e0881):
+
+| Scenario | main (s) | branch (s) | Runs |
+| 4,000 pages, clean | 1.554 | 1.547 | 9 |
+| 4,000 pages, warm | 0.272 | 0.283 | 21 |
+| 4,000 pages, edit | 0.326 | 0.320 | 21 |
+| 32,000 pages, clean | 11.33 | 11.20 | 5 |
+| 32,000 pages, warm | 2.09 | 2.19 | 16 |
+| 32,000 pages, edit | 3.13 | 2.91 | 16 |
+
+The differences go both ways and are the noise of the machine: over 12 more warm builds of 32,000 pages, the CPU time is 5.52
+against 5.60 s (medians), and 4.15 against 3.49 s (fastest). The binary grows from 35.96 to 42.63 MB, `douze --version` from
+25.2 to 27.4 ms.
+
+1,000 formulas and 200 diagrams, all distinct, on 200 pages (`Douze.Bench markup --out <dir>`). "Jint" is the first version of
+the feature, which ran KaTeX and Mermaid.js in process (commit b411131); ".NET" uses the Meziantou.Framework libraries:
+
+| Scenario | Jint (s) | .NET (s) | Jint (MB) | .NET (MB) | Runs |
+| clean, `-p 1` | 11.66 | 0.39 | 242 | 127 | 5 |
+| clean, `-p 2` | 6.20 | 0.19 | 288 | 122 | 5 |
+| clean, `-p 4` | 3.70 | 0.18 | 383 | 124 | 5 |
+| warm | 0.055 | 0.052 | | | 9 |
+| one page edited | 0.068 | 0.069 | | | 9 |
+| a new formula in a warm site | 0.603 | 0.050 | | | 9 |
+| a new diagram in a warm site | 0.719 | 0.071 | | | 9 |
+| rebuild of `watch`, a new formula | 0.01 | 0.01 | 372 | 113 | 4 |
+
+A formula takes about 0.01 ms and a drawing 0.09 ms (a diagram has two, one per theme): `docs/diagrams-and-math.md` has the
+comparison of the designs.
+
 ## Findings
 
 Measured on the engine of phase 1b. None of these are fixed here (phase B owns only `bench/`); they feed phase 5.
@@ -889,3 +1031,110 @@ time.
    posts in Docker (0.330 to 0.325 s), within noise on macOS. Left: opening 4000 sources still takes most of the 45 to
    130 ms before the first page renders, on macOS especially; the scan could read them with fewer threads too, which
    was not measured.
+
+18. *Fixed: `PicturesStep`.* **`pictures` was quadratic in the images of a page**: each `<img>` searched the page
+   backwards for a `<picture`. The scan of the tags now tells the images in a `<picture>`. Two pages of 5,000 images on
+   4 cores of a cloud VM: 3.46 to 0.08 s; 2,000 pages of 50 images: 0.67 to 0.59 s.
+
+19. **Relative links and images cost about 1.7 us of CPU each** in the `markdown` step (4,000 pages of 50 each: 0.86 to
+   0.98 s of wall time at `-p 4`, 2.35 to 2.87 s at `-p 1`), half of it to resolve and rewrite the url, half to record
+   and hash that the page depends on the file. A page is one unit and its links are rewritten serially: 20,000 links in
+   one page take 0.02 s, less than parsing it. A site without relative links does not change (medians of 15 clean
+   builds of 4,000 pages: 1.05 and 1.07 s). A dependency set read from the cache keeps the hash stored with it instead
+   of computing it again, which was 9% of a warm build of that site.
+
+20. *Fixed: `HashWriter`, `DependencySet.Restore`.* **A warm build allocated a hasher object per hash.** An
+   `XxHash128` is a few hundred bytes, and a replay hashes every path, key and dependency of every unit: 776 MB of the
+   1,866 MB that a warm build of 32,000 pages with three `.md` links each allocated. Small inputs are now hashed in a
+   stack buffer (the same hashes), a dependency set read from the index keeps the hash it is stored under, and objects
+   read from the cache are created at their size: 940 MB. 4 cores, Linux, medians of 5 alternating runs, synthetic
+   32,000: warm 1.88 to 1.65 s, clean 10.98 to 8.90 s. The peak RSS of a clean build went from 1.9 to 2.2 GB with
+   Satori, which collects less often when less is allocated; with the standard GC it is the same (1.1 GB).
+
+21. *Fixed: `Scheduler.ReadAllInputsAsync`, `ResultKey`, `Utf8Blocks.Encode`.* **A barrier over a site of cached files
+   worked for nothing.** Before a reduce step replayed, the scheduler "loaded" 32,000 files whose hashes were known
+   (28 ms of `Parallel.ForEachAsync`), and the result key sorted inputs that were in order. `collect` paid it on every
+   site. A text waiting at a barrier was also encoded through 64 KB buffers, whatever its size. Synthetic 32,000 pages,
+   4 cores, Linux, native binary, runs of main (with 20) and of the change alternated, medians for two commit ids
+   ([Comparing two versions](#comparing-two-versions)):
+
+   | Build | Runs | Wall (s) | CPU (s) |
+   |---|---:|---:|---:|
+   | edit | 7 and 7 | 1.37 to 1.34, 1.37 to 1.33 | 2.71 to 2.76, 2.84 to 2.74 |
+   | warm | 7 and 7 | 1.04 to 0.98, 1.00 to 0.96 | 2.38 to 2.25, 2.31 to 2.23 |
+   | clean | 5 and 5 | 6.00 to 5.67, 6.08 to 5.41 | 16.72 to 15.50, 16.67 to 15.58 |
+
+   The peak memory does not change (medians within 2%). The first measurement, with the ids of the two commits, showed 6
+   to 12% more.
+
+22. *Fixed: `BuildCache.InputIndex`, `Scheduler.CheckContents`.* **A unit with many inputs and many outputs compared each
+   output with every input**, twice: to store it, and to check that a step that reads no content passes none through. The
+   `redirects` step showed it, with 10,000 redirects on the synthetic site of 4,000 pages (Linux, 4 cores, 2026-12-23):
+   2.11 to 1.48 s for a clean build, against 1.12 s without the step. The step now also checks its entries and makes its
+   pages on the threads of the build; its unit, medians of 5 clean builds:
+
+   | Redirects | `-p 1` | `-p 2` | `-p 4` | on one thread, `-p 4` |
+   |---:|---:|---:|---:|---:|
+   | 10,000 | 106 ms | 69 ms | 65 ms | 90 ms |
+   | 50,000 | 385 ms | 297 ms | 299 ms | 382 ms |
+
+   With 50,000, about 40 ms is reading the YAML, 45 ms sorting and following the redirects, 60 ms filling the table and
+   the links to check, and 50 ms storing the results in the cache, all on one thread. The rest of what redirects cost is
+   writing a folder and a file for each, bound by the file system (findings 4 and 16). Tried and not kept:
+
+   - Storing the outputs of a large unit on every thread: the build went from 3.40 to 3.72 s, they share the lock of a pack.
+   - Releasing the contents that wait for a step that does not read them (32,000 pages, the step after `layout`): the
+     highest peak went from 2.8 to 2.0 GB, but the median did not improve (1.8 to 2.0 GB) and the build took 10% longer
+     (10.5 to 11.6 s).
+
+   **The peak memory of a clean build is higher.** The shorter path of `OfText` and `ResultKey` alone does it, and it
+   keeps nothing more; the likely reason is that the GC runs less often when less is allocated, which was not verified.
+
+23. **The `sitemap` step.** On the same site it adds 0.03 to 0.04 s to a warm or an edit build, and nothing that can be
+   measured to a clean one. The unit alone, one page per item of a list, `--no-cache` (medians of 5 and 3 runs):
+
+   | Pages | `-p 1` | `-p 2` | `-p 4` |
+   |---:|---:|---:|---:|
+   | 32,000 | 71 ms | 48 ms | 33 ms |
+   | 200,000 | 589 ms | 392 ms | 267 ms |
+
+   Reading the metadata, sorting and encoding run in parallel. Serial: the provenance of the inputs, the links between
+   translations and the entries of the site data (dictionaries over every page), the last merge of the sort, and the hash
+   of each file. Tried and dropped: letting go of the contents of the pages in front of the step, which reads none of
+   them, was 11 to 14% slower on clean builds and saved 2% of peak memory with pages of 140 KB, nothing with small ones;
+   PLINQ for the sort, whose generic instantiations took the native binary from 36 to 98 MB.
+
+24. *Fixed: `DefaultWorkflow.AddThemeSteps`, `data-links-ignore`.* **A sidebar in every page costs more after the layout
+   than in it.** The documentation theme with 4,000 pages and a sidebar of 500 items, on Linux with 4 cores, native AOT,
+   median of 3 to 5 runs. Rendering the sidebar in each page instead of once per build: 5.9 against 4.3 s clean. The
+   `links` step then recorded its 500 links for each page, 2 million objects kept until `check-links`, and `minisearch`
+   read the pages with their layout. The links of the sidebar are now checked once, and the search reads the pages before
+   the layout:
+
+   | | Clean | Edit of a page | Peak RSS, clean |
+   |---|--:|--:|--:|
+   | Before | 4.60 s | 2.32 s | 2,362 MB |
+   | After | 2.95 s | 0.67 s | 1,014 MB |
+
+25. *Fixed: `Scheduler.ReadAllInputsAsync`, `FileContent.Compact`, `LinksStep`, `CheckLinksStep`.* **A barrier that reads
+   no contents held them all.** `check-links` waits for every page, and kept their bytes until then: with the same site,
+   nearly half of the peak. A step with `ReadsContent` false now receives files without their bytes. The others compact
+   what waits into blocks of its size, instead of a new buffer of 64 KB per file, which was 8% of the CPU time, and the
+   search index lets each cached page go once it is read. `check-links` checks pages in parallel (0.23 to 0.10 s of its
+   unit after an edit). The path of a site served under a folder is written by `links`, which scans the pages anyway; a
+   step of its own scanned, hashed and stored each page again. Medians of 5 runs, alternated:
+
+   | Theme, 4,000 pages, 500 items | Before | After | Peak before | Peak after |
+   |---|--:|--:|--:|--:|
+   | Clean | 2.35 s | 2.24 s | 1,052 MB | 605 MB |
+   | Clean, `-p 2` | 3.80 s | 3.76 s | 1,216 MB | 622 MB |
+   | Clean, `-p 1` | 7.00 s | 7.23 s | 1,262 MB | 563 MB |
+   | Clean, served under a folder | 2.79 s | 2.39 s | 1,214 MB | 616 MB |
+   | Nothing changed | 0.39 s | 0.36 s | 237 MB | 224 MB |
+   | One page changed | 0.76 s | 0.74 s | 615 MB | 512 MB |
+   | The sidebar changed | 1.90 s | 1.84 s | 912 MB | 439 MB |
+
+   The rebuilds of `serve` take the same time as before (0.4 s for a page, 1.4 to 1.8 s for the sidebar, which is in every
+   page), with a peak of 0.9 GB instead of 1.8. Four slots are 3.2 times as fast as one. What stays serial: listing the
+   sources, sorting the collections, the text of the search index and the index of the cache (0.11 s). `layout` is 10% of the
+   CPU time, spread over the template: its largest part, the strings of the pages, is 0.9% of the build.

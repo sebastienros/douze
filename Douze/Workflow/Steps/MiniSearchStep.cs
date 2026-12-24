@@ -16,6 +16,11 @@ internal sealed class MiniSearchStep : Step, IReduceStep, IGroupStep
     private const string Version = "1";
     private const double DefaultFuzzy = 0.2;
 
+    /// <summary>
+    /// The key of the pages that document symbols: a query that is exactly the name of one ranks it first.
+    /// </summary>
+    public const string SymbolsKey = "symbols";
+
     private static readonly GlobSet HtmlFiles = GlobSet.Parse(["**/*.html"]);
 
     private static readonly string[] DefaultIgnoreClasses = ["sr-only", "heading-anchor"];
@@ -39,6 +44,9 @@ internal sealed class MiniSearchStep : Step, IReduceStep, IGroupStep
     private readonly bool _assets;
     private readonly GlobSet? _skip;
     private readonly Hash128 _cacheVersion;
+
+    // What the sections of a page depend on beyond its content.
+    private readonly Hash128 _extraction;
 
     public MiniSearchStep(StepDefinition definition) : base(definition)
     {
@@ -74,6 +82,8 @@ internal sealed class MiniSearchStep : Step, IReduceStep, IGroupStep
         _assets = options.GetBool("assets", defaultValue: true);
         _skip = options.GetGlobs("skip");
 
+        _extraction = Hash128.OfStrings([ExtractedPageCodec.Version, string.Join(',', _levels), _indexCode ? "code" : "", .. _ignoreClasses.Order(StringComparer.Ordinal)]);
+
         _cacheVersion = _assets
             ? Hash128.Combine(Hash128.OfText(Version), SearchAssets.AssetsHash)
             : Hash128.OfText(Version);
@@ -102,8 +112,13 @@ internal sealed class MiniSearchStep : Step, IReduceStep, IGroupStep
         var scopes = context.Scopes;
         var deps = context.Dependencies;
 
+        var parallel = new ParallelOptions { MaxDegreeOfParallelism = context.Build.MaxDegreeOfParallelism, CancellationToken = ct };
+
+        // The data of the pages that come from the cache is read in parallel, before the loop that needs all of it.
+        Parallel.ForEach(files, parallel, static file => _ = file.Metadata.Own);
+
         // Filter candidates sequentially so DependencyTracker is never touched concurrently.
-        var included = new List<(VirtualFile File, string Url, string? MetaTitle, string Keywords, Dictionary<string, string>? Extra)>(files.Count);
+        var included = new List<(VirtualFile File, string Url, string? MetaTitle, string Keywords, Dictionary<string, string>? Extra, bool Symbol)>(files.Count);
 
         foreach (var file in files)
         {
@@ -122,7 +137,10 @@ internal sealed class MiniSearchStep : Step, IReduceStep, IGroupStep
             var keywords = ResolveKeywords(file.Metadata, scopes, deps);
             var extra = ResolveExtraFields(file.Metadata, scopes, deps);
 
-            included.Add((file, url, metaTitle, keywords, extra));
+            // Set by the step that makes the page: its title and its headings are names of code.
+            var symbol = file.Metadata.TryGetOwn(SymbolsKey, out var symbols) && symbols is NodeValue<bool> { Value: true };
+
+            included.Add((file, url, metaTitle, keywords, extra, symbol));
         }
 
         // Extract HTML sections in parallel while preserving the sorted file order.
@@ -130,12 +148,26 @@ internal sealed class MiniSearchStep : Step, IReduceStep, IGroupStep
 
         if (included.Count > 0)
         {
-            var parallel = new ParallelOptions { MaxDegreeOfParallelism = context.Build.MaxDegreeOfParallelism, CancellationToken = ct };
+            var cache = context.Build.Cache;
 
+            // The index is made again when any page changes: the sections of the pages that did not are in the cache,
+            // which also saves reading their contents.
             await Parallel.ForEachAsync(Enumerable.Range(0, included.Count), parallel, async (i, token) =>
             {
-                var html = await included[i].File.Content.ReadTextAsync(token);
-                extracted[i] = HtmlSearchExtractor.Extract(html, _levels, _indexCode, _ignoreClasses);
+                var content = included[i].File.Content;
+                var key = Hash128.Combine(_extraction, content.Hash);
+
+                if (cache != null && cache.TryGetMemo(Name, key, out var memo))
+                {
+                    extracted[i] = ExtractedPageCodec.Read(memo);
+                    return;
+                }
+
+                extracted[i] = HtmlSearchExtractor.Extract(await content.ReadTextAsync(token), _levels, _indexCode, _ignoreClasses);
+                cache?.PutMemo(Name, key, ExtractedPageCodec.Write(extracted[i]));
+
+                // The site would be in memory otherwise.
+                content.Compact();
             });
         }
 
@@ -152,7 +184,7 @@ internal sealed class MiniSearchStep : Step, IReduceStep, IGroupStep
             {
                 if (entry.Keywords.Length > 0)
                 {
-                    documents.Add(new SearchDocument(nextId++, entry.Url, title, "", entry.Keywords, "", "", entry.Extra));
+                    documents.Add(new SearchDocument(nextId++, entry.Url, title, "", entry.Keywords, "", "", entry.Extra, entry.Symbol));
                 }
 
                 continue;
@@ -163,7 +195,7 @@ internal sealed class MiniSearchStep : Step, IReduceStep, IGroupStep
             if (!hasIntro && entry.Keywords.Length > 0)
             {
                 // Keep a top-level page hit so front matter description/keywords resolve to the page URL.
-                documents.Add(new SearchDocument(nextId++, entry.Url, title, "", entry.Keywords, "", "", entry.Extra));
+                documents.Add(new SearchDocument(nextId++, entry.Url, title, "", entry.Keywords, "", "", entry.Extra, entry.Symbol));
             }
 
             for (var s = 0; s < page.Sections.Count; s++)
@@ -183,7 +215,8 @@ internal sealed class MiniSearchStep : Step, IReduceStep, IGroupStep
                     keywords,
                     section.Text,
                     section.Code,
-                    entry.Extra));
+                    entry.Extra,
+                    entry.Symbol));
             }
         }
 

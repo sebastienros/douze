@@ -60,6 +60,15 @@ jobs:
         npm run check-links
         npm run test:e2e
 
+    # The documentation theme, on the site of douze new docs and on a site with locales and a base path.
+    - name: Check the documentation theme (Playwright, axe)
+      if: matrix.os == 'ubuntu-latest'
+      run: |
+        dotnet run --project Douze -c Release --no-build -- new docs docs/tests/theme/_starter
+        dotnet run --project Douze -c Release --no-build -- -s docs/tests/theme/_starter --plain
+        dotnet run --project Douze -c Release --no-build -- -s docs/tests/theme/site --plain
+        cd docs && npm run test:theme
+
     - uses: actions/upload-artifact@v7
       if: matrix.os == 'ubuntu-latest'
       with:

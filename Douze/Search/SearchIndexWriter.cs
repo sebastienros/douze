@@ -15,7 +15,8 @@ internal sealed record SearchDocument(
     string Keywords,
     string Text,
     string Code,
-    IReadOnlyDictionary<string, string>? ExtraFields);
+    IReadOnlyDictionary<string, string>? ExtraFields,
+    bool Symbol = false);
 
 /// <summary>
 /// Client-side search configuration embedded in <c>index.json</c>.
@@ -33,9 +34,13 @@ internal static class SearchIndexWriter
 {
     public const int FormatVersion = 1;
 
-    public static byte[] Write(IReadOnlyList<SearchDocument> documents, SearchIndexOptions options)
+    public static ReadOnlyMemory<byte> Write(IReadOnlyList<SearchDocument> documents, SearchIndexOptions options)
     {
-        var buffer = new ArrayBufferWriter<byte>(Math.Max(1024, documents.Count * 256));
+        var symbols = documents.Any(static x => x.Symbol);
+
+        // Close to the size of the index: a buffer that grows is copied, and an index can take tens of megabytes.
+        var size = documents.Sum(static x => 128L + x.Url.Length + x.Title.Length + x.Heading.Length + x.Keywords.Length + x.Text.Length + x.Code.Length);
+        var buffer = new ArrayBufferWriter<byte>((int)Math.Clamp(size + size / 8, 1024, Array.MaxLength));
         using var writer = new Utf8JsonWriter(buffer);
 
         writer.WriteStartObject();
@@ -79,6 +84,11 @@ internal static class SearchIndexWriter
             writer.WriteStringValue(field);
         }
 
+        if (symbols)
+        {
+            writer.WriteStringValue("symbol");
+        }
+
         writer.WriteEndArray();
 
         writer.WritePropertyName("boost");
@@ -94,6 +104,12 @@ internal static class SearchIndexWriter
         }
 
         writer.WriteEndObject();
+
+        // Only in an index with pages that document symbols: the ranking of the others is not changed.
+        if (symbols)
+        {
+            writer.WriteBoolean("symbols", true);
+        }
 
         if (options.Fuzzy > 0)
         {
@@ -115,6 +131,11 @@ internal static class SearchIndexWriter
             writer.WriteNumber("id", doc.Id);
             writer.WriteString("url", doc.Url);
             writer.WriteString("title", doc.Title);
+
+            if (doc.Symbol)
+            {
+                writer.WriteBoolean("symbol", true);
+            }
 
             if (doc.Heading.Length > 0)
             {
@@ -154,6 +175,6 @@ internal static class SearchIndexWriter
         writer.WriteEndObject();
         writer.Flush();
 
-        return buffer.WrittenSpan.ToArray();
+        return buffer.WrittenMemory;
     }
 }

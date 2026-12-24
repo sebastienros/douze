@@ -1,6 +1,7 @@
 using Douze.FileSystems;
 using Douze.Liquid;
 using Douze.Tests.Workflow.Cache;
+using Douze.Tests.Workflow.Steps;
 using Douze.Validation;
 using Douze.Workflow.Yaml;
 using Xunit;
@@ -211,5 +212,24 @@ public class LiquidTagTests : CacheTestBase
 
         Assert.False(result.Succeeded);
         Assert.Contains(result.Errors, x => x.ToString().EndsWith(Off, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task CheckCodeChecksTheSamplesAgainWhenTheSettingChanges()
+    {
+        await Source.WriteTextFileAsync("/_content/page.md", "```liquid\n{% liquid echo k %}\n```\n");
+
+        var workflow = StepTestBase.Workflow(
+            StepTestBase.Step("pages", "frontmatter", inputs: ["**/*.md"]),
+            StepTestBase.Step("markdown", "markdown", needs: ["pages"]),
+            StepTestBase.Step("check", "check-code", needs: ["markdown"]));
+
+        await UseLiquidTagAsync();
+        await BuildCachedAsync(workflow);
+
+        await UseLiquidTagAsync(enabled: false);
+        var error = Assert.Single((await BuildAsync(workflow, Options())).Errors);
+
+        Assert.Contains(Off, error.ToString());
     }
 }

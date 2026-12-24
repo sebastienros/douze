@@ -7,9 +7,11 @@
     "lint": "markdownlint-cli2 \"_content/**/*.md\"",
     "lint:fix": "npm run lint -- --fix",
     "check-links": "node scripts/check-links.mjs _site douze",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:theme": "playwright test -c playwright.theme.config.ts"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.56.0",
     "markdownlint-cli2": "^0.23.2"
   },

@@ -82,6 +82,12 @@ internal sealed class PlainProgressView : IProgressView
     {
         var builder = new StringBuilder(StepSummary.Headline(result));
 
+        if (result.LeftOut != null)
+        {
+            builder.AppendLine();
+            builder.Append(result.LeftOut);
+        }
+
         foreach (var error in result.Errors)
         {
             builder.AppendLine();

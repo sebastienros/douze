@@ -44,9 +44,9 @@ Douze sets on every page: the date the page's file was last changed. So the foot
 
 Add the header at the top of the home, about and projects pages, and the footer at the bottom:
 
-{% tabs %}
+::::tabs[Files]
 
-{% tab "index.md" %}
+:::tab[index.md]
 
 ```md title="_content/index.md" ins={4,17}
 ---
@@ -68,9 +68,9 @@ This is where I write about learning Douze.
 {% include "footer.html" %}
 ```
 
-{% endtab %}
+:::
 
-{% tab "about.md" %}
+:::tab[about.md]
 
 ````md title="_content/about.md" ins={11,29}
 ---
@@ -104,9 +104,9 @@ I am still learning Liquid, so expect a few mistakes.
 {% include "footer.html" %}
 ````
 
-{% endtab %}
+:::
 
-{% tab "projects.html" %}
+:::tab[projects.html]
 
 ```html title="_content/projects.html" ins={4,12}
 ---
@@ -123,9 +123,9 @@ title: My projects
 {% include "footer.html" %}
 ```
 
-{% endtab %}
+:::
 
-{% endtabs %}
+::::
 
 Open `http://localhost:8080/about/`: the navigation is at the top and the footer at the bottom. Change a link in
 `_includes/header.html` and save: Douze renders the three pages again, because they use the include.
@@ -193,7 +193,7 @@ title: Pages and permalinks
 description: How Douze decides where each page goes.
 date: 2026-09-15
 author: Ada
-tags: [post, douze]
+tags: [douze]
 ---
 # {{ title }}
 
@@ -205,14 +205,14 @@ Every file of the content folder ends up in the output folder. A page named `abo
 A `permalink` in the front matter picks another path.
 
 {% callout "tip" %}
-A page with `permalink: false` is not written at all. That is handy for **drafts**.
+A page with `draft: true` shows up in `douze serve`, but `douze` does not **publish** it.
 {% endcallout %}
 ````
 
 Open `http://localhost:8080/posts/second-post/`. The page has the badge after the date line, and the callout:
 
 ```html
-<div class="callout callout-tip"><p>A page with <code>permalink: false</code> is not written at all. That is handy for <strong>drafts</strong>.</p>
+<div class="callout callout-tip"><p>A page with <code>draft: true</code> shows up in <code>douze serve</code>, but <code>douze</code> does not <strong>publish</strong> it.</p>
 </div>
 ```
 

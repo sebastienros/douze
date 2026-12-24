@@ -1,0 +1,8 @@
+# The settings of the site: https://sebastienros.github.io/douze/reference/configuration/
+
+site:
+  theme: docs # the layouts, styles and scripts of the documentation theme, which come with Douze
+  output: _site
+  # The address of the site, for the links that need all of it. A path is added to every link of the site, for a site
+  # that is served from a folder.
+  # url: https://example.github.io/my-project
