@@ -20,6 +20,8 @@ rewritten.
 | `dir.data` (`_data`) | `site.data` (default `_data`) |
 | `pathPrefix` and the `url` filter | the path of `site.url` and the `relative_url` filter |
 | Liquid templates (liquidjs) | Liquid templates (Fluid) |
+| Standard tags: `if`, `for`, `assign`, `capture`, `case`, `raw`, `echo` | the same |
+| `{% liquid %}` | the same with [`liquid-tag: true`](../reference/liquid.md#liquid) in the `site` section of `douze.yml`, an error without it |
 | Nunjucks, WebC, 11ty.js, Handlebars, Pug templates | not supported: rewrite in Liquid |
 | `markdownTemplateEngine: liquid` (the default) | Markdown is always rendered as Liquid first, fences excepted |
 | `addPassthroughCopy` | not needed: files that no step claims are copied as they are |

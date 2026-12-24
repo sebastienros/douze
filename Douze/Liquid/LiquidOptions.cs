@@ -2,6 +2,8 @@ using System.Diagnostics.CodeAnalysis;
 using Douze.Liquid.Filters;
 using Douze.Liquid.Tags;
 using Fluid;
+using Fluid.Ast;
+using Parlot.Fluent;
 
 namespace Douze.Liquid;
 
@@ -51,16 +53,34 @@ internal static class LiquidOptions
     /// Parlot (2.3) reads the <c>Parser</c> property of its <c>SkipWhiteSpace</c> parsers by reflection when a parser
     /// first runs, which native AOT trims away: the dependency keeps it.
     /// </remarks>
+    /// <param name="liquidTag">Whether <c>{% liquid %}</c> is a tag. Off by default, as in Fluid: with it, every tag of
+    /// every template takes longer to parse, whether or not a template uses it.</param>
     [DynamicDependency(DynamicallyAccessedMemberTypes.PublicProperties, "Parlot.Fluent.SkipWhiteSpace`1", "Parlot")]
-    public static DouzeParser CreateParser()
+    public static DouzeParser CreateParser(bool liquidTag = false)
     {
 #pragma warning disable FLUID001 // statement locations are what gives errors a line and a column
-        var parser = new DouzeParser(new FluidParserOptions { TrackStatementLocations = true });
+        var parser = new DouzeParser(new FluidParserOptions { TrackStatementLocations = true, AllowLiquidTag = liquidTag });
 #pragma warning restore FLUID001
 
         MarkdownTags.Register(parser);
         DiagnosticTags.Register(parser);
         ImageTag.Register(parser);
+
+        return parser;
+    }
+
+    /// <summary>
+    /// The parser of the templates of a site. Without <c>site.liquid-tag</c>, a <c>{% liquid %}</c> is an error that
+    /// names the setting.
+    /// </summary>
+    public static DouzeParser CreateParser(SiteOptions site)
+    {
+        var parser = CreateParser(site.LiquidTag);
+
+        if (!site.LiquidTag)
+        {
+            parser.RegisteredTags["liquid"] = Parsers.Always<Statement?>().Error<Statement>("the 'liquid' tag is off: set 'liquid-tag: true' in the 'site' section of douze.yml");
+        }
 
         return parser;
     }

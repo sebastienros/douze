@@ -106,6 +106,7 @@ public class ResultKeyTests
         [
             "site: { shortcodes: tags }",
             "site: { shortcodes: other }",
+            "site: { shortcodes: tags, liquid-tag: true }",
             "site: { shortcodes: tags, locales: { default: en, languages: { ja: {} } } }",
             "site: { shortcodes: tags, locales: { default: en, root: docs, languages: { ja: {} } } }",
             "{ site: { shortcodes: tags }, markdown: { images: { loading: eager } } }",
