@@ -66,6 +66,8 @@ For a folder, set the key in a data file of the folder:
 sitemap: false
 ```
 
+The pages that the [`redirects` step](redirects.md) writes at old addresses are not in the sitemap.
+
 For paths, such as generated pages, use `skip`:
 
 ```yaml

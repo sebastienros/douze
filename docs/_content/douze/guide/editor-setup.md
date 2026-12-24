@@ -66,8 +66,8 @@ The Markdown preview of an editor renders CommonMark, not what Douze renders:
   Markdown.
 - Containers (`:::tip`), heading ids and the other extensions of the `markdown` section render differently, or not
   at all.
-- Links between `.md` files work in the preview, and Douze rewrites them to the URLs of the pages (`links: true`), so
-  writing them that way keeps both working.
+- Links between `.md` files, and relative images and files, work in the preview, and Douze rewrites them to the URLs of
+  the site (`links: true`), so writing them that way keeps both working.
 
 `douze serve` is the preview that matches the site: it rebuilds the page on save and reloads it in the browser.
 

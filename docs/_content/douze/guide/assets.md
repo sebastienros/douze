@@ -29,6 +29,9 @@ Link them with root-relative URLs from the layouts:
 <script src="/js/menu.js" defer></script>
 ```
 
+In a Markdown page, a relative link starts from the page's source file (`[Guide](guide.pdf)` for a file in the same
+folder): see [Images and files next to a page](markdown.md#images-and-files-next-to-a-page).
+
 For a site served under a path (`site.url: https://example.com/docs`), use `relative_url`:
 `{{ "/css/site.css" | relative_url }}`.
 

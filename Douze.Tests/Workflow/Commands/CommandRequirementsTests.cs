@@ -127,7 +127,7 @@ public class CommandRequirementsTests : CommandTestBase
     private async Task<IReadOnlyList<RequirementResult>> CheckAsync(params StepDefinition[] steps)
     {
         var graph = WorkflowGraph.Build(Workflow(steps));
-        await using var context = await BuildContext.CreateAsync(Site!, new BuildOptions { UseCache = false }, SilentProgressView.Discard, NullTraceRecorder.Instance, Ct);
+        await using var context = await BuildContext.CreateAsync(Site!, new BuildOptions { UseCache = false }, SilentProgressView.Discard, NullTraceRecorder.Instance, ct: Ct);
         return await Requirements.CheckAsync(graph, context, Ct);
     }
 }

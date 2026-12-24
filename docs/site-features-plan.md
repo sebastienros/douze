@@ -127,7 +127,7 @@ Douze/
     RawRegionExtension.cs        sentinel delimited HTML regions that Markdig emits as they are (3.1)
     AsideExtension.cs            ::: containers and > [!NOTE] alerts rendered as one markup (3.2)
     CodeFenceRenderer.cs         <pre> markup with the fence language and meta (3.2, 3.7)
-    LinkRewriter.cs              .md links to urls, relative links resolved (3.2)
+    LinkRewriter.cs              relative links and images to the urls of their files (3.2)
     HeadingScanner.cs            headings in rendered HTML: ids, text, depth (3.3)
     Slugger.cs                   GitHub style heading ids, shared by the slug filter (3.3)
   Liquid/
@@ -523,7 +523,10 @@ extensions wanted), then adds Douze's extensions in this order:
 `RawRegionExtension` (always), `AsideExtension` (when `alerts` or `customcontainers` is in the list: it replaces the
 HTML renderers of Markdig's `CustomContainer` and alert blocks by one that writes the aside markup with the kind and
 the optional title, `:::note[Title]` syntax parsed from the container's info string), `CodeFenceRenderer` (always),
-and the link pass (`LinkRewriter`, when `RewriteLinks`). Ids from `{#id}` come from `attributes` (always applied last,
+and the link pass (`LinkRewriter`, when `RewriteLinks`). `attributes` is Douze's `AttributesExtension`, not Markdig's
+generic attributes, which take any `{name}` out of the text: only `{#id .class key=value}` groups are attributes. It
+marks them while Markdig parses, and gives them to their elements once the tree of the document is complete. Ids
+from `{#id}` come from it (always applied last,
 so it reaches the parsers of the extensions listed after it); automatic ids are the job of 3.3, so `autoidentifiers`
 is rejected in the list with the message `use the headings step for heading ids`, and `advanced` expands to Markdig's
 set without it.
@@ -551,26 +554,45 @@ an indented code block renders as `<pre><code>`. A language in `PassthroughLangu
 `<pre class="mermaid">...escaped...</pre>` with no `<code>` element (the client script reads `.mermaid`). The
 highlighter contract of 3.7 is this markup.
 
-**Links.** `LinkRewriter` is a pass over the parsed document's `LinkInline`s (reference links included), between
-parsing and rendering, since the source file system is asynchronous: a relative url ending in `.md` (with optional
-`?query` and `#fragment`) is resolved against the page's source directory and becomes the root relative url of that
-page with the default permalink rules, without `index.html` (`other.md` -> `/docs/other/`, `index.md` -> `/docs/`,
-`../a/b.md` -> `/a/b/`), and is left as is when the target is not a file of the content folder (the lookup records
-`RecordTemplate(path, DependencySet.Absent)`, so creating the file later re-renders the page). A target's own
-`permalink` is not followed. Absolute and root relative urls, mailto, anchors and images are untouched.
+**Links.** `LinkRewriter` is a pass over the parsed document, between parsing and rendering, since the source file system
+is asynchronous. It resolves the relative urls of links and images (reference ones included), and those of raw HTML and
+raw regions (`href`, `src`, `srcset`, `poster`, `data-src`, found by `LinkScanner`), against the page's source directory,
+and rewrites them to the root relative url of the file, without `index.html`, keeping `?query` and `#fragment`
+(`other.md` -> `/docs/other/`, `index.md` and `README.md` -> `/docs/`, `../a/b.md` -> `/a/b/`, `pic.png` ->
+`/docs/pic.png`). Absolute and root relative urls, other schemes and anchors are untouched.
+
+*Pages.* The url of a `.md` file is the one `collect` recorded for the source path under the site key
+`collections:sources` (`CollectStep.Sources`), read with an `AccessRecorder`, so that a page depends on the entries of its
+targets only; the default permalink rules (`SourceUrls`) apply without a `collect` step upstream, or for what its `match`
+left out. `collect` is the barrier that sites already have: no step was added. A paginated file has the url of its first
+page, computed by `collect` with `PaginateStep.FirstUrlAsync` once the collections are built, with the root and prefix
+that `permalink` left in the metadata of the file (`PermalinkResolver.Base`), which `paginate` uses too. In a locale, the
+target's translation, then its fallback copy, are used. A target missing from the map is not published when `collect`
+needs every `permalink` step of the graph (`BuildContext.Graph`), unknown otherwise. A Markdown link to a file that does
+not exist or is not published is left as is and reported (`MarkdownOptions.BrokenLinks`), by `check-links` when it runs
+after the render (`BuildContext.WarnsOfBrokenLinks`), else as a warning; the result of a unit that warned is not cached
+(`DependencyTracker.DoNotReuse`), so that every build reports it. A broken link in HTML is not reported: the HTML may come
+from a tag, which reported its own links, or from an excerpt.
+
+*Files.* The url of any other file is the one of the default permalink rules (`SourceUrls`: the root, the prefix and the
+index names of the `permalink` steps). A url whose target does not exist is left as is, so that `check-links` reports what
+the author wrote; whether each target exists is recorded (`RecordExistence`), so creating or deleting it renders the page
+again, and changing it does not. An HTML page that sets a `permalink` is not followed: the link is left as is. In the
+page's own Markdown, a url that is right from the page's url as written (`pic.png` in `index.md`) is kept, and the unit
+records that it read `url`: only then do the locale copies of the page render on their own.
 
 `Douze/Markdown/MarkdownRenderer.cs`
 
 ```csharp
 internal sealed class MarkdownRenderer
 {
-    public MarkdownRenderer(MarkdownOptions options, IFileSystem source, FPath contentFolder);
+    public MarkdownRenderer(MarkdownOptions options, IFileSystem source, SourceUrls urls);
     public MarkdownPipeline Pipeline { get; }
     public MarkdownOptions Options { get; }
     public MarkdownRenderer WithExtensions(ImmutableArray<string> extensions);   // the override of a markdown step
     // Pooled HtmlRenderer; raw regions written as they are; U+001E left after parsing (not delimiting a region) removed
     // from the output. Async because the link pass reads the source file system.
-    public ValueTask<string> RenderAsync(string markdown, FPath? directory, DependencyTracker? deps, IReadOnlyDictionary<string, string>? asideTitles = null, Action<MarkdownWarning>? warn = null);
+    public ValueTask<string> RenderAsync(string markdown, LinkContext? links, IReadOnlyDictionary<string, string>? asideTitles = null, Action<MarkdownWarning>? warn = null);
 }
 ```
 
@@ -1305,29 +1327,51 @@ copies are left out rather than listed: `locale_pages` is not needed for it.
 
 **What the site needs.** About 180 old urls redirected to new ones, 14 of them in a locale, one of them to a target
 computed from data (the latest release notes page), served as real redirects by the host and as stub pages for
-static hosting and for crawlers that read the stubs.
+static hosting and for crawlers that read the stubs. Folders served at two addresses (`/en/stable/` and `/en/3.0/`).
 
-**Design.** `uses: redirects` (reduce over nothing: `inputs: "_data/redirects.yml"` or the key `with.data: redirects`
-resolved through the scopes, after `site-data`):
+**Design** (as built). `uses: redirects`, a reduce over the metadata of the files the site writes:
 
 ```yaml
-redirects: { needs: site-data, uses: redirects, with: { data: redirects, template: redirect.liquid } }
+redirects:   { needs: layout, uses: redirects, with: { data: _data/redirects.yml, lists: { _redirects: true } } }
+check-links: { needs: [links, redirects], uses: check-links }
+write:       { needs: [links, redirects], uses: write }
 ```
 
-The data is a mapping `from: to` (`to` may be a Liquid template over the site data: `"/whats-new/{{ releases |
-last | map: 'slug' | first }}/"`) or a list of `{ from, to, status }`. The step emits one page per entry at the
-`from` path (`/old/` -> `/old/index.html`), rendered from `template` (default: an embedded `<meta http-equiv="refresh"
-content="0; url=...">` page with a link and `<link rel="canonical">`) with `from`, `to` and `status` in the model,
-plus `redirects.json` (`[{ from, to, status }]`, sorted) at `with.manifest` for the host to import at startup.
-A `from` that collides with a page is reported by `write`'s duplicate rule. An entry whose `to` is not a page of the
-site is reported by `check-links` when it runs after (`redirects` outputs have `links` metadata set by the step).
+The data file is a mapping `from: to` (`to` may be a Liquid template over the site data: `"/whats-new/{{ releases |
+last | map: 'slug' | first }}/"`) or a list of `{ from, to, status }`; the front matter key `aliases` (`with.key`) lists
+the old addresses of a page. `/*` at the end of both redirects a folder. The step emits a stub per entry (`/old/` ->
+`/old/index.html`; per page under the target for a folder), `redirects.json` (`with.manifest`), and `with.lists`: a
+template per output path over `redirects`, `_redirects: true` being built in. `stubs: false` leaves the stubs out.
 
-**Tests** (`Steps/RedirectsStepTests.cs`): stub pages at `from`, template model, computed `to`, manifest, list and
-mapping forms, status in the manifest, collision with a page reported by `write`.
+**Where it differs from the first design.**
 
-**Acceptance.** Shared criteria; the Sample has two redirects.
+- `data` names a file, not a data key resolved through the scopes: errors need the line of each entry, which data nodes
+  do not keep. The file is a recorded dependency (`DependencyTracker.RecordTemplate`), not an input, since the step reads
+  no content (`ReadsContent` is false): editing a body does not run it.
+- It is wired after `layout`, not `links`: the lines of the links are data, and an edit that moves one would run it.
+- The work on each entry and each stub runs on the threads of the build. The YAML reader, the table and the sort are serial:
+  about 100 ms for 50,000 redirects. The outputs are stored in the cache on one thread: they share a pack, and four threads
+  were not faster.
+- A list of old addresses per page from site data (`page_versions[url].aliases`) is not a source: a folder redirect whose
+  target is a template says the same with one rule for the host.
+- It receives the files of the site, so that it reports collisions itself, with the line of the entry, and expands
+  folders. `write`'s duplicate rule still catches the files it does not receive.
+- The `links` that `check-links` reads are on the manifest, whose source is the data file, not on the stubs: a line
+  inserted at the top of the data file would change the metadata of every stub after it, and write them all again.
+- The refresh is in a `noscript`, beside a script that keeps the query and the fragment. The script is constant and reads
+  the target from an attribute: only HTML escaping matters, and one hash allows it in a content security policy.
+- Stubs link to their target relatively: they work under the path of `site.url` and in `douze serve`, which serves the
+  output at the root.
+- Fallback copies (`localize`) get the old addresses of their page under their prefix, where they are free.
+- The Sample has no redirects: it has no workflow file, and the default workflow does not run the step.
 
-**Where it lives and why.** Built-in, trivial; the manifest is what a host needs to serve 301s, which a stub cannot.
+**Tests** (`Steps/RedirectsStepTests.cs`): stub, template (the documented one equals the default), computed `to`, both
+data forms, status, manifest and lists, folders, locales, base path, escaping, every error with its line, `check-links`,
+collections, sitemap and search without stubs, replay, incremental equals clean. The browser behavior is tested with
+Playwright (`docs/tests/e2e/redirects.spec.ts`).
+
+**Where it lives and why.** Built-in: a paginated template can write stubs, but not check them, expand folders or reuse
+one list for the hosts.
 
 ### 3.14 Diagnostics from templates and front matter
 

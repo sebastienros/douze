@@ -204,7 +204,7 @@ opens the file system stream directly when the bytes are not loaded yet). Text d
 internal readonly record struct Hash128(ulong Low, ulong High) : IComparable<Hash128>
 {
     public static Hash128 Of(ReadOnlySpan<byte> data);
-    public static Hash128 OfText(string text);                      // UTF-8, streamed
+    public static Hash128 OfText(string text);                      // UTF-8, in a stack buffer (HashWriter), streamed when longer
     public static Hash128 Combine(params ReadOnlySpan<Hash128> hashes);   // XxHash128 over the concatenated 16-byte values, order sensitive
     public static Hash128 OfStrings(IEnumerable<string> values);    // hashes each string's UTF-8 bytes separated by a 0 byte
     public static Hash128 Parse(string hex);
@@ -1071,7 +1071,8 @@ for `permalink`. Files without `pagination` pass through.
 `PermalinkResolver.ResolveAsync(file, metadata, context, root)`: renders the `permalink` template
 (resolved through the scopes, parsed once per distinct template string through
 `TemplateLoader.GetOrParse`), applies today's rules (no extension means a folder with `index.html`;
-without `permalink`, `index.html` stays in place and other `.html` files become `name/index.html`,
+without `permalink`, `index.html` stays in place, a page of another index name (`with.index`, default `index` and
+`README`, without case) is the `index.html` of its folder, and other `.html` files become `name/index.html`,
 and files that are not HTML keep their path), strips `with.root` (default: the content folder) from
 the front, sets Own `url` to the result (an absolute path, `/blog/post/index.html`), and returns
 `file.With(path: result)`. `permalink: false` drops the file (returns `FileList.None`, gap A17).
@@ -1081,8 +1082,9 @@ keeps the `.md` extension (`post.md` -> `/post/index.md`) and `url` is the `.htm
 `markdown`, which changes the extension, can run after `permalink` (4.6); a `permalink` that is not
 HTML (`feed.xml`) is kept as is.
 
-`PermalinkResolver` (`Douze/Workflow/Steps/PermalinkResolver.cs`) is shared by `paginate` and
-`permalink` so both produce identical paths.
+`PermalinkResolver` (`Douze/Workflow/Steps/PermalinkResolver.cs`) is shared by `paginate`, `permalink` and
+`SourceUrls` (the urls of links to source files), so all produce identical paths. The index names are one set per
+workflow (`WorkflowGraph.IndexNames`): a link does not tell which `permalink` step moves its target.
 
 **`collect`** (reduce, default match: `**/*.html`, `**/*.md`). Builds `collections.all` and `collections.<tag>`
 from the sorted input: each item is `NodeObject { ["data"] = new NodeValue<Metadata>(file.Metadata) }` plus the

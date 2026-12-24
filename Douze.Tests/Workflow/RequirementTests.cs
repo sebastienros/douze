@@ -68,7 +68,7 @@ public class RequirementTests
             }, inputs: ["**"])
             .Build();
 
-        await using var context = await BuildContext.CreateAsync(site.Options, new BuildOptions(), SilentProgressView.Discard, NullTraceRecorder.Instance, Ct);
+        await using var context = await BuildContext.CreateAsync(site.Options, new BuildOptions(), SilentProgressView.Discard, NullTraceRecorder.Instance, ct: Ct);
         var results = await Requirements.CheckAsync(graph, context, Ct);
 
         Assert.Equal([("a-first", "a"), ("a-first", "broken"), ("z-last", "b")], results.Select(x => (x.Step, x.Requirement.Name)));

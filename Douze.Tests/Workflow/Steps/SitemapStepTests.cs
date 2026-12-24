@@ -332,7 +332,7 @@ public class SitemapStepTests : CacheTestBase
         var file = File("/b.html", ("page", new NodeObject { ["date"] = new FileDateNode("/b.html", updated.UtcDateTime), ["updated"] = new FileDateNode("/b.html", updated.UtcDateTime) }));
 
         await UseSiteAsync();
-        await using var build = await BuildContext.CreateAsync(Site!, Options(cache: false), SilentProgressView.Discard, Douze.Tracing.NullTraceRecorder.Instance, TestContext.Current.CancellationToken);
+        await using var build = await BuildContext.CreateAsync(Site!, Options(cache: false), SilentProgressView.Discard, Douze.Tracing.NullTraceRecorder.Instance, ct: TestContext.Current.CancellationToken);
         var definition = StepTestBase.Step("sitemap", "sitemap");
         var output = await new SitemapStep(definition).ProcessAllAsync([dated, file], new StepContext(definition, build.BaseScopes, build, new DependencyTracker(), default), TestContext.Current.CancellationToken);
 

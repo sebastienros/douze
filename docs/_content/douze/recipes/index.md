@@ -14,11 +14,14 @@ default folders (`_content`, `_includes`, `_data`) and, when they change the wor
 | [Add an RSS feed](rss.md) | A `feed.xml.liquid` template over a collection, with the full content of the posts as an option |
 | [Add a sitemap](sitemap.md) | `sitemap.xml` and `robots.txt` from `site.url`, pages left out, dates and added entries |
 | [Customize output paths](output-paths.md) | `permalink` in front matter and folder data, folders, extensions and dates in paths |
+| [Publish a source folder under another path](source-folder.md) | `src/docs` published at `/en/latest/` with the `prefix` of the `permalink` step, links included |
+| [Redirect old addresses](redirects.md) | Pages at old addresses that keep the query and the fragment, and the rules of Netlify, Cloudflare Pages, nginx, Apache and Azure |
 
 ## Content
 
 | Recipe | What it does |
 |---|---|
+| [Publish the docs of a repository](repository-docs.md) | Markdown that reads well on GitHub and on the site: `README.md` is the page of its folder, and links lead to pages |
 | [Add reading time](reading-time.md) | A word count and a reading time computed in a layout with Liquid filters |
 | [Add last modified time](modified-time.md) | `page.date`, and the date of the last Git commit of each page in CI |
 | [Add icons to external links](external-links.md) | A class on external links from the layout, and an icon in CSS |

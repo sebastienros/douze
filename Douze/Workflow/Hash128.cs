@@ -13,9 +13,6 @@ internal readonly record struct Hash128(ulong Low, ulong High) : IComparable<Has
 {
     private const int BufferSize = 16 * 1024;
 
-    // In characters, of 3 UTF-8 bytes at most.
-    private const int ShortText = 256;
-
     public static readonly Hash128 Empty = Of(ReadOnlySpan<byte>.Empty);
 
     public static Hash128 Of(ReadOnlySpan<byte> data)
@@ -28,16 +25,9 @@ internal readonly record struct Hash128(ulong Low, ulong High) : IComparable<Has
     /// </summary>
     public static Hash128 OfText(string text)
     {
-        // Most texts are a path or a key: encoded on the stack, without the state of a longer hash.
-        if (text.Length <= ShortText)
-        {
-            Span<byte> bytes = stackalloc byte[ShortText * 3];
-            return Of(bytes[..Encoding.UTF8.GetBytes(text, bytes)]);
-        }
-
-        var hash = new XxHash128();
-        AppendText(hash, text);
-        return FromUInt128(hash.GetCurrentHashAsUInt128());
+        var hash = new HashWriter(stackalloc byte[HashWriter.BufferSize]);
+        hash.Append(text);
+        return hash.ToHash();
     }
 
     /// <summary>
@@ -45,16 +35,14 @@ internal readonly record struct Hash128(ulong Low, ulong High) : IComparable<Has
     /// </summary>
     public static Hash128 Combine(params ReadOnlySpan<Hash128> hashes)
     {
-        var hash = new XxHash128();
-        Span<byte> buffer = stackalloc byte[16];
+        var hash = new HashWriter(stackalloc byte[HashWriter.BufferSize]);
 
         foreach (var h in hashes)
         {
-            h.WriteTo(buffer);
-            hash.Append(buffer);
+            hash.Append(h);
         }
 
-        return FromUInt128(hash.GetCurrentHashAsUInt128());
+        return hash.ToHash();
     }
 
     /// <summary>

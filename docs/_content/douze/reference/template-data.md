@@ -212,6 +212,7 @@ Command steps render `run` and `env` with their own values (`step`, `site`, `cwd
 | `date` | [collect](steps/collect.md) | The sort date; `page.date` otherwise. |
 | `pagination` | [paginate](steps/paginate.md) | Paginates the page. |
 | `layout` | [layout](steps/layout.md) | The layout file of the includes folder. |
+| `aliases` | [redirects](steps/redirects.md) | The old addresses of the page, redirected to it. |
 | `liquid` | [liquid](steps/liquid.md) | `false` leaves the page out of Liquid. |
 | `markdown` | [markdown](steps/markdown.md) | `false` leaves the page as Markdown. |
 | `localize` | [localize](steps/localize.md) | `false` leaves the page as it is. |

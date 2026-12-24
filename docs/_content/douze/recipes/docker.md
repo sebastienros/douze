@@ -95,5 +95,6 @@ cache mount keeps.
 
 - [Installation](../guide/install.md)
 - [Deploy to GitHub Pages](github-pages.md)
+- [Redirect old addresses](redirects.md#nginx), with the rules of nginx
 - [Cache and incremental builds](../guide/cache.md)
 - [Memory and parallelism](../guide/memory-and-parallelism.md), for builds in memory-limited containers

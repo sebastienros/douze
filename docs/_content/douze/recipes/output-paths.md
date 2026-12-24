@@ -5,9 +5,9 @@ liquid: false
 ---
 
 The `permalink` step writes each file to an output path and sets its `url`. Without a `permalink`, the path follows the
-source file: `blog/post.md` is written to `blog/post/index.html`, `index.md` stays `index.html`, and
-`feed.xml.liquid` is `feed.xml`. A `permalink` value overrides that path. It is a Liquid template rendered with the
-page's data, and it can come from front matter, from folder data, or from site data.
+source file: `blog/post.md` is written to `blog/post/index.html`, `index.md` and `README.md` are the `index.html` of
+their folder, and `feed.xml.liquid` is `feed.xml`. A `permalink` value overrides that path. It is a Liquid template
+rendered with the page's data, and it can come from front matter, from folder data, or from site data.
 
 ## Set the path of one page
 
@@ -55,6 +55,9 @@ Douze has no variable for the source file name (Eleventy's `page.fileSlug`). A p
 page's data, such as `title | slug`, or from a `slug` that each page sets in its front matter.
 :::
 
+To move a whole folder, files that are not pages included, use the `prefix` option of the `permalink` step: see
+[Publish a source folder under another path](source-folder.md).
+
 ## Write files that are not HTML
 
 A file whose name ends in `.liquid` is rendered as a template and written without `.liquid`, which is how to publish
@@ -96,6 +99,7 @@ site:
 
 - [Routing and permalinks](../guide/routing.md)
 - [Pagination](../guide/pagination.md), for the paths of paginated pages
+- [Redirect old addresses](redirects.md), when a path changes
 - [permalink step](../reference/steps/permalink.md)
 - [Template data](../reference/template-data.md)
 - [douze.yml reference](../reference/configuration.md)

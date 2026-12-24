@@ -147,6 +147,7 @@ See [Liquid filters and tags](../reference/liquid.md) for every filter.
 
 - [Add an RSS feed](../recipes/rss.md)
 - [Add a sitemap](../recipes/sitemap.md)
+- [Redirect old addresses](../recipes/redirects.md)
 - [Routing and permalinks](routing.md)
 - [Collections](collections.md)
 - [Liquid filters and tags](../reference/liquid.md)

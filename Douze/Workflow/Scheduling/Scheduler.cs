@@ -619,7 +619,7 @@ internal sealed class Scheduler
             MarkStarted();
             Run.AddFileIn();
 
-            if (Node.Match.IsMatch(file.Path))
+            if (Node.Match.IsMatch(file.Path) || (Node.Definition.Match.IsEmpty && Node.Step.Consumes(file)))
             {
                 Run.AddConsumed();
                 await consume(file);
@@ -978,7 +978,11 @@ internal sealed class Scheduler
             if (replay != null)
             {
                 dependencies = replay.Cache.Intern(dependencies);
-                await StoreAsync(replay, resultKey, key, inputFiles, files, dependencies, contributions, ct);
+
+                if (deps.IsReusable)
+                {
+                    await StoreAsync(replay, resultKey, key, inputFiles, files, dependencies, contributions, ct);
+                }
             }
             else if (!dependencies.IsEmpty)
             {
@@ -1105,7 +1109,8 @@ internal sealed class Scheduler
         /// <summary>
         /// A step that does not read the contents of its inputs (<see cref="Step.ReadsContent"/>) leaves them out of its
         /// result keys, so a unit is replayed after a content changed: an output with the content of an input would then
-        /// be restored with the old content. Such a step cannot pass contents through.
+        /// be restored with the old content. Such a step cannot pass contents through. An output of its own that happens to
+        /// have the bytes of an input (an empty file) is fine: <see cref="StoreAsync"/> stores it apart.
         /// </summary>
         private void CheckContents(StepOutput output, IReadOnlyList<VirtualFile> inputFiles)
         {
@@ -1115,12 +1120,13 @@ internal sealed class Scheduler
             }
 
             var files = output.Files;
+            var contents = new HashSet<FileContent>(inputFiles.Select(x => x.Content), ReferenceEqualityComparer.Instance);
 
             for (var i = 0; i < files.Count; i++)
             {
                 var file = files[i];
 
-                if (inputFiles.Any(x => x.ContentHash == file.ContentHash))
+                if (contents.Contains(file.Content))
                 {
                     throw new InvalidOperationException($"step '{Name}' does not read contents but emits '{file.Path}' with the content of an input");
                 }
@@ -1177,8 +1183,7 @@ internal sealed class Scheduler
             var provenance = new Provenance(Name, inputs);
             var outputs = new VirtualFile[cached.Outputs.Length];
 
-            // Each output is matched against the inputs: indexed when both are many, scanned otherwise.
-            var index = inputFiles.Count > 16 && outputs.Length > 16 ? new BuildCache.RestoreIndex(inputFiles) : null;
+            var index = IndexInputs(inputFiles, outputs.Length);
 
             for (var i = 0; i < outputs.Length; i++)
             {
@@ -1216,6 +1221,14 @@ internal sealed class Scheduler
         }
 
         /// <summary>
+        /// Each output of a unit is matched against its inputs: indexed when both are many, scanned otherwise (null).
+        /// </summary>
+        private static BuildCache.InputIndex? IndexInputs(IReadOnlyList<VirtualFile> inputs, int outputs)
+        {
+            return inputs.Count > 16 && outputs > 16 ? new BuildCache.InputIndex(inputs) : null;
+        }
+
+        /// <summary>
         /// Stores the result of a unit that ran. A failure to write the cache is a warning: the build goes on.
         /// </summary>
         private async ValueTask StoreAsync(ReplayState replay, Hash128 resultKey, UnitKey key, IReadOnlyList<VirtualFile> inputFiles, FileList files, DependencySet dependencies, ScopeSet? contributions, CancellationToken ct)
@@ -1223,10 +1236,13 @@ internal sealed class Scheduler
             try
             {
                 var outputs = ImmutableArray.CreateBuilder<CachedOutput>(files.Count);
+                var index = IndexInputs(inputFiles, files.Count);
 
                 for (var i = 0; i < files.Count; i++)
                 {
-                    outputs.Add(await replay.Cache.StoreOutputAsync(files[i], inputFiles, ct));
+                    outputs.Add(index != null
+                        ? await replay.Cache.StoreOutputAsync(files[i], index, ct, Node.Step.ReadsContent)
+                        : await replay.Cache.StoreOutputAsync(files[i], inputFiles, ct, Node.Step.ReadsContent));
                 }
 
                 var scope = contributions == null ? null : replay.Cache.StoreScope(contributions);

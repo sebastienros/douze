@@ -18,8 +18,8 @@ the layout. It runs after `markdown` and before `layout`, and is not in the defa
 - Scans the `h1` to `h6` elements of the page in one pass, so the headings of the page, its shortcodes and includes
   share one set of ids. Headings inside `pre`, `code`, `script`, `style`, `template` and comments are ignored, and so
   are those inside an element with one of the `skip-classes`.
-- Keeps the ids headings already have (`## Title {#custom}` with the `attributes` extension), and reserves them first.
-  Other headings get a GitHub style id: lowercase, characters other than letters, marks, digits, spaces, hyphens and
+- Keeps the ids headings already have (`## Title {#custom}` with the
+  [`attributes` extension](../configuration.md#attributes)), and reserves them first. Other headings get a GitHub style id: lowercase, characters other than letters, marks, digits, spaces, hyphens and
   underscores removed, spaces replaced by hyphens (`What's new?` is `whats-new`). A duplicate gets `-1`, `-2`...
   (a second `Setup` is `setup-1`).
 - With `anchors: true`, appends an anchor to each heading:

@@ -209,7 +209,8 @@ workflow:
 2. Moves the YAML front matter of `.md`, `.html` and `.liquid` files into their data, and sets `page.date` to the
    file's modification time.
 3. Computes output paths: `blog/post.html` and `blog/post.md` are written to `blog/post/index.html`, `index.html`
-   and `index.md` stay in place, `sitemap.xml.liquid` is written to `sitemap.xml`, `permalink` overrides the path,
+   and `index.md` stay in place, `README.md` is the index of its folder like `index.md` (the `index` option of
+   `permalink`; a folder with both is an error), `sitemap.xml.liquid` is written to `sitemap.xml`, `permalink` overrides the path,
    and `permalink: false` skips the file. The content folder is removed from the path, and `url` holds the result
    (`/blog/post/index.html`).
 4. Builds `collections.all` and `collections.<tag>` from the `tags` of every page, and `collections.urls`, the
@@ -352,7 +353,7 @@ entering files that its `match` selects, and the others pass through it unchange
 | `needs` | none | a step name or a list: the steps whose files, and data, enter this step |
 | `inputs` | none | a glob or a list: the source files that enter this step |
 | `match` | the step's own | a glob or a list: the entering files the step consumes |
-| `uses` | | a built-in step: `data`, `frontmatter`, `parse`, `dotnet-api`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `replace`, `fork`, `liquid`, `layout`, `images`, `image-map`, `pictures`, `social-image`, `hover-typescript`, `hover-csharp`, `hover-go`, `highlight`, `check-code`, `links`, `check-links`, `minisearch`, `sitemap`, `write` |
+| `uses` | | a built-in step: `data`, `frontmatter`, `parse`, `dotnet-api`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `replace`, `fork`, `liquid`, `layout`, `images`, `image-map`, `pictures`, `social-image`, `hover-typescript`, `hover-csharp`, `hover-go`, `highlight`, `check-code`, `links`, `redirects`, `check-links`, `minisearch`, `sitemap`, `write` |
 | `with` | none | the options of the built-in step |
 | `group-by` | none | `file`, `dir`, or a Liquid template: processes the files in groups (`liquid` with a `template`, `minisearch`) |
 | `incremental` | `true` | `false` runs the step on every build |
@@ -401,6 +402,7 @@ markdown:
   extensions: [pipetables, footnotes, tasklists, definitionlists, attributes, autolinks, alerts, customcontainers]
   aside: { tag: aside, class: aside, kinds: [note, tip, caution, danger], titles: { note: Note }, icons: { note: "<svg>...</svg>" } }
   links: true                                   # .md links to page urls
+  broken-links: warn                            # or fail, ignore: a link to a missing or unpublished .md file
   code: { class-prefix: language-, passthrough: [mermaid] }
   images: { widths: [640, 1280], formats: [webp], quality: 80, output: assets/images, loading: lazy }   # defaults of the image features
 ```
@@ -417,9 +419,15 @@ step's). An unknown name is an error (`unknown Markdown extension 'tabels'; did 
   of `kinds` with a warning.
 - Code: a fence renders as `<pre data-lang="csharp" data-meta="{3-4}"><code class="language-csharp">`, the meta being
   the rest of the info string, for highlighters; a `passthrough` language renders as `<pre class="mermaid">`.
-- Links: a relative link to a `.md` file of the content folder becomes the url of its page with the default
-  permalinks (`other.md` is `/docs/other/`, `index.md` is `/docs/`, `#fragment` kept). A link to a file that does
-  not exist is left as it is, and the page renders again when the file is created.
+- Attributes: `{#id .class key=value key="a b"}` (`attributes`) sets the id, classes and attributes of a heading, a
+  paragraph, a list, a table, a link, an image, a fence or an aside. Any other group (`/api/{name}`, `{id:int}`,
+  `{download}`) is text, like a group that no element can have; `\{#id}` is too, and an attribute without a value is
+  `{hidden=""}`.
+- Links: a relative link to a `.md` file becomes the url where its page is written, `permalink` included (`other.md` is
+  `/docs/other/`, `index.md` and `README.md` are `/docs/`, `#fragment` kept), in the page's locale. A link to a file that
+  does not exist or is not published is left as it is, with a warning (`broken-links`), or an error of `check-links` when
+  the workflow has it. Relative images and links to other files lead to the file next to the page's source:
+  `![](pic.png)` in `_content/docs/a.md` is `/docs/pic.png`. Raw HTML is rewritten too. `links: false` turns this off.
 - Raw regions: a line that starts and ends with the U+001E character is HTML written as it is, its U+001D characters
   being newlines, for tags that produce block HTML (shortcodes).
 
@@ -920,6 +928,33 @@ The `check-code` step checks that code is well formed, with parsers built into D
 CSS, Markdown and HTML have no validator: their parsers recover from any text, so a parse catches nothing. A linter
 (stylelint, html-validate) runs as a `run:` step on a branch of the workflow (a step no other step needs), and fails the
 build by its exit code or its stderr.
+
+# redirects
+
+The `redirects` step keeps old addresses working. It reads them from a data file and from the `aliases` of the pages that
+replace them, and writes a page at each one, which leads to the new address with its `?query` and `#fragment`
+(without JavaScript, to the new address alone):
+
+````yaml
+  redirects:   { needs: layout, uses: redirects, with: { data: _data/redirects.yml, lists: { _redirects: true } } }
+  check-links: { needs: [links, redirects], uses: check-links }
+  write:       { needs: [links, redirects], uses: write }
+````
+
+````yaml
+# _data/redirects.yml
+/old/: /new/
+/blog/: https://blog.example.com/
+/en/stable/*: /en/3.0/*      # a page for each page under /en/3.0/, a single rule in the lists
+````
+
+- It also writes `redirects.json` and the `lists`, for hosts that send real redirects: `_redirects` (Netlify, Cloudflare
+  Pages) is built in, and [the recipe](docs/_content/douze/recipes/redirects.md) has templates for nginx, Apache and Azure
+  Static Web Apps. `stubs: false` leaves the pages out. Images and downloads under a redirected folder need such a host: a
+  page cannot replace them on GitHub Pages.
+- A list of `{ from, to, status }` sets a status: `301`, `302`, `307` or `308`.
+- Duplicates, addresses in use, loops and redirects to redirects are errors with their file and line; `check-links` checks
+  the targets.
 
 # check-links
 

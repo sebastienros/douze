@@ -443,7 +443,7 @@ public class WorkflowLoaderTests
     [Fact]
     public void MarkdownUnknownKey()
     {
-        AssertError("markdown:\n  extension: [pipetables]\n", "unknown key 'extension' in 'markdown'; expected 'extensions', 'aside', 'links', 'code' or 'images'", 2, 3);
+        AssertError("markdown:\n  extension: [pipetables]\n", "unknown key 'extension' in 'markdown'; expected 'extensions', 'aside', 'links', 'broken-links', 'code' or 'images'", 2, 3);
     }
 
     [Theory]

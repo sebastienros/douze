@@ -18,7 +18,9 @@ internal sealed class WriteStep : Step, IMapStep, IReplayObserver
     // until the build ends.
     private readonly ConcurrentDictionary<FPath, Registration> _written = new();
 
-    private sealed record Registration(string Producer, FileRef Ref, Task Written);
+    private IndexNames _indexNames = IndexNames.Default;
+
+    private sealed record Registration(string Producer, FPath? Source, FileRef Ref, Task Written);
 
     public WriteStep(StepDefinition definition) : base(definition)
     {
@@ -32,6 +34,7 @@ internal sealed class WriteStep : Step, IMapStep, IReplayObserver
     public override ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
     {
         _written.Clear();
+        _indexNames = context.Urls.IndexNames;
         return default;
     }
 
@@ -108,7 +111,7 @@ internal sealed class WriteStep : Step, IMapStep, IReplayObserver
     /// <exception cref="DouzeException">Another file has the path.</exception>
     private Task? Register(VirtualFile file, Task written)
     {
-        var registration = new Registration(Describe(file), file.Ref, written);
+        var registration = new Registration(Describe(file), file.SourcePath, file.Ref, written);
         var existing = _written.GetOrAdd(file.Path, registration);
 
         if (ReferenceEquals(existing, registration))
@@ -122,7 +125,10 @@ internal sealed class WriteStep : Step, IMapStep, IReplayObserver
         }
 
         var (first, second) = Order(existing.Producer, registration.Producer);
-        throw new DouzeException($"output '{file.Path}' is produced by both {first} and {second}");
+        var hint = existing.Source is { } a && file.SourcePath is { } b && a != b && _indexNames.AreIndexesOfOneFolder(a, b)
+            ? ": both are the index page of their folder, set 'permalink' in one of them ('false' leaves it out)"
+            : "";
+        throw new DouzeException($"output '{file.Path}' is produced by both {first} and {second}{hint}");
     }
 
     private static string Describe(VirtualFile file)

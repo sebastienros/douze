@@ -162,6 +162,10 @@ with its `locale`, `lang`, `dir` and URL, plus `fallback: true` and `original_ur
 locale, with a notice such as the one above. Every URL of the default locale then exists in every locale, so
 language switchers never lead to a missing page.
 
+Links between `.md` files stay in the locale: `[Guide](guide.md)` is `/fr/guide/` in the French pages and copies,
+whether or not `guide.md` is translated. Without `fallback`, a link to a page that is not translated leads to the
+page of the default locale.
+
 Fallback copies are not in the collections; `locale_pages` includes them. The [sitemap](../reference/steps/sitemap.md)
 links the translations of a page to each other and leaves the copies out.
 
@@ -185,3 +189,4 @@ once, without a prefix: the filters remove the locale prefix of the page's URL w
 - [Liquid filters and tags](../reference/liquid.md)
 - [Navigation and sidebars](navigation.md)
 - [Routing and permalinks](routing.md)
+- [Redirect old addresses](../recipes/redirects.md), in every locale
