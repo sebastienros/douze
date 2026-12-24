@@ -641,6 +641,12 @@ public sealed class GitStepTests : IDisposable
         _git.Git("mv", "_content/old.md", "_content/a.md");
         _git.Commit(name: "Grace");
 
+        // Moved and edited at once: only the contents, which the clone does not have, would say that it is the same file.
+        _git.CommitFile("_content/b.md", "one\ntwo\nthree\nfour\n", "Ada");
+        _git.Git("mv", "_content/b.md", "_content/c.md");
+        _git.CommitFile("_content/c.md", "one\ntwo\nthree\nfive\n", "Grace");
+        _git.CommitFile("_content/c.md", "one\ntwo\nthree\nsix\n", "Grace");
+
         // Served from a folder without an accent: on macOS, Git does not read the configuration of one that has it, and then
         // sends every content.
         var server = Path.Combine(_git.Folder, "server.git");
