@@ -194,5 +194,5 @@ steps:
 - [`markdown` section of douze.yml](../configuration.md)
 - [liquid](liquid.md), [headings](headings.md), [highlight](highlight.md),
   [layout](layout.md)
-- [collect](collect.md), [check-links](check-links.md)
+- [collect](collect.md), [check-markdown](check-markdown.md), [check-links](check-links.md)
 - Guides: [Markdown](../../guide/markdown.md), [Diagrams and math](../../guide/diagrams-and-math.md), [Syntax highlighting](../../guide/syntax-highlighting.md)

@@ -49,8 +49,12 @@ steps:
   render:
     needs: [permalink, collections]
     uses: liquid
-  markdown:
+  # Links, references, headings and tables that Markdown would show as text.
+  check-markdown:
     needs: render
+    uses: check-markdown
+  markdown:
+    needs: check-markdown
     uses: markdown
   headings:
     needs: markdown

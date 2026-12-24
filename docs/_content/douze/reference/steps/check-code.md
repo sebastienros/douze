@@ -167,6 +167,7 @@ steps, so an unchanged site does not run them again.
 ## Related
 
 - [markdown](markdown.md)
+- [check-markdown](check-markdown.md)
 - [highlight](highlight.md)
 - [check-links](check-links.md)
 - [Command steps](../../guide/command-steps.md)

@@ -127,6 +127,7 @@
         - { label: paginate, link: /douze/reference/steps/paginate/ }
         - { label: liquid, link: /douze/reference/steps/liquid/ }
         - { label: fork, link: /douze/reference/steps/fork/ }
+        - { label: check-markdown, link: /douze/reference/steps/check-markdown/ }
         - { label: markdown, link: /douze/reference/steps/markdown/ }
         - { label: headings, link: /douze/reference/steps/headings/ }
         - { label: highlight, link: /douze/reference/steps/highlight/ }

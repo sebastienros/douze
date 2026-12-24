@@ -50,13 +50,12 @@ jobs:
         cache: npm
         cache-dependency-path: docs/package-lock.json
 
-    - name: Check the documentation site (lint, links, Playwright)
+    - name: Check the documentation site (links, Playwright)
       if: matrix.os == 'ubuntu-latest'
       working-directory: docs
       run: |
         npm ci
         npx playwright install --with-deps chromium
-        npm run lint
         npm run check-links
         npm run test:e2e
 
