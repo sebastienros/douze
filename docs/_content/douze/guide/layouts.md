@@ -4,6 +4,9 @@ description: Wrap pages in Liquid layouts, chain layouts, and set the layout of 
 liquid: false
 ---
 
+For a documentation site, the [theme](documentation-site.md) that comes with Douze has the layouts. This page is for
+writing yours.
+
 A layout is a Liquid template that wraps a page: the page's HTML goes where the layout writes `{{ content }}`. Layouts
 hold what pages share, such as the `<head>`, the navigation and the footer, so that a page only holds its own content.
 A layout can have a layout of its own, which makes a chain from the most specific layout to the base one.

@@ -12,16 +12,15 @@ namespace Douze.Tests.Workflow.Watch;
 
 /// <summary>
 /// A watch session over a memory file system: an <see cref="IncrementalBuilder"/> writing to its own output, with its
-/// own disk cache in a temporary folder, deleted when disposed unless the test gave the folder. Every build loads
-/// <c>/douze.yml</c> when the source has one, like a real session. The test reports the changes it makes, as the watcher
-/// would.
+/// own disk cache in a temporary folder, deleted when disposed unless the test gave the folder. The test reports the
+/// changes it makes, as the watcher would.
 /// </summary>
 internal sealed class TestSession : IDisposable
 {
     private readonly string _cacheDirectory;
     private readonly bool _ownsCacheDirectory;
 
-    public TestSession(MemoryFileSystem source, bool useCache = true, Func<SiteOptions, WorkflowDefinition>? workflow = null, FailurePolicy failure = FailurePolicy.Default, string? cacheDirectory = null)
+    public TestSession(MemoryFileSystem source, bool useCache = true, Func<SiteOptions, WorkflowDefinition>? workflow = null, FailurePolicy failure = FailurePolicy.Default, string? cacheDirectory = null, Func<MemoryFileSystem, Task<(WorkflowDefinition, SiteOptions)>>? load = null, Func<SiteSettings>? settings = null)
     {
         Source = source;
         _ownsCacheDirectory = cacheDirectory == null;
@@ -39,9 +38,14 @@ internal sealed class TestSession : IDisposable
 
         Builder = new IncrementalBuilder(async () =>
         {
-            var file = (await Source.GetFileEntryAsync("/douze.yml")).Exists ? WorkflowLoader.Load(await Source.ReadAllTextAsync("/douze.yml"), "douze.yml") : null;
-            var site = await SiteOptions.DetectAsync(Source, Output, null, null, file?.Site, file?.Markdown, file?.Vars);
-            return (workflow?.Invoke(site) ?? file?.Workflow ?? DefaultWorkflow.Create(site), site);
+            // The workflow and the settings of a workflow file.
+            if (load != null)
+            {
+                return await load(Output);
+            }
+
+            var site = await SiteOptions.DetectAsync(Source, Output, null, null, settings?.Invoke());
+            return ((workflow ?? DefaultWorkflow.Create)(site), site);
         }, options, new MessageView(Messages));
     }
 

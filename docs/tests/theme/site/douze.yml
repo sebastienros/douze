@@ -1,0 +1,13 @@
+# The site of the tests of the documentation theme (theme.spec.ts): three languages, one from right to left, served from
+# a folder, with a template of the theme replaced.
+site:
+  theme: docs
+  url: https://example.com/project
+  output: _site
+  locales:
+    default: en
+    fallback: true
+    languages:
+      en: { label: English }
+      fr: { label: Français }
+      ar: { label: العربية, dir: rtl }

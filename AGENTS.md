@@ -11,7 +11,7 @@ During the workflow engine refactor (`docs/workflow-engine-plan.md`), earlier de
 - .NET 11 (`net11.0`), on the stable SDK pinned in `global.json` (`rollForward: latestFeature`, no prerelease SDKs).
 - Runtime async is on for every project (`<Features>runtime-async=on</Features>` in `Common.props`), and `douze` runs with the non concurrent workstation GC (`ConcurrentGarbageCollection` in `Douze/Douze.csproj`): `bench/README.md` has the measurements behind both.
 - Native AOT builds of `douze` use the Satori GC: `dotnet publish` and the RID-specific tool packages import the `PublishWithSatoriGC` MSBuild SDK (version pinned in `global.json`, `msbuild-sdks`; `UseSatoriGC` in `Douze/Douze.csproj`), which swaps the native AOT compiler and runtime for an experimental third party Satori build: 15 to 35% faster, more memory on large sites (`bench/README.md`, finding 9). `-p:UseSatoriGC=false` builds with the standard GC. `dotnet build`, `dotnet test` and the CoreCLR fallback package (`PublishAot=false`) never use it. Move its version with the SDK: the pinned build predates the stable .NET 11 SDK, take a Satori build of the stable .NET 11 when one ships.
-- Main dependencies: Fluid (Liquid templates), Markdig (Markdown), Styml (YAML), Spectre.Console (live progress view), ZString, NetVips (libvips, the image features).
+- Main dependencies: Fluid (Liquid templates), Markdig (Markdown), Styml (YAML), Meziantou.Framework.Mermaid and Meziantou.Framework.Markdown (diagrams and formulas), Spectre.Console (live progress view), ZString, NetVips (libvips, the image features).
 - NetVips binds libvips with `DllImport`s (AOT safe); the native library comes from one `NetVips.Native.<rid>` package per runtime identifier of `ToolPackageRuntimeIdentifiers`, referenced in `Douze/Douze.csproj` for the RID being built (and for the SDK's RID in builds and tests without one), so a native AOT publish and each RID tool package carry `libvips` next to the binary. The CoreCLR fallback package (`any`) references all of them, and carries each under `runtimes/<rid>/native`, where the host finds the one of the machine. Elsewhere (a build from source on another platform), NetVips' module initializer records the missing library at startup, and only the units that process images fail, with the install hint (`ImageProcessor.MissingLibraryMessage`). Keep the `NetVips.Native.*` versions in step in `Directory.Packages.props`; adding a RID to the tool packages means adding its native package, in both item groups of `Douze/Douze.csproj`.
 - Fluid (`Fluid.Core`) is on the stable 3.0 releases from nuget.org, the only feed of `NuGet.config`.
 - YAML is read with Styml (`System.Text.Yaml`), on the stable releases from nuget.org. `YamlReading` holds what every reader of YAML shares (the Failsafe schema: every scalar is text, Douze types plain scalars itself; UTF-8; errors as `YamlSyntaxException`, with the line and column), `YamlHelper` reads front matter and data files straight from the tokens of `Utf8YamlReader`, `YamlElement` (`Douze/Workflow/Yaml/`) is the tree that keeps positions, for `douze.yml` and `check-code`.
@@ -25,10 +25,35 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
 
 - `Douze/Cli/`: the command line (`CommandLine`, `BuildCommand`), `WorkflowSource` (finds the site options and the workflow), `ViewSelector`.
 - `Douze/Workflow/`: the engine. `WorkflowGraph` validates a `WorkflowDefinition` and instantiates its steps; `SiteBuilder` runs it with the `Scheduling/Scheduler`, which streams files between steps by shape (`map`, `group`, `reduce`). `DefaultWorkflow` is the workflow of a site without a workflow file.
-- `Douze/Workflow/Steps/`: the built-in steps (`uses:` ids `data`, `frontmatter`, `parse`, `dotnet-api`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `replace`, `fork`, `liquid`, `layout`, `check-code`, `links`, `check-links`, `minisearch`, `write`). `links` extracts links and anchors with `Markdown/LinkScanner`; `check-links` is a metadata-only reduce that emits nothing, a branch `write` does not wait for (`docs/site-features-plan.md` 3.11).
-- `Douze/Search/`: the `minisearch` step's engine (`Workflow/Steps/MiniSearchStep.cs`): `HtmlSearchExtractor` extracts heading-delimited prose and code sections in one forward scan, `SearchIndexWriter` writes `index.json` with `Utf8JsonWriter`, and `SearchAssets` loads the embedded `minisearch.js` (updated by `scripts/update-minisearch.cs`), `search.js` (`DouzeSearch` / `DouzeSearchUI`) and `search.css`.
+- `Douze/Workflow/Steps/`: the built-in steps (`uses:` ids `data`, `frontmatter`, `parse`, `dotnet-api`, `api-pages`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `versions`, `version-aliases`, `replace`, `fork`, `liquid`, `layout`, `check-code`, `links`, `redirects`, `check-links`, `minisearch`, `sitemap`, `write`). `links` extracts links and anchors with `Markdown/LinkScanner`; with `base-path`, it writes the path of `site.url` before the root relative urls in the same scan. `check-links` is a metadata-only reduce that emits nothing, a branch `write` does not wait for (`docs/site-features-plan.md` 3.11).
+- `Douze/Search/`: the `minisearch` step's engine (`Workflow/Steps/MiniSearchStep.cs`): `HtmlSearchExtractor` extracts heading-delimited prose and code sections in one forward scan, `SearchIndexWriter` writes `index.json` with `Utf8JsonWriter`, and `SearchAssets` loads the embedded `minisearch.js` (updated by `scripts/update-minisearch.cs`), `search.js` (`DouzeSearch` / `DouzeSearchUI`) and `search.css`. The sections of a page are memoized by its content (`ExtractedPageCodec`: raise its version when the extraction changes); the pages with `symbols: true` rank exact names first.
+- `Douze/Workflow/SidebarBuilder.cs`: the sidebar the `collect` step builds from the folders, in the shape the
+  `nav_*` filters read: the `folder` items of a `sidebar` of the site or folder data, and the default `sidebar`, a derived
+  scope (`IDerivedScope`, `ScopeSet.Default`: the lowest precedence, built in parallel when a unit reads it, never stored
+  in the cache but for its hash). A folder's own
+  `nav` is read with `ScopeSet.TryResolveFolder`, which does not look in the parent folders.
+- `Douze/Redirects/`: the `redirects` step's engine (`Workflow/Steps/RedirectsStep.cs`): `RedirectReader` reads the data
+  file with positions, `RedirectTable` checks the redirects against the paths of the site and each other, `RedirectUrl`
+  encodes every url once (what it returns is safe in HTML attributes and server configurations), `RedirectStub` writes the
+  default page. The template documented in `reference/steps/redirects.md` must write the same page (a test compares them),
+  with the hash of its script. The step runs after `layout`, not `links`, and checks its entries and writes its pages on the
+  threads of the build, storing results by index.
+- `Douze/Sitemap/`: the `sitemap` step's writer (`Workflow/Steps/SitemapStep.cs`; the default workflow has the step when
+  `site.url` is set, unless `site.sitemap` is `false`). The step reads paths and metadata only: what leaves a page out must be a key of its data.
+  `SitemapWriter` encodes the entries once, in parallel, in UTF-8 blocks that the files are slices of
+  (`FileContent.FromUtf8`). A unit that runs work in parallel takes the slots nobody uses
+  (`BuildContext.TakeFreeSlots`), so that the build stays within `-p`. No PLINQ: a single parallel `OrderBy` makes the
+  native binary nearly three times larger.
+- `Douze/Workflow/Taxonomy.cs`: the terms pages are grouped by (tags, authors, dates), with the labels and slugs of the
+  `taxonomies` data; shared by `pagination.by` and the `group_by`, `term`, `terms` and `feed` filters (`Liquid/Filters/TaxonomyFilters.cs`, `FeedFilters.cs`). `Douze/Feeds/FeedWriter.cs` writes RSS, Atom and JSON Feed.
+- `Douze/Liquid/PageContent.cs`: the content of a collection item (`excerpt`, `page_content`, `reading_time`, `feed`), rendered from its source file when a template shows it. Collections never hold contents for it, and the unit depends on the source files it read. `PageContentCache` renders an excerpt or a word count once per build; whole contents are never kept.
 - `Douze/Workflow/LocaleSet.cs`: `site.locales` (`BuildContext.Locales`, `LocaleSet.None` without the section), also exposed to templates as `site.locales` in the settings scope.
-- `Douze/Workflow/Steps/`: the built-in steps (`uses:` ids `data`, `frontmatter`, `parse`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `liquid`, `layout`, `images`, `image-map`, `pictures`, `social-image`, `write`). A step or a tag that produces a file besides what its unit returns (an image variant) adds it with `StepContext.AddOutput`: it is stored and replayed with the unit, and `write` accepts identical files (same `FileRef`) for one path, written once.
+- `versions` (`Workflow/Steps/VersionsStep.cs`) is a metadata-only reduce that publishes `page_versions`, by url;
+  `version-aliases` serves the other addresses of a version; `douze versions add` (`Cli/VersionsCommand.cs`) copies a
+  version. `Liquid/Includes/` has the includes embedded in Douze (`BuiltInIncludes`), which a file of the site replaces.
+  `Douze.Tests/Fixtures/versions` is the site of the guide (`docs/_content/douze/guide/versions.md`): a test checks that
+  the samples of the page are its files, and those of the reference the embedded includes.
+- `Douze/Workflow/Steps/`: the built-in steps (`uses:` ids `data`, `frontmatter`, `parse`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `liquid`, `layout`, `images`, `image-map`, `pictures`, `social-image`, `write`). A step or a tag that produces a file besides what its unit returns (an image variant) adds it with `StepContext.AddOutput`: it is stored and replayed with the unit, goes on to the next steps once when several units add the same file (`Scheduler.EmitAsync`), and a file that several units add is published to the next steps once (`write` also accepts identical files, same `FileRef`, for one path).
 - `Douze/Cli/`: the command line (`CommandLine`, `BuildCommand`, `WatchCommand` for `watch` and `serve`, `DoctorCommand`, `ToolsCommand` for `tools install`), `WorkflowSource` (finds the site options and the workflow), `ViewSelector`.
 - `Douze/Workflow/`: the engine. `WorkflowGraph` validates a `WorkflowDefinition` and instantiates its steps; `SiteBuilder` runs it with the `Scheduling/Scheduler`, which streams files between steps by shape (`map`, `group`, `reduce`), from a `SourceSnapshot` of the source folder. `DefaultWorkflow` is the workflow of a site without a workflow file. Steps declare what they need outside Douze (`Step.Requirements`: libvips, a downloaded tool, the executable of a command; `Requirement.cs`): `SiteBuilder` checks them before any unit runs and fails the build when one is missing, `douze doctor` prints them. A check runs nothing and downloads nothing. Once a build succeeded, `StaleOutputs` deletes what the previous builds wrote and it did not.
 - `Douze/Workflow/Steps/`: the built-in steps (`uses:` ids `data`, `frontmatter`, `parse`, `markdown`, `paginate`, `permalink`, `collect`, `liquid`, `layout`, `write`, `hover-typescript`, `hover-csharp`, `hover-go`...).
@@ -37,6 +62,8 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
 - `Douze/Workflow/Cache/`: the disk cache (`<source>/.douze/cache/`, `--no-cache`, `--cache-dir`). `BuildCache` stores the
   result of every unit by `ResultKey` (step, configuration, input refs) with its dependency set, in pack files
   (`PackFile`) under a binary index (`CacheIndex`); `NodeSerializer` writes metadata and nodes keeping their types. The
+  A large value of an object that is read back is a `DeferredNode`, read when its property is: it never leaves
+  `NodeObject`, but code that uses `NodeObject.Items` sees it. The
   scheduler replays a unit whose key is cached and whose dependencies did not change (`Scheduling/ReplayState`). A watch
   session keeps the cache open: each build commits to it in memory (`Commit`), the session writes the index once
   (`Persist`).
@@ -73,26 +100,50 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
   against the SDK's reference assemblies by `FrameworkDocIdTests`) and as C# (`CSharpWriter`); nullable metadata is
   decoded by `AssemblyReader.Annotate`. `DocSet` holds the XML documentation and resolves `<inheritdoc/>`, `DocHtml`
   turns comments into HTML, `ApiNodeBuilder` assigns urls and builds the `api` site value. `Douze.Tests.ApiSample` is
-  the library its tests read, from its output folder.
+  the library its tests read, from its output folder. The types are made into nodes in parallel, which share what is
+  the same (type references, member references, empty lists).
+- `Douze/ApiReference/`: the pages of an API reference, whatever its language (`Workflow/Steps/ApiPagesStep.cs`). The
+  step reads the data of `dotnet-api`, or a data file with its shape, and emits a page per item that carries only what
+  it shows, so that a change renders few pages again. `Templates/` has the default templates and stylesheet
+  (`ApiAssets`), which `TemplateLoader` falls back to when no includes folder has `api/<name>`. An include sets a
+  variable of its own name: a template's parameter must not be named like its file. `ApiLinks` is the table of names
+  of the `api:` links that `ApiLinkRewriter` resolves in Markdown.
 - `Douze/Markdown/`: Markdown rendering. `MarkdownOptions` is the `markdown:` section of `douze.yml`;
   `MarkdownPipelineFactory` builds the one Markdig pipeline of a build, which `MarkdownRenderer` (`BuildContext.Markdown`)
   renders with pooled renderers: anything that renders Markdown uses it, never a second configuration. Douze's own
-  markup: raw regions (`RawRegionExtension`), asides (`AsideExtension`), code fences (`CodeFenceRenderer`), `.md`
-  links (`LinkRewriter`). `HeadingScanner` and `Slugger` give the `headings` step the headings of rendered HTML.
+  markup: raw regions (`RawRegionExtension`), asides (`AsideExtension`), tabs (`TabsMarkup`, with `tabs.js` and `tabs.css`), code fences (`CodeFenceRenderer`), relative
+  links and images (`LinkRewriter`), `{#id .class key=value}` (`AttributesExtension`, in place of Markdig's generic
+  attributes: anything else in braces stays text). `Workflow/SourceUrls` is the one place that turns a source file into
+  its url; a unit that only looks whether a file exists records it with `DependencyTracker.RecordExistence`.
+  `HeadingScanner` and `Slugger` give the `headings` step the headings of rendered HTML.
+- `Douze/Markdown/` also renders formulas and diagrams (`markdown.math`, `markdown.mermaid`): `MathExtension` parses formulas,
+  `FormulaRenderer` converts them to MathML with `Meziantou.Framework.Markdown` (used for nothing else: Markdig renders
+  Markdown), `DiagramRenderer` draws Mermaid with `Meziantou.Framework.Mermaid`, in the light and the dark theme, and merges the
+  two into one SVG. `RenderedMarkup` holds the memos, the files a page needs (`StepContext.AddOutput`) and the errors, located in
+  the source file. `RenderingTests` has a hash of the rendering of each type of diagram; the font of formulas is written by
+  `scripts/update-math-font.cs`. `docs/diagrams-and-math.md` is the design.
 - `Douze/Liquid/`: the Fluid bridge. `TemplateLoader` parses templates once per content hash and serves includes; `MetadataValue` is the model of every render.
 - `Douze/Liquid/Filters/`: Douze's filters (`DataFilters`, `OutputFilters`, `LocaleFilters`, `NavigationFilters`), each with a static `Register` called by `LiquidOptions.Create`; `FilterHelpers` resolves names like a template does.
   `DouzeParser` (the parser of a build, from `LiquidOptions.CreateParser`) exposes Fluid's protected argument and
   expression parsers to Douze's tags in `Tags/`: shortcodes (`ShortcodeRegistry`, scanned by `BuildContext.CreateAsync`
   before any template is parsed, `ShortcodeTag`, `ShortcodeModel`), `markdown`, `include_markdown` and `slot`
   (`MarkdownTags`), `error` and `warn` (`DiagnosticTags`). `FenceTable` protects the fences of Markdown pages in the
-  `liquid` step.
+  `liquid` step, and formulas when the site has `math`.
+- `Douze/Theme/`: the documentation theme (`site.theme: docs`) and the site of `douze new docs`, embedded files.
+  `ThemeFileSystem` puts `docs/` below the source folder of the site (`content/`, `data/` and `includes/` in its folders):
+  a file of the site hides the theme's of the same path, and nothing else knows about themes but
+  `DefaultWorkflow.AddThemeSteps`. `theme_nav.json` renders the sidebars once per build and locale, as site data, and
+  `theme_nav.html` has their links checked once (`data-links-ignore` in the pages). A sidebar is found by the hash of its
+  content (`nav_id`), so that a page with the list of its folder never shows the site's. Links in its templates are written from the root (`/guide/`), the
+  `links` step adds the path of `site.url`, and the ids of its parts start with `theme:`, which a heading cannot have. Its
+  behaviour in a browser is tested by `docs/tests/theme` (`npm run test:theme`, axe-core included).
 - `Douze/Images/`: the libvips bridge. `ImageProcessor` (one per build, `BuildContext.Images`, created on first use) probes, encodes variants (thumbnail, `keep=none`), rasterizes SVG and composites Pango text, with `Concurrency = 1` and no operation cache since the engine parallelizes per unit; `ImageFormats` reads SVG and GIF sizes without libvips; `ImageBuilder` names variants `<name>-<width>.<hash8>.<ext>`; `PictureMarkup` writes the `<picture>` of the `image` tag (`Liquid/Tags/ImageTag.cs`) and the `pictures` step.
 - `Douze/Progress/`: the views of a build: `PlainProgressView` (a line per step), `SpectreProgressView` (live table and summary with a timeline), `SilentProgressView`; `StepSummary` formats what they share.
 - `Douze/Progress/`: the views of a build: `PlainProgressView` (a line per step), `SpectreProgressView` (live table and summary with a timeline), `SilentProgressView`, `RebuildProgressView` (a line per rebuild of a watch session); `StepSummary` formats what they share.
 - `Douze/Tracing/`: `TraceRecorder` records build, step, command and (with `--trace-units`) unit spans; `ChromeTraceWriter` writes them for Perfetto (`--trace`), `TimelineHtmlWriter` into the self-contained `timeline.html` (`--timeline`).
 - `Douze.Tests.FakeTool/`: the fake external tool of the command step tests, launched with `dotnet Douze.Tests.FakeTool.dll <mode>`; it is in `Douze.slnx` so that it builds in the configuration of the tests.
 - `bench/`: the benchmark harness (`Douze.Bench`: a synthetic site, the pages of a real-world API reference) and its results (`bench/README.md`). `bench/ssg-comparison/` compares Douze with other generators in Docker.
-- `docs/`: the documentation site (<https://sebastienros.github.io/douze/>), built by Douze itself (`docs/douze.yml`). The PR checks (`pr.yml`) build it with the pull request's Douze on every platform, a functional test of Douze, and check it on Linux (lint, links, Playwright); `docs.yml` deploys it from `main`. Pages are in `docs/_content/douze/` (`tutorial/`, `guide/`, `recipes/`, `migrate/`, `reference/`), the navigation in `docs/_data/sidebar.yml`, the theme in `docs/_includes/` and `docs/_content/douze/assets/`; `docs/README.md` has the writing rules. The design documents (`docs/*-plan.md`, `docs/code-hover-steps.md`) are not part of the site.
+- `docs/`: the documentation site (<https://sebastienros.github.io/douze/>), built by Douze itself (`docs/douze.yml`). The PR checks (`pr.yml`) build it with the pull request's Douze on every platform, a functional test of Douze, and check it on Linux (lint, links, Playwright); `docs.yml` deploys it from `main`. Pages are in `docs/_content/douze/` (`tutorial/`, `guide/`, `recipes/`, `migrate/`, `reference/`), the navigation in `docs/_data/sidebar.yml`, the theme in `docs/_includes/` and `docs/_content/douze/assets/`; `docs/README.md` has the writing rules. The design documents (`docs/*-plan.md`, `docs/code-hover-steps.md`, `docs/diagrams-and-math.md`) are not part of the site.
 
 ## Conventions
 
@@ -107,19 +158,25 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
 - Docs, comments and names don't name the external projects Douze is evaluated against: describe them generically (the target site, a real-world API reference data set).
 - Builds must be deterministic: files are processed in parallel, so anything collected across files must be sorted before it is exposed (reduce and group inputs, collections, results).
 - `VirtualFile` is immutable: a step returns new files (`With`, `Derived`) or the same instance. Metadata nodes are shared between files and never mutated once published: shallow clone (`Metadata.With`) and replace.
+- A reduce step that does not read contents declares it (`ReadsContent`): it then receives files without their bytes, and
+  the site does not stay in memory behind the barrier.
 - Data is never copied into files. Folder and site data live in scopes, and steps read metadata only through `ScopeSet.TryResolve`, which records what a unit depends on: a unit is replayed from the cache only while every key it resolved beyond a file's own metadata resolves to the same value (or, for templates, to the same part of it: `ValueAccess`). A step that cannot record what it reads must not be incremental. `NodeHash` caches the hash of objects and arrays once computed: never change a node after it is published.
 - Source file dates are never part of a result key: a fresh checkout changes them all. `page.date` is a `FileDateNode`
   (hashed by source path); reading it (`Read`, or a conversion of the node) records the date in the unit's
   `DependencySet.Dates`, through `DependencyTracker.Current`. Code that reads a node's value handles `FileDateNode`
   next to `NodeValue<DateTime>`.
-- A unit that reads a setting of `SiteOptions` from the build, not through the scopes, records it
-  (`StepContext.RecordSetting`, `BuildContext.SettingHash`), unless the step has it in its `CacheVersion`: otherwise a
-  cached build and a watch session keep the results of the previous setting. A new property of `SiteOptions` is also
-  compared in `IncrementalBuilder.SameSite`, or a watch session ignores its changes.
 - Data files are keyed by file name: `_data/colors.json` is `colors`. The nearest scope wins: own data, folder data (nearest folder first), site data, the `site:` settings of `douze.yml` (`site.url`, whose `site` object is completed rather than hidden by a `site` data object), then the front matter of layouts.
-- Collection items (`collections.all`, `collections.<tag>`) are sorted by date ascending, using front matter `date` if defined, or `page.date` (the file date) otherwise, then by path (ordinal). This matches Eleventy.
+- Builds are deterministic for a date: `BuildContext.Date` (`--date`, or the start of the build) is the only clock a step reads. `frontmatter` drops drafts and pages dated after it, counted in `BuildContext.LeftOut` for the end of the build. Their units set `StepContext.SkipCache`: a result that depends on the date is never stored.
+- A unit that works on many items (`paginate`) runs them with `BuildContext.ForEachAsync`, on its slot and the free ones, never over `-p`, and stores the results by index.
+- Dates of metadata are read with `NodeDates` (a date without a time zone is UTC), so that the output does not depend on the machine.
+- Collection items (`collections.all`, `collections.<name>`) are sorted by date ascending, using front matter `date` if defined, or `page.date` (the file date) otherwise, then by path (ordinal). This matches Eleventy.
 - Collection items expose the page's data as `data`, plus the resolved `date`, `url` and `inputPath` at their root, so standard Liquid filters work on them (`sort: 'date'`). Shopify Liquid filters don't support dotted paths like `data.date`.
 - `collections.urls` keys pages by normalized url (`LocaleSet.NormalizeUrl`: no trailing `index.html`); the navigation and locale filters compare urls the same way.
+- `collect` also contributes `collections:sources` (`CollectStep.Sources`), the url of every `.md` source file, which
+  `LinkRewriter` reads to resolve links between pages. A step that changes the url of pages runs before `collect`, or
+  the links do not follow it (`paginate` runs after it: `collect` computes the url of the first page). A broken link is
+  reported once: by `check-links` when it runs after the step that renders, else by that step (`WarnsOfBrokenLinks`).
+- Hash small inputs with `HashWriter` over a `stackalloc` buffer, not a new `XxHash128`: replays compute millions of them.
 - Filters read page and site data through the model (`FilterHelpers.ResolveAsync`, member by member), never from the scopes directly, so that a render depends on what it read; a filter that uses a whole value reads it whole (`NodeArrayValue.ReadAll`), and one that uses the locales reads `site.locales` (`FilterHelpers.GetLocalesAsync`). A step that looks values up from C# records its member reads on the `AccessRecorder` that `ScopeSet.TryResolveTracked` returns (`LocalizeStep`).
 - A page and its locale fallback copies are variants (`VirtualFile.Variant`, set by `localize`): a map step that
   declares `RecordsOwnReads` has its units record every own metadata key they read (`ScopeSet.TryResolve` does it;
@@ -127,6 +184,10 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
   paths keeping its folders calls `RecordPath`), and the scheduler gives a copy the result of its page when the unit
   read none of the keys they differ by (`Scheduling/VariantSharing`). A step that cannot record what it reads (a
   command) keeps the default, and runs every copy.
+- The url of a source file is computed by `PermalinkResolver` only, through `BuildContext.Urls` (`SourceUrls.Of`) for links
+  to files: the roots and prefixes of the `permalink` steps, the locale root and the `IndexNames` (the pages named `index`
+  or `README` are the index of their folder). A link to a `.md` file asks `collections:sources` first. A step that renders
+  Markdown or templates that can has `BuildContext.MarkdownVersion` in its `CacheVersion`.
 - `permalink` removes the locale root (`site.locales.root`) from the paths under it, so that locale folders are url prefixes (`/ja/x/`).
 - Pagination pages (`pagination.pages`, `page.next`, ...) only link pages generated from the same template.
 - Tags reach the build through the ambient values of the render (`AmbientKeys`: the step context, the page's model,

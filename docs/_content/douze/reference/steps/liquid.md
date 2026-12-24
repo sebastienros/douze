@@ -24,7 +24,9 @@ emits the result as a new file at the path rendered from `permalink`: a page per
 - A file whose `liquid` resolves to `false` (in its front matter, or in folder or site data) passes through unchanged.
 - In a Markdown file (content type `text/markdown`), fenced code blocks are not Liquid by default
   (`protect: fences`): they are set aside before parsing and restored in the output, so `{{ }}` in a code sample is
-  kept as written. Inline code is not protected; use `{% raw %}` or `liquid: false` for it.
+  kept as written. Inline code is not protected; use `{% raw %}` or `liquid: false` for it. With
+  [`math`](../../guide/diagrams-and-math.md#with-liquid) in the `markdown` section, formulas are set aside too, but for a `$`
+  formula that starts with `{{` or `{%`.
 - Variables captured with `{% capture name %}` are added to the file's data, so its layout can read them. In a
   Markdown page they hold Markdown source, which no later step renders.
 - The values of output tags (`{{ }}`) are encoded for the file's content type, read from its path (after
@@ -53,7 +55,7 @@ With `group-by`, the template typically loops over `{% for f in group.files %}`,
 | `permalink` | string (Liquid) | none | With `template`: the output path, rendered with `file` or `group` |
 | `data` | mapping | none | With `template`: merged into the new file's data |
 | `encode` | `auto`, `html`, `xml`, `json` or `none` | `auto` | How the values of output tags are encoded. `auto` picks the encoder of each output's content type; the others force one for every file of the step (see [output encoding](#output-encoding)) |
-| `protect` | `fences` or `none` | `fences` | `none` renders the fenced code blocks of Markdown files as Liquid too |
+| `protect` | `fences` or `none` | `fences` | `none` renders the fenced code blocks and the formulas of Markdown files as Liquid too |
 | `strict` | boolean | `false` | An undefined variable is an error instead of nothing. Shortcode templates are never strict |
 
 ## Output encoding

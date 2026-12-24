@@ -1,0 +1,24 @@
+# The settings of the theme: https://sebastienros.github.io/douze/reference/theme/
+
+title: My project
+description: The documentation of My project.
+logo: /assets/logo.svg
+icon: /assets/logo.svg
+
+# The links of the header.
+nav:
+  - label: Guide
+    link: /guide/
+  - label: Reference
+    link: /reference/configuration/
+
+# repo: https://github.com/me/my-project
+# edit: https://github.com/me/my-project/edit/main/{path}
+
+footer:
+  label: Made with Douze.
+
+# The colors and fonts, as CSS values. A color for both modes is light-dark(<light>, <dark>).
+# variables:
+#   accent: "light-dark(#7a3e9d, #d9a7f5)"
+#   font: "Georgia, serif"

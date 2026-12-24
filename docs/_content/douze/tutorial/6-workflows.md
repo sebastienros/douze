@@ -72,7 +72,7 @@ Each line is a step, with a name and:
 
 You have used every one of these steps already. `site-data` and `folder-data` read the data files, `pages` reads the
 front matter, `permalink` computes the output paths, `collections` builds `collections.post` and the others, `paginate`
-expands `tags.md` into a page per topic, `render` runs Liquid, `markdown` turns Markdown into HTML, `layout` applies the
+expands `tags.md` into a page per tag, `render` runs Liquid, `markdown` turns Markdown into HTML, `layout` applies the
 layouts and `write` writes `_site`. The [workflow architecture](../guide/workflow-architecture.md) page explains how
 files flow through them.
 
@@ -188,7 +188,7 @@ The order of the lines does not matter: `needs` decides the order of the steps.
 
 Show the table of contents in the post layout. Replace `_includes/post.html`:
 
-```html title="_includes/post.html" ins={14-19}
+```html title="_includes/post.html" ins={12-17}
 ---
 layout: base.html
 ---
@@ -197,9 +197,7 @@ layout: base.html
   <p class="meta">Published on <time datetime="{{ date | date: "%Y-%m-%d" }}">{{ date | date: "%B %-d, %Y" }}</time> by {{ author }}</p>
   <p class="tags">
     {%- for tag in tags %}
-    {%- unless tag == "post" %}
-    <a href="/tags/{{ tag }}/">#{{ tag }}</a>
-    {%- endunless %}
+    <a href="/tags/{{ tag | slug }}/">#{{ tag }}</a>
     {%- endfor %}
   </p>
   {%- if toc.size > 0 %}

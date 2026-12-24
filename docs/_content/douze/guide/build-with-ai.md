@@ -24,8 +24,8 @@ In Douze it is a template in the content folder, `llms.txt.liquid`, rendered lik
 {%- endfor %}
 ```
 
-- `collections.all` holds every page, sorted by date then by path. Filter it with `where_exp`, or loop over a sidebar
-  to follow the order of your navigation.
+- `collections.all` holds every page, sorted by date then by path. Filter it with `where_exp`, or loop over `sidebar | nav_flatten`
+  to follow the order of your [navigation](navigation.md).
 - `absolute_url` prepends `site.url`, from `douze.yml`.
 - The `liquid` step encodes the output of `{{ }}` for the content type of the file it writes, and a `.txt` file is
   not encoded: characters such as `&` stay as they are.

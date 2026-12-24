@@ -97,6 +97,11 @@ internal sealed class VirtualFile
     public VirtualFile WithVariant(FileVariant? variant) => new(Path, Content, Metadata, ContentType, Provenance, LastWriteTimeUtc, SourcePath, variant);
 
     /// <summary>
+    /// This file without the bytes of its content (<see cref="FileContent.WithoutBytes"/>).
+    /// </summary>
+    public VirtualFile WithoutBytes() => new(Path, Content.WithoutBytes(), Metadata, ContentType, Provenance, LastWriteTimeUtc, SourcePath, Variant);
+
+    /// <summary>
     /// Creates a file derived from several inputs (group and reduce steps).
     /// </summary>
     public static VirtualFile Derived(string step, IReadOnlyList<VirtualFile> inputs, FPath path, FileContent content, Metadata metadata, string? contentType)

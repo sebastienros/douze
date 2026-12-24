@@ -1,0 +1,21 @@
+<div class="api">
+{% include 'api/title' %}
+{%- if item.summary %}
+<div class="api-summary">{{ item.summary | raw }}</div>
+{%- endif %}
+{%- for group in item.groups %}
+<h2 id="api-{{ group.kind | slug }}">{{ group.title }}</h2>
+<table class="api-table">
+  <thead data-search-ignore><tr><th>Name</th><th>Description</th></tr></thead>
+  <tbody>
+  {%- for type in group.types %}
+    <tr><td><a href="{{ type.url }}"><code>{{ type.displayName }}</code></a>{% if type.obsolete %} <span class="api-badge api-badge--obsolete">Obsolete</span>{% endif %}</td><td>{{ type.summary | raw }}</td></tr>
+  {%- endfor %}
+  </tbody>
+</table>
+{%- endfor %}
+{%- if item.remarks %}
+<h2 id="api-remarks">Remarks</h2>
+{{ item.remarks | raw }}
+{%- endif %}
+</div>

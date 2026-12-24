@@ -22,7 +22,14 @@ internal sealed class DocSet
     /// Reads an XML documentation file; a member documented by an earlier file keeps that file's comment.
     /// </summary>
     /// <exception cref="DouzeException">The file is not an XML documentation file.</exception>
-    public void Add(Stream stream, string path)
+    public void Add(Stream stream, string path) => Add(Load(stream, path));
+
+    /// <summary>
+    /// Parses an XML documentation file, apart from <see cref="Add(XElement)"/>: files are parsed in parallel and added
+    /// in order.
+    /// </summary>
+    /// <exception cref="DouzeException">The file is not an XML documentation file.</exception>
+    public static XElement Load(Stream stream, string path)
     {
         XDocument document;
 
@@ -40,6 +47,14 @@ internal sealed class DocSet
             throw new DouzeException($"'{path}' is not an XML documentation file: its root element is not <doc>");
         }
 
+        return root;
+    }
+
+    /// <summary>
+    /// Adds the comments of a file.
+    /// </summary>
+    public void Add(XElement root)
+    {
         foreach (var member in root.Element("members")?.Elements("member") ?? [])
         {
             if (member.Attribute("name")?.Value is { Length: > 0 } name && Normalize(name) is var id && _members.TryAdd(id, member))

@@ -30,6 +30,7 @@ large sites where downloading a single index is too heavy, use [Pagefind](../../
 - Skips comments, `script`, `style`, `noscript`, `template`, `svg`, `canvas`, `iframe`, `button`, `select`, `textarea`,
   elements with `data-search-ignore`, `aria-hidden="true"`, `hidden`, `sr-only`, `heading-anchor`, and any class listed
   in `ignore-classes`.
+- Indexes the source of a [diagram](../../guide/diagrams-and-math.md) as code, and the text of a formula once.
 - Separates fenced `<pre>` code blocks into a dedicated `code` field with a lower default boost (`0.3`), so repeated
   code examples do not outrank titles, headings and prose while symbols inside code remain searchable. Inline `<code>`
   stays in `text`.
@@ -37,6 +38,9 @@ large sites where downloading a single index is too heavy, use [Pagefind](../../
 - Emits four files under `output` (default `/search/`): `index.json`, `minisearch.js`, `search.js` and `search.css`
   (only `index.json` when `assets: false`). Because it replaces the HTML files it consumes with its outputs, `write`
   needs both the upstream page step and the search step (`needs: [layout, search]`).
+
+- With the disk cache, the sections of a page are extracted again only when its content changes. The index is written
+  again when any page changes.
 
 ## Options
 
@@ -61,6 +65,14 @@ large sites where downloading a single index is too heavy, use [Pagefind](../../
 | `data-search-body` | Restricts indexing on that page to the marked element(s). |
 | `data-search-ignore` | Excludes an element and its descendants from the index. |
 
+### Symbols
+
+A query in camel case is searched by its parts: `HttpClient` finds every page with `http` and `client`. On a page whose
+`symbols` metadata is `true`, the title and the headings are names of code: a query of one word that is exactly one of
+them ranks it first, `HttpClient class` before `HttpClientHandler class`, and `Widget.Resize` finds the section
+`Resize(int, int)` of `Widget class`. The [api-pages](api-pages.md) step sets it on its pages. The ranking of the other
+pages does not change.
+
 ## Client API and UI
 
 Load `search.css` and `search.js` in a layout, or inject them lazily when opening a search modal. `search.js` fetches
@@ -84,9 +96,10 @@ Load `search.css` and `search.js` in a layout, or inject them lazily when openin
 
 `DouzeSearchUI` options: `element` (selector or element), `base` (search folder, defaults to the script's folder or
 `data-base`), `indexUrl`, `placeholder`, `showSubResults` (`true`), `maxResults` (`12`), `maxSubResults` (`3`),
-`debounce` (`80`), `onSelect` (called when a result link is activated), `emptyMessage` and `errorMessage`. Users can
-move through results with `ArrowUp` and `ArrowDown`, and open the active item with `Enter` (`Cmd/Ctrl+Enter` for a new
-tab).
+`debounce` (`80`), `onSelect` (called when a result link is activated), `urlPrefix` (added before the urls of the
+results, for a site served under a folder), and the texts `clearLabel`, `resultsMessage` (with `{count}` and `{query}`),
+`emptyMessage` (with `{query}`) and `errorMessage`. `ArrowDown` and `ArrowUp` move the focus from the input to the results
+and back, and `Enter` in the input opens the first result (`Cmd/Ctrl+Enter` in a new tab).
 
 Override any of these CSS custom properties on an ancestor element to theme the UI:
 
@@ -136,6 +149,7 @@ steps:
 ```
 
 For multilingual sites, add `group-by: "{{ data.locale }}"` and `output: "/search/{group}/"` to emit one index per locale.
+[Versioned docs](../../guide/versions.md#search-in-one-version) has one per version and locale.
 
 ## Errors
 

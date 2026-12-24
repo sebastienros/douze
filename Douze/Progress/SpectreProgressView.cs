@@ -120,6 +120,11 @@ internal sealed class SpectreProgressView : IProgressView
         var color = result.Succeeded ? "green" : result.Cancelled ? "grey" : "red";
         _console.Write(new Markup($"[{color}]{Markup.Escape(StepSummary.Headline(result))}[/]\n"));
 
+        if (result.LeftOut != null)
+        {
+            _console.Write(new Text(result.LeftOut + "\n"));
+        }
+
         foreach (var error in result.Errors)
         {
             _console.Write(new Markup($"[red]{Markup.Escape(error.ToString())}[/]\n"));

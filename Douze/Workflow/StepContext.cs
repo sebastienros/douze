@@ -43,6 +43,12 @@ internal sealed class StepContext
 
     public void Log(LogLevel level, string message) => Build.View.Message(level, StepName, message);
 
+    /// <summary>
+    /// Set by a unit whose result is only right for this build (it depends on the current time): it is not stored in the
+    /// cache, and the unit runs again in the next build.
+    /// </summary>
+    public bool SkipCache { get; set; }
+
     private readonly Lock _addedLock = new();
     private List<VirtualFile>? _added;
 
@@ -86,12 +92,6 @@ internal sealed class StepContext
             }
         }
     }
-
-    /// <summary>
-    /// Records that the unit read a setting of the site from <see cref="Build"/> (one that
-    /// <see cref="BuildContext.SettingHash"/> knows).
-    /// </summary>
-    public void RecordSetting(string setting) => Dependencies.RecordSetting(setting, Build.SettingHash(setting));
 
     /// <summary>
     /// A template context whose model is <paramref name="model"/>, with the ambient values every render needs: the

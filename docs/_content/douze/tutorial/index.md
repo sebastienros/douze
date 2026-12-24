@@ -9,7 +9,7 @@ site with:
 - a home page, an about page and a projects page, written in Markdown and HTML,
 - blog posts that share a layout, with their date, author and tags,
 - a header, a footer and reusable shortcodes,
-- a blog index, a page per tag, an RSS feed and a sitemap built from your posts,
+- a blog index, a page per tag, a feed and a sitemap built from your posts,
 - heading anchors, a table of contents, highlighted code and full-text search,
 - a GitHub Actions workflow that publishes it to GitHub Pages.
 
@@ -30,7 +30,7 @@ along by copying them.
 | [2. Pages](2-pages.md) | Markdown and HTML pages, front matter, output paths and permalinks, Liquid variables |
 | [3. Includes and shortcodes](3-includes-and-shortcodes.md) | Share markup with includes, write your own shortcodes |
 | [4. Layouts](4-layouts.md) | A base layout, a post layout chained to it, folder data, a stylesheet |
-| [5. Data and collections](5-data-and-collections.md) | Data files, tags, the blog index, tag pages with pagination, an RSS feed and a sitemap |
+| [5. Data and collections](5-data-and-collections.md) | Data files, collections, the blog index, a page per tag, an RSS feed and a sitemap |
 | [6. Workflows](6-workflows.md) | `douze.yml`, heading anchors and a table of contents, syntax highlighting, search, a build timeline, deployment |
 
 Each unit takes 10 to 20 minutes. Units 1 to 5 use no configuration file at all: Douze builds the site with its default
@@ -65,7 +65,7 @@ my-blog/
 │   ├── layout.yml
 │   ├── navigation.yml
 │   ├── site.yml
-│   └── topics.yml
+│   └── taxonomies.yml
 └── _includes/
     ├── base.html
     ├── footer.html

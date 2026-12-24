@@ -1,0 +1,33 @@
+{%- comment -%}
+  The items of every sidebar of the site in every language, as HTML: `theme_nav.<locale>.<nav_id of the sidebar>`. The
+  build renders this file once; sidebar.html uses its result in every page. The links have the path of `site.url`, which the
+  `links` step adds to the others.
+{%- endcomment -%}
+{%- assign locales = site.locales.languages -%}
+{%- if locales == nil -%}{%- assign locales = "default" | split: "," -%}{%- endif -%}
+{%- assign en = theme_text.default -%}
+{%- assign with_base_path = true -%}
+{%- assign tree = sidebar -%}
+{%- assign tree_id = tree | nav_id -%}
+{
+{%- for entry in locales -%}
+{%- assign locale = entry.locale -%}
+{%- assign lang = entry.lang | default: theme.lang -%}
+{%- assign text = theme_text[lang] | default: theme_text[locale] -%}
+{%- assign start = "/" -%}
+{%- if locale -%}{%- assign start = "/" | locale_url: locale -%}{%- endif -%}
+{{ locale | default: "default" | json }}: {
+{%- if tree_id -%}
+{%- assign items = tree | nav_active: start -%}
+{%- capture html -%}{%- include "theme/sidebar-items.html" -%}{%- endcapture -%}
+{{ tree_id | json }}: {{ html | json }}
+{%- if sidebars -%},{%- endif -%}
+{%- endif -%}
+{%- for named in sidebars -%}
+{%- assign items = named[1] | nav_active: start -%}
+{%- capture html -%}{%- include "theme/sidebar-items.html" -%}{%- endcapture -%}
+{{ named[1] | nav_id | json }}: {{ html | json }}{%- unless forloop.last -%},{%- endunless -%}
+{%- endfor -%}
+}{%- unless forloop.last -%},{%- endunless -%}
+{%- endfor -%}
+}

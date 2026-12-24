@@ -1,0 +1,28 @@
+skip: Aller au contenu
+home: Accueil
+main_nav: Principale
+menu: Menu
+sidebar: Documentation
+overview: Présentation
+breadcrumbs: Fil d'Ariane
+outline: Sur cette page
+pager: Pages précédente et suivante
+previous: Précédent
+next: Suivant
+edit: Modifier cette page
+updated: Dernière mise à jour
+repo: Dépôt des sources
+dark: Thème sombre
+languages: Langues
+search: Rechercher
+search_clear: Effacer
+search_results: 'Pages trouvées pour « {query} » : {count}'
+search_empty: 'Aucun résultat pour « {query} ».'
+search_error: L'index de recherche n'a pas pu être chargé.
+search_hint: Tapez pour chercher, flèche bas pour aller aux résultats, Échap pour fermer.
+copy: Copier
+copied: Copié
+not_found: Page introuvable
+not_found_text: Aucune page n'existe à cette adresse. Elle a peut-être été déplacée.
+not_found_link: Aller à la page d'accueil
+untranslated: Cette page n'est pas encore traduite.

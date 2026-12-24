@@ -1,0 +1,31 @@
+{%- comment -%}
+  The sidebar of a page, and the menu of a phone, which adds the links of the header to it (with `menu_only`, it is that
+  menu only). `tree` is the sidebar of the page, which its layout chooses, and `tree_id` what it is found by.
+
+  The items of the site's sidebars are rendered once per build and language (theme_nav.json), then the link of the page is
+  marked here. Their links are checked once too (theme_nav.html): data-links-ignore leaves them out of what the `links`
+  step does in each page. The list of a folder is rendered in each of its pages.
+{%- endcomment -%}
+{%- unless tree_id == nil -%}
+{%- assign key = locale | default: "default" -%}
+{%- assign items_html = theme_nav[key][tree_id] -%}
+{%- assign shared = items_html -%}
+{%- if items_html == nil -%}
+{%- capture items_html -%}{%- assign items = tree | nav_active: url -%}{%- include "theme/sidebar-items.html" -%}{%- endcapture -%}
+{%- endif -%}
+{%- assign page_link = page_url -%}
+{%- if shared -%}{%- assign page_link = page_url | relative_url -%}{%- endif -%}
+{%- capture link_html -%}<a href="{{ page_link }}"{%- endcapture -%}
+{%- capture active_html -%}{{ link_html | raw }} aria-current="page"{%- endcapture -%}
+{%- endunless -%}
+<div class="sidebar{% if menu_only or tree_id == nil %} sidebar--menu-only{% endif %}" id="theme:menu">
+  {%- if theme.nav %}
+  <nav class="sidebar__main" aria-label="{{ text.main_nav | default: en.main_nav }}">{% include "theme/nav.html" %}</nav>
+  {%- endif %}
+  {%- unless tree_id == nil %}
+  <nav aria-label="{{ text.sidebar | default: en.sidebar }}"{% if shared %} data-links-ignore{% endif %}>
+    {{ items_html | replace_first: link_html, active_html | raw }}
+  </nav>
+  <script>(()=>{const m=document.getElementById("theme:menu"),a=m.querySelector("nav:last-of-type [aria-current=page]");for(let e=a;e;e=e.parentElement?.closest("details"))e.open=true;if(a)m.scrollTop+=a.getBoundingClientRect().top-m.getBoundingClientRect().top-m.clientHeight/2})()</script>
+  {%- endunless %}
+</div>

@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.ExceptionServices;
 using System.Text;
 using Douze.FileSystems;
 using Douze.Nodes;
@@ -43,7 +44,7 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
     private CacheIndex _previous;
     private PackFile?[] _packs;
     private readonly Lock _packsLock = new();
-    private bool _disposed;
+    private volatile bool _disposed;
     private bool _persisted = true;
 
     // The start of the build in progress: source files changed less than RacyWindow before it are read again.
@@ -251,6 +252,16 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
     }
 
     /// <summary>
+    /// The hash of a source file of this build, when it is known.
+    /// </summary>
+    public bool TryGetCurrentSourceHash(FPath path, out Hash128 hash)
+    {
+        var known = _sources.TryGetValue(path, out var stat);
+        hash = known ? stat.Hash : default;
+        return known;
+    }
+
+    /// <summary>
     /// The value that step <paramref name="owner"/> stored with <see cref="PutMemo"/> under <paramref name="key"/> in
     /// this build or a previous one, such as the result of a code snippet that a unit of many snippets computed: the
     /// next run of the unit reuses the snippets that did not change. Once a step reads or stores a memo in a build, the
@@ -277,6 +288,13 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
     /// </summary>
     public void PutMemo(string owner, Hash128 key, ReadOnlySpan<byte> value)
     {
+        // Computed once the build is over (a scope derived when it is read, by a caller that keeps the result of the build):
+        // writing it would open a file of the cache again, which nothing would close.
+        if (_disposed)
+        {
+            return;
+        }
+
         _memoOwners.TryAdd(owner, 0);
         var hash = Hash128.Of(value);
         var id = new BlobId(BlobKind.Content, hash);
@@ -300,7 +318,7 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
 
     /// <summary>
     /// Records the result of a unit that ran: its outputs and contribution must have been stored with
-    /// <see cref="StoreOutputAsync"/> and <see cref="StoreScope"/>.
+    /// <see cref="StoreOutputAsync(VirtualFile, IReadOnlyList{VirtualFile}, CancellationToken, bool)"/> and <see cref="StoreScope"/>.
     /// </summary>
     public void Put(Hash128 key, CachedUnit unit, DependencySet dependencies)
     {
@@ -313,14 +331,30 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
     }
 
     /// <summary>
-    /// Stores an output file of a unit: its content and metadata are stored unless they are those of an input.
+    /// Stores an output file of a unit: its content and metadata are stored unless they are those of an input. The content
+    /// is always stored without <paramref name="inputContents"/>, for a step whose result key leaves the contents of its
+    /// inputs out: the input can have another one when the result is replayed.
     /// </summary>
-    public async ValueTask<CachedOutput> StoreOutputAsync(VirtualFile file, IReadOnlyList<VirtualFile> inputs, CancellationToken ct)
+    public ValueTask<CachedOutput> StoreOutputAsync(VirtualFile file, IReadOnlyList<VirtualFile> inputs, CancellationToken ct, bool inputContents = true)
+    {
+        return StoreOutputAsync(file, inputContents && inputs.Any(x => x.ContentHash == file.ContentHash), inputs.Any(x => x.MetadataHash == file.MetadataHash), ct);
+    }
+
+    /// <summary>
+    /// <see cref="StoreOutputAsync(VirtualFile, IReadOnlyList{VirtualFile}, CancellationToken, bool)"/> for a unit with many
+    /// inputs: the inputs are looked up instead of scanned for each output.
+    /// </summary>
+    public ValueTask<CachedOutput> StoreOutputAsync(VirtualFile file, InputIndex inputs, CancellationToken ct, bool inputContents = true)
+    {
+        return StoreOutputAsync(file, inputContents && inputs.Contents.ContainsKey(file.ContentHash), inputs.Metadata.ContainsKey(file.MetadataHash), ct);
+    }
+
+    private async ValueTask<CachedOutput> StoreOutputAsync(VirtualFile file, bool hasContent, bool hasMetadata, CancellationToken ct)
     {
         var contentHash = file.ContentHash;
         var metadataHash = file.MetadataHash;
 
-        if (!inputs.Any(x => x.ContentHash == contentHash))
+        if (!hasContent)
         {
             var id = new BlobId(BlobKind.Content, contentHash);
 
@@ -331,7 +365,7 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
             });
         }
 
-        if (!inputs.Any(x => x.MetadataHash == metadataHash))
+        if (!hasMetadata)
         {
             PutMetadata(file.Metadata);
         }
@@ -344,13 +378,14 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
     /// <summary>
     /// Stores the contribution of a reduce unit. The values of each scope are a node blob.
     /// </summary>
-    public CachedScope StoreScope(ScopeSet contributions)
+    public CachedScope StoreScope(ScopeSet contributions, int maxDegreeOfParallelism = 1)
     {
         var site = ImmutableArray.CreateBuilder<CachedSiteScope>(contributions.Site.Count);
 
         foreach (var scope in contributions.Site)
         {
             var values = NodeHash.Of(scope.Values);
+            PutLists(scope.Values, maxDegreeOfParallelism);
             PutNode(scope.Values, values);
             site.Add(new CachedSiteScope(scope.Source, values, [.. scope.Values.Select(x => (x.Key, scope.KeyHash(x.Key))).OrderBy(x => x.Key, StringComparer.Ordinal)]));
         }
@@ -368,22 +403,63 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
     }
 
     /// <summary>
-    /// Recreates an output file of a replayed unit. A file equal to an input is that input; otherwise its content and
-    /// metadata are the input's when they are equal, or read from the cache when a step reads them.
+    /// Stores the items of the long lists of a contribution in parallel (the types of an API), before the value that
+    /// holds them, which then finds them stored.
     /// </summary>
-    public VirtualFile Restore(CachedOutput output, IReadOnlyList<VirtualFile> inputs, Provenance provenance)
+    private void PutLists(NodeObject values, int maxDegreeOfParallelism)
+    {
+        if (maxDegreeOfParallelism < 2)
+        {
+            return;
+        }
+
+        foreach (var (_, value) in values)
+        {
+            foreach (var (_, member) in value as NodeObject ?? [])
+            {
+                if (member is not NodeArray { Count: >= 64 } list)
+                {
+                    continue;
+                }
+
+                try
+                {
+                    Parallel.ForEach(list, new ParallelOptions { MaxDegreeOfParallelism = maxDegreeOfParallelism }, item =>
+                    {
+                        if (item is NodeObject or NodeArray && NodeHash.Measure(item) is { Size: > NodeSerializer.SeparateSize } measured)
+                        {
+                            PutNode(item, measured.Hash);
+                        }
+                    });
+                }
+                catch (AggregateException e)
+                {
+                    // A disk that is full fails several at once: reported as the failure of one, a warning.
+                    ExceptionDispatchInfo.Throw(e.InnerExceptions[0]);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Recreates an output file of a replayed unit. A file equal to an input is that input; otherwise its content and
+    /// metadata are the input's when they are equal, or read from the cache when a step reads them. Never the content of an
+    /// input without <paramref name="inputContents"/>, for a step that does not read them: it is not there
+    /// (<see cref="FileContent.WithoutBytes"/>).
+    /// </summary>
+    public VirtualFile Restore(CachedOutput output, IReadOnlyList<VirtualFile> inputs, Provenance provenance, bool inputContents = true)
     {
         FileContent? content = null;
         Metadata? metadata = null;
 
         foreach (var input in inputs)
         {
-            if (input.Path == output.Path && input.ContentHash == output.Content && input.MetadataHash == output.Metadata)
+            if (inputContents && input.Path == output.Path && input.ContentHash == output.Content && input.MetadataHash == output.Metadata)
             {
                 return input;
             }
 
-            if (content == null && input.ContentHash == output.Content)
+            if (inputContents && content == null && input.ContentHash == output.Content)
             {
                 content = input.Content;
             }
@@ -401,28 +477,28 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
     }
 
     /// <summary>
-    /// <see cref="Restore(CachedOutput, IReadOnlyList{VirtualFile}, Provenance)"/> for a unit with many inputs: the inputs
+    /// <see cref="Restore(CachedOutput, IReadOnlyList{VirtualFile}, Provenance, bool)"/> for a unit with many inputs: the inputs
     /// are looked up instead of scanned for each output.
     /// </summary>
-    public VirtualFile Restore(CachedOutput output, RestoreIndex inputs, Provenance provenance)
+    public VirtualFile Restore(CachedOutput output, InputIndex inputs, Provenance provenance, bool inputContents = true)
     {
-        if (inputs.Files.TryGetValue(new FileRef(output.Path, output.Content, output.Metadata), out var same))
+        if (inputContents && inputs.Files.TryGetValue(new FileRef(output.Path, output.Content, output.Metadata), out var same))
         {
             return same;
         }
 
-        var content = inputs.Contents.GetValueOrDefault(output.Content) ?? FileContent.FromLoader(output.Content, output.Length, output.IsText, ct => new(ReadBlob(new BlobId(BlobKind.Content, output.Content))));
+        var content = (inputContents ? inputs.Contents.GetValueOrDefault(output.Content) : null) ?? FileContent.FromLoader(output.Content, output.Length, output.IsText, ct => new(ReadBlob(new BlobId(BlobKind.Content, output.Content))));
         var metadata = inputs.Metadata.GetValueOrDefault(output.Metadata) ?? GetMetadata(output.Metadata);
 
         return new VirtualFile(output.Path, content, metadata, output.ContentType, provenance, output.LastWriteTimeUtc, output.SourcePath);
     }
 
     /// <summary>
-    /// The inputs of a replayed unit by reference, content hash and metadata hash, the first input of each.
+    /// The inputs of a unit by reference, content hash and metadata hash, the first input of each.
     /// </summary>
-    public sealed class RestoreIndex
+    public sealed class InputIndex
     {
-        public RestoreIndex(IReadOnlyList<VirtualFile> inputs)
+        public InputIndex(IReadOnlyList<VirtualFile> inputs)
         {
             foreach (var input in inputs)
             {
@@ -456,7 +532,7 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
         {
             var site = scope.Site[i];
             var values = site.Values;
-            result = result.WithSite(new SiteScope(site.Source, values, site.Keys.ToDictionary(x => x.Key, x => x.Hash, StringComparer.Ordinal), () => (NodeObject)GetNode(values)));
+            result = result.WithSite(new SiteScope(site.Source, values, site.Keys.ToDictionary(x => x.Key, x => x.Hash, StringComparer.Ordinal), () => (NodeObject)GetNode(values), hash => Exists(new BlobId(BlobKind.Node, hash)) ? GetNode(hash) : null));
         }
 
         return result;

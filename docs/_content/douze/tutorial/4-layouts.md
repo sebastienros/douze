@@ -56,9 +56,9 @@ unless the page, or its folder, sets its own. You will add more data files in un
 The pages included the header and footer themselves; now the layout does. Remove the two `include` lines from the
 three pages:
 
-{% tabs %}
+::::tabs[Files]
 
-{% tab "index.md" %}
+:::tab[index.md]
 
 ```md title="_content/index.md"
 ---
@@ -78,9 +78,9 @@ This is where I write about learning Douze.
 - [What I learned about Liquid](/posts/third-post/)
 ```
 
-{% endtab %}
+:::
 
-{% tab "about.md" %}
+:::tab[about.md]
 
 ```md title="_content/about.md"
 ---
@@ -112,9 +112,9 @@ I am still learning Liquid, so expect a few mistakes.
 [Back to the home page](/)
 ```
 
-{% endtab %}
+:::
 
-{% tab "projects.html" %}
+:::tab[projects.html]
 
 ```html title="_content/projects.html"
 ---
@@ -129,9 +129,9 @@ title: My projects
 <p><a href="/">Back to the home page</a></p>
 ```
 
-{% endtab %}
+:::
 
-{% endtabs %}
+::::
 
 Open `http://localhost:8080/` and view the page source: it is a complete document now, with a `<head>`, the header, the
 page in `<main>`, and the footer. The posts and the 404 page have the header and footer too, without any change.
@@ -177,16 +177,16 @@ Data files are not published: there is no `posts.yml` in `_site`.
 The layout shows the title, the date and the author, and the folder data sets the author. Remove the title, the date
 line and the `author` from the three posts (the badge of the second post moves to its first paragraph):
 
-{% tabs %}
+::::tabs[Files]
 
-{% tab "first-post.md" %}
+:::tab[first-post.md]
 
 ```md title="_content/posts/first-post.md"
 ---
 title: My first post
 description: Why I started this blog.
 date: 2026-09-01
-tags: [post, douze]
+tags: [douze]
 ---
 This is the first post of my new blog. I am building it with Douze, a static site generator: I write Markdown, and
 Douze turns it into HTML.
@@ -198,16 +198,16 @@ Douze turns it into HTML.
 - How to list my posts automatically.
 ```
 
-{% endtab %}
+:::
 
-{% tab "second-post.md" %}
+:::tab[second-post.md]
 
 ```md title="_content/posts/second-post.md"
 ---
 title: Pages and permalinks
 description: How Douze decides where each page goes.
 date: 2026-09-15
-tags: [post, douze]
+tags: [douze]
 ---
 Every file of the content folder ends up in the output folder. A page named `about.md` is written to
 `about/index.html`, so its address is `/about/`, without `.html`. {% badge "Updated" %}
@@ -215,20 +215,20 @@ Every file of the content folder ends up in the output folder. A page named `abo
 A `permalink` in the front matter picks another path.
 
 {% callout "tip" %}
-A page with `permalink: false` is not written at all. That is handy for **drafts**.
+A page with `draft: true` shows up in `douze serve`, but `douze` does not **publish** it.
 {% endcallout %}
 ```
 
-{% endtab %}
+:::
 
-{% tab "third-post.md" %}
+:::tab[third-post.md]
 
 ````md title="_content/posts/third-post.md"
 ---
 title: What I learned about Liquid
 description: Variables, filters and loops, the three things I use the most.
 date: 2026-10-01
-tags: [post, liquid]
+tags: [liquid]
 ---
 Liquid is the template language of Douze. Three of its features cover most of what I need.
 
@@ -259,9 +259,9 @@ A `for` tag repeats its content for each item of a list:
 ```
 ````
 
-{% endtab %}
+:::
 
-{% endtabs %}
+::::
 
 Open `http://localhost:8080/posts/first-post/`. The post has the header, its title, the date and author line from the
 post layout, and the footer.

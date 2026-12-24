@@ -1,4 +1,5 @@
 using System.Text;
+using Douze.Markdown;
 
 namespace Douze.Liquid;
 
@@ -10,12 +11,16 @@ namespace Douze.Liquid;
 /// </summary>
 /// <remarks>
 /// A fence is a line of three or more backticks or tildes (a backtick fence's info string has no backtick), after any
-/// indentation and <c>&gt;</c> prefixes, so that fences in list items and block quotes are found too; it ends at the
-/// next line of at least as many of the same character followed by nothing but spaces, or at the end of the text.
+/// indentation, list markers and <c>&gt;</c> prefixes, so that fences in list items and block quotes are found too; it ends at the
+/// next line of at least as many of the same character followed by nothing but spaces, or at the end of the text. TeX
+/// has <c>{{</c> and <c>{%</c> too: with <c>math</c>, the formulas of <see cref="MathExtension"/> are protected like
+/// fences, but for an inline one that starts with them: <c>${{ a }}/${{ b }}</c> is two prices.
 /// </remarks>
 internal sealed class FenceTable
 {
     public const char Marker = '\u001F';
+
+    private static readonly System.Buffers.SearchValues<string> LiquidOpenings = System.Buffers.SearchValues.Create(["{{", "{%"], StringComparison.Ordinal);
 
     private readonly List<(string Text, int NewLines)> _blocks = [];
 
@@ -25,11 +30,14 @@ internal sealed class FenceTable
     /// Returns <paramref name="text"/> with its fenced code blocks replaced by placeholders, and the table of the
     /// blocks, or the text itself and <c>null</c> when it has none.
     /// </summary>
-    public static string Protect(string text, out FenceTable? table)
+    /// <param name="text">The Markdown.</param>
+    /// <param name="table">The replaced blocks.</param>
+    /// <param name="math">Whether the site renders formulas: blocks of <c>$$</c> are replaced too.</param>
+    public static string Protect(string text, out FenceTable? table, bool math = false)
     {
         table = null;
 
-        if (text.AsSpan().IndexOfAny('`', '~') < 0)
+        if (text.AsSpan().IndexOfAny('`', '~') < 0 && !(math && text.Contains('$', StringComparison.Ordinal)))
         {
             return text;
         }
@@ -42,20 +50,40 @@ internal sealed class FenceTable
         {
             var lineEnd = LineEnd(text, position);
 
-            if (!TryOpen(text.AsSpan(position, lineEnd - position), out var fence, out var length))
+            var line = text.AsSpan(position, lineEnd - position);
+            var closed = false;
+            var formula = math && MathExtension.IsBlock(SkipMarkers(line), out closed);
+
+            if (!TryOpen(line, out var fence, out var length) && !formula)
             {
+                // An inline formula is on one line: only one that has Liquid's braces is worth a placeholder.
+                for (var i = 0; math && MathExtension.FindInline(text.AsSpan(position + i, lineEnd - position - i), out var start, out var size); i += start + size)
+                {
+                    if (text.AsSpan(position + i + start, size).IndexOfAny(LiquidOpenings) < 0)
+                    {
+                        continue;
+                    }
+
+                    table ??= new FenceTable();
+                    builder ??= new StringBuilder(text.Length);
+                    builder.Append(text, copied, position + i + start - copied);
+                    builder.Append(Marker).Append(table._blocks.Count).Append(Marker);
+                    copied = position + i + start + size;
+                    table._blocks.Add((text[(copied - size)..copied], 0));
+                }
+
                 position = lineEnd + 1;
                 continue;
             }
 
             // Without a closing fence, the block runs to the end of the text.
-            var blockEnd = text.Length;
+            var blockEnd = closed ? lineEnd : text.Length;
 
-            for (var scan = lineEnd + 1; scan < text.Length;)
+            for (var scan = lineEnd + 1; !closed && scan < text.Length;)
             {
                 var end = LineEnd(text, scan);
 
-                if (IsClose(text.AsSpan(scan, end - scan), fence, length))
+                if (formula ? MathExtension.IsEnd(text.AsSpan(scan, end - scan)) : IsClose(text.AsSpan(scan, end - scan), fence, length))
                 {
                     blockEnd = end;
                     break;
@@ -152,9 +180,29 @@ internal sealed class FenceTable
 
     private static ReadOnlySpan<char> SkipPrefix(ReadOnlySpan<char> line) => line.TrimStart(" \t>");
 
+    /// <summary>
+    /// What is after the indentation, the quotes and the markers of the lists that start on the line.
+    /// </summary>
+    private static ReadOnlySpan<char> SkipMarkers(ReadOnlySpan<char> line)
+    {
+        while (true)
+        {
+            line = SkipPrefix(line);
+            var marker = line.IndexOfAnyExceptInRange('0', '9') is >= 1 and <= 9 and var digits && line[digits] is '.' or ')' ? digits + 1
+                : !line.IsEmpty && line[0] is '-' or '*' or '+' ? 1 : 0;
+
+            if (marker == 0 || marker >= line.Length || line[marker] is not (' ' or '\t'))
+            {
+                return line;
+            }
+
+            line = line[marker..];
+        }
+    }
+
     private static bool TryOpen(ReadOnlySpan<char> line, out char fence, out int length)
     {
-        line = SkipPrefix(line);
+        line = SkipMarkers(line);
         fence = line.IsEmpty ? '\0' : line[0];
         length = 0;
 

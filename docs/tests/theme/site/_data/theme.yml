@@ -1,0 +1,20 @@
+title: Theme tests
+logo: /assets/mark.svg
+logo_dark: /assets/mark-dark.svg
+icon: /assets/mark.svg
+nav:
+  - label: { en: Guide, fr: Guide pratique, ar: الدليل }
+    link: /guide/
+  - label: API
+    link: /api/
+  - label: Elsewhere
+    link: https://example.org/
+repo: https://example.org/repository
+edit: https://example.org/edit/{path}
+footer:
+  label: The footer
+  items:
+    - label: Guide
+      link: /guide/
+variables:
+  radius: 3px

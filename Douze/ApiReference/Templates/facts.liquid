@@ -1,0 +1,26 @@
+<dl class="api-facts" data-search-ignore>
+  {%- if item.namespaceUrl %}
+  <dt>Namespace</dt><dd><a href="{{ item.namespaceUrl }}">{{ item.namespace | default: "Global" }}</a></dd>
+  {%- endif %}
+  {%- if item.assembly %}
+  <dt>Assembly</dt><dd>{{ item.assembly }}</dd>
+  {%- endif %}
+  {%- if item.inheritance.size > 0 %}
+  <dt>Inheritance</dt><dd>{% for type in item.inheritance %}<code>{{ type.html | raw }}</code> → {% endfor %}<code>{{ item.displayName }}</code></dd>
+  {%- endif %}
+  {%- if item.interfaces.size > 0 %}
+  <dt>Implements</dt><dd>{% include 'api/types', list: item.interfaces %}</dd>
+  {%- endif %}
+  {%- if item.derivedTypes.size > 0 %}
+  <dt>Derived</dt><dd>{% include 'api/types', list: item.derivedTypes %}</dd>
+  {%- endif %}
+  {%- if item.implementations.size > 0 %}
+  <dt>Implemented by</dt><dd>{% include 'api/types', list: item.implementations %}</dd>
+  {%- endif %}
+  {%- if item.nestedTypes.size > 0 %}
+  <dt>Nested types</dt><dd>{% include 'api/types', list: item.nestedTypes %}</dd>
+  {%- endif %}
+  {%- if item.sourceUrl %}
+  <dt>Source</dt><dd><a href="{{ item.sourceUrl }}">View source</a></dd>
+  {%- endif %}
+</dl>

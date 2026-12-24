@@ -62,7 +62,7 @@ public sealed class BuildCacheTests : IDisposable
             [new Lookup("/blog/", "collections", Hash128.OfText("collections"), new ValueAccess(false, true, [], [(0, ValueAccess.Whole)])), new Lookup("/blog/", "site", Hash128.OfText("site"), null)],
             [("/a.html", 12, date)],
             [("/a.md", date)],
-            [("markdown", Hash128.OfText("markdown")), ("site.shortcodes/gone", DependencySet.Absent)]);
+            ["/b.md", "/c.md"]);
 
         Hash128 key;
 
@@ -78,8 +78,10 @@ public sealed class BuildCacheTests : IDisposable
             Assert.True(cache.TryGetUnit(key, out var unit));
             Assert.Equal(("step", "/a.md"), (unit.Step, unit.Unit));
             Assert.Equal(dependencies, cache.GetDependencies(unit));
+
+            // The hash is stored with the set: a copy computes it from what was read.
+            Assert.Equal(dependencies.Hash, (cache.GetDependencies(unit) with { }).Hash);
             Assert.Equal(dependencies.Lookups[0].Access!.Shape, cache.GetDependencies(unit).Lookups[0].Access!.Shape);
-            Assert.Equal(dependencies.Settings, cache.GetDependencies(unit).Settings);
             Assert.True(cache.TryGetSourceHash("/a.md", 5, date, out var source));
             Assert.Equal(Hash128.OfText("source"), source);
             Assert.False(cache.TryGetSourceHash("/a.md", 6, date, out _));
@@ -131,13 +133,14 @@ public sealed class BuildCacheTests : IDisposable
         }
 
         var provenance = new Provenance("step", [.. inputs.Select(x => x.Ref)]);
-        var index = new BuildCache.RestoreIndex(inputs);
+        var index = new BuildCache.InputIndex(inputs);
 
         foreach (var (output, file) in outputs.Zip(files))
         {
             var scanned = cache.Restore(output, inputs, provenance);
             var indexed = cache.Restore(output, index, provenance);
 
+            Assert.Equal(output, await cache.StoreOutputAsync(file, index, Ct));
             Assert.Equal(file.Ref, indexed.Ref);
             Assert.Equal(scanned.Ref, indexed.Ref);
             Assert.Equal(await scanned.Content.ReadTextAsync(Ct), await indexed.Content.ReadTextAsync(Ct));

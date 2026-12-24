@@ -48,7 +48,8 @@ internal static class FrontMatter
     {
         var fmStart = content.IndexOf("---", StringComparison.Ordinal);
 
-        if (content.Length < 6 || fmStart == -1)
+        // A block further down is content: a thematic break, or the front matter of a diagram in a fence.
+        if (content.Length < 6 || fmStart == -1 || !content.AsSpan(0, fmStart).IsWhiteSpace())
         {
             return ("", content);
         }

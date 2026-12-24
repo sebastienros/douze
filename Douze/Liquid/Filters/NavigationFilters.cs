@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using Douze.Nodes;
 using Douze.Workflow;
+using Douze.Workflow.Steps;
 using Fluid;
 using Fluid.Values;
 
@@ -11,6 +12,8 @@ namespace Douze.Liquid.Filters;
 /// labels by locale), <c>link</c>, <c>items</c> (a group) and anything else a template reads (<c>icon</c>,
 /// <c>badge</c>, <c>collapsed</c>, <c>external</c>). Links and page urls are compared normalized (no trailing
 /// <c>index.html</c>), and when no link of the sidebar has a locale prefix, the page url's prefix is removed first.
+/// The named argument <c>prefix</c> gives the prefix to remove instead, for a sidebar shared by versions
+/// (<c>nav_active: url, prefix: "/ja/3.0"</c>); results keep the links as written.
 /// </summary>
 /// <remarks>
 /// The filters read the sidebar whole: a page that shows a sidebar depends on all of it. A sidebar node is indexed once
@@ -31,7 +34,9 @@ internal static class NavigationFilters
             .AddFilter("nav_breadcrumbs", Breadcrumbs)
             .AddFilter("nav_flatten", Flatten)
             .AddFilter("nav_section", Section)
-            .AddFilter("nav_label", Label);
+            .AddFilter("nav_label", Label)
+            .AddFilter("nav_link", Link)
+            .AddFilter("nav_id", Id);
     }
 
     /// <summary>
@@ -45,7 +50,7 @@ internal static class NavigationFilters
     /// </summary>
     public static async ValueTask<FluidValue> Active(FluidValue input, FilterArguments arguments, TemplateContext context)
     {
-        if (await ReadAsync(input, arguments.At(0), context) is not { } nav)
+        if (await ReadAsync(input, arguments.At(0), arguments, context) is not { } nav)
         {
             return input;
         }
@@ -116,27 +121,29 @@ internal static class NavigationFilters
 
     /// <summary>
     /// <c>{{ sidebar | nav_prev_next: url }}</c>: <c>{ prev, next }</c>, the leaves next to the url's item in the same
-    /// group (none across groups, none at the ends); nil when the url is not in the sidebar.
+    /// group (none across groups, none at the ends); nil when the url is not in the sidebar. With <c>across: true</c>,
+    /// the pages of the whole sidebar follow each other, the page of a group before those in it.
     /// </summary>
     public static async ValueTask<FluidValue> PrevNext(FluidValue input, FilterArguments arguments, TemplateContext context)
     {
-        if (await ReadAsync(input, arguments.At(0), context) is not { } nav || nav.Find() is not { } active)
+        if (await ReadAsync(input, arguments.At(0), arguments, context) is not { } nav || nav.Find() is not { } active)
         {
             return NilValue.Instance;
         }
 
-        var leaves = nav.Index.Leaves;
-        var i = active.LeafIndex;
+        var across = arguments["across"].ToBooleanValue(context);
+        var leaves = across ? nav.Index.Pages : nav.Index.Leaves;
+        var i = across ? active.PageIndex : active.LeafIndex;
         Node? prev = null, next = null;
 
         if (i >= 0)
         {
-            if (i > 0 && leaves[i - 1].Parent == active.Parent)
+            if (i > 0 && (across || leaves[i - 1].Parent == active.Parent))
             {
                 prev = await nav.NodeAsync(leaves[i - 1], context);
             }
 
-            if (i < leaves.Length - 1 && leaves[i + 1].Parent == active.Parent)
+            if (i < leaves.Length - 1 && (across || leaves[i + 1].Parent == active.Parent))
             {
                 next = await nav.NodeAsync(leaves[i + 1], context);
             }
@@ -151,7 +158,7 @@ internal static class NavigationFilters
     /// </summary>
     public static async ValueTask<FluidValue> Breadcrumbs(FluidValue input, FilterArguments arguments, TemplateContext context)
     {
-        if (await ReadAsync(input, arguments.At(0), context) is not { } nav)
+        if (await ReadAsync(input, arguments.At(0), arguments, context) is not { } nav)
         {
             return NodeValues.ToFluidValue(new NodeArray());
         }
@@ -179,7 +186,7 @@ internal static class NavigationFilters
     /// </summary>
     public static async ValueTask<FluidValue> Flatten(FluidValue input, FilterArguments arguments, TemplateContext context)
     {
-        if (await ReadAsync(input, NilValue.Instance, context) is not { } nav)
+        if (await ReadAsync(input, NilValue.Instance, arguments, context) is not { } nav)
         {
             return NodeValues.ToFluidValue(new NodeArray());
         }
@@ -199,7 +206,7 @@ internal static class NavigationFilters
     /// </summary>
     public static async ValueTask<FluidValue> Section(FluidValue input, FilterArguments arguments, TemplateContext context)
     {
-        if (await ReadAsync(input, arguments.At(0), context) is not { } nav || nav.Find() is not { } active)
+        if (await ReadAsync(input, arguments.At(0), arguments, context) is not { } nav || nav.Find() is not { } active)
         {
             return NilValue.Instance;
         }
@@ -257,9 +264,72 @@ internal static class NavigationFilters
     }
 
     /// <summary>
+    /// <c>{{ item | nav_link: locale }}</c>: the link of an item (or a url) for a page of a locale (default: the page's
+    /// <c>locale</c>), without a trailing <c>index.html</c>: with the prefix of the locale when the locale serves that
+    /// page, translated or as a copy of <c>localize</c>, otherwise as written. So is a link to a file, to another site,
+    /// or one that has a prefix already.
+    /// </summary>
+    public static async ValueTask<FluidValue> Link(FluidValue input, FilterArguments arguments, TemplateContext context)
+    {
+        var value = input.Type == FluidValues.String ? input : await input.GetValueAsync("link", context);
+
+        if (FilterHelpers.AsString(value, context) is not { } link || !link.StartsWith('/') || link.StartsWith("//", StringComparison.Ordinal))
+        {
+            return value;
+        }
+
+        var end = link.AsSpan().IndexOfAny('?', '#');
+        var url = LocaleSet.NormalizeUrl(end < 0 ? link : link[..end]);
+        var normalized = StringValue.Create(end < 0 ? url : url + link[end..]);
+        var locales = await FilterHelpers.GetLocalesAsync(context);
+
+        if (!locales.IsEnabled
+            || (FilterHelpers.AsString(arguments.At(0), context) ?? FilterHelpers.AsString(await FilterHelpers.ResolveAsync(context, "locale"), context)) is not { } key
+            || !locales.TryGet(key, out var locale) || locale.IsDefault || !locales.LocaleOfUrl(url).IsDefault)
+        {
+            return normalized;
+        }
+
+        var collections = await FilterHelpers.ResolveAsync(context, "collections");
+        var urls = collections.IsNil() ? collections : await collections.GetValueAsync("urls", context);
+
+        if (urls.IsNil())
+        {
+            return normalized;
+        }
+
+        var served = !(await urls.GetValueAsync(locale.Prefix + url, context)).IsNil()
+            || locales.Fallback && await IsCopiedAsync(await urls.GetValueAsync(url, context), locales, context);
+
+        return served ? StringValue.Create(locale.Prefix + normalized.ToStringValue(context)) : normalized;
+    }
+
+    /// <summary>
+    /// Whether <c>localize</c> copies a page of the default locale to the others: it is under the locale root, and does
+    /// not opt out.
+    /// </summary>
+    private static async ValueTask<bool> IsCopiedAsync(FluidValue item, LocaleSet locales, TemplateContext context)
+    {
+        return !item.IsNil()
+            && await item.GetValueAsync("data", context) is MetadataValue data
+            && locales.Contains(data.Metadata.Directory)
+            && (await data.GetValueAsync(LocalizeStep.OptOutKey, context)) is var localize
+            && (localize.IsNil() || localize.ToBooleanValue(context));
+    }
+
+    /// <summary>
+    /// <c>{{ sidebar | nav_id }}</c>: a text that is the same for two sidebars with the same items only, to find what was
+    /// rendered for a sidebar; nil when it is not a list.
+    /// </summary>
+    public static ValueTask<FluidValue> Id(FluidValue input, FilterArguments arguments, TemplateContext context)
+    {
+        return new(input is NodeArrayValue array ? StringValue.Create(NodeHash.Of(array.ReadAll()).ToString()) : NilValue.Instance);
+    }
+
+    /// <summary>
     /// Reads the sidebar whole and normalizes the url.
     /// </summary>
-    private static async ValueTask<Nav?> ReadAsync(FluidValue input, FluidValue url, TemplateContext context)
+    private static async ValueTask<Nav?> ReadAsync(FluidValue input, FluidValue url, FilterArguments arguments, TemplateContext context)
     {
         Node? root = input switch
         {
@@ -276,32 +346,33 @@ internal static class NavigationFilters
         var index = Indexes.GetValue(root, static x => new SidebarIndex(x));
 
         var locales = await FilterHelpers.GetLocalesAsync(context);
-        var prefix = "";
+        // The caller can know the prefix: that of the version of the page, with its locale's.
+        var given = FilterHelpers.AsString(arguments["prefix"], context);
+        var prefix = given ?? "";
         string? normalized = null;
 
         if (FilterHelpers.AsString(url, context) is { } text)
         {
             normalized = LocaleSet.NormalizeUrl(text);
 
-            if (locales.IsEnabled && !index.HasLocalePrefixes(locales))
+            if (given == null && locales.IsEnabled && !index.HasLocalePrefixes(locales))
             {
-                var locale = locales.LocaleOfUrl(normalized);
+                prefix = locales.LocaleOfUrl(normalized).Prefix;
+            }
 
-                if (!locale.IsDefault)
-                {
-                    prefix = locale.Prefix;
-                    normalized = normalized[prefix.Length..];
-                }
+            if (LocaleSet.HasPrefix(normalized, prefix))
+            {
+                normalized = normalized[prefix.Length..];
             }
         }
 
-        return new Nav(index, normalized, prefix);
+        return new Nav(index, normalized, prefix, locales);
     }
 
     /// <summary>
-    /// A sidebar, the page url to find in it and the locale prefix removed from that url.
+    /// A sidebar, the page url to find in it and the prefix removed from that url.
     /// </summary>
-    private sealed record Nav(SidebarIndex Index, string? Url, string Prefix)
+    private sealed record Nav(SidebarIndex Index, string? Url, string Prefix, LocaleSet Locales)
     {
         public SidebarIndex.Entry? Find() => Url != null && Index.ByUrl.TryGetValue(Url, out var entry) ? entry : null;
 
@@ -320,6 +391,12 @@ internal static class NavigationFilters
         {
             var link = entry.RawLink ?? "";
             var title = await TitleAsync(Prefix + entry.Link, context);
+
+            if (title == null && Prefix.Length > 0)
+            {
+                // A fallback copy is not in the collections: the page of the default locale.
+                title = await TitleAsync(Locales.StripPrefix(Prefix + entry.Link), context);
+            }
 
             if (title == null && Prefix.Length > 0)
             {
@@ -356,6 +433,7 @@ internal static class NavigationFilters
         {
             var roots = new List<Entry>();
             var leaves = new List<Entry>();
+            var pages = new List<Entry>();
             var byUrl = new Dictionary<string, Entry>(StringComparer.Ordinal);
 
             IEnumerable<Node?> items = root is NodeArray array ? array : [root];
@@ -370,6 +448,7 @@ internal static class NavigationFilters
 
             Roots = [.. roots];
             Leaves = [.. leaves];
+            Pages = [.. pages];
             ByUrl = byUrl;
 
             Entry? Build(Node? node, Entry? parent)
@@ -395,6 +474,8 @@ internal static class NavigationFilters
                 if (entry.Link != null)
                 {
                     byUrl.TryAdd(entry.Link, entry);
+                    entry.PageIndex = pages.Count;
+                    pages.Add(entry);
                 }
 
                 if (children != null)
@@ -426,6 +507,11 @@ internal static class NavigationFilters
         public Entry[] Roots { get; }
 
         public Entry[] Leaves { get; }
+
+        /// <summary>
+        /// Every item with a link, in document order: the leaves, and the groups that have a page.
+        /// </summary>
+        public Entry[] Pages { get; }
 
         public IReadOnlyDictionary<string, Entry> ByUrl { get; }
 
@@ -465,6 +551,8 @@ internal static class NavigationFilters
             public Entry[] Children { get; set; } = [];
 
             public int LeafIndex { get; set; } = -1;
+
+            public int PageIndex { get; set; } = -1;
 
             public bool HasBareUrls { get; set; }
         }

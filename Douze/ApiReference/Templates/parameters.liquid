@@ -1,0 +1,37 @@
+{%- if of.typeParameters.size > 0 %}
+<table class="api-table">
+  <caption>Type parameters</caption>
+  <thead data-search-ignore><tr><th>Name</th><th>Constraints</th><th>Description</th></tr></thead>
+  <tbody>
+  {%- for parameter in of.typeParameters %}
+    <tr><td><code>{{ parameter.name }}</code></td><td>{% if parameter.constraints %}<code>{% if parameter.constraintsHtml %}{{ parameter.constraintsHtml | raw }}{% else %}{{ parameter.constraints }}{% endif %}</code>{% endif %}</td><td>{{ parameter.description | raw }}</td></tr>
+  {%- endfor %}
+  </tbody>
+</table>
+{%- endif %}
+{%- if of.parameters.size > 0 %}
+<table class="api-table">
+  <caption>Parameters</caption>
+  <thead data-search-ignore><tr><th>Name</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
+  <tbody>
+  {%- for parameter in of.parameters %}
+    <tr><td><code>{{ parameter.name }}</code></td><td><code>{% if parameter.modifier %}{{ parameter.modifier }} {% endif %}{{ parameter.type.html | raw }}</code></td><td>{% if parameter.defaultValue %}<code>{{ parameter.defaultValue }}</code>{% endif %}</td><td>{{ parameter.description | raw }}</td></tr>
+  {%- endfor %}
+  </tbody>
+</table>
+{%- endif %}
+{%- if of.returns %}
+<p class="api-label">Returns</p>
+<div><code>{{ of.returns.type.html | raw }}</code>{% if of.returns.description %} <div>{{ of.returns.description | raw }}</div>{% endif %}</div>
+{%- endif %}
+{%- if of.exceptions.size > 0 %}
+<table class="api-table">
+  <caption>Exceptions</caption>
+  <thead data-search-ignore><tr><th>Type</th><th>Condition</th></tr></thead>
+  <tbody>
+  {%- for exception in of.exceptions %}
+    <tr><td><code>{{ exception.type.html | raw }}</code></td><td>{{ exception.description | raw }}</td></tr>
+  {%- endfor %}
+  </tbody>
+</table>
+{%- endif %}

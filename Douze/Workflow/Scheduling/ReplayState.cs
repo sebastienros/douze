@@ -31,12 +31,32 @@ internal sealed class ReplayState
     /// <summary>
     /// Whether every dependency of a cached result is unchanged: each template has its hash, each lookup resolves to the
     /// same value in <paramref name="scopes"/> (or the same part of it, for what a template read), each written file is
-    /// in the output folder as it was written, each source file whose date was read still has that date, each setting read
-    /// from the build is the same.
+    /// in the output folder as it was written, each source file whose date was read still has that date, each file a page
+    /// links to still exists.
     /// </summary>
-    public async ValueTask<bool> IsUnchangedAsync(string step, ScopeSet scopes, DependencySet dependencies, CancellationToken ct)
+    /// <param name="step">The step of the result.</param>
+    /// <param name="scopes">The scopes of the step.</param>
+    /// <param name="hash">The hash of <paramref name="dependencies"/>, which the index has: computing it again costs more than the check.</param>
+    /// <param name="dependencies">What the result depends on.</param>
+    /// <param name="ct">Stops waiting.</param>
+    public async ValueTask<bool> IsUnchangedAsync(string step, ScopeSet scopes, Hash128 hash, DependencySet dependencies, CancellationToken ct)
     {
         if (dependencies.IsEmpty)
+        {
+            return true;
+        }
+
+        // The links of a page: checked without a task or an entry in the memo, since most sets have only them and are
+        // those of one page.
+        foreach (var path in dependencies.Present)
+        {
+            if (!await ExistsAsync(path))
+            {
+                return false;
+            }
+        }
+
+        if (dependencies.Templates.IsEmpty && dependencies.Lookups.IsEmpty && dependencies.Written.IsEmpty && dependencies.Dates.IsEmpty)
         {
             return true;
         }
@@ -46,19 +66,11 @@ internal sealed class ReplayState
             return await CheckAsync(scopes, dependencies).WaitAsync(ct);
         }
 
-        return await _checked.GetOrAdd((step, dependencies.Hash), static (_, state) => state.This.CheckAsync(state.Scopes, state.Dependencies), (This: this, Scopes: scopes, Dependencies: dependencies)).WaitAsync(ct);
+        return await _checked.GetOrAdd((step, hash), static (_, state) => state.This.CheckAsync(state.Scopes, state.Dependencies), (This: this, Scopes: scopes, Dependencies: dependencies)).WaitAsync(ct);
     }
 
     private async Task<bool> CheckAsync(ScopeSet scopes, DependencySet dependencies)
     {
-        foreach (var (setting, hash) in dependencies.Settings)
-        {
-            if (_context.SettingHash(setting) != hash)
-            {
-                return false;
-            }
-        }
-
         foreach (var (path, date) in dependencies.Dates)
         {
             if (!SourceDates.TryGet(path, out var current) || current != date)
@@ -110,6 +122,15 @@ internal sealed class ReplayState
     }
 
     /// <summary>
+    /// Whether a source file exists: the source files of the build are listed already, the file system is asked for the
+    /// others only.
+    /// </summary>
+    private async ValueTask<bool> ExistsAsync(FPath path)
+    {
+        return SourceDates.TryGet(path, out _) || (await _context.Source.GetFileEntryAsync(path)).Exists;
+    }
+
+    /// <summary>
     /// The hash of a template file of the source folder as units that run would see it, or
     /// <see cref="DependencySet.Absent"/>: the template loader's when it read the file already (a watch session keeps it
     /// across rebuilds), otherwise as it is now, read once per build.
@@ -119,6 +140,12 @@ internal sealed class ReplayState
         return _templates.GetOrAdd(path, static (path, context) => new Lazy<Task<Hash128>>(async () =>
         {
             if (context.Templates.TryGetHash(path, out var known))
+            {
+                return known;
+            }
+
+            // A page whose content a list shows: a source file of the build, which is not read to be hashed again.
+            if (context.Cache is { } cache && cache.TryGetCurrentSourceHash(path, out known))
             {
                 return known;
             }

@@ -1,5 +1,6 @@
 using Douze.Progress;
 using Douze.Workflow;
+using Douze.Workflow.Steps;
 using Douze.Workflow.Watch;
 
 namespace Douze.Cli;
@@ -54,6 +55,9 @@ internal static class WatchCommand
             return ExitCodes.Success;
         }
 
+        // The workflow file can change it.
+        string BasePath() => builder.Graph is { } graph && builder.Site is { } site ? LinksStep.BasePathOf(graph, site) : "";
+
         LiveReload? reload = null;
         DevServer? server = null;
 
@@ -62,7 +66,7 @@ internal static class WatchCommand
             if (serve)
             {
                 reload = new LiveReload();
-                server = new DevServer(() => builder.Site?.OutputDirectory, commandLine.Port, reload);
+                server = new DevServer(() => builder.Site?.OutputDirectory, commandLine.Port, reload, BasePath);
 
                 try
                 {
@@ -74,7 +78,7 @@ internal static class WatchCommand
                     return ExitCodes.Usage;
                 }
 
-                sessionView.Message(LogLevel.Info, null, $"Serving {Relative(builder.Site?.OutputDirectory ?? "")} at {server.Url}");
+                sessionView.Message(LogLevel.Info, null, $"Serving {Relative(builder.Site?.OutputDirectory ?? "")} at {server.Url.TrimEnd('/')}{BasePath()}/");
             }
 
             using var watcher = new FileWatcher(sourceDirectory, builder.IsIgnored, FileWatcher.DefaultDebounce);
@@ -114,7 +118,7 @@ internal static class WatchCommand
                 }
 
                 BuildCommand.WriteTraceFiles(commandLine, view, rebuilt.Build, sourceDirectory);
-                reload?.Notify(rebuilt.Changed);
+                reload?.Notify(rebuilt.Changed, BasePath());
             }
         }
         finally

@@ -136,4 +136,24 @@ public class YamlHelperTests
     }
 
     private static string String(Node? node) => Assert.IsType<NodeValue<string>>(node).Value;
+
+    [Theory]
+    [InlineData("# Page\n\n---\ntitle: x\n---\nbody")]
+    [InlineData("```mermaid\n---\nconfig:\n  theme: base\n---\nflowchart LR\n```\n")]
+    public void FrontMatterIsAtTheStartOfTheFile(string text)
+    {
+        var (values, content) = FrontMatter.Parse(text);
+
+        Assert.Empty(values);
+        Assert.Equal(text, content);
+    }
+
+    [Fact]
+    public void BlankLinesCanPrecedeFrontMatter()
+    {
+        var (values, content) = FrontMatter.Parse("\n\n---\ntitle: x\n---\nbody");
+
+        Assert.Single(values);
+        Assert.Equal("body", content);
+    }
 }

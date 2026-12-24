@@ -1,4 +1,3 @@
-using Douze.Liquid.Tags;
 using Douze.Nodes;
 using Douze.Workflow;
 using Fluid;
@@ -123,9 +122,6 @@ internal static class LocaleFilters
     {
         var locales = await FilterHelpers.GetLocalesAsync(context);
         var pages = new List<(Metadata Metadata, string Url, Locale Locale, bool Rooted)>();
-
-        // The root is not part of what templates see of the locales.
-        TagRendering.Step(context)?.RecordSetting(BuildContext.LocaleRootSetting);
 
         await foreach (var item in input.EnumerateAsync(context))
         {
