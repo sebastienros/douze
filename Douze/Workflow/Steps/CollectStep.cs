@@ -169,11 +169,16 @@ internal sealed class CollectStep : Step, IReduceStep, IDerivedScope
 
         if (_sidebar)
         {
-            (var sidebar, folders) = SidebarBuilder.Expand(files, context);
+            (var sidebar, var named, folders) = SidebarBuilder.Expand(files, context);
 
             if (sidebar != null)
             {
                 values[SidebarBuilder.Key] = sidebar;
+            }
+
+            if (named != null)
+            {
+                values[SidebarBuilder.NamedKey] = named;
             }
         }
 

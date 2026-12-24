@@ -4,7 +4,7 @@ using Douze.Workflow.Yaml;
 
 namespace Douze.Cli;
 
-internal enum Command { Build, Watch, Serve, Doctor, ToolsInstall, VersionsAdd, WorkerHelper, Help, Version }
+internal enum Command { Build, Watch, Serve, Doctor, ToolsInstall, New, Theme, VersionsAdd, WorkerHelper, Help, Version }
 
 /// <summary>
 /// A command line usage error. Exit code 2.
@@ -23,6 +23,8 @@ internal sealed class CommandLine
           douze serve [options]            watch + dev server with live reload
           douze doctor [options]           check what the steps need (libvips, tools, commands) without building
           douze tools install [options]    download the tools the steps need into the cache folder
+          douze new docs <folder>          create a documentation site (never overwrites a file)
+          douze theme [<file>]             list the files of the documentation theme, or print one
           douze versions add <name>        copy the docs of a version to a new one and register it
           douze worker-helper              print douze-worker.mjs to stdout
 
@@ -54,6 +56,8 @@ internal sealed class CommandLine
         """;
 
     public Command Command { get; private set; } = Command.Build;
+    public string Folder { get; private set; } = "";   // new
+    public string ThemeFile { get; private set; } = "";   // theme
     public string Source { get; private set; } = ".";
     public string? Output { get; private set; }        // null: WorkflowSource.DefaultOutput (the workflow file's site.output in phase 2)
     public string? Workflow { get; private set; }
@@ -93,6 +97,8 @@ internal sealed class CommandLine
                 "serve" => Command.Serve,
                 "doctor" => Command.Doctor,
                 "tools" => Command.ToolsInstall,
+                "new" => Command.New,
+                "theme" => Command.Theme,
                 "versions" => Command.VersionsAdd,
                 "worker-helper" => Command.WorkerHelper,
                 var other => throw new CommandLineException($"unknown command '{other}'"),
@@ -109,8 +115,27 @@ internal sealed class CommandLine
 
                 i++;
             }
+            else if (result.Command == Command.New && !args.Any(x => x is "-h" or "--help"))
+            {
+                if (args.Count < 2 || args[1] != "docs")
+                {
+                    throw new CommandLineException(args.Count < 2 || args[1].StartsWith('-') ? "'new' needs a kind of site: 'new docs <folder>'" : $"unknown kind of site '{args[1]}'; expected 'docs'");
+                }
 
-            if (result.Command == Command.VersionsAdd)
+                if (args.Count < 3 || string.IsNullOrWhiteSpace(args[2]) || args[2].StartsWith('-'))
+                {
+                    throw new CommandLineException("'new docs' needs a folder: 'new docs <folder>'");
+                }
+
+                result.Folder = args[2];
+                i += 2;
+            }
+            else if (result.Command == Command.Theme && args.Count > 1 && !args[1].StartsWith('-'))
+            {
+                result.ThemeFile = args[1];
+                i++;
+            }
+            else if (result.Command == Command.VersionsAdd)
             {
                 if (args.Count < 3 || args[1] != "add" || args[2].StartsWith('-'))
                 {
@@ -252,6 +277,15 @@ internal sealed class CommandLine
             case Command.Version:
                 Console.WriteLine(StepDefinition.DouzeVersion);
                 return ExitCodes.Success;
+
+            case Command.New:
+                return NewCommand.Run(commandLine.Folder, Console.Out, Console.Error);
+
+            case Command.Theme:
+                using (var output = Console.OpenStandardOutput())
+                {
+                    return ThemeCommand.Run(commandLine.ThemeFile, output, Console.Error);
+                }
 
             case Command.WorkerHelper:
                 return WorkerHelperCommand.Run();

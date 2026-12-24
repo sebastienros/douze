@@ -69,6 +69,12 @@ internal abstract class FileContent
     public static FileContent FromWritten(IFileSystem fs, FPath path, long length, FileContent written) => new WrittenContent(fs, path, length, written.IsText, written.Hash);
 
     /// <summary>
+    /// The hash and the length of this content without its bytes, for a file that waits for a step that does not read
+    /// contents. Its hash must be known.
+    /// </summary>
+    public FileContent WithoutBytes() => new UnreadContent(Hash, Length, IsText);
+
+    /// <summary>
     /// Whether the content is read from <paramref name="path"/> of <paramref name="fs"/> (<see cref="FromWritten"/>):
     /// writing it there again would truncate what it reads.
     /// </summary>
@@ -84,7 +90,8 @@ internal abstract class FileContent
     /// <summary>
     /// Keeps the content in less memory while it waits for a step: a text drops its UTF-16 string for its UTF-8 bytes,
     /// in blocks small enough to stay out of the large object heap (<see cref="Utf8Blocks"/>). Reading it decodes it
-    /// again, so the scheduler compacts only what waits (in front of a barrier, in the input of a reduce step).
+    /// again, so the scheduler compacts only what waits (in front of a barrier, in the input of a reduce step). A content
+    /// of the disk cache drops what was read of it. A step that reads many contents, each once, compacts each after it.
     /// </summary>
     public virtual void Compact()
     {
@@ -405,6 +412,26 @@ internal abstract class FileContent
     }
 
     /// <summary>
+    /// The hash and the length of a content that is not there (<see cref="WithoutBytes"/>).
+    /// </summary>
+    private sealed class UnreadContent(Hash128 hash, long? length, bool isText) : FileContent(hash)
+    {
+        public override bool IsText { get; } = isText;
+
+        public override long? Length => length;
+
+        public override ValueTask<string> ReadTextAsync(CancellationToken ct) => throw NotRead();
+
+        public override ValueTask<ReadOnlyMemory<byte>> ReadBytesAsync(CancellationToken ct) => throw NotRead();
+
+        public override ValueTask<Stream> OpenReadAsync(CancellationToken ct) => throw NotRead();
+
+        protected override Hash128 ComputeHash() => throw NotRead();
+
+        private static InvalidOperationException NotRead() => new("The step declares that it does not read contents");
+    }
+
+    /// <summary>
     /// Content read on first access by a loader, whose hash and length are known (a blob of the disk cache).
     /// </summary>
     private sealed class LoadedContent : FileContent
@@ -412,8 +439,8 @@ internal abstract class FileContent
         private readonly long _length;
         private readonly Func<CancellationToken, ValueTask<byte[]>> _load;
         private readonly Lock _lock = new();
-        private Task<byte[]>? _bytes;
-        private string? _text;
+        private volatile Task<byte[]>? _bytes;
+        private volatile string? _text;
 
         public LoadedContent(Hash128 hash, long length, bool isText, Func<CancellationToken, ValueTask<byte[]>> load) : base(hash)
         {
@@ -430,14 +457,15 @@ internal abstract class FileContent
 
         public override async ValueTask<string> ReadTextAsync(CancellationToken ct)
         {
-            if (_text != null)
+            // Read once: a compaction may drop it.
+            if (_text is { } text)
             {
-                return _text;
+                return text;
             }
 
-            var bytes = await GetBytesAsync().WaitAsync(ct);
-            _text = DecodeText(bytes);
-            return _text;
+            text = DecodeText(await GetBytesAsync().WaitAsync(ct));
+            _text = text;
+            return text;
         }
 
         public override async ValueTask<ReadOnlyMemory<byte>> ReadBytesAsync(CancellationToken ct) => await GetBytesAsync().WaitAsync(ct);
@@ -449,15 +477,24 @@ internal abstract class FileContent
 
         private Task<byte[]> GetBytesAsync()
         {
-            if (_bytes != null)
+            if (_bytes is { } bytes)
             {
-                return _bytes;
+                return bytes;
             }
 
             lock (_lock)
             {
                 return _bytes ??= _load(CancellationToken.None).AsTask();
             }
+        }
+
+        /// <summary>
+        /// Drops what was read: it can be read again.
+        /// </summary>
+        public override void Compact()
+        {
+            _text = null;
+            _bytes = null;
         }
     }
 

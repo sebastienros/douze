@@ -443,6 +443,9 @@
       this.debounceMs = options.debounce ?? 80;
       this.onSelect = options.onSelect || null;
       this.emptyMessage = options.emptyMessage || "No results for \"{query}\".";
+      this.resultsMessage = options.resultsMessage || null;
+      this.clearLabel = options.clearLabel || "Clear";
+      this.urlPrefix = options.urlPrefix || "";
       this.errorMessage = options.errorMessage || "Search is available once the site is built with its search step.";
 
       this.engine = null;
@@ -481,7 +484,7 @@
       const clear = document.createElement("button");
       clear.type = "button";
       clear.className = "douze-search__clear";
-      clear.textContent = "Clear";
+      clear.textContent = this.clearLabel;
       clear.hidden = true;
 
       form.append(icon, input, clear);
@@ -526,13 +529,7 @@
       this.input.addEventListener("keydown", (event) => {
         if (this.links.length === 0) return;
 
-        if (event.key === "ArrowDown") {
-          event.preventDefault();
-          this._setActive((this.activeIndex + 1) % this.links.length);
-        } else if (event.key === "ArrowUp") {
-          event.preventDefault();
-          this._setActive((this.activeIndex - 1 + this.links.length) % this.links.length);
-        } else if (event.key === "Enter") {
+        if (event.key === "Enter") {
           const target = this.links[this.activeIndex >= 0 ? this.activeIndex : 0];
           if (!target) return;
           event.preventDefault();
@@ -543,6 +540,21 @@
             window.location.assign(target.href);
           }
         }
+      });
+
+      // The arrows move the focus from the input to the results and back, so that a screen reader reads each result.
+      this.root.addEventListener("keydown", (event) => {
+        const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+        if (step === 0 || this.links.length === 0 || event.target === this.clearButton) return;
+        event.preventDefault();
+        const stops = this.links.length + 1;
+        const next = (this.links.indexOf(event.target) + 1 + step + stops) % stops;
+        (next === 0 ? this.input : this.links[next - 1]).focus();
+      });
+
+      this.list.addEventListener("focusin", (event) => {
+        const index = this.links.indexOf(event.target);
+        if (index >= 0) this._setActive(index);
       });
 
       this.list.addEventListener("click", (event) => {
@@ -606,13 +618,15 @@
       this.activeIndex = -1;
 
       if (results.length === 0) {
-        this.status.textContent = this.emptyMessage.replace("{query}", trimmed);
+        this.status.textContent = this.emptyMessage.replace("{query}", () => trimmed);
         this.status.hidden = false;
         return;
       }
 
       const count = results.length;
-      this.status.textContent = `${count} ${count === 1 ? "result" : "results"} for "${trimmed}"`;
+      this.status.textContent = this.resultsMessage
+        ? this.resultsMessage.replace("{count}", () => count).replace("{query}", () => trimmed)
+        : `${count} ${count === 1 ? "result" : "results"} for "${trimmed}"`;
       this.status.hidden = false;
 
       const fragment = document.createDocumentFragment();
@@ -623,7 +637,7 @@
 
         const titleLink = document.createElement("a");
         titleLink.className = "douze-search__title";
-        titleLink.href = this.showSubResults ? item.url : item.topUrl;
+        titleLink.href = this.urlPrefix + (this.showSubResults ? item.url : item.topUrl);
         appendHighlightedText(titleLink, item.title, item.terms);
         this.links.push(titleLink);
         li.append(titleLink);
@@ -653,7 +667,7 @@
 
             const subLink = document.createElement("a");
             subLink.className = "douze-search__sublink";
-            subLink.href = sub.url;
+            subLink.href = this.urlPrefix + sub.url;
             appendHighlightedText(subLink, sub.heading, sub.terms);
             this.links.push(subLink);
             subLi.append(subLink);

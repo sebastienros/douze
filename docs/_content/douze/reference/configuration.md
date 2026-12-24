@@ -62,6 +62,7 @@ The folders of the site and the values every template sees under `site`.
 | `shortcodes` | folder | `shortcodes` in the includes folder | Shortcode templates. |
 | `output` | folder | `_site` in the current folder | The output folder, relative to the source folder. `-o` wins. |
 | `url` | string | none | The site's url: `site.url` in templates, used by `absolute_url` and `relative_url`. The default workflow then writes a [sitemap](steps/sitemap.md). |
+| `theme` | `docs` | none | Turns on the [documentation theme](theme.md): its files are added below those of the site, the folders default to `_content`, `_data` and `_includes`, the default workflow gets [more steps](theme.md#steps), and `markdown` its default extensions. |
 | `parallelism` | positive integer | the processor count | The maximum number of units that run at once. `-p` wins. |
 | `locales` | mapping | none | The locales of the site, see [locales](#sitelocales). |
 | `sitemap` | boolean | `true` | `false` leaves the [sitemap](steps/sitemap.md) and its `robots.txt` out of the default workflow. |

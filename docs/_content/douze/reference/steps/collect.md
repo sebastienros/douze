@@ -91,8 +91,9 @@ by source path.
 
 ### Include folders in a written sidebar
 
-In the site value `sidebar` (`_data/sidebar.yml`), at any level, and in the `sidebar` of a folder's data, an item with a
-`folder` stands for the pages of that folder:
+In the site value `sidebar` (`_data/sidebar.yml`), at any level, in each sidebar of the site value `sidebars`
+(`_data/sidebars.yml`), and in the `sidebar` of a folder's data, an item with a `folder` stands for the pages of that
+folder:
 
 - without a `label`, it is replaced by the items of the folder, its index page first;
 - with a `label`, it becomes a group with these items, linked to the index page. Its own keys win over those of the

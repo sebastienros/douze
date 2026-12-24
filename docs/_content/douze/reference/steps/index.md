@@ -52,7 +52,7 @@ steps:
 | [pictures](pictures.md) | map | `**/*.html` | | Rewrites the `<img>` of known images into responsive markup. |
 | [social-image](social-image.md) | map | `**/*.html`, `**/*.md` | | Renders an Open Graph image per page. |
 | [layout](layout.md) | map | `**/*.html` | `layout` | Applies layouts. |
-| [links](check-links.md#links) | map | `**/*.html` | | Reads the links and anchors of pages into `links` and `anchors`. |
+| [links](check-links.md#links) | map | `**/*.html` | | Reads the links and anchors of pages into `links` and `anchors`, and adds the [folder a site is served under](check-links.md#base-path). |
 | [check-links](check-links.md) | reduce | every file | | Fails the build on links to missing files or anchors. |
 | [redirects](redirects.md) | reduce | every file | | Writes pages at old addresses, and the redirect rules of hosts. |
 | [minisearch](minisearch.md) | reduce, or group with `group-by` | `**/*.html` | | Builds a client-side MiniSearch index and browser search UI. |

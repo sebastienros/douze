@@ -1,0 +1,13 @@
+{%- assign near = tree | nav_prev_next: url, across: true -%}
+{%- assign show_prev = false -%}{%- if near.prev and prev != false -%}{%- assign show_prev = true -%}{%- endif -%}
+{%- assign show_next = false -%}{%- if near.next and next != false -%}{%- assign show_next = true -%}{%- endif -%}
+{%- if show_prev or show_next %}
+<nav class="pager" aria-label="{{ text.pager | default: en.pager }}">
+  {%- if show_prev %}
+  <a class="pager__prev" rel="prev" href="{{ near.prev | nav_link }}"><span>{{ text.previous | default: en.previous }}</span> {{ near.prev | nav_label }}</a>
+  {%- endif %}
+  {%- if show_next %}
+  <a class="pager__next" rel="next" href="{{ near.next | nav_link }}"><span>{{ text.next | default: en.next }}</span> {{ near.next | nav_label }}</a>
+  {%- endif %}
+</nav>
+{%- endif %}

@@ -24,6 +24,7 @@
     - label: Start a new project
       items:
         - /douze/guide/install/
+        - /douze/guide/documentation-site/
         - /douze/guide/project-structure/
         - /douze/guide/develop-and-build/
     - label: Configuration
@@ -107,6 +108,7 @@
         - /douze/reference/configuration/
         - /douze/reference/template-data/
         - /douze/reference/liquid/
+        - /douze/reference/theme/
         - /douze/reference/commands/
     - label: Built-in steps
       items:

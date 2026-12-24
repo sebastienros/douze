@@ -23,6 +23,9 @@ dotnet build bench/Douze.Bench -c Release -o bench/out/bin
 # (size 20) and 200 assets. --nav index loops over collections.all[0..49] instead of 'limit: 50', --nav none drops it.
 bench/out/bin/Douze.Bench synthetic --pages 32000 --out bench/synthetic/data/32000
 
+# The same pages with the documentation theme (site.theme: docs) and a sidebar of 500 items.
+bench/out/bin/Douze.Bench theme --pages 4000 --items 500 --out bench/synthetic/data/theme
+
 # A real-world API reference data set: the JSON folders of a documentation repository (per-package .NET API files in
 # pkgs, per-module TypeScript API files in ts-modules) at origin/main, read from git objects (the checkout's branch and
 # working tree are left alone), then a site rendering its API pages.
@@ -40,6 +43,16 @@ bench/out/bin/Douze.Bench run --site bench/synthetic/data/32000 --out bench/out/
 bench/out/bin/Douze.Bench run --site bench/synthetic/data/32000 --out bench/out/site --cache edit
 ```
 
+### Comparing two versions
+
+The version of `douze` has the id of its commit, and is in every key of the cache. Two builds of the same code with other
+ids differ by up to 25% in time and 30% in peak memory on a warm build of 32,000 pages, the same from run to run: more runs
+do not show it. Give both versions the same id, and compare them with a second one too:
+
+```bash
+dotnet publish Douze -c Release -r linux-x64 -o /tmp/before -p:SourceRevisionId=1111111111111111111111111111111111111111
+```
+
 `run` measures with `/usr/bin/time -l` on macOS, `/usr/bin/time -v` on Linux and `Process.PeakWorkingSet64`
 (sampled) on Windows. Peak RSS is the douze process only.
 
@@ -50,6 +63,7 @@ bench/out/bin/Douze.Bench run --site bench/synthetic/data/32000 --out bench/out/
 | `synthetic N` | The site of section 9.1 through the default workflow |
 | `synthetic 32000, nav index` | The same with a nav include that indexes `collections.all[i]` instead of `for ... limit: 50` |
 | `synthetic 32000, nav none` | The same without the nav include |
+| `theme 4000` | 4,000 of these pages with the documentation theme and a sidebar of 500 pages, through the theme's workflow |
 | `API reference data only` | The 342 JSON files of the API reference (78 MB) as site data and a single page |
 | `API reference pages` | The API routes of its documentation site rendered from that data: C# package (202), type (1,810) and member kind (2,829) pages, TypeScript module (140), item (4,097) and method (10,634) pages, 19,712 in all, each with a sidebar of the 342 packages |
 
@@ -1040,18 +1054,18 @@ time.
 21. *Fixed: `Scheduler.ReadAllInputsAsync`, `ResultKey`, `Utf8Blocks.Encode`.* **A barrier over a site of cached files
    worked for nothing.** Before a reduce step replayed, the scheduler "loaded" 32,000 files whose hashes were known
    (28 ms of `Parallel.ForEachAsync`), and the result key sorted inputs that were in order. `collect` paid it on every
-   site. A text waiting at a barrier was also encoded through 64 KB buffers, whatever its size. Synthetic sites, 4 cores,
-   Linux, native binary, runs of main (with 20) and of the change alternated (medians):
+   site. A text waiting at a barrier was also encoded through 64 KB buffers, whatever its size. Synthetic 32,000 pages,
+   4 cores, Linux, native binary, runs of main (with 20) and of the change alternated, medians for two commit ids
+   ([Comparing two versions](#comparing-two-versions)):
 
-   | Build | Runs | Wall (s) | CPU (s) | Peak RSS (MB) |
-   |---|---:|---:|---:|---:|
-   | 32,000 pages, edit | 11 | 1.32 to 1.23 | 2.69 to 2.32 | 771 to 863 |
-   | 32,000 pages, warm | 11 | 0.95 to 0.89 | 2.17 to 1.95 | 627 to 700 |
-   | 32,000 pages, clean | 9 | 5.33 to 4.97 | 15.52 to 14.49 | 2298 to 2431 |
-   | 4,000 pages, clean | 11 | 0.66 to 0.60 | 1.88 to 1.75 | 384 to 306 |
+   | Build | Runs | Wall (s) | CPU (s) |
+   |---|---:|---:|---:|
+   | edit | 7 and 7 | 1.37 to 1.34, 1.37 to 1.33 | 2.71 to 2.76, 2.84 to 2.74 |
+   | warm | 7 and 7 | 1.04 to 0.98, 1.00 to 0.96 | 2.38 to 2.25, 2.31 to 2.23 |
+   | clean | 5 and 5 | 6.00 to 5.67, 6.08 to 5.41 | 16.72 to 15.50, 16.67 to 15.58 |
 
-   The peak memory of a large site is higher with Satori, as in 20. Nothing more is kept: with the standard GC the peak
-   goes down (5 runs, not native: warm 743 to 638 MB, edit 856 to 747 MB).
+   The peak memory does not change (medians within 2%). The first measurement, with the ids of the two commits, showed 6
+   to 12% more.
 
 22. *Fixed: `BuildCache.InputIndex`, `Scheduler.CheckContents`.* **A unit with many inputs and many outputs compared each
    output with every input**, twice: to store it, and to check that a step that reads no content passes none through. The
@@ -1089,3 +1103,38 @@ time.
    of each file. Tried and dropped: letting go of the contents of the pages in front of the step, which reads none of
    them, was 11 to 14% slower on clean builds and saved 2% of peak memory with pages of 140 KB, nothing with small ones;
    PLINQ for the sort, whose generic instantiations took the native binary from 36 to 98 MB.
+
+24. *Fixed: `DefaultWorkflow.AddThemeSteps`, `data-links-ignore`.* **A sidebar in every page costs more after the layout
+   than in it.** The documentation theme with 4,000 pages and a sidebar of 500 items, on Linux with 4 cores, native AOT,
+   median of 3 to 5 runs. Rendering the sidebar in each page instead of once per build: 5.9 against 4.3 s clean. The
+   `links` step then recorded its 500 links for each page, 2 million objects kept until `check-links`, and `minisearch`
+   read the pages with their layout. The links of the sidebar are now checked once, and the search reads the pages before
+   the layout:
+
+   | | Clean | Edit of a page | Peak RSS, clean |
+   |---|--:|--:|--:|
+   | Before | 4.60 s | 2.32 s | 2,362 MB |
+   | After | 2.95 s | 0.67 s | 1,014 MB |
+
+25. *Fixed: `Scheduler.ReadAllInputsAsync`, `FileContent.Compact`, `LinksStep`, `CheckLinksStep`.* **A barrier that reads
+   no contents held them all.** `check-links` waits for every page, and kept their bytes until then: with the same site,
+   nearly half of the peak. A step with `ReadsContent` false now receives files without their bytes. The others compact
+   what waits into blocks of its size, instead of a new buffer of 64 KB per file, which was 8% of the CPU time, and the
+   search index lets each cached page go once it is read. `check-links` checks pages in parallel (0.23 to 0.10 s of its
+   unit after an edit). The path of a site served under a folder is written by `links`, which scans the pages anyway; a
+   step of its own scanned, hashed and stored each page again. Medians of 5 runs, alternated:
+
+   | Theme, 4,000 pages, 500 items | Before | After | Peak before | Peak after |
+   |---|--:|--:|--:|--:|
+   | Clean | 2.35 s | 2.24 s | 1,052 MB | 605 MB |
+   | Clean, `-p 2` | 3.80 s | 3.76 s | 1,216 MB | 622 MB |
+   | Clean, `-p 1` | 7.00 s | 7.23 s | 1,262 MB | 563 MB |
+   | Clean, served under a folder | 2.79 s | 2.39 s | 1,214 MB | 616 MB |
+   | Nothing changed | 0.39 s | 0.36 s | 237 MB | 224 MB |
+   | One page changed | 0.76 s | 0.74 s | 615 MB | 512 MB |
+   | The sidebar changed | 1.90 s | 1.84 s | 912 MB | 439 MB |
+
+   The rebuilds of `serve` take the same time as before (0.4 s for a page, 1.4 to 1.8 s for the sidebar, which is in every
+   page), with a peak of 0.9 GB instead of 1.8. Four slots are 3.2 times as fast as one. What stays serial: listing the
+   sources, sorting the collections, the text of the search index and the index of the cache (0.11 s). `layout` is 10% of the
+   CPU time, spread over the template: its largest part, the strings of the pages, is 0.9% of the build.

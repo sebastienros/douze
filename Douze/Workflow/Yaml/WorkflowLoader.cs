@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Douze.Markdown;
 using Douze.FileSystems;
 using Douze.Nodes;
+using Douze.Theme;
 using Douze.Workflow.Steps;
 
 namespace Douze.Workflow.Yaml;
@@ -197,6 +198,16 @@ internal static partial class WorkflowLoader
                     site = site with { Url = text };
                     break;
 
+                case "theme":
+                    if (!ThemeResources.Themes.Contains(text))
+                    {
+                        errors.Add(new($"unknown theme '{text}'; expected {WorkflowSchema.Expected(ThemeResources.Themes)}", yaml.Location(value!)));
+                        break;
+                    }
+
+                    site = site with { Theme = text };
+                    break;
+
                 case "parallelism":
                     if (!int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var parallelism) || parallelism < 1)
                     {
@@ -207,6 +218,12 @@ internal static partial class WorkflowLoader
                     site = site with { Parallelism = parallelism };
                     break;
             }
+        }
+
+        // The data files of the source folder are the data of its folders: the theme needs site data.
+        if (site.Theme != null && site.DataFolder == FPath.Root)
+        {
+            errors.Add(new("'data' cannot be the source folder with a theme", yaml.Location(mapping.First(x => YamlSource.Scalar(x.Key) == "data").Value)));
         }
 
         return site;

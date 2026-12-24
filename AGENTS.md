@@ -25,7 +25,7 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
 
 - `Douze/Cli/`: the command line (`CommandLine`, `BuildCommand`), `WorkflowSource` (finds the site options and the workflow), `ViewSelector`.
 - `Douze/Workflow/`: the engine. `WorkflowGraph` validates a `WorkflowDefinition` and instantiates its steps; `SiteBuilder` runs it with the `Scheduling/Scheduler`, which streams files between steps by shape (`map`, `group`, `reduce`). `DefaultWorkflow` is the workflow of a site without a workflow file.
-- `Douze/Workflow/Steps/`: the built-in steps (`uses:` ids `data`, `frontmatter`, `parse`, `dotnet-api`, `api-pages`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `versions`, `version-aliases`, `replace`, `fork`, `liquid`, `layout`, `check-code`, `links`, `redirects`, `check-links`, `minisearch`, `sitemap`, `write`). `links` extracts links and anchors with `Markdown/LinkScanner`; `check-links` is a metadata-only reduce that emits nothing, a branch `write` does not wait for (`docs/site-features-plan.md` 3.11).
+- `Douze/Workflow/Steps/`: the built-in steps (`uses:` ids `data`, `frontmatter`, `parse`, `dotnet-api`, `api-pages`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `versions`, `version-aliases`, `replace`, `fork`, `liquid`, `layout`, `check-code`, `links`, `redirects`, `check-links`, `minisearch`, `sitemap`, `write`). `links` extracts links and anchors with `Markdown/LinkScanner`; with `base-path`, it writes the path of `site.url` before the root relative urls in the same scan. `check-links` is a metadata-only reduce that emits nothing, a branch `write` does not wait for (`docs/site-features-plan.md` 3.11).
 - `Douze/Search/`: the `minisearch` step's engine (`Workflow/Steps/MiniSearchStep.cs`): `HtmlSearchExtractor` extracts heading-delimited prose and code sections in one forward scan, `SearchIndexWriter` writes `index.json` with `Utf8JsonWriter`, and `SearchAssets` loads the embedded `minisearch.js` (updated by `scripts/update-minisearch.cs`), `search.js` (`DouzeSearch` / `DouzeSearchUI`) and `search.css`. The sections of a page are memoized by its content (`ExtractedPageCodec`: raise its version when the extraction changes); the pages with `symbols: true` rank exact names first.
 - `Douze/Workflow/SidebarBuilder.cs`: the sidebar the `collect` step builds from the folders, in the shape the
   `nav_*` filters read: the `folder` items of a `sidebar` of the site or folder data, and the default `sidebar`, a derived
@@ -129,6 +129,14 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
   before any template is parsed, `ShortcodeTag`, `ShortcodeModel`), `markdown`, `include_markdown` and `slot`
   (`MarkdownTags`), `error` and `warn` (`DiagnosticTags`). `FenceTable` protects the fences of Markdown pages in the
   `liquid` step, and formulas when the site has `math`.
+- `Douze/Theme/`: the documentation theme (`site.theme: docs`) and the site of `douze new docs`, embedded files.
+  `ThemeFileSystem` puts `docs/` below the source folder of the site (`content/`, `data/` and `includes/` in its folders):
+  a file of the site hides the theme's of the same path, and nothing else knows about themes but
+  `DefaultWorkflow.AddThemeSteps`. `theme_nav.json` renders the sidebars once per build and locale, as site data, and
+  `theme_nav.html` has their links checked once (`data-links-ignore` in the pages). A sidebar is found by the hash of its
+  content (`nav_id`), so that a page with the list of its folder never shows the site's. Links in its templates are written from the root (`/guide/`), the
+  `links` step adds the path of `site.url`, and the ids of its parts start with `theme:`, which a heading cannot have. Its
+  behaviour in a browser is tested by `docs/tests/theme` (`npm run test:theme`, axe-core included).
 - `Douze/Images/`: the libvips bridge. `ImageProcessor` (one per build, `BuildContext.Images`, created on first use) probes, encodes variants (thumbnail, `keep=none`), rasterizes SVG and composites Pango text, with `Concurrency = 1` and no operation cache since the engine parallelizes per unit; `ImageFormats` reads SVG and GIF sizes without libvips; `ImageBuilder` names variants `<name>-<width>.<hash8>.<ext>`; `PictureMarkup` writes the `<picture>` of the `image` tag (`Liquid/Tags/ImageTag.cs`) and the `pictures` step.
 - `Douze/Progress/`: the views of a build: `PlainProgressView` (a line per step), `SpectreProgressView` (live table and summary with a timeline), `SilentProgressView`; `StepSummary` formats what they share.
 - `Douze/Progress/`: the views of a build: `PlainProgressView` (a line per step), `SpectreProgressView` (live table and summary with a timeline), `SilentProgressView`, `RebuildProgressView` (a line per rebuild of a watch session); `StepSummary` formats what they share.
@@ -150,6 +158,8 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
 - Docs, comments and names don't name the external projects Douze is evaluated against: describe them generically (the target site, a real-world API reference data set).
 - Builds must be deterministic: files are processed in parallel, so anything collected across files must be sorted before it is exposed (reduce and group inputs, collections, results).
 - `VirtualFile` is immutable: a step returns new files (`With`, `Derived`) or the same instance. Metadata nodes are shared between files and never mutated once published: shallow clone (`Metadata.With`) and replace.
+- A reduce step that does not read contents declares it (`ReadsContent`): it then receives files without their bytes, and
+  the site does not stay in memory behind the barrier.
 - Data is never copied into files. Folder and site data live in scopes, and steps read metadata only through `ScopeSet.TryResolve`, which records what a unit depends on: a unit is replayed from the cache only while every key it resolved beyond a file's own metadata resolves to the same value (or, for templates, to the same part of it: `ValueAccess`). A step that cannot record what it reads must not be incremental. `NodeHash` caches the hash of objects and arrays once computed: never change a node after it is published.
 - Source file dates are never part of a result key: a fresh checkout changes them all. `page.date` is a `FileDateNode`
   (hashed by source path); reading it (`Read`, or a conversion of the node) records the date in the unit's

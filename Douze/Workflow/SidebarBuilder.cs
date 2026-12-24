@@ -25,6 +25,11 @@ internal sealed partial class SidebarBuilder
 {
     public const string Key = "sidebar";
 
+    /// <summary>
+    /// The site value with other sidebars by name, which layouts choose from (the documentation theme, versions).
+    /// </summary>
+    public const string NamedKey = "sidebars";
+
     private const string Nav = "nav";
     private const string FolderKey = "folder";
     private const string Label = "label";
@@ -73,10 +78,10 @@ internal sealed partial class SidebarBuilder
     }
 
     /// <summary>
-    /// The sidebars of the site data (null when there is none, or it includes no folder) and of the data of folders, with
-    /// the folders they include.
+    /// The sidebars of the site data (<see cref="Key"/> and <see cref="NamedKey"/>, null when there is none or it includes no
+    /// folder) and of the data of folders, with the folders they include.
     /// </summary>
-    public static (Node? Site, IReadOnlyList<FolderScope> Folders) Expand(IReadOnlyList<VirtualFile> files, StepContext context)
+    public static (Node? Site, Node? Named, IReadOnlyList<FolderScope> Folders) Expand(IReadOnlyList<VirtualFile> files, StepContext context)
     {
         SidebarBuilder? builder = null;
         var folders = new List<FolderScope>();
@@ -106,11 +111,24 @@ internal sealed partial class SidebarBuilder
             }
         }
 
-        var site = TryResolve(context.Scopes, context.Build, context.Dependencies, out var value, out var hit) && hit.Kind == ScopeKind.Site && HasFolders(value)
+        var site = TryResolve(Key, context.Scopes, context.Build, context.Dependencies, out var value, out var hit) && hit.Kind == ScopeKind.Site && HasFolders(value)
             ? Expand(value!)
             : null;
 
-        return (site, folders);
+        NodeObject? named = null;
+
+        if (TryResolve(NamedKey, context.Scopes, context.Build, context.Dependencies, out var sidebars, out hit) && hit.Kind == ScopeKind.Site
+            && sidebars is NodeObject byName && byName.Any(x => HasFolders(x.Value)))
+        {
+            named = new NodeObject(byName.Count);
+
+            foreach (var (name, sidebar) in byName)
+            {
+                named[name] = HasFolders(sidebar) ? Expand(sidebar!) : sidebar;
+            }
+        }
+
+        return (site, named, folders);
 
         Node Expand(Node node)
         {
@@ -126,7 +144,7 @@ internal sealed partial class SidebarBuilder
     /// </summary>
     public static SiteScope? Generate(IReadOnlyList<VirtualFile> files, ScopeSet scopes, BuildContext build, string step)
     {
-        if (TryResolve(scopes, build, null, out _, out _))
+        if (TryResolve(Key, scopes, build, null, out _, out _))
         {
             return null;
         }
@@ -216,11 +234,11 @@ internal sealed partial class SidebarBuilder
     /// <summary>
     /// Resolves the sidebar of the pages of the content folder; false when it is only the default one.
     /// </summary>
-    private static bool TryResolve(ScopeSet scopes, BuildContext build, DependencyTracker? dependencies, out Node? value, out ScopeHit hit)
+    private static bool TryResolve(string key, ScopeSet scopes, BuildContext build, DependencyTracker? dependencies, out Node? value, out ScopeHit hit)
     {
         // Not the default of another step: resolving it would build it.
-        dependencies?.RecordLookup(scopes, build.Site.ContentFolder, Key);
-        return scopes.TryResolveDefined(build.Site.ContentFolder, Key, out value, out hit);
+        dependencies?.RecordLookup(scopes, build.Site.ContentFolder, key);
+        return scopes.TryResolveDefined(build.Site.ContentFolder, key, out value, out hit);
     }
 
     /// <summary>

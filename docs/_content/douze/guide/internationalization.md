@@ -9,6 +9,9 @@ its French translation. `site.locales` in `douze.yml` declares the languages, th
 locale and its translations, and the `t` filter translates the strings of the layouts. Untranslated pages can be
 copied under every locale, so that every URL exists in every language.
 
+The [documentation theme](documentation-site.md#add-a-language) does what this page describes: a site with it only
+declares its locales.
+
 ## Declare the locales
 
 ```yaml title="douze.yml"

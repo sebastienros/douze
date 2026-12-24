@@ -398,7 +398,7 @@ public class WorkflowLoaderTests
         AssertError("""
             site:
               contnt: docs
-            """, "unknown key 'contnt' in 'site'; expected 'content', 'data', 'includes', 'shortcodes', 'output', 'url', 'parallelism', 'locales' or 'sitemap'", 2, 3);
+            """, "unknown key 'contnt' in 'site'; expected 'content', 'data', 'includes', 'shortcodes', 'output', 'url', 'theme', 'parallelism', 'locales' or 'sitemap'", 2, 3);
     }
 
     [Theory]

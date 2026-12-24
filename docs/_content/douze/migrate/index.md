@@ -15,6 +15,9 @@ step by step:
 - [From Jekyll](from-jekyll.md)
 - [From Hugo](from-hugo.md)
 
+A documentation site can leave its layouts behind: the [documentation theme](../guide/documentation-site.md) comes with
+Douze, and `site.theme: docs` turns it on.
+
 ## What every port has in common
 
 These differences apply whichever generator you come from.

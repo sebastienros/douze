@@ -1,0 +1,13 @@
+{%- if site.locales.languages.size > 1 and alternates.size > 1 %}
+<details class="languages">
+  <summary class="icon-button" aria-label="{{ text.languages | default: en.languages }}">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18"/></svg>
+  </summary>
+  <ul>
+    {%- for alternate in alternates %}
+    {%- assign language = site.locales.languages | where: "locale", alternate.locale | first %}
+    <li><a href="{{ alternate.url }}" lang="{{ alternate.lang }}" dir="{{ language.dir }}"{% if alternate.locale == locale %} aria-current="true"{% endif %}>{{ language.label }}</a></li>
+    {%- endfor %}
+  </ul>
+</details>
+{%- endif %}

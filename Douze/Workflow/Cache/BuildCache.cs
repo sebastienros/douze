@@ -443,21 +443,23 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
 
     /// <summary>
     /// Recreates an output file of a replayed unit. A file equal to an input is that input; otherwise its content and
-    /// metadata are the input's when they are equal, or read from the cache when a step reads them.
+    /// metadata are the input's when they are equal, or read from the cache when a step reads them. Never the content of an
+    /// input without <paramref name="inputContents"/>, for a step that does not read them: it is not there
+    /// (<see cref="FileContent.WithoutBytes"/>).
     /// </summary>
-    public VirtualFile Restore(CachedOutput output, IReadOnlyList<VirtualFile> inputs, Provenance provenance)
+    public VirtualFile Restore(CachedOutput output, IReadOnlyList<VirtualFile> inputs, Provenance provenance, bool inputContents = true)
     {
         FileContent? content = null;
         Metadata? metadata = null;
 
         foreach (var input in inputs)
         {
-            if (input.Path == output.Path && input.ContentHash == output.Content && input.MetadataHash == output.Metadata)
+            if (inputContents && input.Path == output.Path && input.ContentHash == output.Content && input.MetadataHash == output.Metadata)
             {
                 return input;
             }
 
-            if (content == null && input.ContentHash == output.Content)
+            if (inputContents && content == null && input.ContentHash == output.Content)
             {
                 content = input.Content;
             }
@@ -475,17 +477,17 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
     }
 
     /// <summary>
-    /// <see cref="Restore(CachedOutput, IReadOnlyList{VirtualFile}, Provenance)"/> for a unit with many inputs: the inputs
+    /// <see cref="Restore(CachedOutput, IReadOnlyList{VirtualFile}, Provenance, bool)"/> for a unit with many inputs: the inputs
     /// are looked up instead of scanned for each output.
     /// </summary>
-    public VirtualFile Restore(CachedOutput output, InputIndex inputs, Provenance provenance)
+    public VirtualFile Restore(CachedOutput output, InputIndex inputs, Provenance provenance, bool inputContents = true)
     {
-        if (inputs.Files.TryGetValue(new FileRef(output.Path, output.Content, output.Metadata), out var same))
+        if (inputContents && inputs.Files.TryGetValue(new FileRef(output.Path, output.Content, output.Metadata), out var same))
         {
             return same;
         }
 
-        var content = inputs.Contents.GetValueOrDefault(output.Content) ?? FileContent.FromLoader(output.Content, output.Length, output.IsText, ct => new(ReadBlob(new BlobId(BlobKind.Content, output.Content))));
+        var content = (inputContents ? inputs.Contents.GetValueOrDefault(output.Content) : null) ?? FileContent.FromLoader(output.Content, output.Length, output.IsText, ct => new(ReadBlob(new BlobId(BlobKind.Content, output.Content))));
         var metadata = inputs.Metadata.GetValueOrDefault(output.Metadata) ?? GetMetadata(output.Metadata);
 
         return new VirtualFile(output.Path, content, metadata, output.ContentType, provenance, output.LastWriteTimeUtc, output.SourcePath);

@@ -1,0 +1,10 @@
+{%- assign crumbs = tree | nav_breadcrumbs: url -%}
+{%- if crumbs.size > 1 and breadcrumbs != false %}
+<nav class="breadcrumbs" aria-label="{{ text.breadcrumbs | default: en.breadcrumbs }}" data-search-ignore>
+  <ol>
+    {%- for crumb in crumbs %}
+    <li>{% if forloop.last %}<span aria-current="page">{{ crumb | nav_label }}</span>{% elsif crumb.link %}<a href="{{ crumb | nav_link }}">{{ crumb | nav_label }}</a>{% else %}{{ crumb | nav_label }}{% endif %}</li>
+    {%- endfor %}
+  </ol>
+</nav>
+{%- endif %}

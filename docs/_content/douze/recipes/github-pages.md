@@ -111,8 +111,19 @@ The script lists the files of `_content`; for the site of `docs`, change it to t
 ## Sites served under a path
 
 A project site is served under the repository's name: `https://<user>.github.io/<repository>/`. Root-relative links
-(`/guide/`) then miss the `/<repository>` prefix. Douze does not rewrite links for a base path, but the output path of
-a page follows its folder, so the simplest fix is to put the pages in a folder named after the repository:
+(`/guide/`) then miss the `/<repository>` prefix. Set the address of the site, path included:
+
+```yaml title="docs/douze.yml"
+site:
+  url: https://octocat.github.io/my-site
+```
+
+A site with the [documentation theme](../guide/documentation-site.md) needs nothing else. In a workflow of your own, set
+[`base-path: true`](../reference/steps/check-links.md#base-path) on the `links` step, the last one before `write`. Every
+link of the pages then gets the path, and `douze serve` serves the site under it. Upload the output folder as it is.
+
+Without that option, the pages can be in a folder named after the repository, since the output path of a page follows its
+folder:
 
 ```
 docs/
@@ -137,12 +148,8 @@ so do the links that Douze makes from the relative links of Markdown pages (`[Gu
 documentation site is built this way. To keep the pages where they are, set the `prefix` option of the `permalink` step
 to `my-site` instead: see [Publish a source folder under another path](source-folder.md).
 
-Links written by hand in layouts can also use `relative_url`, which adds the path of `site.url`:
-
-```yaml title="docs/douze.yml"
-site:
-  url: https://octocat.github.io/my-site
-```
+Links written by hand in layouts can also use `relative_url`, which adds the path of `site.url`. Don't use it with the
+`base-path` option, which would add the path again:
 
 ```liquid
 <link href="{{ '/assets/site.css' | relative_url }}" rel="stylesheet">

@@ -1,0 +1,28 @@
+skip: انتقل إلى المحتوى
+home: الرئيسية
+main_nav: القائمة الرئيسية
+menu: القائمة
+sidebar: التوثيق
+overview: نظرة عامة
+breadcrumbs: مسار التنقل
+outline: في هذه الصفحة
+pager: الصفحة السابقة والتالية
+previous: السابق
+next: التالي
+edit: عدّل هذه الصفحة
+updated: آخر تحديث
+repo: مستودع المصدر
+dark: المظهر الداكن
+languages: اللغات
+search: بحث
+search_clear: مسح
+search_results: 'عدد الصفحات المطابقة لـ "{query}": {count}'
+search_empty: 'لا توجد نتائج لـ "{query}".'
+search_error: تعذّر تحميل فهرس البحث.
+search_hint: اكتب للبحث، واضغط السهم السفلي للانتقال إلى النتائج، و Escape للإغلاق.
+copy: نسخ
+copied: تم النسخ
+not_found: الصفحة غير موجودة
+not_found_text: لا توجد صفحة في هذا العنوان. ربما تم نقلها.
+not_found_link: انتقل إلى الصفحة الرئيسية
+untranslated: لم تُترجم هذه الصفحة بعد.

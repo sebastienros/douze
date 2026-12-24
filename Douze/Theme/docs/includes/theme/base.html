@@ -1,0 +1,58 @@
+{%- comment -%}
+  The document around every page of the theme: the head, the header, the footer and the search dialog. A page's layout
+  (doc.html, home.html, not-found.html) renders what is between the header and the footer.
+{%- endcomment -%}
+{%- assign language = lang | default: theme.lang | default: "en" -%}
+{%- assign text = theme_text[language] | default: theme_text[locale] -%}
+{%- assign en = theme_text.default -%}
+{%- assign page_url = url | replace: "index.html", "" -%}
+{%- assign home = "/" | nav_link -%}
+{%- assign heading = title | default: page.heading -%}
+{%- if page_url contains "/404.html" -%}{%- assign heading = text.not_found | default: en.not_found -%}{%- endif -%}
+{%- assign site_title = theme.title | default: "Documentation" -%}
+<!doctype html>
+<html lang="{{ language }}" dir="{{ dir | default: theme.dir | default: 'ltr' }}" data-copy="{{ text.copy | default: en.copy }}" data-copied="{{ text.copied | default: en.copied }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% if page_url == home or heading == blank or heading == site_title %}{{ site_title }}{% else %}{{ heading }} | {{ site_title }}{% endif %}</title>
+  {%- assign summary = description | default: theme.description %}
+  {%- if summary %}
+  <meta name="description" content="{{ summary }}">
+  {%- endif %}
+  {%- if site.url %}
+  {% include "theme/canonical.html" %}
+  {%- if alternates.size > 1 %}
+  {%- for alternate in alternates %}
+  <link rel="alternate" hreflang="{{ alternate.lang }}" href="{{ alternate.url | absolute_url }}">
+  {%- endfor %}
+  {%- endif %}
+  {%- endif %}
+  <meta property="og:title" content="{{ heading | default: site_title }}">
+  <meta property="og:site_name" content="{{ site_title }}">
+  <meta name="color-scheme" content="light dark">
+  <script>try{const t=localStorage.getItem("douze-theme");if(t=="light"||t=="dark")document.documentElement.dataset.theme=t}catch{}</script>
+  {%- if theme.icon %}
+  <link rel="icon" href="{{ theme.icon }}">
+  {%- endif %}
+  {%- if content contains '<figure class="code ' %}
+  <link rel="stylesheet" href="/assets/code.css">
+  {%- endif %}
+  <link rel="stylesheet" href="/assets/theme.css">
+  {%- for stylesheet in theme.stylesheets %}
+  <link rel="stylesheet" href="{{ stylesheet }}">
+  {%- endfor %}
+  {%- if theme.variables %}
+  <style>:root{ {%- for variable in theme.variables %}--{{ variable[0] }}:{{ variable[1] | raw }};{% endfor -%} }</style>
+  {%- endif %}
+  <script src="/assets/theme.js" defer></script>
+  {% include "theme/head.html" %}
+</head>
+<body>
+  <a class="skip-link" href="#theme:content">{{ text.skip | default: en.skip }}</a>
+  {% include "theme/header.html" %}
+  {{ content | raw }}
+  {% include "theme/footer.html" %}
+  {% unless theme.search == false %}{% include "theme/search.html" %}{% endunless %}
+</body>
+</html>

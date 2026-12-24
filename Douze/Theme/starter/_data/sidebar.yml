@@ -1,0 +1,15 @@
+# The sidebar: pages by their address, labeled with their title, in groups. A new page is added here.
+
+- label: Guide
+  items:
+    - /guide/
+    - /guide/pages/
+    - /guide/look/
+- label: Reference
+  items:
+    - /reference/configuration/
+    - label: Markdown
+      collapsed: true
+      items:
+        - /reference/markdown/text/
+        - /reference/markdown/code/

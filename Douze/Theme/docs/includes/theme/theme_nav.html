@@ -1,0 +1,11 @@
+{%- comment -%}
+  The items of every sidebar in every language, for the build to check their links. This file is not a page of the site.
+{%- endcomment -%}
+{%- assign locales = site.locales.languages -%}
+{%- if locales == nil -%}{%- assign locales = "default" | split: "," -%}{%- endif -%}
+{%- for entry in locales -%}
+{%- assign locale = entry.locale -%}
+{%- assign items = sidebar -%}
+{%- if items -%}{%- include "theme/sidebar-items.html" -%}{%- endif -%}
+{%- for named in sidebars -%}{%- assign items = named[1] -%}{%- include "theme/sidebar-items.html" -%}{%- endfor -%}
+{%- endfor -%}

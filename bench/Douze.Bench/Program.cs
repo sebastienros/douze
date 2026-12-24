@@ -6,6 +6,8 @@ const string Usage = """
     Commands:
       synthetic     --out <dir> [--pages 32000] [--nav limit|index|none]
                     generates a site of N Markdown pages with tags, layouts, includes, data, a paginated page and assets
+      theme         --out <dir> [--pages 4000] [--items 500]
+                    generates a site of N of these pages with the documentation theme and a sidebar of that many items
       blog          --out <dir> [--posts 10000] [--tags 1000] [--features on|off]
                     generates a blog: a post list, tag pages, archives, related posts and feeds (off: the posts alone)
       api-reference --data <dir> --out <dir> [--mode full|data]
@@ -13,11 +15,12 @@ const string Usage = """
                     (bench/fetch-api-data.sh fetches the data); --mode data writes the data and a single page
       markup        --out <dir> [--formulas 1000] [--diagrams 200] [--pages 200]
                     generates a site of formulas and Mermaid diagrams
-      run           --site <dir> --out <dir> [--douze <path>] [--repeat 3] [--label <text>] [--cache clean|warm|edit|tag]
+      run           --site <dir> --out <dir> [--douze <path>] [--repeat 3] [--label <text>] [--cache clean|warm|edit|tag|sidebar]
                     [-- <douze options>]
                     builds the site with the douze binary (default: tool-out/douze) and prints a Markdown table row;
                     --cache clean (default) deletes the output and the cache before each build, warm builds again without
-                    changes, edit appends a paragraph to one page before each build, tag changes the tags of one page
+                    changes, edit appends a paragraph to one page before each build, tag changes the tags of one page,
+                    sidebar adds an item to the sidebar
     """;
 
 try
@@ -34,6 +37,9 @@ try
     {
         case "synthetic":
             SyntheticSite.Generate(options.Required("out"), options.Int("pages", 32_000), options.Get("nav") ?? "limit");
+            return 0;
+        case "theme":
+            SyntheticSite.GenerateTheme(options.Required("out"), options.Int("pages", 4_000), options.Int("items", 500));
             return 0;
         case "blog":
             BlogSite.Generate(options.Required("out"), options.Int("posts", 10_000), options.Int("tags", 1_000), (options.Get("features") ?? "on") != "off");

@@ -68,6 +68,8 @@ douze watch [options]            build, then rebuild on changes
 douze serve [options]            watch + dev server with live reload
 douze doctor [options]           check what the steps need (libvips, tools, commands) without building
 douze tools install [options]    download the tools the steps need into the cache folder
+douze new docs <folder>          create a documentation site (never overwrites a file)
+douze theme [<file>]             list the files of the documentation theme, or print one
 douze versions add <name>        copy the docs of a version to a new one and register it
 douze worker-helper              print douze-worker.mjs to stdout
 
@@ -126,6 +128,25 @@ Once a build succeeds, it deletes the output files that the previous builds wrot
 or renamed sources, the pages a pagination no longer has, and the folders they leave empty. A file that something else
 changed since Douze wrote it stays, and so does everything when the build fails or runs with `--no-cache` (no record
 of the previous builds).
+
+# documentation sites
+
+`douze new docs my-docs` creates a small documentation site, and `douze serve -s my-docs` shows it. Its layouts, styles
+and scripts come with Douze, and are turned on by a line of `douze.yml`:
+
+```yaml
+site:
+  theme: docs
+```
+
+![A page of a new site: the sidebar, the text and the outline](docs/_content/douze/assets/theme/page-light.webp)
+
+The theme has a sidebar, breadcrumbs, previous and next links, an outline that follows the scroll, light and dark colors, a
+menu for phones, a search box, several languages (from right to left too), a home page and a 404 page. It is made for WCAG
+2.2 AA and loads nothing from another host. `_data/theme.yml` sets the title, the links, the colors and the fonts, a file in
+`_includes/theme/` replaces one template, and the rest is updated with Douze. See
+[Create a documentation site](https://sebastienros.github.io/douze/guide/documentation-site/) and the
+[theme reference](https://sebastienros.github.io/douze/reference/theme/).
 
 # watch and serve
 
@@ -1065,6 +1086,8 @@ Two steps check the links of the built site. `links` (HTML pages after `layout`)
 - External links (`http`, `https`) are checked only with `external: true`, over the network (10 seconds per url, 8 at
   a time), and reported as warnings, never errors. The check is cached like any step: add `incremental: false` to
   check them on every build.
+- For a site served under a folder, `links` with `base-path: true` adds the path of `site.url` to the links of the pages
+  (`/guide/` is written `/my-site/guide/`), and `douze serve` serves the site under it.
 - `check-links` reads metadata only: an edit that changes no link, anchor or `page.date` of any page (a layout's) does
   not run it again. Warnings are reported again when it is replayed.
 
