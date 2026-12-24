@@ -74,6 +74,9 @@ public class HeadingsStepTests : StepTestBase
     [InlineData("<wbr class=badge>Setup <span class='badge'>new</span>", "Setup")]
     [InlineData("<span data-class=\"badge\">Setup</span>", "Setup")]
     [InlineData("<span title=\"a class=badge\">Setup</span>", "Setup")]
+    [InlineData("<span title=\"<b class='badge'\">Setup</span>", "Setup")]
+    [InlineData("<!-- <b class='badge' -->Setup", "Setup")]
+    [InlineData("<b class=\"badge\">new <i title=\"</b>\">x</i> <b title=\"<b>\">y</b><!-- </b> --></b>Setup", "Setup")]
     [InlineData("Setup <span title=\"a > b\" class=\"new\nbadge\">new</span>", "Setup")]
     public async Task IgnoredClassesOnlyRemoveElementsWithTheClass(string heading, string expected)
     {

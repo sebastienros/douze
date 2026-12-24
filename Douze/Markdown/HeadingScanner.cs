@@ -352,7 +352,7 @@ internal static class HeadingScanner
             }
             else
             {
-                i++;
+                i = AfterTag(html, i);
             }
         }
 
@@ -378,27 +378,47 @@ internal static class HeadingScanner
             }
             else if (string.Compare(html, i + 1, name, 0, name.Length, StringComparison.OrdinalIgnoreCase) == 0 && IsNameEnd(html, i + 1 + name.Length))
             {
-                var close = html.IndexOf('>', i);
+                i = AfterTag(html, i);
 
-                if (close < 0)
-                {
-                    return html.Length;
-                }
-
-                if (html[close - 1] != '/')
+                if (html[i - 2] != '/')
                 {
                     depth++;
                 }
-
-                i = close + 1;
             }
             else
             {
-                i++;
+                i = AfterTag(html, i);
             }
         }
 
         return i < 0 ? html.Length : i;
+    }
+
+    /// <summary>
+    /// The offset after the opening tag or the comment at <paramref name="i"/>, whose text can contain tags that are not
+    /// elements (<c>title="&lt;b&gt;"</c>); after its <c>&lt;</c> for anything else.
+    /// </summary>
+    private static int AfterTag(string html, int i)
+    {
+        if (string.CompareOrdinal(html, i, "<!--", 0, 4) == 0)
+        {
+            var close = html.IndexOf("-->", i + 4, StringComparison.Ordinal);
+            return close < 0 ? html.Length : close + 3;
+        }
+
+        var nameEnd = i + 1;
+
+        if (nameEnd >= html.Length || !char.IsLetter(html[nameEnd]))
+        {
+            return nameEnd;
+        }
+
+        while (nameEnd < html.Length && !IsNameEnd(html, nameEnd))
+        {
+            nameEnd++;
+        }
+
+        return ReadOpenTag(html, nameEnd, "class", out _) ?? i + 1;
     }
 
     private static string? SkippedElement(string html, int i)
