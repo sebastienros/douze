@@ -4,6 +4,8 @@
 (`docs/workflow-engine-plan.md`, section 9). It is not packed and not part of `dotnet test`. Generated sites go under
 `bench/*/data/` and outputs under `bench/*/out/`, both gitignored.
 
+`bench/Douze.MarkdownBench` compares two Markdown libraries: `docs/markdown-engines.md` has its commands and results.
+
 ## Commands
 
 Everything at once (publishes `tool-out/douze`, generates every scenario, prints the results table, median of 3 runs):
