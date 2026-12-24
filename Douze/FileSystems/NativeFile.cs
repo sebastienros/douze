@@ -469,7 +469,7 @@ internal static unsafe partial class NativeFile
         return DateTime.UnixEpoch.AddTicks(ticks);
     }
 
-    private static bool TryStatManaged(string path, out FileMetadata metadata)
+    internal static bool TryStatManaged(string path, out FileMetadata metadata)
     {
         var info = new FileInfo(path);
 
@@ -481,10 +481,21 @@ internal static unsafe partial class NativeFile
 
         try
         {
+            if ((info.Attributes & FileAttributes.ReparsePoint) != 0 && info.LinkTarget != null)
+            {
+                if (info.ResolveLinkTarget(returnFinalTarget: true) is not FileInfo target || !target.Exists)
+                {
+                    metadata = default;
+                    return false;
+                }
+
+                info = target;
+            }
+
             metadata = new FileMetadata(info.Length, info.LastWriteTimeUtc);
             return true;
         }
-        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException or IOException)
         {
             metadata = default;
             return false;

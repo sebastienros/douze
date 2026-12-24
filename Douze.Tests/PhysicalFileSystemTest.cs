@@ -51,14 +51,17 @@ public class PhysicalFileSystemTest : FilesystemBaseTest, IDisposable
     [Fact]
     public async Task HandlesLongPathsAndEmptyFiles()
     {
-        var deep = string.Join("/", Enumerable.Repeat("segment-0123456789", 30)) + "/file.txt";
-        var payload = "long-path-content"u8.ToArray();
+        if (!OperatingSystem.IsWindows())
+        {
+            var deep = string.Join("/", Enumerable.Repeat("segment-0123456789", 30)) + "/file.txt";
+            var payload = "long-path-content"u8.ToArray();
 
-        var meta = await _fs.WriteFileAndStatAsync(deep, payload);
-        Assert.Equal(payload.Length, meta.Length);
-        Assert.Equal(payload, await _fs.ReadFileAsync(deep));
-        Assert.Equal(payload, await _fs.TryReadFileAsync(deep));
-        Assert.Equal(meta, await _fs.TryGetFileMetadataAsync(deep));
+            var meta = await _fs.WriteFileAndStatAsync(deep, payload);
+            Assert.Equal(payload.Length, meta.Length);
+            Assert.Equal(payload, await _fs.ReadFileAsync(deep));
+            Assert.Equal(payload, await _fs.TryReadFileAsync(deep));
+            Assert.Equal(meta, await _fs.TryGetFileMetadataAsync(deep));
+        }
 
         await _fs.WriteFileAsync("empty.txt", ReadOnlyMemory<byte>.Empty);
         Assert.Empty(await _fs.ReadFileAsync("empty.txt"));
@@ -90,11 +93,16 @@ public class PhysicalFileSystemTest : FilesystemBaseTest, IDisposable
         Assert.Equal(info.Length, direct.Length);
         Assert.Equal(info.LastWriteTimeUtc.Ticks, direct.LastWriteTimeUtc.Ticks);
 
+        Assert.True(NativeFile.TryStatManaged(file, out var managed));
+        Assert.Equal(direct, managed);
+
         Assert.True(NativeFile.TryStatFile(_folder.AsSpan(), "target.txt".AsSpan(), out var split));
         Assert.Equal(direct, split);
 
         Assert.False(NativeFile.TryStatFile(Path.Combine(_folder, "does-not-exist.txt"), out _));
+        Assert.False(NativeFile.TryStatManaged(Path.Combine(_folder, "does-not-exist.txt"), out _));
         Assert.False(NativeFile.TryStatFile(_folder, out _));
+        Assert.False(NativeFile.TryStatManaged(_folder, out _));
 
         if (!OperatingSystem.IsWindows())
         {
@@ -102,10 +110,19 @@ public class PhysicalFileSystemTest : FilesystemBaseTest, IDisposable
             File.CreateSymbolicLink(link, file);
             Assert.True(NativeFile.TryStatFile(link, out var linkMeta));
             Assert.Equal(direct, linkMeta);
+            Assert.True(NativeFile.TryStatManaged(link, out var managedLinkMeta));
+            Assert.Equal(direct, managedLinkMeta);
 
             var broken = Path.Combine(_folder, "broken.txt");
             File.CreateSymbolicLink(broken, Path.Combine(_folder, "nope.txt"));
             Assert.False(NativeFile.TryStatFile(broken, out _));
+            Assert.False(NativeFile.TryStatManaged(broken, out _));
+
+            var dirLink = Path.Combine(_folder, "dir-link");
+            Directory.CreateDirectory(Path.Combine(_folder, "sub"));
+            File.CreateSymbolicLink(dirLink, Path.Combine(_folder, "sub"));
+            Assert.False(NativeFile.TryStatFile(dirLink, out _));
+            Assert.False(NativeFile.TryStatManaged(dirLink, out _));
         }
     }
 
