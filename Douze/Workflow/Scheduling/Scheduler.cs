@@ -231,6 +231,7 @@ internal sealed class Scheduler
         private readonly CancellationTokenSource _stepCts;
         private readonly Lock _pathsLock = new();
         private readonly Dictionary<FPath, (string Producer, FileRef Ref)>? _producers;
+        private readonly Dictionary<FPath, List<(string Producer, FileRef Ref)>> _duplicates = [];   // see EnterEveryVersion
         private readonly ConcurrentDictionary<FileRef, bool> _added = new();   // see EmitAsync
         private readonly Lock _startLock = new();
         private int _started;
@@ -401,9 +402,9 @@ internal sealed class Scheduler
                 await Node.Step.InitializeAsync(Context, token);
 
                 // The step would see the scopes without the contribution of a reduce step that failed or was skipped (a
-                // page without its collections): it is skipped before its first unit. The other policies cancel it once
-                // it reaches the end of its input.
-                if (KeepGoing && ancestors.Any(x => !x.ContributionReady.Task.Result))
+                // page without its collections), and could report errors that are not real: it is skipped before its first
+                // unit.
+                if (ancestors.Any(x => !x.ContributionReady.Task.Result))
                 {
                     _upstreamUnavailable = true;
                     return;
@@ -426,6 +427,17 @@ internal sealed class Scheduler
                     case StepShape.Group:
                         await RunGroupAsync(sources, token);
                         break;
+                }
+
+                if (Node.Step is ICompletionObserver observer)
+                {
+                    // A path that came from two needs is already an error of the step.
+                    var known = Run.Errors.Select(x => x.File).ToHashSet();
+
+                    foreach (var error in observer.Completed().Where(x => !known.Contains(x.File)))
+                    {
+                        ReportFailure(error);
+                    }
                 }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -606,6 +618,7 @@ internal sealed class Scheduler
             }
 
             await Task.WhenAll(pumps);
+            ReportDuplicates();
 
             token.ThrowIfCancellationRequested();
         }
@@ -696,6 +709,11 @@ internal sealed class Scheduler
             var reference = file.Ref;
             (string Producer, FileRef Ref) existing;
 
+            if (KeepGoing)
+            {
+                return EnterEveryVersion(file.Path, producer, reference);
+            }
+
             lock (_pathsLock)
             {
                 if (!_producers!.TryGetValue(file.Path, out existing) || existing.Producer == producer)
@@ -708,11 +726,66 @@ internal sealed class Scheduler
             if (existing.Ref != reference)
             {
                 var (first, second) = string.CompareOrdinal(existing.Producer, producer) < 0 ? (existing.Producer, producer) : (producer, existing.Producer);
-                ReportFailure(new BuildError(Name, file.Path, $"step '{Name}' received '{file.Path}' from both '{first}' and '{second}'", null, null));
+                ReportFailure(DuplicateError(file.Path, first, second));
             }
 
             return false;
         }
+
+        /// <summary>
+        /// <see cref="EnterOnceAsync"/> with <see cref="FailurePolicy.KeepGoing"/>: the step goes on after the error, so each
+        /// different file of a path enters, once, instead of the first to arrive. <see cref="ReportDuplicates"/> reports
+        /// them, and <c>write</c> chooses one.
+        /// </summary>
+        private bool EnterEveryVersion(FPath path, string producer, FileRef reference)
+        {
+            var entry = (producer, reference);
+
+            lock (_pathsLock)
+            {
+                if (_producers!.TryAdd(path, entry))
+                {
+                    return true;
+                }
+
+                if (!_duplicates.TryGetValue(path, out var entries))
+                {
+                    _duplicates[path] = entries = [_producers[path]];
+                }
+
+                var enters = entries.All(x => x.Ref != reference);
+
+                if (!entries.Contains(entry))
+                {
+                    entries.Add(entry);
+                }
+
+                return enters;
+            }
+        }
+
+        /// <summary>
+        /// Reports the paths that two producers gave different files for, once every file arrived: an error per pair of
+        /// producers, whatever the order the files arrived in.
+        /// </summary>
+        private void ReportDuplicates()
+        {
+            foreach (var (path, entries) in _duplicates)
+            {
+                var producers = entries.GroupBy(x => x.Producer, x => x.Ref).OrderBy(x => x.Key, StringComparer.Ordinal).ToArray();
+
+                for (var i = 0; i < producers.Length; i++)
+                {
+                    foreach (var other in producers.Skip(i + 1).Where(x => x.Any(b => producers[i].Any(a => a != b))))
+                    {
+                        ReportFailure(DuplicateError(path, producers[i].Key, other.Key));
+                    }
+                }
+            }
+        }
+
+        private BuildError DuplicateError(FPath path, string first, string second) =>
+            new(Name, path, $"step '{Name}' received '{path}' from both '{first}' and '{second}'", null, null);
 
         private async Task RunMapAsync(SourceFiles sources, CancellationToken token)
         {
@@ -924,7 +997,7 @@ internal sealed class Scheduler
                 }
             }, token);
 
-            files.Sort(static (a, b) => a.Path.CompareTo(b.Path));
+            files.Sort(CompareInputs);
 
             // Source files that no map step read yet (the data step's inputs) are loaded in parallel, to be hashed.
             // The others have a hash: a barrier over a site of files from the cache has nothing to load.
@@ -937,6 +1010,24 @@ internal sealed class Scheduler
             }
 
             return files;
+        }
+
+        /// <summary>
+        /// By path, then, for two files with one path (two pages with the same permalink, an error that only <c>write</c>
+        /// finds), by what tells them apart, never by arrival. Only the files of a source, one per path, have no hash yet.
+        /// </summary>
+        private static int CompareInputs(VirtualFile a, VirtualFile b)
+        {
+            var c = a.Path.CompareTo(b.Path);
+            c = c != 0 ? c : string.CompareOrdinal(a.SourcePath?.FullName, b.SourcePath?.FullName);
+
+            if (c != 0 || !a.Content.IsHashKnown || !b.Content.IsHashKnown)
+            {
+                return c;
+            }
+
+            c = a.ContentHash.CompareTo(b.ContentHash);
+            return c != 0 ? c : a.MetadataHash.CompareTo(b.MetadataHash);
         }
 
         /// <summary>
@@ -1310,7 +1401,10 @@ internal sealed class Scheduler
                     Run.Contributions = WithDerived(replay.Cache.RestoreScope(scope, inputFiles), inputFiles);
                 }
 
-                (Node.Step as IReplayObserver)?.Replayed(inputFiles, outputs);
+                if (Node.Step is IReplayObserver observer && !observer.Replayed(inputFiles, outputs))
+                {
+                    return (false, null);
+                }
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {

@@ -12,15 +12,45 @@ namespace Douze.Workflow.Steps;
 /// folder (<see cref="FileContent.FromWritten"/>), not kept in memory: a step after <c>write</c> (a search indexer)
 /// receives every file of the site, and would otherwise hold every content until <c>write</c> is done.
 /// </summary>
-internal sealed class WriteStep : Step, IMapStep, IReplayObserver
+/// <remarks>
+/// With <see cref="FailurePolicy.KeepGoing"/>, the step goes on after two different files with one path: the one that sorts
+/// first (<see cref="Compare"/>) is in the output folder at the end, whichever arrived first, both are passed on, with
+/// their own contents since the output folder has only one of them, and the errors are reported once every file arrived
+/// (<see cref="Completed"/>).
+/// </remarks>
+internal sealed class WriteStep : Step, IMapStep, IReplayObserver, ICompletionObserver
 {
     // Output paths, what produced them and when they are written: not the files, whose contents would stay in memory
     // until the build ends.
     private readonly ConcurrentDictionary<FPath, Registration> _written = new();
 
-    private IndexNames _indexNames = IndexNames.Default;
+    // With KeepGoing, the paths of several different files, with all of them. Its lock guards the changes of _written too.
+    private readonly Dictionary<FPath, List<Registration>> _duplicates = [];
 
-    private sealed record Registration(string Producer, FPath? Source, FileRef Ref, Task Written);
+    private IndexNames _indexNames = IndexNames.Default;
+    private IFileSystem? _output;
+    private bool _keepGoing;
+    private bool _records;
+
+    /// <param name="Written">
+    /// Completes once the file is written, with its length and time as written, null when they are not known.
+    /// </param>
+    private sealed record Registration(string Producer, FPath? Source, FileRef Ref, Task<FileMetadata?> Written);
+
+    private enum Turn
+    {
+        /// <summary>The first file with its path.</summary>
+        First,
+
+        /// <summary>The same file was registered first.</summary>
+        Same,
+
+        /// <summary>The file replaces another one, which sorts after it.</summary>
+        Replaces,
+
+        /// <summary>Another file, which sorts before it, has the path.</summary>
+        LeftOut,
+    }
 
     public WriteStep(StepDefinition definition) : base(definition)
     {
@@ -34,38 +64,64 @@ internal sealed class WriteStep : Step, IMapStep, IReplayObserver
     public override ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
     {
         _written.Clear();
+        _duplicates.Clear();
         _indexNames = context.Urls.IndexNames;
+        _output = context.Output;
+        _keepGoing = context.Options.Failure == FailurePolicy.KeepGoing;
+
+        // The result is reused while the file is in the output folder as written, and the next build deletes it if it
+        // does not write it again (StaleOutputs). Without the cache, a one-shot build has no next build to tell.
+        _records = context.Cache != null || context.Options.RecordWritten;
         return default;
     }
 
     public async ValueTask<FileList> ProcessAsync(VirtualFile file, StepContext context, CancellationToken ct)
     {
-        var writing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var writing = new TaskCompletionSource<FileMetadata?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var output = context.Build.Output;
         long? length = null;
+        FileMetadata? written;
 
-        if (Register(file, writing.Task) is { } written)
+        var (turn, existing) = Register(file, writing.Task);
+
+        if (turn == Turn.LeftOut)
+        {
+            // Nothing in the output folder is the unit's: it runs again in the next build.
+            context.SkipCache = true;
+            return FileList.Of(file.With(Name));
+        }
+
+        if (turn == Turn.Same)
         {
             // The same file, written by another unit.
-            await written.WaitAsync(ct);
-        }
-        else if (file.Content.IsReadFrom(output, file.Path))
-        {
-            // Written there by a write step before this one: writing it again would truncate what it reads.
-            writing.SetResult();
+            written = await existing!.Written.WaitAsync(ct);
         }
         else
         {
             try
             {
-                // Creates the directory too.
-                using (var bytes = await file.Content.RentBytesAsync(ct))
+                var replaced = turn == Turn.Replaces ? await WaitForAsync(existing!, ct) : null;
+
+                // Otherwise it was written there by a write step before this one: writing it again would truncate what it
+                // reads.
+                if (!file.Content.IsReadFrom(output, file.Path))
                 {
+                    // Creates the directory too.
+                    using var bytes = await file.Content.RentBytesAsync(ct);
                     await output.WriteFileAsync(file.Path, bytes.Memory);
                     length = bytes.Memory.Length;
+
+                    // A file is known by its length and time: the one it replaces must not be taken for it.
+                    while (replaced != null && await output.GetFileMetadataAsync(file.Path) is var now && now.Length == replaced.Length && now.LastWriteTimeUtc == replaced.LastWriteTimeUtc)
+                    {
+                        await Task.Delay(1, ct);
+                        await output.WriteFileAsync(file.Path, bytes.Memory);
+                    }
                 }
 
-                writing.SetResult();
+                // Read before another file can replace this one.
+                written = _records ? await output.GetFileMetadataAsync(file.Path) : null;
+                writing.SetResult(written);
             }
             catch (Exception e)
             {
@@ -74,12 +130,10 @@ internal sealed class WriteStep : Step, IMapStep, IReplayObserver
             }
         }
 
-        // The result is reused while the file is in the output folder as written, and the next build deletes it if it
-        // does not write it again (StaleOutputs). Without the cache, a one-shot build has no next build to tell.
-        if (context.Build.Cache != null || context.Build.Options.RecordWritten)
+        if (_records)
         {
-            var info = await context.Build.Output.GetFileMetadataAsync(file.Path);
-            context.Dependencies.RecordWritten(file.Path, info.Length, info.LastWriteTimeUtc);
+            written ??= await output.GetFileMetadataAsync(file.Path);
+            context.Dependencies.RecordWritten(file.Path, written.Length, written.LastWriteTimeUtc);
         }
 
         if (file.Content.IsReadFrom(output, file.Path))
@@ -87,48 +141,158 @@ internal sealed class WriteStep : Step, IMapStep, IReplayObserver
             return FileList.Of(file);
         }
 
+        if (_keepGoing)
+        {
+            return FileList.Of(file.With(Name));
+        }
+
         length ??= file.Content.Length ?? (await output.GetFileMetadataAsync(file.Path)).Length;
         return FileList.Of(file.With(Name, content: FileContent.FromWritten(output, file.Path, length.Value, file.Content)));
     }
 
     /// <summary>
-    /// A file whose unit is replayed is not written again, but it is in the output all the same: two files with its path
-    /// are an error, as when both are written.
+    /// Waits until a file that is replaced is written, so that its replacement is written after it. Null when it could not
+    /// be written: its own unit reports why.
     /// </summary>
-    public void Replayed(IReadOnlyList<VirtualFile> inputs, IReadOnlyList<VirtualFile> outputs)
+    private static async Task<FileMetadata?> WaitForAsync(Registration replaced, CancellationToken ct)
     {
-        foreach (var file in inputs)
+        try
         {
-            Register(file, Task.CompletedTask);
+            return await replaced.Written.WaitAsync(ct);
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            return null;
         }
     }
 
     /// <summary>
-    /// Registers the output path of <paramref name="file"/>, written once <paramref name="written"/> completes. Returns
-    /// null when the path is new, or when the same file (same <see cref="FileRef"/>) was registered first, the task
-    /// that completes once that one is written.
+    /// A file whose unit is replayed is not written again, but it is in the output all the same: two files with its path
+    /// are an error, as when both are written. With <see cref="FailurePolicy.KeepGoing"/>, its unit runs when another file
+    /// has the path, since that file may have been written over it.
     /// </summary>
-    /// <exception cref="DouzeException">Another file has the path.</exception>
-    private Task? Register(VirtualFile file, Task written)
+    public bool Replayed(IReadOnlyList<VirtualFile> inputs, IReadOnlyList<VirtualFile> outputs)
+    {
+        foreach (var file in inputs)
+        {
+            if (!_keepGoing)
+            {
+                Register(file, AsWritten);
+                continue;
+            }
+
+            lock (_duplicates)
+            {
+                if (!_written.TryGetValue(file.Path, out var existing))
+                {
+                    Register(file, _output!.GetFileMetadataAsync(file.Path).AsTask()!);
+                }
+                else if (existing.Ref != file.Ref)
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    private static readonly Task<FileMetadata?> AsWritten = Task.FromResult<FileMetadata?>(null);
+
+    /// <summary>
+    /// Registers the output path of <paramref name="file"/>, written once <paramref name="written"/> completes. Returns
+    /// what its unit does, with the registration that had the path first.
+    /// </summary>
+    /// <exception cref="DouzeException">Another file has the path, and the policy is not to keep going.</exception>
+    private (Turn Turn, Registration? Existing) Register(VirtualFile file, Task<FileMetadata?> written)
     {
         var registration = new Registration(Describe(file), file.SourcePath, file.Ref, written);
+
+        if (_keepGoing)
+        {
+            lock (_duplicates)
+            {
+                return RegisterEveryVersion(file.Path, registration);
+            }
+        }
+
         var existing = _written.GetOrAdd(file.Path, registration);
 
         if (ReferenceEquals(existing, registration))
         {
-            return null;
+            return (Turn.First, null);
         }
+
+        return existing.Ref == registration.Ref ? (Turn.Same, existing) : throw new DouzeException(DuplicateMessage(file.Path, existing, registration));
+    }
+
+    private (Turn Turn, Registration? Existing) RegisterEveryVersion(FPath path, Registration registration)
+    {
+        if (_written.TryAdd(path, registration))
+        {
+            return (Turn.First, null);
+        }
+
+        var existing = _written[path];
 
         if (existing.Ref == registration.Ref)
         {
-            return existing.Written;
+            return (Turn.Same, existing);
         }
 
-        var (first, second) = Order(existing.Producer, registration.Producer);
-        var hint = existing.Source is { } a && file.SourcePath is { } b && a != b && _indexNames.AreIndexesOfOneFolder(a, b)
+        if (!_duplicates.TryGetValue(path, out var versions))
+        {
+            _duplicates[path] = versions = [existing];
+        }
+
+        if (versions.All(x => x.Ref != registration.Ref))
+        {
+            versions.Add(registration);
+        }
+
+        if (Compare(registration, existing) > 0)
+        {
+            return (Turn.LeftOut, existing);
+        }
+
+        _written[path] = registration;
+        return (Turn.Replaces, existing);
+    }
+
+    /// <summary>
+    /// Which of two different files of a path is written, the first: by what the error calls them, then by their hashes.
+    /// </summary>
+    private static int Compare(Registration a, Registration b)
+    {
+        var c = string.CompareOrdinal(a.Producer, b.Producer);
+        c = c != 0 ? c : a.Ref.ContentHash.CompareTo(b.Ref.ContentHash);
+        return c != 0 ? c : a.Ref.MetadataHash.CompareTo(b.Ref.MetadataHash);
+    }
+
+    /// <summary>
+    /// With <see cref="FailurePolicy.KeepGoing"/>, an error for each file that was not written because another one has its
+    /// path, naming the one that was.
+    /// </summary>
+    public IEnumerable<BuildError> Completed()
+    {
+        foreach (var (path, versions) in _duplicates)
+        {
+            versions.Sort(Compare);
+
+            foreach (var other in versions.Skip(1))
+            {
+                yield return new BuildError(Name, path, DuplicateMessage(path, versions[0], other), null, null);
+            }
+        }
+    }
+
+    private string DuplicateMessage(FPath path, Registration x, Registration y)
+    {
+        var (first, second) = Order(x.Producer, y.Producer);
+        var hint = x.Source is { } a && y.Source is { } b && a != b && _indexNames.AreIndexesOfOneFolder(a, b)
             ? ": both are the index page of their folder, set 'permalink' in one of them ('false' leaves it out)"
             : "";
-        throw new DouzeException($"output '{file.Path}' is produced by both {first} and {second}{hint}");
+        return $"output '{path}' is produced by both {first} and {second}{hint}";
     }
 
     private static string Describe(VirtualFile file)

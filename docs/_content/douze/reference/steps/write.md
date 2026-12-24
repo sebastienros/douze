@@ -53,6 +53,9 @@ output '/feed.xml' is produced by both '/_content/feed.xml.liquid' and step 'fee
 
 A file that comes from a source is named by its source path, a file a step created by the step's name.
 
+With [`--keep-going`](../cli.md#failures), the build goes on after this error, and one of the files is written: the one
+whose name in the error sorts first, or always the same one when the names are equal.
+
 ## Example
 
 Write the site, then index it with a command step that reads the written files:

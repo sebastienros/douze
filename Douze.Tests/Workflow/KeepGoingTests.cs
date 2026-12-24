@@ -6,6 +6,7 @@ using Douze.Progress;
 using Douze.Tests.Workflow.Cache;
 using Douze.Workflow;
 using Douze.Workflow.Scheduling;
+using Douze.Workflow.Steps;
 using Xunit;
 
 namespace Douze.Tests.Workflow;
@@ -235,6 +236,170 @@ public class KeepGoingTests : CacheTestBase
         Assert.Equal(["/a.md", "/d.md"], Written(site.Output));
         Assert.Equal(StepState.Failed, result["all"].State);
         Assert.Empty(result["all"].Results);
+    }
+
+    [Theory]
+    [InlineData("one")]
+    [InlineData("two")]
+    public async Task TwoFilesOfOnePathFromTwoNeedsDoNotDependOnWhichArrivesFirst(string first)
+    {
+        // The other file is held until the first one went through every step.
+        var site = await new FakeSite().WithFilesAsync("/a.md");
+        var firstDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        FakeMapStep? join = null;
+
+        FakeMapStep Producer(StepDefinition d) => new(d) { Before = (_, ct) => d.Name == first ? Task.CompletedTask : firstDone.Task.WaitAsync(ct) };
+
+        var graph = new FakeWorkflow()
+            .Add("one", Producer, inputs: ["**"])
+            .Add("two", Producer, inputs: ["**"])
+            .Add("join", d => join = new FakeMapStep(d), needs: ["one", "two"])
+            .Add("write", d => new WriteStep(d), needs: ["join"], uses: "write")
+            .Add("after", d => Signals(d, firstDone), needs: ["write"])
+            .Build();
+
+        var result = await WithinTimeout(site.BuildAsync(graph, FailurePolicy.KeepGoing));
+
+        Assert.Equal(2, join!.Done.Count);
+        Assert.Equal(
+            [
+                "error: join: /a.md: step 'join' received '/a.md' from both 'one' and 'two'",
+                "error: write: /a.md: output '/a.md' is produced by both '/a.md' and '/a.md'",
+            ],
+            result.Errors.Select(x => x.ToString()));
+
+        // The two files come from one source: their hashes tell which one is written, the same in both orders.
+        Assert.Equal("/a.md|two|join", await site.Output.ReadAllTextAsync("/a.md"));
+
+        // The steps after 'write' get both, each with its own content.
+        Assert.Equal(["/a.md|one|join|after", "/a.md|two|join|after"], await TextsAsync(result["after"]));
+    }
+
+    [Theory]
+    [InlineData("/1.md", "/2.md")]
+    [InlineData("/3.md", "/2.md")]
+    [InlineData("/2.md", "/3.md")]
+    public async Task ThePageWrittenToASharedPathDoesNotDependOnWhichArrivesFirst(string first, string second)
+    {
+        var site = await new FakeSite().WithFilesAsync("/1.md", "/2.md", "/3.md");
+        var done = new ConcurrentDictionary<string, TaskCompletionSource>();
+        TaskCompletionSource Of(string text) => done.GetOrAdd(text, _ => new(TaskCreationOptions.RunContinuationsAsynchronously));
+        FakeReduceStep? all = null;
+
+        var graph = new FakeWorkflow()
+            .Add("pages", d => new FakeMapStep(d)
+            {
+                Before = (f, ct) => f.Path == first ? Task.CompletedTask : Of(f.Path == second ? first : second).Task.WaitAsync(ct),
+                Process = (f, _, _) => new(FileList.Of(f.With(d.Name, path: "/index.html"))),
+            }, inputs: ["**"])
+            .Add("all", d => all = new FakeReduceStep(d), needs: ["pages"])
+            .Add("write", d => new WriteStep(d), needs: ["pages"], uses: "write")
+            .Add("after", d => new FakeMapStep(d)
+            {
+                Process = async (f, _, ct) =>
+                {
+                    Of(await f.Content.ReadTextAsync(ct)).TrySetResult();
+                    return FileList.Of(f);
+                },
+            }, needs: ["write"])
+            .Build();
+
+        var result = await WithinTimeout(site.BuildAsync(graph, FailurePolicy.KeepGoing));
+
+        Assert.Equal(
+            [
+                "error: write: /index.html: output '/index.html' is produced by both '/1.md' and '/2.md'",
+                "error: write: /index.html: output '/index.html' is produced by both '/1.md' and '/3.md'",
+            ],
+            result.Errors.Select(x => x.ToString()));
+        Assert.Equal("/1.md", await site.Output.ReadAllTextAsync("/index.html"));
+        Assert.Equal(StepState.Skipped, result["after"].State);
+        Assert.Equal(["/1.md", "/2.md", "/3.md"], await TextsAsync(result["after"]));
+
+        // A barrier before the error is found gets the files in one order too.
+        Assert.Equal(["/1.md", "/2.md", "/3.md"], all!.Received.Select(x => x.SourcePath!.Value.FullName));
+    }
+
+    [Fact]
+    public async Task ASharedPathIsWrittenAgainOnceOnePageIsLeft()
+    {
+        // The two pages have the same length: only their times tell them apart in the output folder.
+        await Source.WriteTextFileAsync("/_content/a.html", "aaaa");
+        await BuildCachedAsync();
+
+        for (var i = 0; i < 10; i++)
+        {
+            await Source.WriteTextFileAsync("/_content/a.html", "aaaa");
+            await Source.WriteTextFileAsync("/_content/a/index.html", "bbbb");
+
+            var both = await WithinTimeout(BuildAsync(null, Options(failure: FailurePolicy.KeepGoing)));
+            Assert.StartsWith("output '/a/index.html' is produced by both '/_content/a.html' and '/_content/a/index.html'", Assert.Single(both.Errors).Message);
+            Assert.Equal("aaaa", await Output.ReadAllTextAsync("/a/index.html"));
+
+            await Source.DeleteFileAsync("/_content/a.html");
+            await BuildCachedAsync();
+            Assert.Equal("bbbb", await Output.ReadAllTextAsync("/a/index.html"));
+
+            await Source.WriteTextFileAsync("/_content/a.html", "aaaa");
+            both = await WithinTimeout(BuildAsync(null, Options(failure: FailurePolicy.KeepGoing)));
+            Assert.Single(both.Errors);
+            Assert.Equal("aaaa", await Output.ReadAllTextAsync("/a/index.html"));
+
+            await Source.DeleteFileAsync("/_content/a/index.html");
+            await BuildCachedAsync();
+            Assert.Equal("aaaa", await Output.ReadAllTextAsync("/a/index.html"));
+        }
+
+        await Source.DeleteFileAsync("/_content/a.html");
+        await Source.WriteTextFileAsync("/_content/b.html", "b");
+        await BuildCachedAsync();
+        Assert.Equal(["/b/index.html"], Written(Output));
+    }
+
+    [Theory]
+    [InlineData(FailurePolicy.Default)]
+    [InlineData(FailurePolicy.FailFast)]
+    [InlineData(FailurePolicy.KeepGoing)]
+    public async Task NoPolicyRunsAStepWithoutTheContributionOfAFailedStep(object policy)
+    {
+        var site = await new FakeSite().WithFilesAsync("/a.md", "/b.md", "/c.md");
+        FakeMapStep? layout = null;
+
+        var graph = new FakeWorkflow()
+            .Add("pages", d => new FakeMapStep(d), inputs: ["**"])
+            .Add("collect", d => new FakeReduceStep(d) { Fail = true }, needs: ["pages"])
+            .Add("layout", d => layout = new FakeMapStep(d) { FailWhen = _ => true }, needs: ["pages", "collect"])
+            .Build();
+
+        for (var i = 0; i < 20; i++)
+        {
+            var result = await WithinTimeout(site.BuildAsync(graph, (FailurePolicy)policy));
+
+            Assert.Equal("error: collect: reduce failed", Assert.Single(result.Errors).ToString());
+            Assert.Equal(StepState.Skipped, result["layout"].State);
+            Assert.Empty(layout!.Started);
+        }
+    }
+
+    private static FakeMapStep Signals(StepDefinition d, TaskCompletionSource done) => new(d)
+    {
+        Before = (_, _) =>
+        {
+            done.TrySetResult();
+            return Task.CompletedTask;
+        },
+    };
+
+    private static async Task<string[]> TextsAsync(StepRun run)
+    {
+        var texts = new List<string>();
+
+        foreach (var file in run.Results.SelectMany(x => x.Files))
+        {
+            texts.Add(await file.Content.ReadTextAsync(Ct));
+        }
+
+        return [.. texts.Order(StringComparer.Ordinal)];
     }
 
     [Fact]

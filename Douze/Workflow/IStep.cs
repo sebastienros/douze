@@ -109,8 +109,23 @@ internal interface IGroupStep
 /// </summary>
 internal interface IReplayObserver
 {
+    /// <summary>
+    /// Returns false when the unit must run after all.
+    /// </summary>
     /// <exception cref="DouzeException">The replayed unit fails, as it would have when run.</exception>
-    void Replayed(IReadOnlyList<VirtualFile> inputs, IReadOnlyList<VirtualFile> outputs);
+    bool Replayed(IReadOnlyList<VirtualFile> inputs, IReadOnlyList<VirtualFile> outputs);
+}
+
+/// <summary>
+/// A step that finds errors across its units, reported once they are all done: which unit would report them depends on
+/// timing.
+/// </summary>
+internal interface ICompletionObserver
+{
+    /// <summary>
+    /// Called once every unit is done, unless the step was cancelled.
+    /// </summary>
+    IEnumerable<BuildError> Completed();
 }
 
 /// <summary>

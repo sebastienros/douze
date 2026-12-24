@@ -179,11 +179,11 @@ internal sealed class CheckCodeStep : Step, IMapStep, IReplayObserver
     /// <summary>
     /// Logs the warnings of a replayed page again.
     /// </summary>
-    public void Replayed(IReadOnlyList<VirtualFile> inputs, IReadOnlyList<VirtualFile> outputs)
+    public bool Replayed(IReadOnlyList<VirtualFile> inputs, IReadOnlyList<VirtualFile> outputs)
     {
         if (!_warn || _build?.Cache is not { } cache)
         {
-            return;
+            return true;
         }
 
         foreach (var input in inputs)
@@ -196,6 +196,8 @@ internal sealed class CheckCodeStep : Step, IMapStep, IReplayObserver
                 }
             }
         }
+
+        return true;
     }
 
     private Hash128 WarningsKey(VirtualFile file) =>
