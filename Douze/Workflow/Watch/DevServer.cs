@@ -4,7 +4,7 @@ using Douze.FileSystems;
 namespace Douze.Workflow.Watch;
 
 /// <summary>
-/// The server of <c>douze serve</c>: serves the output folder on <c>http://localhost:&lt;port&gt;/</c> (GET and HEAD),
+/// The server of <c>douze serve</c>: serves the output folder on <c>http://&lt;host&gt;:&lt;port&gt;/</c> (GET and HEAD),
 /// with the live reload script injected before <c>&lt;/body&gt;</c> in HTML pages and the live reload WebSocket on
 /// <c>/__douze/socket</c> (<see cref="LiveReload"/>). A folder URL serves its <c>index.html</c>, a folder without its
 /// final slash redirects to it, a missing file serves <c>/404.html</c> when the site has one. Nothing is cached by the
@@ -12,6 +12,16 @@ namespace Douze.Workflow.Watch;
 /// </summary>
 internal sealed class DevServer : IAsyncDisposable
 {
+    /// <summary>
+    /// The default host: only this machine, by this name.
+    /// </summary>
+    public const string DefaultHost = "localhost";
+
+    /// <summary>
+    /// The host that listens on every address and answers to every name.
+    /// </summary>
+    public const string AllHosts = "*";
+
     private readonly HttpListener _listener = new();
     private readonly Func<string?> _root;
     private readonly Func<string> _basePath;
@@ -19,26 +29,36 @@ internal sealed class DevServer : IAsyncDisposable
     private Task? _accepting;
 
     /// <param name="root">The output folder, read for every request: a workflow file can move it.</param>
+    /// <param name="host">The name or the address to listen on, which requests must ask for, or <see cref="AllHosts"/>.</param>
     /// <param name="port">The port to listen on.</param>
     /// <param name="reload">The live reload of the pages.</param>
     /// <param name="basePath">
     /// The folder the site is served under, as on its host (<c>/project</c>, <see cref="Steps.LinksStep"/>), or an
     /// empty string: read for every request too.
     /// </param>
-    public DevServer(Func<string?> root, int port, LiveReload reload, Func<string>? basePath = null)
+    public DevServer(Func<string?> root, string host, int port, LiveReload reload, Func<string>? basePath = null)
     {
         _root = root;
         _basePath = basePath ?? (static () => "");
         Port = port;
         Reload = reload;
-        _listener.Prefixes.Add(Url);
+
+        // The unspecified address is only an address to bind: no request asks for it.
+        var all = host is AllHosts or "0.0.0.0";
+
+        // The listener compares the host with that of the url of a request, which is in lower case and in Punycode.
+        Url = $"http://{(all ? DefaultHost : new Uri($"http://{host}/").IdnHost)}:{port}/";
+        _listener.Prefixes.Add(all ? $"http://{AllHosts}:{port}/" : Url);
     }
 
     public int Port { get; }
 
     public LiveReload Reload { get; }
 
-    public string Url => $"http://localhost:{Port}/";
+    /// <summary>
+    /// The url to open on this machine.
+    /// </summary>
+    public string Url { get; }
 
     /// <exception cref="DouzeException">The server cannot listen on the port.</exception>
     public void Start()
@@ -49,7 +69,7 @@ internal sealed class DevServer : IAsyncDisposable
         }
         catch (HttpListenerException e)
         {
-            throw new DouzeException($"cannot listen on {Url}: {e.Message} (choose another port with --port)");
+            throw new DouzeException($"cannot listen on {Url}: {e.Message} (choose another port with --port, or another host with --host)");
         }
 
         _accepting = AcceptAsync();

@@ -62,6 +62,17 @@ public class ShortcodeTests : SiteTestBase
     }
 
     [Fact]
+    public async Task SourceKeepsTheNewlinesOfAShortcodeInTheBody()
+    {
+        await WriteShortcodeAsync("outer.liquid", "---\nblock: true\n---\n<div>{{ source }}</div>");
+        await WriteShortcodeAsync("sample.liquid", "---\ndisplay: block\n---\n<pre>one\n\ntwo</pre>");
+
+        var html = await RenderAsync("{% outer %}\nBefore\n\n{% sample %}\n{% endouter %}\n");
+
+        Assert.Equal("<div>\nBefore\n\n<pre>one\n\ntwo</pre>\n</div>\n", html);
+    }
+
+    [Fact]
     public async Task TabSetInsideAListItemStaysInTheItem()
     {
         await WriteTabsAsync();

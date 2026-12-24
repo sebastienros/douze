@@ -38,8 +38,9 @@ internal sealed class RawRegionExtension : IMarkdownExtension
     }
 
     /// <summary>
-    /// <paramref name="html"/> as a raw region: one line, without its trailing newlines. The two control characters
-    /// of the encoding are removed from the HTML, which cannot contain them.
+    /// <paramref name="html"/> as a raw region: one line, without its trailing newlines. A region inside the HTML (the
+    /// output of a shortcode in the <c>source</c> of another one) becomes part of this one: its markers are removed and
+    /// its newlines kept.
     /// </summary>
     public static string Encode(string html)
     {
@@ -51,9 +52,9 @@ internal sealed class RawRegionExtension : IMarkdownExtension
         {
             switch (c)
             {
-                case Marker or NewLine or '\r':
+                case Marker or '\r':
                     break;
-                case '\n':
+                case '\n' or NewLine:
                     builder.Append(NewLine);
                     break;
                 default:

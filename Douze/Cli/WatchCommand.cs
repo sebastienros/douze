@@ -66,7 +66,7 @@ internal static class WatchCommand
             if (serve)
             {
                 reload = new LiveReload();
-                server = new DevServer(() => builder.Site?.OutputDirectory, commandLine.Port, reload, BasePath);
+                server = new DevServer(() => builder.Site?.OutputDirectory, commandLine.Host, commandLine.Port, reload, BasePath);
 
                 try
                 {
