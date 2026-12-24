@@ -53,7 +53,7 @@ internal static class MarkdownFilters
 
         var html = await TagRendering.RenderMarkdownAsync(input.ToStringValue(context), context, inline: false, "strip_markdown");
 
-        return StringValue.Create(StripTags(RenderedMarkup.WithoutCopies(html)).Trim());
+        return StringValue.Create(StripTags(RenderedMarkup.WithoutDrawings(html)).Trim());
     }
 
     /// <summary>
@@ -80,7 +80,7 @@ internal static class MarkdownFilters
         var paragraph = FirstParagraph(html);
 
         // The stylesheet is linked before the first formula of the text, which may be above the paragraph.
-        if (TagRendering.RequireStep(context, "excerpt").Build.Site.Markdown.Math is { } math && paragraph.Contains("class=\"katex\"", StringComparison.Ordinal) && !paragraph.Contains("<link", StringComparison.Ordinal))
+        if (TagRendering.RequireStep(context, "excerpt").Build.Site.Markdown.Math is { } math && paragraph.Contains("<math", StringComparison.Ordinal) && !paragraph.Contains("<link", StringComparison.Ordinal))
         {
             paragraph = FormulaRenderer.Link(math) + paragraph;
         }

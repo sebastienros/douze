@@ -142,7 +142,7 @@ internal sealed class RenderedMarkup(MarkdownOptions options, MarkupCache cache,
                 return null;
             }
 
-            foreach (var warning in result.Warnings.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+            foreach (var warning in result.Warnings)
             {
                 warn?.Invoke(new MarkdownWarning(fence.Line + 1, 1, $"diagram: {warning}"));
             }
@@ -187,28 +187,20 @@ internal sealed class RenderedMarkup(MarkdownOptions options, MarkupCache cache,
     }
 
     /// <summary>
-    /// <paramref name="html"/> for a reader of its text: a formula keeps the text of its MathML, without the copies of it
-    /// that its TeX source and its visual HTML are, and a diagram its source, without the SVG.
+    /// <paramref name="html"/> for a reader of its text: a diagram keeps its source, without the SVG.
     /// </summary>
-    public static string WithoutCopies(string html)
+    public static string WithoutDrawings(string html)
     {
-        html = Remove(html, "<annotation encoding=\"application/x-tex\">", "annotation");
-        html = Remove(html, "<span class=\"katex-html\"", "span");
-        return Remove(html, "<svg", "svg");
+        StringBuilder? builder = null;
+        var last = 0;
 
-        static string Remove(string html, string start, string name)
+        for (var i = 0; (i = html.IndexOf("<svg", i, StringComparison.Ordinal)) >= 0;)
         {
-            StringBuilder? builder = null;
-            var last = 0;
-
-            for (var i = 0; (i = html.IndexOf(start, i, StringComparison.Ordinal)) >= 0;)
-            {
-                (builder ??= new StringBuilder(html.Length)).Append(html, last, i - last);
-                last = i = HeadingScanner.SkipElement(html, name, i + 1);
-            }
-
-            return builder?.Append(html, last, html.Length - last).ToString() ?? html;
+            (builder ??= new StringBuilder(html.Length)).Append(html, last, i - last);
+            last = i = HeadingScanner.SkipElement(html, "svg", i + 1);
         }
+
+        return builder?.Append(html, last, html.Length - last).ToString() ?? html;
     }
 
     /// <summary>
@@ -238,6 +230,7 @@ internal sealed class RenderedMarkup(MarkdownOptions options, MarkupCache cache,
             if (start < 0)
             {
                 var first = text.Trim().Split('\n')[0];
+                first = first.Length > 80 ? $"{first[..80]}..." : first;
                 located.Add((0, 0, $"{message} (line {line + textLine} of the rendered Markdown, in '{first}')"));
                 continue;
             }

@@ -448,15 +448,15 @@ public class WorkflowLoaderTests
         Assert.False(off.Mermaid);
 
         var on = Load("markdown: { math: true, mermaid: true }\n").Markdown!;
-        Assert.Equal("assets/katex", on.Math!.Output);
+        Assert.Equal("assets/math", on.Math!.Output);
         Assert.True(on.Mermaid);
         Assert.NotEqual(off.Hash, on.Hash);
 
         var math = Load("""
             markdown:
-              math: { output: /docs/katex/, macros: { "\\RR": "\\mathbb{R}" } }
+              math: { output: /docs/math/, macros: { "\\RR": "\\mathbb{R}" } }
             """).Markdown!;
-        Assert.Equal("docs/katex", math.Math!.Output);
+        Assert.Equal("docs/math", math.Math!.Output);
         Assert.Equal(@"\mathbb{R}", math.Math.Macros[@"\RR"]);
         Assert.NotEqual(on.Hash, math.Hash);
     }

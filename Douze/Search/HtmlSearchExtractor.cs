@@ -36,7 +36,7 @@ internal static class HtmlSearchExtractor
 
     private static readonly HashSet<string> SkippedElements = new(StringComparer.OrdinalIgnoreCase)
     {
-        "script", "style", "noscript", "template", "svg", "annotation", "canvas", "iframe", "button", "select", "textarea",
+        "script", "style", "noscript", "template", "svg", "canvas", "iframe", "button", "select", "textarea",
     };
 
     private static readonly HashSet<string> BlockElements = new(StringComparer.OrdinalIgnoreCase)

@@ -125,7 +125,7 @@ internal sealed record MarkdownOptions
         // Their numbers change when Douze renders the same source differently.
         if (Math is { } math)
         {
-            builder.Append("math=1+").Append(FormulaRenderer.Version).Append('+').Append(math.Output).Append('\n');
+            builder.Append("math=2+").Append(FormulaRenderer.Version).Append('+').Append(math.Output).Append('\n');
 
             foreach (var (name, value) in math.Macros)
             {
@@ -135,7 +135,7 @@ internal sealed record MarkdownOptions
 
         if (Mermaid)
         {
-            builder.Append("mermaid=1+").Append(DiagramRenderer.Version).Append('\n');
+            builder.Append("mermaid=2+").Append(DiagramRenderer.Version).Append('\n');
         }
 
         return builder.ToString();

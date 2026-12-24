@@ -11,7 +11,7 @@ During the workflow engine refactor (`docs/workflow-engine-plan.md`), earlier de
 - .NET 11 (`net11.0`), on the stable SDK pinned in `global.json` (`rollForward: latestFeature`, no prerelease SDKs).
 - Runtime async is on for every project (`<Features>runtime-async=on</Features>` in `Common.props`), and `douze` runs with the non concurrent workstation GC (`ConcurrentGarbageCollection` in `Douze/Douze.csproj`): `bench/README.md` has the measurements behind both.
 - Native AOT builds of `douze` use the Satori GC: `dotnet publish` and the RID-specific tool packages import the `PublishWithSatoriGC` MSBuild SDK (version pinned in `global.json`, `msbuild-sdks`; `UseSatoriGC` in `Douze/Douze.csproj`), which swaps the native AOT compiler and runtime for an experimental third party Satori build: 15 to 35% faster, more memory on large sites (`bench/README.md`, finding 9). `-p:UseSatoriGC=false` builds with the standard GC. `dotnet build`, `dotnet test` and the CoreCLR fallback package (`PublishAot=false`) never use it. Move its version with the SDK: the pinned build predates the stable .NET 11 SDK, take a Satori build of the stable .NET 11 when one ships.
-- Main dependencies: Fluid (Liquid templates), Markdig (Markdown), Styml (YAML), Jint (KaTeX and Mermaid at build time), Spectre.Console (live progress view), ZString, NetVips (libvips, the image features).
+- Main dependencies: Fluid (Liquid templates), Markdig (Markdown), Styml (YAML), Meziantou.Framework.Mermaid and Meziantou.Framework.Markdown (diagrams and formulas), Spectre.Console (live progress view), ZString, NetVips (libvips, the image features).
 - NetVips binds libvips with `DllImport`s (AOT safe); the native library comes from one `NetVips.Native.<rid>` package per runtime identifier of `ToolPackageRuntimeIdentifiers`, referenced in `Douze/Douze.csproj` for the RID being built (and for the SDK's RID in builds and tests without one), so a native AOT publish and each RID tool package carry `libvips` next to the binary. The CoreCLR fallback package (`any`) references all of them, and carries each under `runtimes/<rid>/native`, where the host finds the one of the machine. Elsewhere (a build from source on another platform), NetVips' module initializer records the missing library at startup, and only the units that process images fail, with the install hint (`ImageProcessor.MissingLibraryMessage`). Keep the `NetVips.Native.*` versions in step in `Directory.Packages.props`; adding a RID to the tool packages means adding its native package, in both item groups of `Douze/Douze.csproj`.
 - Fluid (`Fluid.Core`) is on the stable 3.0 releases from nuget.org, the only feed of `NuGet.config`.
 - YAML is read with Styml (`System.Text.Yaml`), on the stable releases from nuget.org. `YamlReading` holds what every reader of YAML shares (the Failsafe schema: every scalar is text, Douze types plain scalars itself; UTF-8; errors as `YamlSyntaxException`, with the line and column), `YamlHelper` reads front matter and data files straight from the tokens of `Utf8YamlReader`, `YamlElement` (`Douze/Workflow/Yaml/`) is the tree that keeps positions, for `douze.yml` and `check-code`.
@@ -79,13 +79,12 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
   renders with pooled renderers: anything that renders Markdown uses it, never a second configuration. Douze's own
   markup: raw regions (`RawRegionExtension`), asides (`AsideExtension`), code fences (`CodeFenceRenderer`), `.md`
   links (`LinkRewriter`). `HeadingScanner` and `Slugger` give the `headings` step the headings of rendered HTML.
-- `Douze/Scripting/`: the JavaScript libraries that run at build time. `ScriptLibrary` runs KaTeX and Mermaid, embedded in
-  `libraries.zip` (written by `scripts/update-script-libraries.cs`, versions and integrity pinned there), with Jint, whose
-  engines serve one thread each and are pooled; Mermaid is loaded by modules, one per type of diagram.
-  `Douze/Markdown/FormulaRenderer.cs` and `DiagramRenderer.cs` (which merges the light and the dark drawing into one SVG) call them for `markdown.math` and `markdown.mermaid`; `MathExtension` parses formulas,
-  `RenderedMarkup` holds the memos, the files a page needs (`StepContext.AddOutput`) and the errors, located in the source
-  file. The version constants, in every cache key, must match the archive; `RenderingTests`
-  has the hash of each type of diagram. `docs/diagrams-and-math.md` is the design.
+- `Douze/Markdown/` also renders formulas and diagrams (`markdown.math`, `markdown.mermaid`): `MathExtension` parses formulas,
+  `FormulaRenderer` converts them to MathML with `Meziantou.Framework.Markdown` (used for nothing else: Markdig renders
+  Markdown), `DiagramRenderer` draws Mermaid with `Meziantou.Framework.Mermaid`, in the light and the dark theme, and merges the
+  two into one SVG. `RenderedMarkup` holds the memos, the files a page needs (`StepContext.AddOutput`) and the errors, located in
+  the source file. `RenderingTests` has a hash of the rendering of each type of diagram; the font of formulas is written by
+  `scripts/update-math-font.cs`. `docs/diagrams-and-math.md` is the design.
 - `Douze/Liquid/`: the Fluid bridge. `TemplateLoader` parses templates once per content hash and serves includes; `MetadataValue` is the model of every render.
 - `Douze/Liquid/Filters/`: Douze's filters (`DataFilters`, `OutputFilters`, `LocaleFilters`, `NavigationFilters`), each with a static `Register` called by `LiquidOptions.Create`; `FilterHelpers` resolves names like a template does.
   `DouzeParser` (the parser of a build, from `LiquidOptions.CreateParser`) exposes Fluid's protected argument and

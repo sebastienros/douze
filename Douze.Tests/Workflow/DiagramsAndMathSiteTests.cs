@@ -43,6 +43,15 @@ public class DiagramsAndMathSiteTests : CacheTestBase
     }
 
     [Fact]
+    public async Task TheFrontMatterOfADiagramIsNotTheOneOfThePage()
+    {
+        await WriteAsync("/_content/index.md", "```mermaid\n---\nconfig:\n  theme: base\n  themeVariables:\n    primaryColor: \"#fff7ed\"\n---\nflowchart LR\n  A --> B\n```\n");
+        await BuildSiteSuccessfullyAsync();
+
+        Assert.Contains("#fff7ed", await PageAsync("/index.html"), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task OnlyAPageWithAFormulaLoadsTheStylesheet()
     {
         await WriteAsync("/_content/plain.md", "It costs $5 and $10.");
@@ -56,20 +65,20 @@ public class DiagramsAndMathSiteTests : CacheTestBase
         await WriteAsync("/_content/math.md", "$x$");
         await BuildSiteSuccessfullyAsync();
 
-        Assert.Contains("<link rel=\"stylesheet\" href=\"/assets/katex/0.19.1/katex.css\">", await PageAsync("/math/index.html"));
-        Assert.Equal(22, (await TestSession.SnapshotAsync(Output)).Keys.Count(x => x.ToString().StartsWith("/assets/katex/0.19.1/", StringComparison.Ordinal)));
+        Assert.Contains(FormulaRenderer.Link(MathOptions.Default), await PageAsync("/math/index.html"));
+        Assert.Equal(3, (await TestSession.SnapshotAsync(Output)).Keys.Count(x => x.ToString().StartsWith("/assets/math/", StringComparison.Ordinal)));
         Assert.DoesNotContain("<link", await PageAsync("/plain/index.html"));
     }
 
     [Theory]
-    [InlineData("---\ntitle: T\n---\n\nText $x$ and $\\nope{x}$.\n", "/_content/page.md(5,15): formula: Undefined control sequence: \\nope")]
-    [InlineData("{% assign a = 1 %}\n{% if a %}\n{% endif %}\n\n$$\nx +\n  \\nope\n$$\n", "/_content/page.md(7,3): formula: Undefined control sequence: \\nope")]
-    [InlineData("- item\n\n  $$\n  x +\n  \\nope\n  $$\n", "/_content/page.md(5,3): formula: Undefined control sequence: \\nope")]
-    [InlineData("---\ntitle: T\n---\n```math\n\\nope\n```\n", "/_content/page.md(5,1): formula: Undefined control sequence: \\nope")]
-    [InlineData("---\ntitle: T\n---\n\n```mermaid\nflowchart LR\n  A --> B\n  B -->> [\n```\n", "/_content/page.md(8,8): diagram: Expected a node id, got `>`.")]
-    [InlineData("a\n\n```mermaid\nnonsense\n```\n", "/_content/page.md(4,1): diagram: No diagram type detected")]
-    [InlineData("$\\nope$\n\n$\\nope$ $\\never$\n", "/_content/page.md(1,2): formula: Undefined control sequence: \\nope\n/_content/page.md(3,2): formula: Undefined control sequence: \\nope\n/_content/page.md(3,10): formula: Undefined control sequence: \\never")]
-    [InlineData("{{ \"$\\nope$\" | append: \"x\" | replace: \"x\", \"\" }}{% capture a %}{{ 1 }}{% endcapture %}\n\n${{ 'a' }}\\nope$\n", "/_content/page.md(1,6): formula: Undefined control sequence: \\nope\nformula: Undefined control sequence: \\nope (line 3 of the rendered Markdown, in 'a\\nope')")]
+    [InlineData("---\ntitle: T\n---\n\nText $x$ and $\\nope{x}$.\n", "/_content/page.md(5,15): formula: Unsupported command: '\\nope'")]
+    [InlineData("{% assign a = 1 %}\n{% if a %}\n{% endif %}\n\n$$\nx +\n  \\nope\n$$\n", "/_content/page.md(7,3): formula: Unsupported command: '\\nope'")]
+    [InlineData("- item\n\n  $$\n  x +\n  \\nope\n  $$\n", "/_content/page.md(5,3): formula: Unsupported command: '\\nope'")]
+    [InlineData("---\ntitle: T\n---\n```math\n\\nope\n```\n", "/_content/page.md(5,1): formula: Unsupported command: '\\nope'")]
+    [InlineData("---\ntitle: T\n---\n\n```mermaid\nflowchart LR\n  A --> B\n  B -->> [\n```\n", "/_content/page.md(8,8): diagram: Unexpected '>': a node identifier is expected.")]
+    [InlineData("a\n\n```mermaid\nnonsense\n```\n", "/_content/page.md(4,1): diagram: No diagram type was found")]
+    [InlineData("$\\nope$\n\n$\\nope$ $\\never$\n", "/_content/page.md(1,2): formula: Unsupported command: '\\nope'\n/_content/page.md(3,2): formula: Unsupported command: '\\nope'\n/_content/page.md(3,10): formula: Unsupported command: '\\never'")]
+    [InlineData("{{ \"$\\nope$\" | append: \"x\" | replace: \"x\", \"\" }}{% capture a %}{{ 1 }}{% endcapture %}\n\n${{ 'a' }}\\nope$\n", "/_content/page.md(1,6): formula: Unsupported command: '\\nope'\nformula: Unsupported command: '\\nope' (line 3 of the rendered Markdown, in 'a\\nope')")]
     public async Task ErrorsHaveTheLineOfTheSource(string page, string expected)
     {
         await WriteAsync("/_content/page.md", page);
@@ -86,10 +95,9 @@ public class DiagramsAndMathSiteTests : CacheTestBase
 
         var html = await PageAsync("/page/index.html");
         Assert.Matches("(?s)<div class=\"box\">.*<mfrac>.*<figure class=\"diagram\">.*</div>.*<mi>y</mi>", html);
-        Assert.Contains("url(fonts/", await PageAsync("/assets/katex/0.19.1/katex.css"));
 
         await WriteAsync("/_content/page.md", "---\na: 1\n---\n\n{% box %}\n$\\nope$\n{% endbox %}");
-        Assert.Contains("/_content/page.md(6,2): formula: Undefined control sequence: \\nope", await ErrorAsync());
+        Assert.Contains("/_content/page.md(6,2): formula: Unsupported command: '\\nope'", await ErrorAsync());
     }
 
     [Fact]
@@ -98,7 +106,7 @@ public class DiagramsAndMathSiteTests : CacheTestBase
         await WriteAsync("/_content/page.md", "{% capture post %}\n## About $x$\n\nLet $y$ be.\n{% endcapture %}<div>{{ post | excerpt }}</div>");
         await BuildSiteSuccessfullyAsync();
 
-        Assert.Contains("<div><link rel=\"stylesheet\" href=\"/assets/katex/0.19.1/katex.css\"><p>Let ", await PageAsync("/page/index.html"));
+        Assert.Contains($"<div>{FormulaRenderer.Link(MathOptions.Default)}<p>Let ", await PageAsync("/page/index.html"));
     }
 
     [Fact]
@@ -108,7 +116,7 @@ public class DiagramsAndMathSiteTests : CacheTestBase
         await BuildSiteSuccessfullyAsync();
 
         var html = await PageAsync("/page/index.html");
-        Assert.Contains("<annotation encoding=\"application/x-tex\">x^{{2}}</annotation>", html);
+        Assert.Contains("<msup><mi>x</mi>", html);
         Assert.Contains(" {{ x }}", html);
         Assert.Contains("<svg", html);
     }
@@ -160,7 +168,7 @@ public class DiagramsAndMathSiteTests : CacheTestBase
 
         Assert.Equal(await PageAsync("/index.html"), await PageAsync("/ja/index.html"));
         Assert.Contains("開始", await PageAsync("/ja/guide/index.html"));
-        Assert.Contains("/assets/katex/0.19.1/katex.css", await PageAsync("/ja/guide/index.html"));
+        Assert.Contains("/assets/math/math.", await PageAsync("/ja/guide/index.html"));
     }
 
     [Fact]
@@ -203,7 +211,7 @@ public class DiagramsAndMathSiteTests : CacheTestBase
             Output = output;
         }
 
-        Assert.DoesNotContain((await TestSession.SnapshotAsync(Output)).Keys, x => x.ToString().Contains("katex", StringComparison.Ordinal));
+        Assert.DoesNotContain((await TestSession.SnapshotAsync(Output)).Keys, x => x.ToString().Contains("math.", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -244,17 +252,17 @@ public class DiagramsAndMathSiteTests : CacheTestBase
             await WriteAsync($"/_content/p{i}.md", $"$x_{i}$");
         }
 
-        // 10 pages, the stylesheet, 20 fonts and the license: built, then replayed.
-        Assert.Equal(32, (await BuildSiteSuccessfullyAsync())["write"].Results.Count);
+        // 10 pages, the stylesheet, the font and the license: built, then replayed.
+        Assert.Equal(13, (await BuildSiteSuccessfullyAsync())["write"].Results.Count);
         Output = new MemoryFileSystem();
-        Assert.Equal(32, (await BuildSiteSuccessfullyAsync())["write"].Results.Count);
+        Assert.Equal(13, (await BuildSiteSuccessfullyAsync())["write"].Results.Count);
 
         // The page whose unit published them does not have them anymore: another one does.
         for (var i = 0; i < 9; i++)
         {
             await WriteAsync($"/_content/p{i}.md", "Nothing");
-            Assert.Equal(32, (await BuildSiteSuccessfullyAsync())["write"].Results.Count);
-            Assert.True((await Output.GetFileEntryAsync("/assets/katex/0.19.1/katex.css")).Exists);
+            Assert.Equal(13, (await BuildSiteSuccessfullyAsync())["write"].Results.Count);
+            Assert.True((await Output.GetFileEntryAsync(FormulaRenderer.Files(MathOptions.Default).First().Path)).Exists);
         }
     }
 

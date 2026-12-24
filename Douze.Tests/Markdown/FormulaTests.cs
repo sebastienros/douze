@@ -18,27 +18,22 @@ public class FormulaTests
     [InlineData(@"\frac{1}{2}", "<mfrac><mn>1</mn><mn>2</mn></mfrac>")]
     [InlineData(@"\sqrt[3]{x}", "<mroot>")]
     [InlineData(@"\int_0^\infty e^{-x^2}\,dx", "<mo>∫</mo>")]
-    [InlineData(@"\sum_{n=1}^\infty \frac{1}{n^2}", "<mo>∑</mo>")]
+    [InlineData(@"\sum_{n=1}^\infty \frac{1}{n^2}", "<munderover>")]
     [InlineData(@"\begin{pmatrix}a&b\\c&d\end{pmatrix}", "<mtable")]
-    [InlineData(@"f(x)=\begin{cases}0&x<0\\1&x\ge0\end{cases}", "<mo>≥</mo>")]
-    [InlineData(@"\vec{v}\cdot\hat{n}", "<mover accent=\"true\">")]
+    [InlineData(@"f(x)=\begin{cases}0&x<0\\1&x\ge0\end{cases}", "≥")]
+    [InlineData(@"\vec{v}\cdot\hat{n}", "<mover")]
     [InlineData(@"\text{if } x \in \mathbb{R}", "<mtext>")]
     [InlineData(@"\alpha\beta\Gamma", "<mi>α</mi>")]
-    [InlineData(@"\ce", null)]
-    public async Task RendersFormulasWithMathML(string tex, string? expected)
+    [InlineData(@"\text{costs \$5}", "costs\u00a0$5")]
+    public async Task RendersFormulasAsMathML(string tex, string expected)
     {
-        if (expected == null)
-        {
-            await Assert.ThrowsAnyAsync<Exception>(() => RenderAsync($"${tex}$"));
-            return;
-        }
-
-        var html = await RenderAsync($"${tex}$");
+        var html = await RenderAsync($"$$\n{tex}\n$$");
 
         Assert.Contains(expected, html);
-        Assert.Contains("<annotation encoding=\"application/x-tex\">", html);
-        Assert.Contains("class=\"katex-html\" aria-hidden=\"true\"", html);
-        Assert.StartsWith("<p><link rel=\"stylesheet\" href=\"/assets/katex/0.19.1/katex.css\">", html);
+        Assert.StartsWith($"<div class=\"math\">{FormulaRenderer.Link(MathOptions.Default)}<math display=\"block\">", html);
+        Assert.EndsWith("</math></div>\n", html);
+        System.Xml.Linq.XElement.Parse(html[html.IndexOf("<math", StringComparison.Ordinal)..html.IndexOf("</div>", StringComparison.Ordinal)]);
+        Assert.StartsWith($"<p>{FormulaRenderer.Link(MathOptions.Default)}<math>", await RenderAsync($"${tex}$"));
     }
 
     [Theory]
@@ -56,7 +51,7 @@ public class FormulaTests
         var html = await RenderAsync(markdown);
 
         Assert.Equal(await RenderAsync(markdown, new MarkdownOptions()), html);
-        Assert.DoesNotContain("katex", html);
+        Assert.DoesNotContain("<math", html);
     }
 
     [Theory]
@@ -88,7 +83,7 @@ public class FormulaTests
         var html = await RenderAsync("$$x$$ is here");
 
         Assert.StartsWith("<p><link", html);
-        Assert.Contains("katex-display", html);
+        Assert.Contains("<math display=\"block\">", html);
         Assert.EndsWith(" is here</p>\n", html);
     }
 
@@ -105,7 +100,7 @@ public class FormulaTests
         var html = await RenderAsync(@"$a_1*b*c_2$ and $\\$ | $a|b$");
 
         Assert.DoesNotContain("<em>", html);
-        Assert.Contains("a_1*b*c_2</annotation>", html);
+        Assert.Contains("<mi>a</mi><mn>1</mn>", html);
     }
 
     [Fact]
@@ -113,11 +108,11 @@ public class FormulaTests
     {
         var options = new MarkdownOptions { Math = MathOptions.Default with { Macros = ImmutableSortedDictionary<string, string>.Empty.Add(@"\RR", @"\mathbb{R}") } };
 
-        Assert.Contains("<mi mathvariant=\"double-struck\">R</mi>", await RenderAsync(@"$\RR$", options));
-        Assert.Contains("katex", await RenderAsync(@"$\gdef\a{x}\a$", options));
+        Assert.Contains("<mi>ℝ</mi>", await RenderAsync(@"$\RR$", options));
+        Assert.Contains("<mi>x</mi>", await RenderAsync(@"$\def\a{x}\a$", options));
 
-        var error = await Assert.ThrowsAsync<DouzeException>(() => RenderAsync(@"$\gdef\a{x}\a$ $\a$", options));
-        Assert.Contains(@"Undefined control sequence: \a", error.Message);
+        var error = await Assert.ThrowsAsync<DouzeException>(() => RenderAsync(@"$\def\a{x}\a$ $\a$", options));
+        Assert.Contains(@"Unsupported command: '\a'", error.Message);
     }
 
     [Fact]
@@ -126,7 +121,7 @@ public class FormulaTests
         var error = await Assert.ThrowsAnyAsync<DouzeException>(() => RenderAsync($"${new string('{', 50_000)}x{new string('}', 50_000)}$"));
 
         Assert.Contains("formula: ", error.Message);
-        Assert.Contains("katex", await RenderAsync("$x$"));
+        Assert.InRange(error.Message.Length, 1, 400);
     }
 
     [Fact]
@@ -174,7 +169,7 @@ public class FormulaTests
     }
 
     [Theory]
-    [InlineData(@"## The space $\mathbb{R}$ and its norm", "The space R and its norm", null)]
+    [InlineData(@"## The space $\mathbb{R}$ and its norm", "The space ℝ and its norm", null)]
     [InlineData(@"## Sum of $x_{i}$", "Sum of xi", null)]
     [InlineData(@"## Sum of $x_{i}$ {#sum}", "Sum of xi", "sum")]
     [InlineData("## Plain {#id}", "Plain", "id")]
@@ -209,36 +204,45 @@ public class FormulaTests
     }
 
     [Theory]
-    [InlineData("/", "/0.19.1/katex.css")]
-    [InlineData("a/b", "/a/b/0.19.1/katex.css")]
+    [InlineData("/", "/math.")]
+    [InlineData("a/b", "/a/b/math.")]
     public void TheOutputCanBeTheRoot(string output, string url)
     {
         var math = Douze.Workflow.Yaml.WorkflowLoader.Load($"markdown: {{ math: {{ output: {output} }} }}", "douze.yml").Markdown!.Math!;
 
-        Assert.Equal($"<link rel=\"stylesheet\" href=\"{url}\">", FormulaRenderer.Link(math));
-        Assert.Contains(FormulaRenderer.Files(math), x => x.Path.FullName == url);
+        Assert.StartsWith($"<link rel=\"stylesheet\" href=\"{url}", FormulaRenderer.Link(math));
+        Assert.All(FormulaRenderer.Files(math), x => Assert.Contains($"href=\"{x.Path.GetDirectory().FullName}", FormulaRenderer.Link(math)));
+    }
+
+    [Fact]
+    public async Task MacrosTakeArgumentsAndDoNotMoveErrors()
+    {
+        var options = new MarkdownOptions { Math = MathOptions.Default with { Macros = ImmutableSortedDictionary<string, string>.Empty.Add(@"\norm", @"\left\lVert #1 \right\rVert").Add(@"\pair", "(#1, #2)") } };
+
+        Assert.Contains("<mi>v</mi>", await RenderAsync(@"$\norm{v} \pair{a}{b}$", options));
+        Assert.Equal(4, FormulaRenderer.Render(@"x + \nope", false, options.Math).Offset);
     }
 
     [Theory]
-    [InlineData(@"\href{javascript:alert(1)}{x}", "cannot link to")]
-    [InlineData(@"\url{data:text/html,x}", "cannot link to")]
-    public async Task ALinkCannotRunAScript(string tex, string message)
+    [InlineData(@"\href{javascript:alert(1)}{x}")]
+    [InlineData(@"\def\a{\a\a}\a")]
+    [InlineData("a\n$$\n\n<script>alert(1)</script>\n\n$$\nb")]
+    public async Task AFormulaCannotRunAScriptOrNeverEnd(string tex)
     {
-        Assert.Contains(message, (await Assert.ThrowsAsync<DouzeException>(() => RenderAsync($"${tex}$"))).Message);
-        Assert.Contains("href=\"https://example.com\"", await RenderAsync(@"$\href{https://example.com}{x}$"));
+        await Assert.ThrowsAnyAsync<DouzeException>(() => RenderAsync($"```math\n{tex}\n```"));
         Assert.DoesNotContain("<script", await RenderAsync(@"$\text{<script>alert(1)</script>}$"));
     }
 
     [Fact]
-    public async Task TheBundleHasTheVersionsOfTheCode()
+    public async Task TheFontIsServedWithItsLicense()
     {
-        var files = FormulaRenderer.Files(MathOptions.Default).ToList();
+        var files = FormulaRenderer.Files(MathOptions.Default).ToDictionary(x => x.Path.FullName, x => x.Content);
+        var css = await files.Single(x => x.Key.EndsWith(".css", StringComparison.Ordinal)).Value.ReadTextAsync(TestContext.Current.CancellationToken);
+        var font = System.Text.RegularExpressions.Regex.Match(css, @"url\(""([^""]+)""\)").Groups[1].Value;
 
-        Assert.Equal(20, files.Count(x => x.Path.FullName.EndsWith(".woff2", StringComparison.Ordinal)));
-        Assert.Contains(files, x => x.Path.FullName == "/assets/katex/0.19.1/LICENSE.txt");
-        var css = await files.Single(x => x.Path.FullName.EndsWith(".css", StringComparison.Ordinal)).Content.ReadTextAsync(TestContext.Current.CancellationToken);
-        Assert.StartsWith($"/*! KaTeX {FormulaRenderer.Version},", css);
+        Assert.Equal(3, files.Count);
+        Assert.True(files.ContainsKey($"/assets/math/{font}"));
+        Assert.True(files.ContainsKey("/assets/math/stix-two-math.LICENSE.txt"));
         Assert.DoesNotContain("http", css);
-        Assert.Equal(20, System.Text.RegularExpressions.Regex.Matches(css, @"url\(([^)]+)\)").Count(x => files.Any(f => f.Path.FullName.EndsWith("/" + x.Groups[1].Value, StringComparison.Ordinal))));
     }
 }

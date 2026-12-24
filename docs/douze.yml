@@ -16,7 +16,7 @@ markdown:
     kinds: [note, tip, caution, danger]
   mermaid: true
   math:
-    output: douze/assets/katex
+    output: douze/assets/math
 
 steps:
   site-data:

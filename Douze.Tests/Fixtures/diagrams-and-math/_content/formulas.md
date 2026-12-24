@@ -81,9 +81,3 @@ $$
 $$
 \textcolor{red}{x}\boxed{y}
 $$
-
-## link
-
-$$
-\href{https://example.com}{x}
-$$

@@ -7,13 +7,6 @@ liquid: false
 
 [Formulas](formulas.md). One of each type of Mermaid, and the cases of `DiagramRenderer`.
 
-## agentflow
-
-```mermaid
-agentflow LR
- A[Agent] --> B[Agent]
-```
-
 ## architecture
 
 ```mermaid
@@ -133,12 +126,6 @@ gitGraph
  merge dev
 ```
 
-## info
-
-```mermaid
-info
-```
-
 ## ishikawa
 
 ```mermaid
@@ -158,13 +145,6 @@ journey
  section S
   A: 5: Me
   B: 1: Me, You
-```
-
-## json
-
-```mermaid
-json
-{ "a": 1, "b": [1, 2] }
 ```
 
 ## kanban
@@ -366,11 +346,4 @@ xychart-beta
  x-axis [a,b]
  bar [1,2]
  line [2,1]
-```
-
-## zenuml
-
-```mermaid
-zenuml
- A->B: hi
 ```

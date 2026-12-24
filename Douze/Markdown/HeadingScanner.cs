@@ -154,7 +154,7 @@ internal static class HeadingScanner
         var end = html.IndexOf('>', closeStart);
         end = end < 0 ? html.Length : end + 1;
 
-        heading = new Heading(depth, TextOf(RenderedMarkup.WithoutCopies(html[openTagEnd..closeStart])), id, start, openTagEnd, closeStart, end);
+        heading = new Heading(depth, TextOf(html.AsSpan(openTagEnd, closeStart - openTagEnd)), id, start, openTagEnd, closeStart, end);
         return true;
     }
 

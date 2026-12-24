@@ -65,16 +65,17 @@ public class DiagramTests
     {
         var html = await RenderAsync(Fence("flowchart LR\n A-->B", " title=\"Release <flow>\""));
 
-        Assert.StartsWith("<figure class=\"diagram\"><div tabindex=\"0\" style=\"overflow-x:auto\"><svg aria-label=\"Release &lt;flow&gt;\"", html);
+        Assert.StartsWith("<figure class=\"diagram\"><div tabindex=\"0\" style=\"overflow-x:auto\"><svg id=\"diagram-", html);
+        Assert.Contains(" aria-label=\"Release &lt;flow&gt;\"", html);
         Assert.EndsWith("</div><figcaption>Release &lt;flow&gt;</figcaption><pre class=\"mermaid\" hidden>flowchart LR\n A--&gt;B\n</pre></figure>\n", html);
         Assert.StartsWith("<figure id=\"flow\" class=\"diagram wide\">", await RenderAsync(Fence("flowchart LR\n A-->B", " {#flow .wide}")));
     }
 
     [Theory]
     [InlineData("flowchart LR\n accTitle: Name\n accDescr: Words\n A-->B", null, "Name", "Words")]
-    [InlineData("---\ntitle: Front\n---\nflowchart LR\n A-->B", "Front", null, null)]
-    [InlineData("pie title Pets\n \"a\": 1", "Pets", null, null)]
-    [InlineData("sequenceDiagram\n title: Talk\n A->>B: x", "Talk", null, null)]
+    [InlineData("---\ntitle: Front\n---\nflowchart LR\n A-->B", null, "Front", null)]
+    [InlineData("pie title Pets\n \"a\": 1", null, "Pets", null)]
+    [InlineData("sequenceDiagram\n title: Talk\n A->>B: x", null, "Talk", null)]
     [InlineData("flowchart LR\n title --> B", "flowchart", null, null)]
     public async Task TitlesAndDescriptionsAreAccessibleNames(string source, string? label, string? title, string? description)
     {
@@ -86,7 +87,7 @@ public class DiagramTests
         {
             var id = Regex.Match(svg, "aria-labelledby=\"([^\"]+)\"").Groups[1].Value;
             Assert.Contains($"<title id=\"{id}\">{title}</title>", svg);
-            Assert.Contains($">{description}</desc>", svg);
+            Assert.Equal(description != null, svg.Contains($"<desc id=\"{id[..^5]}desc\">{description}</desc>", StringComparison.Ordinal));
         }
     }
 
@@ -134,7 +135,7 @@ public class DiagramTests
     [Fact]
     public void DrawingsThatDifferByMoreThanValuesKeepTheLightOne()
     {
-        var svg = DiagramRenderer.Merge("d", "<svg id=\"d\"><g fill=\"#111\"/></svg>", "<svg id=\"d\"><path/></svg>", 100);
+        var svg = DiagramRenderer.Merge("d", "<svg viewBox=\"0 0 100 9\"><g fill=\"#111\"/></svg>", "<svg viewBox=\"0 0 100 9\"><path/></svg>");
 
         Assert.Contains("background:#fff", svg);
         Assert.Contains("<g fill=\"#111\"/>", svg);
@@ -155,10 +156,22 @@ public class DiagramTests
         XElement.Parse(svg);
     }
 
+    [Theory]
+    [InlineData("flowchart LR\n A[label]-->B\n style A fill:#f9f", "#000000")]
+    [InlineData("flowchart LR\n A[label]-->B\n style A fill:#111", "#ffffff")]
+    [InlineData("flowchart LR\n A[label]:::c --> B\n classDef c fill:#111", "#ffffff")]
+    [InlineData("flowchart LR\n A[label]-->B\n style A fill:#111,color:#abcdef", "#abcdef")]
+    [InlineData("flowchart LR\n A[label]:::c --> B\n classDef c color:#abcdef\n style A fill:#111", "#abcdef")]
+    [InlineData("stateDiagram-v2\n classDef c fill:#111\n label --> S\n class label c", "#ffffff")]
+    public async Task TheLabelOfAColoredNodeIsReadableInBothThemes(string source, string color)
+    {
+        Assert.Matches($"<text[^>]* fill=\"{color}\"[^>]*>label<", await RenderAsync(Fence(source)));
+    }
+
     [Fact]
     public void AColorOfOneDrawingIsInheritedInTheOther()
     {
-        var svg = DiagramRenderer.Merge("d", "<svg id=\"d\"><text x=\"0\">a</text></svg>", "<svg id=\"d\"><text fill=\"#000\" x=\"0\">a</text></svg>", 100);
+        var svg = DiagramRenderer.Merge("d", "<svg viewBox=\"0 0 100 9\"><text x=\"0\">a</text></svg>", "<svg viewBox=\"0 0 100 9\"><text fill=\"#000\" x=\"0\">a</text></svg>");
 
         Assert.Contains("<text fill=\"var(--c0)\" x=\"0\">a</text>", svg);
         Assert.Contains("--c0:initial;}", svg);
@@ -190,24 +203,6 @@ public class DiagramTests
     }
 
     [Fact]
-    public async Task OnlyTheModulesOfTheTypesOfThePageAreLoaded()
-    {
-        var library = new Douze.Scripting.ScriptLibrary("mermaid", """
-            import mermaid from './mermaid.mjs';
-            globalThis.render = async (text) => (await mermaid.render('d', text, { config: { deterministic: true } })).svg;
-            """);
-
-        Assert.Empty(library.Modules);
-        library.Render("pie\n \"a\": 1");
-        Assert.Contains("chunks/diagram-pie.mjs", library.Modules);
-        Assert.DoesNotContain("chunks/diagram-flowchart.mjs", library.Modules);
-        await Task.WhenAll(Enumerable.Range(0, 8).Select(x => Task.Run(() => library.Render($"flowchart LR\n A{x}-->B"))));
-        Assert.InRange(library.Pooled, 1, 8);
-        library.Trim();
-        Assert.Equal(1, library.Pooled);
-    }
-
-    [Fact]
     public async Task SearchAndTextReadTheSourceOfADiagramAndAFormulaOnce()
     {
         var html = await new MarkdownRenderer(new MarkdownOptions { Mermaid = true, Math = MathOptions.Default }, new MemoryFileSystem(), new FPath("/"))
@@ -218,6 +213,6 @@ public class DiagramTests
         Assert.Equal("Energy E=mc2.", section.Text);
         Assert.Equal("flowchart LR A[Commit]-->B", section.Code);
 
-        Assert.StartsWith("Energy E=mc2.\nflowchart LR", MarkdownFilters.StripTags(RenderedMarkup.WithoutCopies(html)));
+        Assert.StartsWith("Energy E=mc2.\n\nflowchart LR", MarkdownFilters.StripTags(RenderedMarkup.WithoutDrawings(html)));
     }
 }

@@ -56,8 +56,8 @@
     <!-- The grammars and themes of the highlight step (scripts/update-textmate.cs) and its default templates. -->
     <EmbeddedResource Include="Highlighting\textmate.zip" LogicalName="textmate.zip" />
     <EmbeddedResource Include="Highlighting\Templates\*.liquid" LogicalName="highlight/%(Filename)%(Extension)" />
-    <!-- KaTeX and Mermaid, run at build time by markdown.math and markdown.mermaid (scripts/update-script-libraries.cs). -->
-    <EmbeddedResource Include="Scripting\libraries.zip" LogicalName="libraries.zip" />
+    <!-- The font of formulas (scripts/update-math-font.cs). -->
+    <EmbeddedResource Include="Markdown\Math\*" LogicalName="math/%(Filename)%(Extension)" />
     <!-- Client runtime and default UI of the minisearch step (scripts/update-minisearch.cs). -->
     <EmbeddedResource Include="Search\minisearch.js" LogicalName="search/minisearch.js" />
     <EmbeddedResource Include="Search\search.js" LogicalName="search/search.js" />
@@ -66,8 +66,9 @@
 
   <ItemGroup>
     <None Include="..\README.md" Pack="true" PackagePath="" />
-    <PackageReference Include="Jint" />
     <PackageReference Include="Markdig" />
+    <PackageReference Include="Meziantou.Framework.Markdown" />
+    <PackageReference Include="Meziantou.Framework.Mermaid" />
     <PackageReference Include="NetVips" />
     <PackageReference Include="Fluid.Core" />
     <PackageReference Include="Styml" />

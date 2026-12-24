@@ -402,7 +402,7 @@ markdown:
   links: true                                   # .md links to page urls
   code: { class-prefix: language-, passthrough: [mermaid] }
   images: { widths: [640, 1280], formats: [webp], quality: 80, output: assets/images, loading: lazy }   # defaults of the image features
-  math: true                                    # LaTeX: $x$ and $$ blocks, rendered by the build; or { output: assets/katex, macros: { "\\RR": "\\mathbb{R}" } }
+  math: true                                    # LaTeX: $x$ and $$ blocks, rendered by the build; or { output: assets/math, macros: { "\\RR": "\\mathbb{R}" } }
   mermaid: true                                 # mermaid fences to SVG, rendered by the build
 ```
 
@@ -420,8 +420,8 @@ step's). An unknown name is an error (`unknown Markdown extension 'tabels'; did 
   the rest of the info string, for highlighters; a `passthrough` language renders as `<pre class="mermaid">`.
 - Diagrams and math: with `mermaid: true`, a `mermaid` fence is an SVG that follows the light and dark theme
   (`prefers-color-scheme`, or `data-theme` on `<html>`), its `title` a caption. With `math: true`, `$x$`, `$$` blocks and
-  `math` fences are HTML with MathML. The build renders both (Mermaid and KaTeX are in `douze`): no script on the page,
-  one stylesheet with its fonts on the pages with formulas, and an invalid one is an error with its line.
+  `math` fences are MathML. The build renders both: no script on the page, one stylesheet with a font on the pages with
+  formulas, and an invalid one is an error with its line.
 - Links: a relative link to a `.md` file of the content folder becomes the url of its page with the default
   permalinks (`other.md` is `/docs/other/`, `index.md` is `/docs/`, `#fragment` kept). A link to a file that does
   not exist is left as it is, and the page renders again when the file is created.

@@ -2,112 +2,194 @@ using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
-using Douze.Scripting;
+using Douze.Highlighting;
+using Meziantou.Framework.Diagrams;
+using Meziantou.Framework.Mermaid;
+using Meziantou.Framework.VectorGraphics;
 
 namespace Douze.Markdown;
 
 /// <summary>
-/// Renders Mermaid diagrams to SVG while the site builds. Mermaid measures text with its own font tables, so that the
-/// SVG is the same on every machine and needs no script on the page. The diagram is drawn with Mermaid's light and its
-/// dark theme, and the two are merged into one SVG (<see cref="Merge"/>) whose colors CSS switches.
+/// Renders Mermaid diagrams to SVG while the site builds, with a library in .NET that reads the text format of Mermaid and
+/// has its own layout: the page needs no script. The diagram is drawn with the light and the dark theme, and the two are
+/// merged into one SVG (<see cref="Merge"/>) whose colors CSS switches.
 /// </summary>
 internal static partial class DiagramRenderer
 {
-    /// <summary>
-    /// The version in <c>libraries.zip</c>.
-    /// </summary>
-    public const string Version = "13.0.0";
-
-    // The smallest scale of a diagram wider than its container, which scrolls past it: labels of 14 pixels stay
+    // The smallest scale of a diagram wider than its container, which scrolls past it: labels of 16 pixels stay
     // readable on a phone, and a wider screen shows more of the diagram at once.
-    private const double PhoneScale = 0.86;
+    private const double PhoneScale = 0.75;
     private const double Scale = 0.6;
 
-    internal static readonly ScriptLibrary Library = new("mermaid", """
-        import mermaid from './mermaid.mjs';
-        globalThis.render = async (id, text) => {
-          try {
-            const draw = (theme) => mermaid.render(id, text, { config: { deterministic: true, theme } });
-            const light = await draw('default');
-            const dark = await draw('dark');
-            return ['+', light.svg, dark.svg, light.width, light.diagramType, light.warnings.map((x) => x.message).join('\n')].join('\0');
-          } catch (e) {
-            return ['!', e.line || 0, e.column || 0, e.shortMessage || e.message].join('\0');
-          }
-        };
-        """);
+    // The page is the background, and two labels of the dark theme get more contrast. A diagram that chooses its own theme
+    // has it in both drawings.
+    private static readonly MermaidParseOptions Light = new() { DefaultTheme = DiagramTheme.Default with { Background = null } };
+    private static readonly MermaidParseOptions Dark = new() { DefaultTheme = DiagramTheme.Dark with { Background = null, EdgeLabelBackground = SceneColor.Parse("#474949"), NoteTextColor = SceneColor.Parse("#e0dfdf") } };
 
     /// <summary>
-    /// What <see cref="Render"/> gives: the SVG, or the error with its position in the source (1 based, 0 when it is not
-    /// known).
+    /// The version of the library, which is in the cache keys.
     /// </summary>
-    public readonly record struct Result(string Svg, string Warnings, string? Error, int Line, int Column);
+    public static string Version { get; } = $"{typeof(MermaidDocument).Assembly.GetName().Version}+{typeof(Diagram).Assembly.GetName().Version}";
+
+    /// <summary>
+    /// What <see cref="Render"/> gives: the SVG, or the error with its position in the source (1 based).
+    /// </summary>
+    public readonly record struct Result(string Svg, IReadOnlyList<string> Warnings, string? Error, int Line, int Column);
 
     /// <param name="id">The id of the SVG element, the prefix of the ids in it.</param>
     /// <param name="source">The Mermaid source.</param>
-    /// <param name="title">The accessible name of a diagram without <c>accTitle</c>; the title of the diagram, else its
-    /// type, when null.</param>
+    /// <param name="title">The accessible name of a diagram that has no title; its type when null.</param>
     public static Result Render(string id, string source, string? title)
     {
-        string[] parts;
+        MermaidDocument light;
+        string svg;
 
         try
         {
-            parts = Library.Render(id, source).Split('\0');
+            light = MermaidDocument.Parse(source, Light);
+            svg = Merge(id, Draw(light, id), Draw(MermaidDocument.Parse(source, Dark), id));
         }
-        catch (DouzeException e)
+        catch (MermaidParseException e)
         {
-            return new Result("", "", e.Message, 0, 0);
+            return new Result("", [], e.Error.Message, e.Error.Line, e.Error.Column);
         }
 
-        if (parts[0] == "!")
+        // An image needs a name: accTitle, or the title of the diagram, gives one.
+        var name = Reference("title", "aria-labelledby") ?? $" aria-label=\"{WebUtility.HtmlEncode(title ?? light.DiagramType)}\"";
+        svg = $"<svg id=\"{id}\"{name}{Reference("desc", "aria-describedby")}{svg["<svg".Length..]}";
+
+        return new Result(svg, [.. light.Warnings.Select(x => x.ToString()!)], null, 0, 0);
+
+        // The <title> and <desc> of the drawing are its first elements.
+        string? Reference(string element, string attribute)
         {
-            return new Result("", "", parts[3], int.Parse(parts[1], CultureInfo.InvariantCulture), int.Parse(parts[2], CultureInfo.InvariantCulture));
+            var index = svg.IndexOf($"\n<{element}>", StringComparison.Ordinal);
+
+            if (index < 0 || index > svg.IndexOf("<g", StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            svg = svg.Insert(index + element.Length + 2, $" id=\"{id}-{element}\"");
+            return $" {attribute}=\"{id}-{element}\"";
         }
+    }
 
-        var svg = Merge(id, parts[1], parts[2], double.Parse(parts[3], CultureInfo.InvariantCulture));
+    private static string Draw(MermaidDocument document, string id)
+    {
+        var options = new SvgRenderOptions { IdPrefix = id, IncludeNamespace = false };
 
-        // An image needs a name: accTitle gives one, as a <title> that Mermaid references.
-        if (!svg.AsSpan(0, svg.IndexOf('>', StringComparison.Ordinal)).Contains(" aria-labelledby=", StringComparison.Ordinal))
+        if (document.Content is Diagram styled)
         {
-            var type = parts[4].EndsWith("-v2", StringComparison.Ordinal) ? parts[4][..^3] : parts[4];
-            svg = $"<svg aria-label=\"{WebUtility.HtmlEncode(title ?? FindTitle(source, type) ?? type)}\"{svg["<svg".Length..]}";
+            SetTextColors(styled);
         }
 
-        return new Result(svg, parts[5], null, 0, 0);
+        return document.Content switch
+        {
+            Diagram diagram => diagram.ToSvg(options),
+            PieChart chart => chart.ToSvg(options),
+            QuadrantChart chart => chart.ToSvg(options),
+            RadarChart chart => chart.ToSvg(options),
+            SankeyChart chart => chart.ToSvg(options),
+            TreemapChart chart => chart.ToSvg(options),
+            XyChart chart => chart.ToSvg(options),
+            var other => throw new InvalidOperationException($"Unknown content '{other.GetType()}'"),
+        };
     }
 
     /// <summary>
-    /// The title of a diagram: <c>title:</c> in its front matter, or the <c>title</c> statement of the types that have
-    /// one (in a flowchart, <c>title</c> is a node).
+    /// Gives the elements that the diagram fills with a color of its own, without a color for the text, a text that is
+    /// readable on it: the one of a theme is made for the fills of that theme.
     /// </summary>
-    private static string? FindTitle(string source, string type)
+    private static void SetTextColors(Diagram diagram)
     {
-        var body = source.TrimStart();
-
-        if (body.StartsWith("---", StringComparison.Ordinal))
+        switch (diagram)
         {
-            var end = body.IndexOf("\n---", StringComparison.Ordinal);
+            case FlowchartDiagram flowchart:
+                if (SetDefinitions(flowchart.ClassDefinitions))
+                {
+                    SetElements<FlowchartElement>([.. flowchart.Nodes, .. flowchart.Subgraphs], x => x.Style, (x, style) => x.Style = style);
+                }
 
-            if (end > 0 && FrontMatterTitle().Match(body, 0, end) is { Success: true } match)
+                break;
+
+            case ClassDiagram classes:
+                if (SetDefinitions(classes.ClassDefinitions))
+                {
+                    SetElements(classes.Classes, x => x.Style, (x, style) => x.Style = style);
+                }
+
+                break;
+
+            case StateDiagram states:
+                if (SetDefinitions(states.ClassDefinitions))
+                {
+                    SetElements(states.States, x => x.Style, (x, style) => x.Style = style);
+                }
+
+                break;
+
+            case ErDiagram entities:
+                if (SetDefinitions(entities.ClassDefinitions))
+                {
+                    SetElements(entities.Entities, x => x.Style, (x, style) => x.Style = style);
+                }
+
+                break;
+
+            case BlockDiagram blocks:
+                SetDefinitions(blocks.ClassDefinitions);
+                break;
+
+            case RequirementDiagram requirements:
+                SetDefinitions(requirements.ClassDefinitions);
+                break;
+        }
+
+        // False when a class has a text color, which one on its elements would hide.
+        static bool SetDefinitions(IDictionary<string, DiagramStyle> definitions)
+        {
+            var none = definitions.Values.All(x => x.TextColor == null);
+
+            foreach (var (name, style) in definitions.ToList())
             {
-                return match.Groups[1].Value.Trim('"', '\'');
+                definitions[name] = Readable(style);
+            }
+
+            return none;
+        }
+
+        static void SetElements<T>(IEnumerable<T> elements, Func<T, DiagramStyle?> get, Action<T, DiagramStyle> set)
+        {
+            foreach (var element in elements)
+            {
+                if (get(element) is { } style)
+                {
+                    set(element, Readable(style));
+                }
             }
         }
 
-        return type is "flowchart" or "class" or "state" or "er" or "mindmap" or "block" or "architecture" || TitleStatement().Match(source) is not { Success: true } title
-            ? null
-            : title.Groups[1].Value.Trim('"');
+        static DiagramStyle Readable(DiagramStyle style)
+        {
+            if (style is not { Fill: { IsOpaque: true } fill, TextColor: null })
+            {
+                return style;
+            }
+
+            var color = Color.Parse(fill.ToHexRgb());
+            return style with { TextColor = Color.Contrast(color, Color.Black) >= Color.Contrast(color, Color.White) ? SceneColor.Black : SceneColor.White };
+        }
     }
 
     /// <summary>
     /// One SVG for both themes. The two drawings have the same elements at the same places and differ by attribute values
-    /// (colors) and by the custom properties of the root element: each value that differs becomes a custom property, set
-    /// by a style element for the light theme and, when the reader prefers it or the root element of the page has
+    /// (colors and their opacity): each value that differs becomes a custom property, set by a style element for the light theme and, when the reader prefers it or the root element of the page has
     /// <c>data-theme="dark"</c>, for the dark one, like the stylesheet of the <c>highlight</c> step.
     /// </summary>
-    internal static string Merge(string id, string light, string dark, double width)
+    internal static string Merge(string id, string light, string dark)
     {
+        var width = double.Parse(ViewBoxWidth().Match(light).Groups[1].Value, CultureInfo.InvariantCulture);
         var lightTags = Tags().Matches(light);
         var darkTags = Tags().Matches(dark);
         var lightRule = new StringBuilder();
@@ -126,7 +208,7 @@ internal static partial class DiagramRenderer
         // :where: any rule of the site wins over the margins of the figure.
         css.Append(":where(.diagram){margin:1.5rem 0}:where(.diagram figcaption){text-align:center}");
         // The initial values of what the drawing inherits: sites style their icons with rules such as svg { stroke: ... }.
-        css.Append(CultureInfo.InvariantCulture, $"#{id}{{fill:#000;stroke:none;stroke-width:1;display:block;height:auto;margin:0 auto;min-width:{Math.Floor(width * Scale)}px;{lightRule}}}");
+        css.Append(CultureInfo.InvariantCulture, $"#{id}{{fill:#000;stroke:none;stroke-width:1;display:block;width:100%;max-width:{width}px;height:auto;margin:0 auto;min-width:{Math.Floor(width * Scale)}px;{lightRule}}}");
         css.Append(CultureInfo.InvariantCulture, $"@media(max-width:640px){{#{id}{{min-width:{Math.Floor(width * PhoneScale)}px}}}}");
 
         if (darkRule.Length > 0)
@@ -139,15 +221,14 @@ internal static partial class DiagramRenderer
     }
 
     /// <summary>
-    /// Whether the drawings have the same elements, with the same attributes but for colors: Mermaid writes the color of a
-    /// label on a node with its own fill in the theme that needs it.
+    /// Whether the drawings have the same elements, with the same attributes but for colors, which one of them may leave out.
     /// </summary>
     private static bool Same(MatchCollection light, MatchCollection dark)
     {
         return light.Count == dark.Count && light.Zip(dark).All(x => x.First.Value == x.Second.Value
-            || x.First.Groups[1].Value == x.Second.Groups[1].Value && Names(x.First).SequenceEqual(Names(x.Second)));
+            || x.First.Groups[1].Value == x.Second.Groups[1].Value && Others(x.First).SequenceEqual(Others(x.Second)));
 
-        static IEnumerable<string> Names(Match tag) => Attributes().Matches(tag.Value).Select(x => x.Groups[1].Value).Where(x => x is not ("fill" or "stroke"));
+        static IEnumerable<string> Others(Match tag) => Attributes().Matches(tag.Value).Where(x => !Colors().IsMatch(x.Groups[1].Value)).Select(x => x.Value);
     }
 
     private static string MergeTags(string light, MatchCollection lightTags, MatchCollection darkTags, StringBuilder lightRule, StringBuilder darkRule)
@@ -179,9 +260,7 @@ internal static partial class DiagramRenderer
                     return attribute.Value;
                 }
 
-                return name == "style"
-                    ? $" style=\"{WebUtility.HtmlEncode(MergeStyles(WebUtility.HtmlDecode(value), WebUtility.HtmlDecode(other!), lightRule, darkRule))}\""
-                    : $" {name}=\"var({Variable(value, other)})\"";
+                return $" {name}=\"var({Variable(value, other)})\"";
             });
 
             // The colors of the dark drawing only.
@@ -212,37 +291,16 @@ internal static partial class DiagramRenderer
         }
     }
 
-    /// <summary>
-    /// The declarations both styles have; the others go to the rules, since a style attribute wins over a rule.
-    /// </summary>
-    private static string MergeStyles(string light, string dark, StringBuilder lightRule, StringBuilder darkRule)
-    {
-        var lightDeclarations = light.Split(';', StringSplitOptions.RemoveEmptyEntries);
-        var darkDeclarations = dark.Split(';', StringSplitOptions.RemoveEmptyEntries);
-
-        foreach (var declaration in lightDeclarations.Except(darkDeclarations))
-        {
-            lightRule.Append(declaration).Append(';');
-        }
-
-        foreach (var declaration in darkDeclarations.Except(lightDeclarations))
-        {
-            darkRule.Append(declaration).Append(';');
-        }
-
-        return string.Join(';', lightDeclarations.Intersect(darkDeclarations));
-    }
-
-    // Mermaid escapes '<', '>' and '"' in attribute values.
     [GeneratedRegex("<(/?[A-Za-z][^\\s/>]*)[^>]*>")]
     private static partial Regex Tags();
 
     [GeneratedRegex(" ([^\\s=]+)=\"([^\"]*)\"")]
     private static partial Regex Attributes();
 
-    [GeneratedRegex("^title:[ \\t]*(.*?)[ \\t\\r]*$", RegexOptions.Multiline)]
-    private static partial Regex FrontMatterTitle();
+    // What a theme changes. All of them are inherited, but for the one of gradients.
+    [GeneratedRegex("^(?:fill|stroke|stop-color|(?:fill|stroke)-opacity)$")]
+    private static partial Regex Colors();
 
-    [GeneratedRegex("^[ \\t]*(?:pie[ \\t]+(?:showData[ \\t]+)?)?title:?[ \\t]+(.+?)[ \\t\\r]*$", RegexOptions.Multiline)]
-    private static partial Regex TitleStatement();
+    [GeneratedRegex(" viewBox=\"\\S+ \\S+ ([0-9.]+)")]
+    private static partial Regex ViewBoxWidth();
 }

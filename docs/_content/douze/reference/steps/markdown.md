@@ -26,9 +26,9 @@ section of `douze.yml`, and changes their extension to `.html`, so that the step
 - With `mermaid: true` in the `markdown` section, a `mermaid` fence becomes
   `<figure class="diagram"><div tabindex="0"><svg ...></div><figcaption>...</figcaption><pre class="mermaid" hidden>source</pre></figure>`,
   the caption only when the fence has a `title`.
-- With `math`, `$x$` becomes `<span class="katex">` and a `$$` block or a `math` fence `<div class="math">`. The first
-  formula of a page is preceded by the link to `/assets/katex/<version>/katex.css`, and the step also emits that file, its
-  fonts and its license.
+- With `math`, `$x$` becomes `<math>` and a `$$` block or a `math` fence `<div class="math"><math display="block">`. The
+  first formula of a page is preceded by the link to `/assets/math/math.<hash>.css`, and the step also emits that file, the
+  font and its license.
 - Markdown warnings, such as an unknown aside kind or theme of a diagram, are logged with the source file and position.
 
 Heading ids are not set here (Markdig's `autoidentifiers` is not available): the [headings](headings.md)
@@ -62,10 +62,10 @@ option 'extensions' of step 'markdown' must be a string or a list of strings
 The second one is for `autoidentifiers`.
 
 ```
-/_content/index.md(12,8): diagram: Expected a node id, got `>`.
-/_content/index.md(20,3): formula: Undefined control sequence: \fracc
+/_content/index.md(12,8): diagram: Unexpected '>': a node identifier is expected.
+/_content/index.md(20,3): formula: Unsupported command: '\fracc'
 /_content/index.md(24,1): formula: the block is not closed by a line that ends with $$
-formula: Undefined control sequence: \fracc (line 3 of the rendered Markdown, in '\fracc{1}{2}')
+formula: Unsupported command: '\fracc' (line 3 of the rendered Markdown, in '\fracc{1}{2}')
 ```
 
 The last one is for a formula that is not in the file: a template or an include wrote it.

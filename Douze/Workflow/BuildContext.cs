@@ -184,8 +184,6 @@ internal sealed class BuildContext : IAsyncDisposable
     /// </summary>
     public ValueTask DisposeAsync()
     {
-        FormulaRenderer.Library.Trim();
-        DiagramRenderer.Library.Trim();
         Parallelism.Dispose();
         ProcessSlots.Dispose();
         if (OwnsCache)

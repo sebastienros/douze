@@ -115,8 +115,11 @@ script:
 dotnet run scripts/update-textmate.cs
 ```
 
-`scripts/update-script-libraries.cs` does the same for KaTeX and Mermaid (`Douze/Scripting/libraries.zip`). A new version is
-also set in `FormulaRenderer.cs` or `DiagramRenderer.cs`, which is in the cache keys. The test `RenderingTests` then fails with
+`scripts/update-math-font.cs` does the same for the font of formulas (`Douze/Markdown/Math/`).
+
+## Update the libraries of diagrams and formulas
+
+`Meziantou.Framework.Mermaid` and `Meziantou.Framework.Markdown` draw them. After an update, the test `RenderingTests` fails with
 the diagrams and formulas whose rendering changed: look at them before you accept them.
 
 ```bash

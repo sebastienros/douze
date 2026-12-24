@@ -10,7 +10,7 @@ namespace Douze.Tests.Markdown;
 
 /// <summary>
 /// The rendering of every type of diagram and of a set of formulas (the site <c>Fixtures/diagrams-and-math</c>), by the
-/// hash of its markup. It changes with KaTeX, Mermaid, Jint or Douze's own markup: look at the site
+/// hash of its markup. It changes with the libraries that draw them or Douze's own markup: look at the site
 /// (<c>douze serve -s Douze.Tests/Fixtures/diagrams-and-math</c>), then run this test with <c>UPDATE_RENDERING=1</c> and
 /// commit <c>rendering.txt</c>, whose diff names what changed.
 /// </summary>
@@ -31,7 +31,8 @@ public class RenderingTests
             {
                 var name = section[..section.IndexOf('\n', StringComparison.Ordinal)];
                 var html = await renderer.RenderAsync(section[name.Length..], null, null);
-                Assert.Matches("<svg|class=\"katex\"", html);
+                Assert.Contains(page == "index" ? "<svg" : "<math", html);
+                Assert.DoesNotContain("background:#fff", html); // DiagramRenderer.Merge gave up: the themes have two drawings.
                 actual.Append(name).Append(' ').Append(Hash128.OfText(html)).Append('\n');
             }
         }

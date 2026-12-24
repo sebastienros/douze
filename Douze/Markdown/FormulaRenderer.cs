@@ -1,121 +1,136 @@
 using System.Collections.Immutable;
 using System.Net;
+using System.Reflection;
 using System.Text;
-using System.Text.Encodings.Web;
-using System.Text.Json;
 using Douze.FileSystems;
-using Douze.Scripting;
 using Douze.Workflow;
+using Meziantou.Framework.Markdown;
 
 namespace Douze.Markdown;
 
 /// <summary>
 /// The <c>math</c> settings of the <c>markdown</c> section.
 /// </summary>
-/// <param name="Output">The folder of the output the stylesheet and the fonts are written to, in a folder named by the
-/// version of KaTeX.</param>
+/// <param name="Output">The folder of the output the stylesheet and the font are written to.</param>
 /// <param name="Macros">TeX macros every formula can use (<c>\RR</c>: <c>\mathbb{R}</c>).</param>
 internal sealed record MathOptions(string Output, ImmutableSortedDictionary<string, string> Macros)
 {
-    public static readonly MathOptions Default = new("assets/katex", ImmutableSortedDictionary.Create<string, string>(StringComparer.Ordinal));
+    public static readonly MathOptions Default = new("assets/math", ImmutableSortedDictionary.Create<string, string>(StringComparer.Ordinal));
 }
 
 /// <summary>
-/// Renders TeX formulas to HTML with KaTeX while the site builds: the visual HTML, hidden from assistive technology, and
-/// MathML with the TeX source as an annotation, for it. A page with a formula needs the stylesheet, which loads the
-/// fonts its formulas use (<see cref="Files"/>), and no script.
+/// Renders TeX formulas to MathML, which browsers draw and assistive technology reads without a script. Fractions, roots
+/// and brackets need a font made for mathematics, which not every system has: a page with a formula links a stylesheet
+/// that loads one (<see cref="Files"/>).
 /// </summary>
 internal static class FormulaRenderer
 {
+    private const int MaxMessageLength = 200;
+
+    private static readonly MarkdownParseOptions ParseOptions = new() { Extensions = MarkdownExtensions.Mathematics };
+
+    private static readonly MarkdownHtmlRendererOptions RenderOptions = new() { MathRendering = MarkdownMathRendering.MathMLStrict };
+
+    private static readonly Lazy<ImmutableArray<(string Name, FileContent Content)>> Assets = new(() =>
+    {
+        var font = Read("stix-two-math.woff2", isText: false);
+        var fontName = $"stix-two-math.{font.Hash.ToString()[..8]}.woff2";
+        var css = FileContent.FromText($$"""
+            /* The font of the formulas: STIX Two Math, SIL Open Font License (stix-two-math.LICENSE.txt). */
+            @font-face { font-family: "STIX Two Math"; src: local("STIX Two Math"), local("STIXTwoMath-Regular"), url("{{fontName}}") format("woff2"); font-display: swap; }
+            math { font-family: "STIX Two Math", math; }
+            .math { margin: 1em 0; overflow: auto hidden; }
+
+            """.ReplaceLineEndings("\n"));
+
+        return [($"math.{css.Hash.ToString()[..8]}.css", css), (fontName, font), ("stix-two-math.LICENSE.txt", Read("stix-two-math.LICENSE.txt", isText: true))];
+    });
+
     /// <summary>
-    /// The version in <c>libraries.zip</c>.
+    /// The version of the library, which is in the cache keys.
     /// </summary>
-    public const string Version = "0.19.1";
+    public static string Version { get; } = typeof(MarkdownConverter).Assembly.GetName().Version!.ToString();
 
-    // trust: a page can write any HTML already, but a link of a formula does not run a script. strict: what LaTeX itself
-    // does not accept, but KaTeX does (accented letters in math), is not an error. The macros are parsed for each formula:
-    // \gdef in one does not change the next.
-    internal static readonly ScriptLibrary Library = new("katex", """
-        import './katex.js';
-        const trust = ({ command, protocol, url }) => {
-          if (protocol && !['http', 'https', 'mailto', '_relative'].includes(protocol)) {
-            throw new Error(`${command} cannot link to '${url}'`);
-          }
-          return true;
-        };
-        globalThis.render = (tex, display, macros) => {
-          try {
-            return '+' + katex.renderToString(tex, { displayMode: display === 'true', output: 'htmlAndMathml', throwOnError: true, strict: 'ignore', trust, macros: JSON.parse(macros) });
-          } catch (e) {
-            return '!' + (typeof e.position === 'number' ? e.position : -1) + '\0' + (e.rawMessage || e.message);
-          }
-        };
-        """);
-
-    private static readonly Lazy<ImmutableArray<(string Path, FileContent Content)>> Assets = new(() =>
-        [.. ScriptLibrary.ReadFiles("katex/")
-            .Where(x => !x.Path.EndsWith(".js", StringComparison.Ordinal))
-            .Select(x => (x.Path["katex/".Length..], FileContent.FromBytes(x.Content, isText: !x.Path.EndsWith(".woff2", StringComparison.Ordinal))))]);
-
-    private static string Folder(MathOptions options) => options.Output.Length == 0 ? $"/{Version}/" : $"/{options.Output}/{Version}/";
+    private static string Folder(MathOptions options) => options.Output.Length == 0 ? "/" : $"/{options.Output}/";
 
     /// <summary>
     /// The element that loads the stylesheet.
     /// </summary>
-    public static string Link(MathOptions options) => $"<link rel=\"stylesheet\" href=\"{WebUtility.HtmlEncode(Folder(options))}katex.css\">";
+    public static string Link(MathOptions options) => $"<link rel=\"stylesheet\" href=\"{WebUtility.HtmlEncode(Folder(options) + Assets.Value[0].Name)}\">";
 
     /// <summary>
-    /// The files a page with a formula needs: <c>katex.css</c>, its fonts and the license.
+    /// The files a page with a formula needs: the stylesheet, the font and its license.
     /// </summary>
     public static IEnumerable<VirtualFile> Files(MathOptions options) => Assets.Value.Select(x =>
-        new VirtualFile(new FPath(Folder(options) + x.Path), x.Content, Metadata.Empty, null, Provenance.Source));
+        new VirtualFile(new FPath(Folder(options) + x.Name), x.Content, Metadata.Empty, null, Provenance.Source));
 
     /// <summary>
-    /// The HTML of a formula, or the error with its offset in <paramref name="tex"/> (-1 when it is not known).
+    /// The MathML of a formula, or the error with its offset in <paramref name="tex"/>.
     /// </summary>
     public static (string Html, string? Error, int Offset) Render(string tex, bool display, MathOptions options)
     {
-        string result;
+        // A block of its own, whose delimiter no line of the formula can be: the library converts documents.
+        var definitions = Definitions(options);
+        var delimiter = new string('$', Math.Max(2, LongestRun(tex) + 1));
+        string html;
 
         try
         {
-            result = Library.Render(tex, display ? "true" : "false", Macros(options));
+            html = MarkdownConverter.ToHtml($"{delimiter}\n{definitions}{tex}\n{delimiter}\n", ParseOptions, RenderOptions).Trim();
         }
-        catch (DouzeException e)
+        catch (MarkdownMathException e)
         {
-            return ("", e.Message, -1);
+            // The position is ours; a message quotes the formula, which may be long.
+            var end = e.Message.LastIndexOf(" at line ", StringComparison.Ordinal);
+            var message = end < 0 ? e.Message : e.Message[..end];
+            return ("", message.Length > MaxMessageLength ? $"{message[..MaxMessageLength]}..." : message, Math.Max(0, e.MathPosition - definitions.Length));
         }
 
-        if (result[0] == '+')
+        const string start = "<math class=\"math\" display=\"block\">";
+
+        if (!html.StartsWith(start, StringComparison.Ordinal))
         {
-            return (result[1..], null, 0);
+            return ("", "it cannot be read as one formula", 0);
         }
 
-        var separator = result.IndexOf('\0', StringComparison.Ordinal);
-        return ("", result[(separator + 1)..], int.Parse(result.AsSpan(1, separator - 1), System.Globalization.CultureInfo.InvariantCulture));
+        return ((display ? "<math display=\"block\">" : "<math>") + html[start.Length..], null, 0);
     }
 
-    private static string Macros(MathOptions options)
+    /// <summary>
+    /// The macros as commands before the formula, with as many arguments as the highest <c>#n</c>.
+    /// </summary>
+    private static string Definitions(MathOptions options)
     {
-        if (options.Macros.IsEmpty)
+        var builder = new StringBuilder();
+
+        foreach (var (name, value) in options.Macros)
         {
-            return "{}";
+            var count = Enumerable.Range(1, 9).LastOrDefault(x => value.Contains($"#{x}", StringComparison.Ordinal));
+            builder.Append(@"\newcommand{").Append(name).Append('}').Append(count > 0 ? $"[{count}]" : "").Append('{').Append(value.ReplaceLineEndings(" ")).Append('}');
         }
 
-        using var stream = new MemoryStream();
+        return builder.ToString();
+    }
 
-        using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
+    private static int LongestRun(string tex)
+    {
+        var longest = 0;
+        var run = 0;
+
+        foreach (var c in tex)
         {
-            writer.WriteStartObject();
-
-            foreach (var (name, value) in options.Macros)
-            {
-                writer.WriteString(name, value);
-            }
-
-            writer.WriteEndObject();
+            run = c == '$' ? run + 1 : 0;
+            longest = Math.Max(longest, run);
         }
 
-        return Encoding.UTF8.GetString(stream.ToArray());
+        return longest;
+    }
+
+    private static FileContent Read(string name, bool isText)
+    {
+        using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream($"math/{name}") ?? throw new InvalidOperationException($"The resource 'math/{name}' is missing");
+        var content = new byte[stream.Length];
+        stream.ReadExactly(content);
+        return FileContent.FromBytes(content, isText);
     }
 }
