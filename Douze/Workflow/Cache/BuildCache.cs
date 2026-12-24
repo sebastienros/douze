@@ -456,7 +456,7 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
         {
             var site = scope.Site[i];
             var values = site.Values;
-            result = result.WithSite(new SiteScope(site.Source, values, site.Keys.ToDictionary(x => x.Key, x => x.Hash, StringComparer.Ordinal), () => (NodeObject)GetNode(values)));
+            result = result.WithSite(new SiteScope(site.Source, values, site.Keys.ToDictionary(x => x.Key, x => x.Hash, StringComparer.Ordinal), () => (NodeObject)GetNode(values), hash => Exists(new BlobId(BlobKind.Node, hash)) ? GetNode(hash) : null));
         }
 
         return result;

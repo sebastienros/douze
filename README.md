@@ -209,7 +209,8 @@ workflow:
 2. Moves the YAML front matter of `.md`, `.html` and `.liquid` files into their data, and sets `page.date` to the
    file's modification time.
 3. Computes output paths: `blog/post.html` and `blog/post.md` are written to `blog/post/index.html`, `index.html`
-   and `index.md` stay in place, `sitemap.xml.liquid` is written to `sitemap.xml`, `permalink` overrides the path,
+   and `index.md` stay in place, `README.md` is the index of its folder like `index.md` (the `index` option of
+   `permalink`; a folder with both is an error), `sitemap.xml.liquid` is written to `sitemap.xml`, `permalink` overrides the path,
    and `permalink: false` skips the file. The content folder is removed from the path, and `url` holds the result
    (`/blog/post/index.html`).
 4. Builds `collections.all` and `collections.<tag>` from the `tags` of every page, and `collections.urls`, the
@@ -400,6 +401,7 @@ markdown:
   extensions: [pipetables, footnotes, tasklists, definitionlists, attributes, autolinks, alerts, customcontainers]
   aside: { tag: aside, class: aside, kinds: [note, tip, caution, danger], titles: { note: Note }, icons: { note: "<svg>...</svg>" } }
   links: true                                   # .md links to page urls
+  broken-links: warn                            # or fail, ignore: a link to a missing or unpublished .md file
   code: { class-prefix: language-, passthrough: [mermaid] }
   images: { widths: [640, 1280], formats: [webp], quality: 80, output: assets/images, loading: lazy }   # defaults of the image features
 ```
@@ -416,9 +418,15 @@ step's). An unknown name is an error (`unknown Markdown extension 'tabels'; did 
   of `kinds` with a warning.
 - Code: a fence renders as `<pre data-lang="csharp" data-meta="{3-4}"><code class="language-csharp">`, the meta being
   the rest of the info string, for highlighters; a `passthrough` language renders as `<pre class="mermaid">`.
-- Links: a relative link to a `.md` file of the content folder becomes the url of its page with the default
-  permalinks (`other.md` is `/docs/other/`, `index.md` is `/docs/`, `#fragment` kept). A link to a file that does
-  not exist is left as it is, and the page renders again when the file is created.
+- Attributes: `{#id .class key=value key="a b"}` (`attributes`) sets the id, classes and attributes of a heading, a
+  paragraph, a list, a table, a link, an image, a fence or an aside. Any other group (`/api/{name}`, `{id:int}`,
+  `{download}`) is text, like a group that no element can have; `\{#id}` is too, and an attribute without a value is
+  `{hidden=""}`.
+- Links: a relative link to a `.md` file becomes the url where its page is written, `permalink` included (`other.md` is
+  `/docs/other/`, `index.md` and `README.md` are `/docs/`, `#fragment` kept), in the page's locale. A link to a file that
+  does not exist or is not published is left as it is, with a warning (`broken-links`), or an error of `check-links` when
+  the workflow has it. Relative images and links to other files lead to the file next to the page's source:
+  `![](pic.png)` in `_content/docs/a.md` is `/docs/pic.png`. Raw HTML is rewritten too. `links: false` turns this off.
 - Raw regions: a line that starts and ends with the U+001E character is HTML written as it is, its U+001D characters
   being newlines, for tags that produce block HTML (shortcodes).
 
