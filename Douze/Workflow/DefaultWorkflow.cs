@@ -15,7 +15,8 @@ internal static class DefaultWorkflow
     /// <summary>
     /// Data files of the data folder are site data, data files of the content folder are folder data, and every other
     /// file of the content folder goes through front matter, permalinks, collections, pagination, Liquid, Markdown and
-    /// layouts, then is written. Files no step claims (images, styles) are written as they are.
+    /// layouts, then is written, with a sitemap when <c>site.url</c> is set (and <c>site.sitemap</c> is not <c>false</c>). Files no step claims (images, styles) are
+    /// written as they are.
     /// </summary>
     public static WorkflowDefinition Create(SiteOptions site)
     {
@@ -74,7 +75,8 @@ internal static class DefaultWorkflow
         steps.Add(new StepDefinition { Name = "render", Needs = ["paginate"], Uses = "liquid" });
         steps.Add(new StepDefinition { Name = "markdown", Needs = ["render"], Uses = "markdown" });
         steps.Add(new StepDefinition { Name = "layout", Needs = ["markdown"], Uses = "layout" });
-        steps.Add(new StepDefinition { Name = "write", Needs = ["layout"], Uses = "write" });
+
+        steps.Add(new StepDefinition { Name = "write", Needs = ["layout", .. AddSitemap(steps, site)], Uses = "write" });
 
         return new WorkflowDefinition(steps.ToImmutable(), SourceFile: null);
     }
@@ -153,7 +155,22 @@ internal static class DefaultWorkflow
             With = new NodeObject { ["output"] = NodeValue.Create(site.Locales.IsEnabled ? "search/{group}" : "search") },
         });
 
-        steps.Add(new StepDefinition { Name = "write", Needs = ["links", "search"], Uses = "write" });
+        steps.Add(new StepDefinition { Name = "write", Needs = ["links", "search", .. AddSitemap(steps, site)], Uses = "write" });
+    }
+
+    /// <summary>
+    /// Adds the sitemap of a site that says where it is published, since its urls are absolute, unless the site says
+    /// otherwise. Returns the name of the step, for the step that writes its files.
+    /// </summary>
+    private static ImmutableArray<string> AddSitemap(ImmutableArray<StepDefinition>.Builder steps, SiteOptions site)
+    {
+        if (site.Url == null || !site.Sitemap)
+        {
+            return [];
+        }
+
+        steps.Add(new StepDefinition { Name = "sitemap", Needs = ["layout"], Uses = "sitemap" });
+        return ["sitemap"];
     }
 
     /// <summary>

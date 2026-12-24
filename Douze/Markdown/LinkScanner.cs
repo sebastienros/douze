@@ -19,6 +19,8 @@ internal readonly record struct HtmlLink(string Url, int Line);
 /// </summary>
 internal static class LinkScanner
 {
+    private const string IgnoreAttribute = "data-links-ignore";
+
     private static readonly string[] VoidElements = ["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"];
 
     private static readonly string[] RawTextElements = ["script", "style", "textarea"];
@@ -35,7 +37,8 @@ internal static class LinkScanner
     public static string Scan(string html, List<HtmlLink> links, List<string> anchors, string prefix = "")
     {
         var positions = prefix.Length > 0 ? new List<int>() : null;
-        Scan(html, new Scanner(html, links, anchors, positions));
+        var collector = new Collector(html, links, anchors, positions);
+        Scan(html, ref collector);
 
         if (positions is not { Count: > 0 })
         {
@@ -59,8 +62,49 @@ internal static class LinkScanner
         });
     }
 
-    private static void Scan(string html, Scanner scan)
+    /// <summary>
+    /// The positions in <paramref name="html"/> of the attribute values that hold urls, in order.
+    /// </summary>
+    public static void Scan(string html, List<(int Start, int End, bool IsSrcset)> values)
     {
+        var collector = new PositionCollector(values);
+        Scan(html, ref collector);
+    }
+
+    /// <summary>
+    /// Receives the attributes of a scan, in the order of the text.
+    /// </summary>
+    internal interface IVisitor
+    {
+        /// <param name="name">The name of the attribute.</param>
+        /// <param name="start">The offset of its value, without quotes.</param>
+        /// <param name="end">The offset after its value.</param>
+        /// <param name="isAnchor">Whether the element is an <c>&lt;a&gt;</c>.</param>
+        void Attribute(ReadOnlySpan<char> name, int start, int end, bool isAnchor);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="name"/> is an attribute whose value is a url (<c>href</c>, <c>src</c>, <c>poster</c>,
+    /// <c>data-src</c>), or a list of them (<c>srcset</c>).
+    /// </summary>
+    internal static bool IsLink(ReadOnlySpan<char> name, out bool isSrcset)
+    {
+        isSrcset = name.Equals("srcset", StringComparison.OrdinalIgnoreCase);
+
+        return isSrcset
+            || name.Equals("href", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("src", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("poster", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("data-src", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Calls <paramref name="visitor"/> for every attribute with a value.
+    /// </summary>
+    internal static void Scan<TVisitor>(string html, ref TVisitor visitor) where TVisitor : struct, IVisitor
+    {
+        // Looked for once: few pages have it, and their tags are read twice, since it can be the last attribute.
+        var mayIgnore = html.Contains(IgnoreAttribute, StringComparison.OrdinalIgnoreCase);
         var i = 0;
 
         while ((i = html.IndexOf('<', i)) >= 0)
@@ -87,13 +131,20 @@ internal static class LinkScanner
             }
 
             var name = html.AsSpan(nameStart, nameEnd - nameStart);
-            i = scan.ReadAttributes(nameEnd, isAnchor: name.Equals("a", StringComparison.OrdinalIgnoreCase));
 
-            if (scan.TakeIgnored())
+            if (mayIgnore)
             {
-                i = IsVoid(name) ? i : EndOfElement(html, i, name);
-                continue;
+                var nothing = new Nothing();
+                var end = ReadAttributes(html, ref nothing, nameEnd, isAnchor: false, out var isIgnored);
+
+                if (isIgnored)
+                {
+                    i = IsVoid(name) ? end : EndOfElement(html, end, name);
+                    continue;
+                }
             }
+
+            i = ReadAttributes(html, ref visitor, nameEnd, isAnchor: name.Equals("a", StringComparison.OrdinalIgnoreCase), out _);
 
             foreach (var raw in RawTextElements)
             {
@@ -173,10 +224,10 @@ internal static class LinkScanner
     }
 
     /// <summary>
-    /// The urls of a <c>srcset</c>: candidates separated by commas, each a url (no whitespace) and an optional
+    /// Where the urls of a <c>srcset</c> are: candidates separated by commas, each a url (no whitespace) and an optional
     /// descriptor. A url may contain commas, but not end with one.
     /// </summary>
-    internal static IEnumerable<string> SrcsetUrls(string srcset)
+    internal static IEnumerable<Range> SrcsetUrls(string srcset)
     {
         var i = 0;
 
@@ -194,16 +245,20 @@ internal static class LinkScanner
                 i++;
             }
 
-            var url = srcset[start..i];
-            var trimmed = url.TrimEnd(',');
+            var end = i;
 
-            if (trimmed.Length > 0)
+            while (end > start && srcset[end - 1] == ',')
             {
-                yield return trimmed;
+                end--;
+            }
+
+            if (end > start)
+            {
+                yield return start..end;
             }
 
             // A url ending with a comma ends its candidate; otherwise the descriptor runs to the next comma.
-            if (trimmed.Length == url.Length)
+            if (end == i)
             {
                 while (i < srcset.Length && srcset[i] != ',')
                 {
@@ -213,126 +268,124 @@ internal static class LinkScanner
         }
     }
 
-    private sealed class Scanner(string html, List<HtmlLink> links, List<string> anchors, List<int>? rootRelative)
+    /// <summary>
+    /// Reads the attributes of an opening tag from <paramref name="i"/>, after its name. Returns the offset after
+    /// the tag's <c>&gt;</c>, or the end of the text when it does not end.
+    /// </summary>
+    private static int ReadAttributes<TVisitor>(string html, ref TVisitor visitor, int i, bool isAnchor, out bool isIgnored) where TVisitor : struct, IVisitor
+    {
+        isIgnored = false;
+
+        while (i < html.Length)
+        {
+            var c = html[i];
+
+            if (c == '>')
+            {
+                return i + 1;
+            }
+
+            if (char.IsWhiteSpace(c) || c == '/')
+            {
+                i++;
+                continue;
+            }
+
+            var nameStart = i;
+
+            while (i < html.Length && !char.IsWhiteSpace(html[i]) && html[i] is not ('=' or '>' or '/'))
+            {
+                i++;
+            }
+
+            var nameEnd = i;
+
+            if (nameEnd - nameStart == IgnoreAttribute.Length && html.AsSpan(nameStart, IgnoreAttribute.Length).Equals(IgnoreAttribute, StringComparison.OrdinalIgnoreCase))
+            {
+                isIgnored = true;
+            }
+
+            while (i < html.Length && char.IsWhiteSpace(html[i]))
+            {
+                i++;
+            }
+
+            if (i >= html.Length || html[i] != '=')
+            {
+                continue;
+            }
+
+            i++;
+
+            while (i < html.Length && char.IsWhiteSpace(html[i]))
+            {
+                i++;
+            }
+
+            int valueStart, valueEnd;
+
+            if (i < html.Length && html[i] is '"' or '\'')
+            {
+                var close = html.IndexOf(html[i], i + 1);
+
+                if (close < 0)
+                {
+                    return html.Length;
+                }
+
+                valueStart = i + 1;
+                valueEnd = close;
+                i = close + 1;
+            }
+            else
+            {
+                valueStart = i;
+
+                while (i < html.Length && !char.IsWhiteSpace(html[i]) && html[i] != '>')
+                {
+                    i++;
+                }
+
+                valueEnd = i;
+            }
+
+            visitor.Attribute(html.AsSpan(nameStart, nameEnd - nameStart), valueStart, valueEnd, isAnchor);
+        }
+
+        return html.Length;
+    }
+
+    private readonly struct Nothing : IVisitor
+    {
+        public void Attribute(ReadOnlySpan<char> name, int start, int end, bool isAnchor)
+        {
+        }
+    }
+
+    private readonly struct PositionCollector(List<(int Start, int End, bool IsSrcset)> values) : IVisitor
+    {
+        public void Attribute(ReadOnlySpan<char> name, int start, int end, bool isAnchor)
+        {
+            if (IsLink(name, out var isSrcset))
+            {
+                values.Add((start, end, isSrcset));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Collects the links, with their lines, the anchors, and where the root relative urls are.
+    /// </summary>
+    private struct Collector(string html, List<HtmlLink> links, List<string> anchors, List<int>? rootRelative) : IVisitor
     {
         private int _line = 1;
         private int _lineOffset;
-        private bool _ignored;
-        private int _linksBefore;
-        private int _anchorsBefore;
-        private int _positionsBefore;
 
-        /// <summary>
-        /// Whether the last tag read has <c>data-links-ignore</c>: what its other attributes gave is removed.
-        /// </summary>
-        public bool TakeIgnored()
-        {
-            if (!_ignored)
-            {
-                return false;
-            }
-
-            links.RemoveRange(_linksBefore, links.Count - _linksBefore);
-            anchors.RemoveRange(_anchorsBefore, anchors.Count - _anchorsBefore);
-            rootRelative?.RemoveRange(_positionsBefore, rootRelative.Count - _positionsBefore);
-            _ignored = false;
-            return true;
-        }
-
-        /// <summary>
-        /// Reads the attributes of an opening tag from <paramref name="i"/>, after its name. Returns the offset after
-        /// the tag's <c>&gt;</c>, or the end of the text when it does not end.
-        /// </summary>
-        public int ReadAttributes(int i, bool isAnchor)
-        {
-            _linksBefore = links.Count;
-            _anchorsBefore = anchors.Count;
-            _positionsBefore = rootRelative?.Count ?? 0;
-
-            while (i < html.Length)
-            {
-                var c = html[i];
-
-                if (c == '>')
-                {
-                    return i + 1;
-                }
-
-                if (char.IsWhiteSpace(c) || c == '/')
-                {
-                    i++;
-                    continue;
-                }
-
-                var nameStart = i;
-
-                while (i < html.Length && !char.IsWhiteSpace(html[i]) && html[i] is not ('=' or '>' or '/'))
-                {
-                    i++;
-                }
-
-                var nameEnd = i;
-
-                if (html.AsSpan(nameStart, nameEnd - nameStart).Equals("data-links-ignore", StringComparison.OrdinalIgnoreCase))
-                {
-                    _ignored = true;
-                }
-
-                while (i < html.Length && char.IsWhiteSpace(html[i]))
-                {
-                    i++;
-                }
-
-                if (i >= html.Length || html[i] != '=')
-                {
-                    continue;
-                }
-
-                i++;
-
-                while (i < html.Length && char.IsWhiteSpace(html[i]))
-                {
-                    i++;
-                }
-
-                int valueStart, valueEnd;
-
-                if (i < html.Length && html[i] is '"' or '\'')
-                {
-                    var close = html.IndexOf(html[i], i + 1);
-
-                    if (close < 0)
-                    {
-                        return html.Length;
-                    }
-
-                    valueStart = i + 1;
-                    valueEnd = close;
-                    i = close + 1;
-                }
-                else
-                {
-                    valueStart = i;
-
-                    while (i < html.Length && !char.IsWhiteSpace(html[i]) && html[i] != '>')
-                    {
-                        i++;
-                    }
-
-                    valueEnd = i;
-                }
-
-                Attribute(html.AsSpan(nameStart, nameEnd - nameStart), valueStart, valueEnd, isAnchor);
-            }
-
-            return html.Length;
-        }
-
-        private void Attribute(ReadOnlySpan<char> name, int valueStart, int valueEnd, bool isAnchor)
+        public void Attribute(ReadOnlySpan<char> name, int valueStart, int valueEnd, bool isAnchor)
         {
             if (rootRelative != null)
             {
-                AddRootRelative(rootRelative, name, valueStart, valueEnd);
+                AddRootRelative(html, rootRelative, name, valueStart, valueEnd);
             }
 
             if (name.Equals("id", StringComparison.OrdinalIgnoreCase) || isAnchor && name.Equals("name", StringComparison.OrdinalIgnoreCase))
@@ -345,9 +398,7 @@ internal static class LinkScanner
                 return;
             }
 
-            var isSrcset = name.Equals("srcset", StringComparison.OrdinalIgnoreCase);
-
-            if (!isSrcset && !IsUrl(name))
+            if (!IsLink(name, out var isSrcset))
             {
                 return;
             }
@@ -362,7 +413,7 @@ internal static class LinkScanner
             {
                 foreach (var url in SrcsetUrls(value))
                 {
-                    links.Add(new HtmlLink(url, _line));
+                    links.Add(new HtmlLink(value[url], _line));
                 }
             }
             else if (value.Trim() is { Length: > 0 } url)
@@ -371,25 +422,16 @@ internal static class LinkScanner
             }
         }
 
-        private static bool IsUrl(ReadOnlySpan<char> name) =>
-            name.Equals("href", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("src", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("poster", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("data-src", StringComparison.OrdinalIgnoreCase);
-
-        private void AddRootRelative(List<int> positions, ReadOnlySpan<char> name, int start, int end)
+        private static void AddRootRelative(string html, List<int> positions, ReadOnlySpan<char> name, int start, int end)
         {
             if (name.Equals("srcset", StringComparison.OrdinalIgnoreCase))
             {
-                // Each url follows the one before it.
                 foreach (var url in SrcsetUrls(html[start..end]))
                 {
-                    start = html.IndexOf(url, start, StringComparison.Ordinal);
-                    Add(start);
-                    start += url.Length;
+                    Add(start + url.Start.Value);
                 }
             }
-            else if (IsUrl(name) || name.Equals("data-base", StringComparison.OrdinalIgnoreCase))
+            else if (IsLink(name, out _) || name.Equals("data-base", StringComparison.OrdinalIgnoreCase))
             {
                 while (start < end && char.IsWhiteSpace(html[start]))
                 {

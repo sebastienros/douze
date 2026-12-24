@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -230,6 +231,7 @@ internal sealed class Scheduler
         private readonly CancellationTokenSource _stepCts;
         private readonly Lock _pathsLock = new();
         private readonly Dictionary<FPath, (string Producer, FileRef Ref)>? _producers;
+        private readonly ConcurrentDictionary<FileRef, bool> _added = new();   // see EmitAsync
         private readonly Lock _startLock = new();
         private int _started;
         private TraceSpan _span;
@@ -619,7 +621,7 @@ internal sealed class Scheduler
             MarkStarted();
             Run.AddFileIn();
 
-            if (Node.Match.IsMatch(file.Path))
+            if (Node.Match.IsMatch(file.Path) || (Node.Definition.Match.IsEmpty && Node.Step.Consumes(file)))
             {
                 Run.AddConsumed();
                 await consume(file);
@@ -753,19 +755,26 @@ internal sealed class Scheduler
             DependencyTracker.Current = partition;
             var groups = new Dictionary<string, List<VirtualFile>>(StringComparer.Ordinal);
 
-            foreach (var file in files)
+            var keys = new string?[files.Count];
+            var options = new ParallelOptions { MaxDegreeOfParallelism = Context.MaxDegreeOfParallelism, CancellationToken = token };
+
+            // A template per file: in parallel, then grouped in the order of the files.
+            await Parallel.ForAsync(0, keys.Length, options, async (i, ct) =>
             {
-                token.ThrowIfCancellationRequested();
-
-                string key;
-
                 try
                 {
-                    key = await resolver.GetKeyAsync(file, Run.Scopes, partition, token);
+                    keys[i] = await resolver.GetKeyAsync(files[i], Run.Scopes, partition, ct);
                 }
                 catch (Exception e) when (e is not OperationCanceledException)
                 {
-                    ReportFailure(BuildError.FromException(Name, file.Path, e));
+                    ReportFailure(BuildError.FromException(Name, files[i].Path, e));
+                }
+            });
+
+            for (var i = 0; i < keys.Length; i++)
+            {
+                if (keys[i] is not { } key)
+                {
                     continue;
                 }
 
@@ -774,27 +783,18 @@ internal sealed class Scheduler
                     groups[key] = group = [];
                 }
 
-                group.Add(file);
+                group.Add(files[i]);
             }
 
             var ordered = groups.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => new FileGroup(x.Key, x.Value)).ToArray();
-            var partitionDependencies = partition.ToSet();
             DependencyTracker.Current = null;
 
             Run.AddUnits(ordered.Length);
             Run.UnitsFinal = true;
 
-            var options = new ParallelOptions { MaxDegreeOfParallelism = Context.MaxDegreeOfParallelism, CancellationToken = token };
-
             await Parallel.ForEachAsync(ordered, options, async (group, ct) =>
             {
-                await RunUnitAsync(new UnitKey(Name, group.Key), group.Files, Refs(group.Files), (context, ct) =>
-                {
-                    // The partition depends on what the group keys read.
-                    context.Dependencies.Add(partitionDependencies);
-
-                    return step.ProcessGroupAsync(group, context, ct);
-                }, null, ct);
+                await RunUnitAsync(new UnitKey(Name, group.Key), group.Files, Refs(group.Files), (context, ct) => step.ProcessGroupAsync(group, context, ct), null, ct);
             });
         }
 
@@ -852,8 +852,14 @@ internal sealed class Scheduler
             files.Sort(static (a, b) => a.Path.CompareTo(b.Path));
 
             // Source files that no map step read yet (the data step's inputs) are loaded in parallel, to be hashed.
-            var options = new ParallelOptions { MaxDegreeOfParallelism = Context.MaxDegreeOfParallelism, CancellationToken = token };
-            await Parallel.ForEachAsync(files, options, static (file, ct) => file.Content.EnsureHashAsync(ct));
+            // The others have a hash: a barrier over a site of files from the cache has nothing to load.
+            var unread = files.Where(x => !x.Content.IsHashKnown).ToArray();
+
+            if (unread.Length > 0)
+            {
+                var options = new ParallelOptions { MaxDegreeOfParallelism = Context.MaxDegreeOfParallelism, CancellationToken = token };
+                await Parallel.ForEachAsync(unread, options, static (file, ct) => file.Content.EnsureHashAsync(ct));
+            }
 
             return files;
         }
@@ -904,13 +910,28 @@ internal sealed class Scheduler
             }
         }
 
+        // A build has a hundred thousand units, most with one output.
+        private static ImmutableArray<FileRef> RefsOf(FileList files)
+        {
+            var refs = new FileRef[files.Count];
+
+            for (var i = 0; i < refs.Length; i++)
+            {
+                refs[i] = files[i].Ref;
+            }
+
+            return ImmutableCollectionsMarshal.AsImmutableArray(refs);
+        }
+
         private Hash128 ComputeResultKey(IReadOnlyList<VirtualFile> inputFiles, ImmutableArray<FileRef> inputs)
         {
             return ResultKey.Compute(Node.Definition, inputs, _version, Node.Step.ReadsContent, [.. inputFiles.Select(x => x.SourcePath)]);
         }
 
         /// <summary>
-        /// Publishes the outputs of a unit: the contribution of a reduce step, then the files, to the channel.
+        /// Publishes the outputs of a unit: the contribution of a reduce step, then the files, to the channel. A file that
+        /// several units add (<see cref="StepContext.AddOutput"/>: the fonts of formulas, an image variant) is published
+        /// once: each unit keeps it in its result, and the steps after this one see one file.
         /// </summary>
         private async Task EmitAsync(FileList files, CancellationToken ct)
         {
@@ -924,7 +945,15 @@ internal sealed class Scheduler
             // Without the slot: a full channel waits for its consumer, whose units need slots to empty it.
             for (var i = 0; i < files.Count; i++)
             {
-                await Output.WriteAsync(files[i], ct);
+                var file = files[i];
+
+                // A file that units add besides their page (the script of its tabs, an image variant) goes on once.
+                if (i > 0 && file.SourcePath == null && !_added.TryAdd(file.Ref, true))
+                {
+                    continue;
+                }
+
+                await Output.WriteAsync(file, ct);
             }
 
             Run.AddUnitDone();
@@ -952,7 +981,7 @@ internal sealed class Scheduler
                 // Restored when this method returns: the tracker flows into what the unit awaits only.
                 DependencyTracker.Current = deps;
                 output = WithAddedOutputs(await body(context, ct), context, inputs);
-                contributions = Contribute(output);
+                contributions = Contribute(output, inputFiles);
                 CheckContents(output, inputFiles);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -976,17 +1005,21 @@ internal sealed class Scheduler
 
             var dependencies = deps.ToSet();
 
-            if (replay != null)
+            if (replay != null && !context.SkipCache)
             {
                 dependencies = replay.Cache.Intern(dependencies);
-                await StoreAsync(replay, resultKey, key, inputFiles, files, dependencies, contributions, ct);
+
+                if (deps.IsReusable)
+                {
+                    await StoreAsync(replay, resultKey, key, inputFiles, files, dependencies, contributions, ct);
+                }
             }
             else if (!dependencies.IsEmpty)
             {
                 dependencies = _scheduler._dependencySets.GetOrAdd(dependencies.Hash, dependencies);
             }
 
-            Run.AddResult(new UnitResult(key, inputs, [.. files.AsEnumerable().Select(x => x.Ref)], dependencies)
+            Run.AddResult(new UnitResult(key, inputs, RefsOf(files), dependencies)
             {
                 Files = Context.Options.KeepFiles ? [.. files.AsEnumerable()] : [],
             });
@@ -1058,7 +1091,7 @@ internal sealed class Scheduler
                 }
 
                 Run.AddOut(shared.Count);
-                Run.AddResult(new UnitResult(key, [file.Ref], [.. shared.AsEnumerable().Select(x => x.Ref)], outcome.Dependencies)
+                Run.AddResult(new UnitResult(key, [file.Ref], RefsOf(shared), outcome.Dependencies)
                 {
                     Files = Context.Options.KeepFiles ? [.. shared.AsEnumerable()] : [],
                     Shared = true,
@@ -1106,7 +1139,8 @@ internal sealed class Scheduler
         /// <summary>
         /// A step that does not read the contents of its inputs (<see cref="Step.ReadsContent"/>) leaves them out of its
         /// result keys, so a unit is replayed after a content changed: an output with the content of an input would then
-        /// be restored with the old content. Such a step cannot pass contents through.
+        /// be restored with the old content. Such a step cannot pass contents through. An output of its own that happens to
+        /// have the bytes of an input (an empty file) is fine: <see cref="StoreAsync"/> stores it apart.
         /// </summary>
         private void CheckContents(StepOutput output, IReadOnlyList<VirtualFile> inputFiles)
         {
@@ -1116,12 +1150,13 @@ internal sealed class Scheduler
             }
 
             var files = output.Files;
+            var contents = new HashSet<FileContent>(inputFiles.Select(x => x.Content), ReferenceEqualityComparer.Instance);
 
             for (var i = 0; i < files.Count; i++)
             {
                 var file = files[i];
 
-                if (inputFiles.Any(x => x.ContentHash == file.ContentHash))
+                if (contents.Contains(file.Content))
                 {
                     throw new InvalidOperationException($"step '{Name}' does not read contents but emits '{file.Path}' with the content of an input");
                 }
@@ -1129,9 +1164,10 @@ internal sealed class Scheduler
         }
 
         /// <summary>
-        /// The contribution of a reduce unit, published as the step's; a group unit cannot contribute.
+        /// The contribution of a reduce unit, published as the step's with what the step derives from its inputs; a group
+        /// unit cannot contribute. Returns what the cache stores: not the derived scope.
         /// </summary>
-        private ScopeSet? Contribute(StepOutput output)
+        private ScopeSet? Contribute(StepOutput output, IReadOnlyList<VirtualFile> inputFiles)
         {
             if (Node.Step.EffectiveShape != StepShape.Reduce)
             {
@@ -1150,8 +1186,13 @@ internal sealed class Scheduler
                 contributions = contributions.WithSite(output.Scope);
             }
 
-            Run.Contributions = contributions;
+            Run.Contributions = WithDerived(contributions, inputFiles);
             return contributions;
+        }
+
+        private ScopeSet WithDerived(ScopeSet contributions, IReadOnlyList<VirtualFile> inputFiles)
+        {
+            return (Node.Step as IDerivedScope)?.Derive(inputFiles, Run.Scopes, Context) is { } derived ? contributions.WithDefault(derived) : contributions;
         }
 
         /// <summary>
@@ -1167,7 +1208,7 @@ internal sealed class Scheduler
 
             var dependencies = replay.Cache.GetDependencies(cached);
 
-            if (!await replay.IsUnchangedAsync(Name, Run.Scopes, dependencies, ct))
+            if (!await replay.IsUnchangedAsync(Name, Run.Scopes, cached.Dependencies, dependencies, ct))
             {
                 return (false, null);
             }
@@ -1178,19 +1219,20 @@ internal sealed class Scheduler
             var provenance = new Provenance(Name, inputs);
             var outputs = new VirtualFile[cached.Outputs.Length];
 
-            // Each output is matched against the inputs: indexed when both are many, scanned otherwise.
-            var index = inputFiles.Count > 16 && outputs.Length > 16 ? new BuildCache.RestoreIndex(inputFiles) : null;
+            var index = IndexInputs(inputFiles, outputs.Length);
 
             for (var i = 0; i < outputs.Length; i++)
             {
-                outputs[i] = index != null ? replay.Cache.Restore(cached.Outputs[i], index, provenance) : replay.Cache.Restore(cached.Outputs[i], inputFiles, provenance);
+                outputs[i] = index != null
+                    ? replay.Cache.Restore(cached.Outputs[i], index, provenance, Node.Step.ReadsContent)
+                    : replay.Cache.Restore(cached.Outputs[i], inputFiles, provenance, Node.Step.ReadsContent);
             }
 
             try
             {
                 if (cached.Scope is { } scope && Node.Step.EffectiveShape == StepShape.Reduce)
                 {
-                    Run.Contributions = replay.Cache.RestoreScope(scope, inputFiles);
+                    Run.Contributions = WithDerived(replay.Cache.RestoreScope(scope, inputFiles), inputFiles);
                 }
 
                 (Node.Step as IReplayObserver)?.Replayed(inputFiles, outputs);
@@ -1206,7 +1248,7 @@ internal sealed class Scheduler
             Run.AddOut(outputs.Length);
             replay.Cache.Reused(resultKey, cached);
 
-            Run.AddResult(new UnitResult(key, inputs, [.. outputs.Select(x => x.Ref)], dependencies)
+            Run.AddResult(new UnitResult(key, inputs, RefsOf(FileList.Of(outputs)), dependencies)
             {
                 Files = Context.Options.KeepFiles ? [.. outputs] : [],
                 Replayed = true,
@@ -1217,21 +1259,45 @@ internal sealed class Scheduler
         }
 
         /// <summary>
+        /// Each output of a unit is matched against its inputs: indexed when both are many, scanned otherwise (null).
+        /// </summary>
+        private static BuildCache.InputIndex? IndexInputs(IReadOnlyList<VirtualFile> inputs, int outputs)
+        {
+            return inputs.Count > 16 && outputs > 16 ? new BuildCache.InputIndex(inputs) : null;
+        }
+
+        /// <summary>
         /// Stores the result of a unit that ran. A failure to write the cache is a warning: the build goes on.
         /// </summary>
         private async ValueTask StoreAsync(ReplayState replay, Hash128 resultKey, UnitKey key, IReadOnlyList<VirtualFile> inputFiles, FileList files, DependencySet dependencies, ScopeSet? contributions, CancellationToken ct)
         {
             try
             {
-                var outputs = ImmutableArray.CreateBuilder<CachedOutput>(files.Count);
+                var outputs = new CachedOutput[files.Count];
+                var index = IndexInputs(inputFiles, files.Count);
 
-                for (var i = 0; i < files.Count; i++)
+                if (files.Count < 64)
                 {
-                    outputs.Add(await replay.Cache.StoreOutputAsync(files[i], inputFiles, ct));
+                    for (var i = 0; i < files.Count; i++)
+                    {
+                        outputs[i] = await StoreOutputAsync(files[i], ct);
+                    }
+                }
+                else
+                {
+                    // One unit made a whole section of the site.
+                    await Context.ForEachAsync(files.Count, 64, async i => outputs[i] = await StoreOutputAsync(files[i], ct));
                 }
 
-                var scope = contributions == null ? null : replay.Cache.StoreScope(contributions);
-                replay.Cache.Put(resultKey, new CachedUnit(Name, key.Unit, dependencies.Hash, outputs.MoveToImmutable(), scope), dependencies);
+                var scope = contributions == null ? null : replay.Cache.StoreScope(contributions, Context.MaxDegreeOfParallelism);
+                replay.Cache.Put(resultKey, new CachedUnit(Name, key.Unit, dependencies.Hash, ImmutableCollectionsMarshal.AsImmutableArray(outputs), scope), dependencies);
+
+                ValueTask<CachedOutput> StoreOutputAsync(VirtualFile file, CancellationToken ct)
+                {
+                    return index != null
+                        ? replay.Cache.StoreOutputAsync(file, index, ct, Node.Step.ReadsContent)
+                        : replay.Cache.StoreOutputAsync(file, inputFiles, ct, Node.Step.ReadsContent);
+                }
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {

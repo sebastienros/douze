@@ -115,6 +115,18 @@ script:
 dotnet run scripts/update-textmate.cs
 ```
 
+`scripts/update-math-font.cs` does the same for the font of formulas (`Douze/Markdown/Math/`).
+
+## Update the libraries of diagrams and formulas
+
+`Meziantou.Framework.Mermaid` and `Meziantou.Framework.Markdown` draw them. After an update, the test `RenderingTests` fails with
+the diagrams and formulas whose rendering changed: look at them before you accept them.
+
+```bash
+dotnet run --project Douze -- serve -s Douze.Tests/Fixtures/diagrams-and-math
+UPDATE_RENDERING=1 dotnet test --filter-class Douze.Tests.Markdown.RenderingTests
+```
+
 ## See also
 
 - [Installation](guide/install.md)

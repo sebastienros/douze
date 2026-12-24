@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- RSS 2.0 (https://www.rssboard.org/rss-specification), with the modules Douze writes. An element is allowed in any
+     order; what a schema cannot say (an item needs a title or a description) is checked by FeedValidator. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/" elementFormDefault="qualified">
+  <xs:import namespace="http://www.w3.org/2005/Atom"/>
+  <xs:import namespace="http://purl.org/rss/1.0/modules/content/"/>
+  <xs:import namespace="http://purl.org/dc/elements/1.1/"/>
+  <xs:element name="rss">
+    <xs:complexType>
+      <xs:sequence><xs:element name="channel" type="channel"/></xs:sequence>
+      <xs:attribute name="version" type="xs:string" fixed="2.0" use="required"/>
+    </xs:complexType>
+  </xs:element>
+  <xs:complexType name="channel">
+    <xs:sequence>
+      <xs:element name="title" type="text"/>
+      <xs:element name="link" type="url"/>
+      <xs:element name="description" type="text"/>
+      <xs:element name="language" type="language" minOccurs="0"/>
+      <xs:element name="lastBuildDate" type="date" minOccurs="0"/>
+      <xs:element ref="atom:link"/>
+      <xs:element name="item" type="item" minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="item">
+    <xs:sequence>
+      <xs:element name="title" type="text" minOccurs="0"/>
+      <xs:element name="link" type="url" minOccurs="0"/>
+      <xs:element name="guid" minOccurs="0">
+        <xs:complexType>
+          <xs:simpleContent>
+            <xs:extension base="text"><xs:attribute name="isPermaLink" type="xs:boolean"/></xs:extension>
+          </xs:simpleContent>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="pubDate" type="date" minOccurs="0"/>
+      <xs:element ref="dc:creator" minOccurs="0" maxOccurs="unbounded"/>
+      <xs:element name="category" type="text" minOccurs="0" maxOccurs="unbounded"/>
+      <xs:element name="description" type="xs:string" minOccurs="0"/>
+      <xs:element ref="content:encoded" minOccurs="0"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:simpleType name="text"><xs:restriction base="xs:string"><xs:pattern value="[\s\S]*\S[\s\S]*"/></xs:restriction></xs:simpleType>
+  <xs:simpleType name="url"><xs:restriction base="xs:anyURI"><xs:pattern value="https?://[!-~]+"/></xs:restriction></xs:simpleType>
+  <xs:simpleType name="language"><xs:restriction base="xs:language"/></xs:simpleType>
+  <xs:simpleType name="date">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [0-3][0-9] (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-2][0-9]:[0-5][0-9]:[0-5][0-9] [+\-][0-1][0-9][0-5][0-9]"/>
+    </xs:restriction>
+  </xs:simpleType>
+</xs:schema>

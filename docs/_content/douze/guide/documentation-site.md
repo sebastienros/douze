@@ -67,6 +67,8 @@ Then add its address to the sidebar. A page is labeled with its title, and a gro
         - /guide/pages/
 ```
 
+Without a `_data/sidebar.yml`, Douze [makes the sidebar from the folders](navigation.md#generated-from-the-folders).
+
 The breadcrumbs and the previous and next links follow the sidebar. The headings of the page, `##` and `###`, make its
 outline, which shows the section being read. A link that leads nowhere fails the build.
 

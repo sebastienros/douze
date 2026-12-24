@@ -99,6 +99,52 @@ public class ThemeTests : CacheTestBase
     }
 
     [Fact]
+    public async Task ASiteWithAUrlHasASitemap()
+    {
+        await WriteSiteAsync();
+        _settings = "  url: https://example.com/project\n" + Locales;
+        await BuildSiteAsync();
+
+        var sitemap = await ReadAsync("/sitemap.xml");
+        Assert.Contains("<loc>https://example.com/project/guide/deep/</loc>", sitemap);
+        Assert.DoesNotContain("404", sitemap);
+        Assert.DoesNotContain("theme", sitemap);
+
+        _settings = "  url: https://example.com/project\n  sitemap: false\n";
+        await BuildSiteAsync();
+        Assert.False((await Output.GetFileEntryAsync("/sitemap.xml")).Exists);
+    }
+
+    [Fact]
+    public async Task LinksOfThePagesFollowTheFilesUnderABasePath()
+    {
+        await WriteSiteAsync();
+        _settings = "  url: https://example.com/project\n";
+        await Source.WriteTextFileAsync("/_content/guide/pic.png", "png");
+        await Source.WriteTextFileAsync("/_content/api/README.md", "---\ntitle: API\n---\n[Moved](../moved.md)");
+        await Source.WriteTextFileAsync("/_content/moved.md", "---\ntitle: Moved\npermalink: /there/\n---\nText.");
+        await Source.WriteTextFileAsync("/_content/guide/deep.md", """
+            ---
+            title: Deep
+            ---
+            ![Pic](pic.png) [API](../api/README.md) [Moved](../moved.md)
+
+            <div data-links-ignore><a href="../moved.md">As written</a></div>
+
+            ## X
+            """);
+
+        // check-links, which the theme has, passes: every url leads to a file.
+        await BuildSiteAsync();
+
+        var page = await ReadAsync("/guide/deep/index.html");
+        Assert.Contains("src=\"/project/guide/pic.png\"", page);
+        Assert.Contains("href=\"/project/api/\"", page);
+        Assert.Contains("href=\"/project/there/\"", page);
+        Assert.Contains("<a href=\"../moved.md\">As written</a>", page);
+    }
+
+    [Fact]
     public async Task OutputsAreDeterministic()
     {
         await WriteSiteAsync();
@@ -188,6 +234,22 @@ public class ThemeTests : CacheTestBase
         Assert.Contains("<a href=\"/reference/\" aria-current=\"page\">", reference);
         Assert.Contains("rel=\"next\" href=\"/guide/\"", reference);
         Assert.Contains("sidebar--menu-only", await ReadAsync("/guide/deep/index.html"));
+    }
+
+    [Fact]
+    public async Task ANamedSidebarIncludesFolders()
+    {
+        await WriteSiteAsync();
+        await Source.WriteTextFileAsync("/_data/sidebars.yml", "plain: [/guide/]\napi:\n  - label: From the folder\n    folder: /guide/\n");
+        await Source.WriteTextFileAsync("/_content/reference.md", "---\ntitle: Reference\nsidebar: api\n---\nText.");
+        await Source.WriteTextFileAsync("/_content/guide/deep.md", "---\ntitle: Deep\nsidebar: plain\n---\nText.");
+        await BuildSiteAsync();
+
+        var reference = await ReadAsync("/reference/index.html");
+        Assert.Contains("<summary>From the folder</summary>", reference);
+        Assert.Contains("<a href=\"/guide/deep/\"", reference);
+        Assert.DoesNotContain("href=\"\"", reference);
+        Assert.DoesNotContain("From the folder", await ReadAsync("/guide/deep/index.html"));
     }
 
     [Fact]

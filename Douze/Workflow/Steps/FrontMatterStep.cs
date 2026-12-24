@@ -1,3 +1,4 @@
+using System.Globalization;
 using Douze.Nodes;
 
 namespace Douze.Workflow.Steps;
@@ -6,7 +7,10 @@ namespace Douze.Workflow.Steps;
 /// <c>uses: frontmatter</c>. Moves the YAML front matter of a file into its metadata, removes it from the content, and
 /// sets <c>page.date</c> to the modification time of the source file, by reference (<see cref="FileDateNode"/>): only
 /// what reads it depends on it. <c>with.require</c> lists keys that every file
-/// it consumes must have, in its front matter or through the scopes (folder or site data).
+/// it consumes must have, in its front matter or through the scopes (folder or site data). A draft (<c>draft: true</c>)
+/// and a file whose front matter <c>date</c> is after the date of the build (<see cref="BuildContext.Date"/>) are
+/// dropped, unless the build includes them (<see cref="BuildOptions.Drafts"/>); <c>future: true</c> publishes a file
+/// whatever its date.
 /// </summary>
 internal sealed class FrontMatterStep : Step, IMapStep
 {
@@ -22,6 +26,20 @@ internal sealed class FrontMatterStep : Step, IMapStep
     public override StepShape NativeShape => StepShape.Map;
 
     public override GlobSet DefaultMatch => Templates;
+
+    /// <summary>
+    /// With a date of its own (<c>--date</c>), which can be before the date of the build that stored a result: a page
+    /// published then may not be anymore.
+    /// </summary>
+    public override Hash128 CacheVersion => _date is { } date ? Hash128.OfText(date.UtcTicks.ToString(CultureInfo.InvariantCulture)) : Hash128.Empty;
+
+    private DateTimeOffset? _date;
+
+    public override ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
+    {
+        _date = context.Options.Date;
+        return default;
+    }
 
     public async ValueTask<FileList> ProcessAsync(VirtualFile file, StepContext context, CancellationToken ct)
     {
@@ -45,6 +63,28 @@ internal sealed class FrontMatterStep : Step, IMapStep
             MergeInto(own, values);
         });
 
+        var draft = IsTrue("draft");
+
+        if (draft || IsInTheFuture() && !IsTrue("future"))
+        {
+            // The next build may be with other options, or after the date.
+            context.SkipCache = true;
+
+            if (!context.Build.Options.Drafts)
+            {
+                if (draft)
+                {
+                    context.Build.LeftOut.AddDraft(file.SourcePath ?? file.Path);
+                }
+                else
+                {
+                    context.Build.LeftOut.AddFuture(file.SourcePath ?? file.Path);
+                }
+
+                return FileList.None;
+            }
+        }
+
         var missing = _require
             .Where(key => !context.Scopes.TryResolve(metadata, key, null, context.Dependencies, out var value, out _) || value is null)
             .ToList();
@@ -60,6 +100,12 @@ internal sealed class FrontMatterStep : Step, IMapStep
         var newContent = ReferenceEquals(content, text) ? file.Content : FileContent.FromText(content);
 
         return FileList.Of(file.With(Name, content: newContent, metadata: metadata));
+
+        // From the front matter, or the folder data.
+        bool IsTrue(string key) => context.Scopes.TryResolve(metadata, key, null, context.Dependencies, out var value, out _) && value is NodeValue<bool> { Value: true };
+
+        // The page's own date: once it is past, it stays so, and the result can be stored.
+        bool IsInTheFuture() => metadata.TryGetOwn("date", out var value) && value is not FileDateNode && NodeDates.TryGet(value, out var date) && date > context.Build.Date;
     }
 
     /// <summary>

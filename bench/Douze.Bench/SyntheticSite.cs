@@ -275,7 +275,7 @@ internal static class SyntheticSite
         return builder.ToString();
     }
 
-    private static string Sentence(Random random, int words)
+    internal static string Sentence(Random random, int words)
     {
         var builder = new StringBuilder();
 

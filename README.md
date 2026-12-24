@@ -70,6 +70,7 @@ douze doctor [options]           check what the steps need (libvips, tools, comm
 douze tools install [options]    download the tools the steps need into the cache folder
 douze new docs <folder>          create a documentation site (never overwrites a file)
 douze theme [<file>]             list the files of the documentation theme, or print one
+douze versions add <name>        copy the docs of a version to a new one and register it
 douze worker-helper              print douze-worker.mjs to stdout
 
 Options:
@@ -79,6 +80,9 @@ Options:
       --var <name>=<value>       set a variable of the workflow file's 'vars' section
       --env <name>=<variable>    set a variable from an environment variable, when it is set
   -p, --parallelism <n>          max parallel units (default: processor count)
+      --drafts                   build drafts and pages dated in the future too (the default of serve)
+      --no-drafts                leave them out of serve
+      --date <date>              the date of the build, which decides what is in the future (default: now)
       --keep-going               report every error instead of stopping the failing step
       --fail-fast                stop everything on the first error
       --trace <file>             write a Chrome trace event file
@@ -228,13 +232,16 @@ workflow:
 1. Reads the data files (`.yml`, `.yaml`, `.json`, `.xml`) of the data folder as site data, and the ones of the
    content folder as folder data.
 2. Moves the YAML front matter of `.md`, `.html` and `.liquid` files into their data, and sets `page.date` to the
-   file's modification time.
+   file's modification time. Pages with `draft: true` or a `date` in the future are left out, unless `--drafts` is
+   given or the site is served; the end of the build says which. `future: true` publishes a page whatever its date.
 3. Computes output paths: `blog/post.html` and `blog/post.md` are written to `blog/post/index.html`, `index.html`
-   and `index.md` stay in place, `sitemap.xml.liquid` is written to `sitemap.xml`, `permalink` overrides the path,
+   and `index.md` stay in place, `README.md` is the index of its folder like `index.md` (the `index` option of
+   `permalink`; a folder with both is an error), `sitemap.xml.liquid` is written to `sitemap.xml`, `permalink` overrides the path,
    and `permalink: false` skips the file. The content folder is removed from the path, and `url` holds the result
    (`/blog/post/index.html`).
-4. Builds `collections.all` and `collections.<tag>` from the `tags` of every page, and `collections.urls`, the
-   same pages by url (`collections.urls["/blog/post/"]`, without `index.html`).
+4. Builds `collections.all` and `collections.<name>` from the `collection` and the `tags` of every page, and `collections.urls`, the
+   same pages by url (`collections.urls["/blog/post/"]`, without `index.html`), and the tree of their folders,
+   the default `sidebar` ([navigation](#navigation)).
 5. Expands paginated pages, which can paginate a collection (`pagination.data: collections.post`).
 6. Renders every Markdown, HTML, JSON, XML and text file, and every `.liquid` file, as a Liquid template, unless
    its `liquid` is `false`.
@@ -280,12 +287,39 @@ products: [a, b, c]
 ```
 
 Each page has `pagination.items`, `pagination.pageNumber`, `pagination.hrefs` (the path of every page),
-`pagination.pages` and `pagination.page.next`, `previous`, `first`, `last` (each one is `items`, `pageNumber` and
+`pagination.pages` and `pagination.page.next`, `previous`, `first`, `last` (each one is `pageNumber` and
 `href`). A `permalink` is rendered for each page, so it can use the alias or `pagination.pageNumber` (not the
 `href` values, which come from it); without one, pages are written to `products/index.html`,
 `products/1/index.html`... Each page has its own `url`. Collections are built before pagination, so a page can
-paginate `collections.<tag>`; the paginated page itself is in `collections.all` once, with the `url` of its first
+paginate `collections.<name>`; the paginated page itself is in `collections.all` once, with the `url` of its first
 page.
+
+`reverse: true` starts from the last item, the newest page of a collection. `by` gives each value of a key its own
+pages, with the group in `pagination.group` (`name`, `slug`, `label`, `size`), and `size` is then optional. This is a
+page per tag; `by: date` with `format: "%Y/%m"` is a page per month:
+
+```yaml
+---
+title: "Posts about {{ pagination.group.label }}"   # title and description are rendered for each page
+pagination: { data: collections.post, by: tags, size: 10, reverse: true }
+permalink: /tags/{{ pagination.group.slug }}/
+---
+```
+
+## blog
+
+A blog is a folder of posts and a few templates: the
+[blog guide](https://sebastienros.github.io/douze/guide/blog/) has all of them.
+
+| Filter | Result |
+|---|---|
+| `collections.post \| group_by: "tags"`, `group_by: "date", "%Y"` | the groups of `pagination.by`, with their `items`: a list of tags, an archive |
+| `tags \| terms: "tags"`, `tag \| term: "tags"` | the `label`, `slug` and data of names, or of one, from `_data/taxonomies.yml` |
+| `post \| excerpt`, `post \| page_content` | the excerpt of a page (before `<!-- more -->`, else its `description`, else its first paragraph) or all of it, as HTML |
+| `post \| reading_time`, `content \| reading_time` | minutes to read |
+| `collections \| related: 3` | the pages that share the most tags with the page |
+| `collections.post \| feed: "rss"` | a whole feed: `"rss"`, `"atom"` or `"json"`, with `content: "full"`, `limit`, `title`, `url`... |
+| `html \| absolute_links: post.url` | the HTML with absolute urls |
 
 ## layouts
 
@@ -306,6 +340,7 @@ site:
   output: public         # relative to the source folder; -o wins
   url: https://example.com  # site.url in templates
   parallelism: 8         # -p wins
+  sitemap: false         # default: true, a sitemap with url
 
 vars:                    # see "vars"
   og: true
@@ -370,9 +405,9 @@ entering files that its `match` selects, and the others pass through it unchange
 | Field | Default | Meaning |
 |---|---|---|
 | `needs` | none | a step name or a list: the steps whose files, and data, enter this step |
-| `inputs` | none | a glob or a list: the source files that enter this step |
+| `inputs` | none | a glob or a list: the source files that enter this step; `{{ vars.<name> }}` is rendered when the file is loaded |
 | `match` | the step's own | a glob or a list: the entering files the step consumes |
-| `uses` | | a built-in step: `data`, `frontmatter`, `parse`, `dotnet-api`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `replace`, `fork`, `liquid`, `layout`, `images`, `image-map`, `pictures`, `social-image`, `hover-typescript`, `hover-csharp`, `hover-go`, `highlight`, `check-code`, `links`, `check-links`, `minisearch`, `write` |
+| `uses` | | a built-in step: `data`, `frontmatter`, `parse`, `dotnet-api`, `api-pages`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `versions`, `version-aliases`, `replace`, `fork`, `liquid`, `layout`, `images`, `image-map`, `pictures`, `social-image`, `hover-typescript`, `hover-csharp`, `hover-go`, `highlight`, `check-code`, `links`, `redirects`, `check-links`, `minisearch`, `sitemap`, `write` |
 | `with` | none | the options of the built-in step |
 | `group-by` | none | `file`, `dir`, or a Liquid template: processes the files in groups (`liquid` with a `template`, `minisearch`) |
 | `incremental` | `true` | `false` runs the step on every build |
@@ -421,8 +456,12 @@ markdown:
   extensions: [pipetables, footnotes, tasklists, definitionlists, attributes, autolinks, alerts, customcontainers]
   aside: { tag: aside, class: aside, kinds: [note, tip, caution, danger], titles: { note: Note }, icons: { note: "<svg>...</svg>" } }
   links: true                                   # .md links to page urls
+  broken-links: warn                            # or fail, ignore: a link to a missing or unpublished .md file
   code: { class-prefix: language-, passthrough: [mermaid] }
   images: { widths: [640, 1280], formats: [webp], quality: 80, output: assets/images, loading: lazy }   # defaults of the image features
+  tabs: { output: assets/tabs }                 # the folder of the script and styles of tabs; url: when it is served elsewhere
+  math: true                                    # LaTeX: $x$ and $$ blocks, rendered by the build; or { output: assets/math, macros: { "\\RR": "\\mathbb{R}" } }
+  mermaid: true                                 # mermaid fences to SVG, rendered by the build
 ```
 
 Without the section, Markdown is CommonMark with no extension. With it, `extensions` defaults to the list above; it
@@ -435,11 +474,26 @@ step's). An unknown name is an error (`unknown Markdown extension 'tabels'; did 
   with the classes derived from `class` and the icon of the kind before the title. `:::tip[Before you start]` sets
   the title. The alerts `IMPORTANT` and `WARNING` are `note` and `caution`, and any other kind renders as the first
   of `kinds` with a warning.
+- Tabs: `::::tabs[Group]` around `:::tab[Label]` ... `:::` blocks (`customcontainers`), with any Markdown in a tab.
+  Choosing a tab selects its label in every group of the same name (the name is optional), on every page, and is
+  remembered. Without JavaScript and in print, every panel shows under its label. The first tabs of a page load
+  `tabs.js` and `tabs.css` (3 KB compressed), which Douze writes to `tabs.output` when a page has tabs; the
+  `--douze-tabs-*` CSS variables change the colors. Malformed tabs are errors.
 - Code: a fence renders as `<pre data-lang="csharp" data-meta="{3-4}"><code class="language-csharp">`, the meta being
   the rest of the info string, for highlighters; a `passthrough` language renders as `<pre class="mermaid">`.
-- Links: a relative link to a `.md` file of the content folder becomes the url of its page with the default
-  permalinks (`other.md` is `/docs/other/`, `index.md` is `/docs/`, `#fragment` kept). A link to a file that does
-  not exist is left as it is, and the page renders again when the file is created.
+- Diagrams and math: with `mermaid: true`, a `mermaid` fence is an SVG that follows the light and dark theme
+  (`prefers-color-scheme`, or `data-theme` on `<html>`), its `title` a caption. With `math: true`, `$x$`, `$$` blocks and
+  `math` fences are MathML. The build renders both: no script on the page, one stylesheet with a font on the pages with
+  formulas, and an invalid one is an error with its line.
+- Attributes: `{#id .class key=value key="a b"}` (`attributes`) sets the id, classes and attributes of a heading, a
+  paragraph, a list, a table, a link, an image, a fence or an aside. Any other group (`/api/{name}`, `{id:int}`,
+  `{download}`) is text, like a group that no element can have; `\{#id}` is too, and an attribute without a value is
+  `{hidden=""}`.
+- Links: a relative link to a `.md` file becomes the url where its page is written, `permalink` included (`other.md` is
+  `/docs/other/`, `index.md` and `README.md` are `/docs/`, `#fragment` kept), in the page's locale. A link to a file that
+  does not exist or is not published is left as it is, with a warning (`broken-links`), or an error of `check-links` when
+  the workflow has it. Relative images and links to other files lead to the file next to the page's source:
+  `![](pic.png)` in `_content/docs/a.md` is `/docs/pic.png`. Raw HTML is rewritten too. `links: false` turns this off.
 - Raw regions: a line that starts and ends with the U+001E character is HTML written as it is, its U+001D characters
   being newlines, for tags that produce block HTML (shortcodes).
 
@@ -464,20 +518,29 @@ page, whatever produced its headings:
 A layout renders the tree with the `toc` filter, as nested lists: `{{ toc | toc: class: "toc", max-depth: 3 }}`.
 # outputs
 
-Feeds, sitemaps and text exports are templates: `sitemap.xml.liquid`, `feed.xml.liquid` or `llms.txt.liquid` in the
-content folder are rendered like pages and written without `.liquid`, or to their `permalink`. They are not in the
-collections, and layouts apply to HTML files only.
+With `site.url` in `douze.yml`, the site gets a `sitemap.xml` with every HTML page, paginated and generated ones
+included, and a `robots.txt` that points to it (the `sitemap` step, in the default workflow; a workflow of your own adds
+`sitemap: { needs: layout, uses: sitemap }` and has `write` need it too).
+
+- Left out: the 404 page, locale fallback copies, the globs of `skip`, and the pages whose front matter or folder data
+  has `sitemap: false`, `noindex: true`, `robots: noindex` or a `redirect`.
+- `<lastmod>` is `lastmod`, `updated`, `page.updated` or `date`, and absent without one: never the time of the file.
+- Translations are linked with `hreflang` and `x-default`. More than 50,000 urls or 50 MB are split, with an index.
+- `_data/sitemap.yml`, a list of urls or of `{ url, lastmod, changefreq, priority }`, changes and adds entries. A
+  `sitemap.xml.liquid` or a `robots.txt` in the content folder replaces the built-in one.
+- `sitemap: false` in the `site` section turns both files off.
+
+Feeds and text exports are templates: `feed.xml.liquid` or `llms.txt.liquid` in the content folder are rendered like
+pages and written without `.liquid`, or to their `permalink`. They are not in the collections, and layouts apply to
+HTML files only.
 
 ```liquid
 ---
-permalink: /sitemap.xml
+permalink: /llms.txt
 ---
-<?xml version="1.0" encoding="utf-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-{%- for p in collections.all %}
-  <url><loc>{{ p.data.url | replace: 'index.html', '' | absolute_url }}</loc><lastmod>{{ p.data.page.date | date_to_xmlschema }}</lastmod></url>
+{% for p in collections.all %}
+- [{{ p.data.title }}]({{ p.data.url | replace: 'index.html', '' | absolute_url }})
 {%- endfor %}
-</urlset>
 ```
 
 The `liquid` step encodes the values of `{{ }}` for the content type of the output path (`encode: auto`): HTML in
@@ -493,7 +556,7 @@ files (`"title": "{{ title }}"`), and nothing in other files (`.txt`). Filters w
 | `relative_url` | the url after the path of `site.url` (`/blog/x/` for `https://example.com/blog`) |
 | `strip_html` | the text without tags, comments, scripts and styles |
 | `date_to_xmlschema`, `date_to_rfc822` | `2020-01-02T03:04:05+00:00`, `Thu, 02 Jan 2020 03:04:05 +0000` |
-| `where_exp: "item", "item.data.draft != true"` | the items for which the expression is true |
+| `where_exp: "item", "item.data.rating > 3"` | the items for which the expression is true |
 | `group_by_exp: "item", "item.data.date \| date: '%Y'"` | `{ name, items, size }` per value, in order of appearance |
 | `sort_by: "data.title"`, `sort_by: "data.date", "desc"` | the items sorted by the value at a path, missing values last |
 | `index_by: "data.url"` | an object of the items by the value at a path |
@@ -505,6 +568,7 @@ The `collect` step options:
 |---|---|---|
 | `name` | `collections` | the name of the collections, so that a second `collect` step does not hide the first |
 | `content` | `false` | items also have `content`, the text of the page at that point of the workflow; the step then runs again when a body changes, and holds every body in memory |
+| `sidebar` | `true` (`false` with another `name`) | generates the default `sidebar` and completes the `folder` items of `sidebar` ([navigation](#navigation)) |
 
 ```yaml
 collect-docs: { needs: markdown, uses: collect, match: "docs/**/*.html", with: { name: docs, content: true } }
@@ -558,6 +622,22 @@ string, or an object of labels by locale.
 | `sidebar \| nav_section: url` | the top-level item that contains the url |
 | `item \| nav_label` | the label in the page's `locale` (or the one given), else the default locale's |
 
+When nothing defines `sidebar`, it is the tree of the folders of the pages: folders are groups, linked to their index
+page, and pages are links labeled with their title. `sidebar: false` in front matter or folder data turns it off. A `nav` object in the front matter of a
+page, or in the data file of a folder, describes its item: `label`, `order` (a number, first), `hidden`, and anything the
+layout reads (`badge`, `icon`, `collapsed`). Other items are sorted by file name, `2-` before `10-`. A written sidebar can
+include the pages of a folder at any point:
+
+```yaml
+- { label: Guides, folder: /guides/, depth: 2 }   # a group, linked to the folder's index page
+- folder: /reference/                             # its items, here
+```
+
+`depth` limits the levels, `sort: title` sorts by label, and `strip-numbers: true` removes number prefixes from labels.
+With `site.locales`, labels come from the translated pages. A section has its own sidebar with a `sidebar` in the data
+file of its folder.
+
+The named argument `prefix` of these filters is the prefix of the page's version, for a sidebar shared by versions.
 Links and urls are compared without `index.html`, and a locale prefix (`/ja/x/`) is removed from the url when no link
 of the sidebar has one. Each sidebar is indexed once per build. A page that shows a sidebar depends on all of it: a
 sidebar edit renders every such page again. Front matter `prev: false` or `next: false` is for the layout to read.
@@ -603,7 +683,29 @@ same.
 | `"search.label" \| t` | the string in `i18n.<locale>` (a key with dots, or nested keys), else in the default locale's, else the key, with a warning; named arguments replace placeholders: `"count" \| t: n: 3` replaces `{n}` |
 | `url \| locale_url: "ja"` | the url in another locale, whether or not a page exists there (`/ja/guide/`); no argument: without its prefix |
 | `url \| locale_of` | the locale of a url |
-| `collections.all \| locale_pages` | every page of every locale as `{ locale, lang, url, fallback, data }`, fallback copies included: for sitemaps |
+| `collections.all \| locale_pages` | every page of every locale as `{ locale, lang, url, fallback, data }`, fallback copies included |
+
+# versions
+
+Docs published in several versions keep each one in a folder, and list them in `_data/versions.yml`, the newest first:
+
+```yaml
+- { name: next, status: unreleased }
+- { name: "3.0", status: stable, aliases: [stable, v3.0.0] }
+- { name: "2.1", status: unmaintained }
+```
+
+`uses: versions`, after `permalink` and `localize`, publishes `page_versions[url]`: the page's `version`, `prefix` and
+`path`, its `canonical` page in the stable version, its `aliases`, and `links`, the same page in every version, or the
+closest one when it does not exist there. A page that moved names its earlier path: `moved_from: /setup/`.
+`douze versions add 3.1` copies the first version of the list to a new one and registers it.
+
+A layout uses the includes that come with Douze, `{% include 'version-head' %}`, `version-picker` and `version-banner`; a
+file with the same name in `_includes` replaces one. `uses: version-aliases`, after `layout`, serves the `aliases`: pages
+that redirect, copies of the other files.
+
+The [guide](https://sebastienros.github.io/douze/guide/versions/) has the workflow of a complete site, with a sidebar and
+a search index per version, and one version only while writing.
 
 # shortcodes
 
@@ -615,29 +717,29 @@ is:
 
 ```liquid
 ---
-block: true       # paired: {% tabs %}...{% endtabs %}; default false: {% badge "New" %}
+block: true       # paired: {% cards %}...{% endcards %}; default false: {% badge "New" %}
 display: block    # block or inline; default block when paired, inline otherwise
 args: [label]     # optional: names of the positional arguments
 ---
-<div class="tabs" data-sync="{{ sync }}">{{ body }}</div>
+<div class="cards" data-columns="{{ columns }}">{{ body }}</div>
 ```
 
 ```liquid
-{% tabs sync: "lang" %}
-{% tab "C#" %}
+{% cards columns: 2 %}
+{% card "C#" %}
 Some **Markdown**, and a fence:
 
 ```csharp
 var x = 1;
 ```
-{% endtab %}
-{% endtabs %}
+{% endcard %}
+{% endcards %}
 
 Install it with {% badge "v2", variant: "note" %}.
 ```
 
 - Arguments are positional values and `name: value` pairs separated by commas, and any value or variable
-  (`{% tab page.title %}`). In the template, a named argument is a variable, the positional ones are `args` and, when
+  (`{% card page.title %}`). In the template, a named argument is a variable, the positional ones are `args` and, when
   `args` names them, variables too. The page's names (`title`, `page`, data, `collections`, `site`) resolve as in an
   include. A shortcode can use another one.
 - The body of a paired shortcode is rendered with the page's variables, then, in a Markdown page, as Markdown to HTML
@@ -649,8 +751,8 @@ Install it with {% badge "v2", variant: "note" %}.
 - `{% slot "title" %}...{% endslot %}` in a body renders as `<div data-slot="title">...</div>`, its content rendered
   like a body, for a shortcode template that places the parts of its body.
 - A page renders again when a shortcode it uses changes. An error in a shortcode names it and the page
-  (`error: render: /docs/a.md: shortcode 'tabs' (/_includes/shortcodes/tabs.liquid(3,12)): ...`), an unknown tag
-  suggests a shortcode (`Unknown tag 'tabss'; did you mean 'tabs'?`), and an invalid shortcode file stops the build
+  (`error: render: /docs/a.md: shortcode 'cards' (/_includes/shortcodes/cards.liquid(3,12)): ...`), an unknown tag
+  suggests a shortcode (`Unknown tag 'cardss'; did you mean 'cards'?`), and an invalid shortcode file stops the build
   before it starts, with its position.
 
 # markdown includes
@@ -664,7 +766,7 @@ Install it with {% badge "v2", variant: "note" %}.
   sets `permalink: false`.
 - `{% markdown %}...{% endmarkdown %}` renders its body as Markdown, in layouts and HTML pages.
 - `{{ text | markdownify }}` renders a string as Markdown; `markdownify: inline: true` leaves a single paragraph without
-  `<p>`. `{{ text | strip_markdown }}` is its plain text, `{{ content | excerpt }}` the first paragraph as HTML, or
+  `<p>`. `{{ text | strip_markdown }}` is its plain text, `{{ text | excerpt }}` the first paragraph as HTML, or
   what comes before `<!-- more -->`.
 
 # diagnostics
@@ -932,6 +1034,33 @@ CSS, Markdown and HTML have no validator: their parsers recover from any text, s
 (stylelint, html-validate) runs as a `run:` step on a branch of the workflow (a step no other step needs), and fails the
 build by its exit code or its stderr.
 
+# redirects
+
+The `redirects` step keeps old addresses working. It reads them from a data file and from the `aliases` of the pages that
+replace them, and writes a page at each one, which leads to the new address with its `?query` and `#fragment`
+(without JavaScript, to the new address alone):
+
+````yaml
+  redirects:   { needs: layout, uses: redirects, with: { data: _data/redirects.yml, lists: { _redirects: true } } }
+  check-links: { needs: [links, redirects], uses: check-links }
+  write:       { needs: [links, redirects], uses: write }
+````
+
+````yaml
+# _data/redirects.yml
+/old/: /new/
+/blog/: https://blog.example.com/
+/en/stable/*: /en/3.0/*      # a page for each page under /en/3.0/, a single rule in the lists
+````
+
+- It also writes `redirects.json` and the `lists`, for hosts that send real redirects: `_redirects` (Netlify, Cloudflare
+  Pages) is built in, and [the recipe](docs/_content/douze/recipes/redirects.md) has templates for nginx, Apache and Azure
+  Static Web Apps. `stubs: false` leaves the pages out. Images and downloads under a redirected folder need such a host: a
+  page cannot replace them on GitHub Pages.
+- A list of `{ from, to, status }` sets a status: `301`, `302`, `307` or `308`.
+- Duplicates, addresses in use, loops and redirects to redirects are errors with their file and line; `check-links` checks
+  the targets.
+
 # check-links
 
 Two steps check the links of the built site. `links` (HTML pages after `layout`) extracts the urls of `href`, `src`,
@@ -966,24 +1095,8 @@ Two steps check the links of the built site. `links` (HTML pages after `layout`)
 
 The `dotnet-api` step reads .NET assemblies and their XML documentation files (`<GenerateDocumentationFile>`, the
 `.xml` next to each `.dll`) and publishes their public API as site data, `api`, for API reference pages. It reads the
-metadata of the assemblies without loading them, so a reference assembly works too, and emits no files: pages
-paginate over `api.types` or `api.namespaces` with the site's own templates.
-
-````yaml
-  api:   { inputs: "_api/*.{dll,xml}", uses: dotnet-api }
-  pages: { inputs: "_content/**", needs: api, uses: frontmatter }
-````
-
-```liquid
----
-pagination: { data: api.types, size: 1, alias: type }
-permalink: "{{ type.url }}"
----
-<h1>{{ type.title }}</h1>
-{{ type.summary | raw }}
-<pre data-lang="csharp"><code>{{ type.signature }}</code></pre>
-{% for m in type.methods %}<h2 id="{{ m.anchor }}">{{ m.displayName }}</h2>{{ m.summary | raw }}{% endfor %}
-```
+metadata of the assemblies without loading them, so a reference assembly works too, and emits no files: the
+`api-pages` step makes the pages.
 
 - Types and members: the public types and their public and protected members (`protected: false` leaves those out),
   with their kind, modifiers, C# `signature`, base types, interfaces, type parameters and constraints, parameters
@@ -996,6 +1109,28 @@ permalink: "{{ type.url }}"
 - Urls: `/api/contoso.widgets.widget/` (`url`), members as anchors of their type's page, or of a page per member name
   with `member-pages: true` (`api.members`). Types of `System` and `Microsoft` link to learn.microsoft.com, and
   `external` maps other namespaces to url patterns.
+- Source code: types and members have a `sourceUrl` when the symbols (embedded, or the `.pdb` next to the assembly)
+  have Source Link data.
+
+# api-pages
+
+The `api-pages` step makes a complete API reference from that data, without templates to write: an index, a page per
+namespace and per type (or per member with `member-pages: true`), with linked declarations, members by kind,
+inherited members and extension methods.
+
+````yaml
+  api:       { inputs: "_api/*.{dll,xml,pdb}", uses: dotnet-api }
+  api-pages: { needs: api, uses: api-pages, with: { title: Contoso.Widgets } }
+  render:    { needs: [permalink, api-pages], uses: liquid }
+````
+
+- Templates: a file such as `_includes/api/type.liquid` or `_includes/api/signature.liquid` replaces the default
+  template of that name, and `layout` is the layout of the pages (Douze's own by default).
+- Links: in a Markdown page, `[](api:Contoso.Widgets.Widget)` links to an item by its name or its documentation
+  comment ID, and an unknown name is an error with its file and line.
+- `apiReference.sidebar` is the navigation, for `nav_active` and the other navigation filters.
+- `data` names the site values to read (`api` by default): a JSON file of another language with the same shape gets the
+  same pages.
 - Type references (parameter types, base types) have `name`, `fullName`, `url` and `html`, which links each type of
   `Dictionary<string, Widget>`. `api.ids` has every item by documentation comment ID.
 

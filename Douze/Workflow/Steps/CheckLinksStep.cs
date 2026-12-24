@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
 using Douze.FileSystems;
@@ -88,31 +89,56 @@ internal sealed class CheckLinksStep : Step, IReduceStep, IReplayObserver
             targets[file.Path.FullName] = file;
         }
 
-        var errors = new List<string>();
-        var external = new List<(string Page, string Url, int Line)>();
+        // Pages are checked in parallel, each with its own lists. Files are sorted by path and links by line: put
+        // together in the order of the files, the errors are in a stable order.
+        var anchors = new ConcurrentDictionary<VirtualFile, HashSet<string>>();
+        var results = new (List<string>? Errors, List<(string Page, string Url, int Line)>? External)[files.Count];
 
-        // Pages are checked in parallel: reading the links of a page from the cache is most of the work. The results are
-        // put together in the order of the files, sorted by path, and of their links, sorted by line.
-        var checkedPages = new (List<string>? Errors, List<(string Page, string Url, int Line)>? External)[files.Count];
-        var parallel = new ParallelOptions { MaxDegreeOfParallelism = context.Build.MaxDegreeOfParallelism, CancellationToken = ct };
-
-        Parallel.For(0, files.Count, parallel, i => checkedPages[i] = CheckPage(files[i], targets));
-
-        foreach (var (pageErrors, pageExternal) in checkedPages)
+        Parallel.For(0, files.Count, new ParallelOptions { MaxDegreeOfParallelism = context.Build.MaxDegreeOfParallelism, CancellationToken = ct }, index =>
         {
-            errors.AddRange(pageErrors ?? []);
-            external.AddRange(pageExternal ?? []);
-        }
+            var file = files[index];
 
+            if (_skip?.IsMatch(file.Path) == true || !file.Metadata.TryGetOwn(LinksStep.LinksKey, out var node) || node is not NodeArray links)
+            {
+                return;
+            }
+
+            var page = file.SourcePath is { } source && source != file.Path ? $"{file.Path.FullName} ({source.FullName})" : file.Path.FullName;
+
+            foreach (var item in links)
+            {
+                if (item is not NodeObject { } link || link["url"] is not NodeValue<string> { Value: var url })
+                {
+                    continue;
+                }
+
+                var line = link["line"] switch { NodeValue<int> { Value: var i } => i, NodeValue<long> { Value: var l } => (int)l, _ => 0 };
+
+                if (Check(file, url, targets, anchors) is { } error)
+                {
+                    if (error.Length == 0)
+                    {
+                        (results[index].External ??= []).Add((page, url, line));
+                    }
+                    else
+                    {
+                        (results[index].Errors ??= []).Add($"{page}: {error} (line {line})");
+                    }
+                }
+            }
+        });
+
+        var errors = results.SelectMany(x => x.Errors ?? []).ToList();
+        var external = results.SelectMany(x => x.External ?? []).ToList();
         var warnings = new List<string>();
 
         if (_external && external.Count > 0)
         {
-            var results = await CheckExternalAsync(external.Select(x => WithoutFragment(x.Url)).Distinct(StringComparer.Ordinal), ct);
+            var failures = await CheckExternalAsync(external.Select(x => WithoutFragment(x.Url)).Distinct(StringComparer.Ordinal), ct);
 
             foreach (var (page, url, line) in external)
             {
-                if (results[WithoutFragment(url)] is { } failure)
+                if (failures[WithoutFragment(url)] is { } failure)
                 {
                     warnings.Add($"{page}: external link '{url}' (line {line}): {failure}");
                 }
@@ -144,42 +170,6 @@ internal sealed class CheckLinksStep : Step, IReduceStep, IReplayObserver
     }
 
     /// <summary>
-    /// The errors of a page and its links to check over the network.
-    /// </summary>
-    private (List<string>? Errors, List<(string Page, string Url, int Line)>? External) CheckPage(VirtualFile file, Dictionary<string, VirtualFile> targets)
-    {
-        if (_skip?.IsMatch(file.Path) == true || !file.Metadata.TryGetOwn(LinksStep.LinksKey, out var node) || node is not NodeArray links)
-        {
-            return default;
-        }
-
-        List<string>? errors = null;
-        List<(string Page, string Url, int Line)>? external = null;
-
-        foreach (var item in links)
-        {
-            if (item is not NodeObject { } link || link["url"] is not NodeValue<string> { Value: var url } || Check(file, url, targets) is not { } error)
-            {
-                continue;
-            }
-
-            var page = file.SourcePath is { } source && source != file.Path ? $"{file.Path.FullName} ({source.FullName})" : file.Path.FullName;
-            var line = link["line"] switch { NodeValue<int> { Value: var i } => i, NodeValue<long> { Value: var l } => (int)l, _ => 0 };
-
-            if (error.Length == 0)
-            {
-                (external ??= []).Add((page, url, line));
-            }
-            else
-            {
-                (errors ??= []).Add($"{page}: {error} (line {line})");
-            }
-        }
-
-        return (errors, external);
-    }
-
-    /// <summary>
     /// Logs the warnings of a replayed check again.
     /// </summary>
     public void Replayed(IReadOnlyList<VirtualFile> inputs, IReadOnlyList<VirtualFile> outputs)
@@ -197,7 +187,7 @@ internal sealed class CheckLinksStep : Step, IReduceStep, IReplayObserver
     /// Checks one link of <paramref name="page"/>: returns <c>null</c> when it is valid or not checked, the empty string
     /// when it is an external link to check over the network, an error otherwise.
     /// </summary>
-    private string? Check(VirtualFile page, string url, Dictionary<string, VirtualFile> targets)
+    private string? Check(VirtualFile page, string url, Dictionary<string, VirtualFile> targets, ConcurrentDictionary<VirtualFile, HashSet<string>> anchorSets)
     {
         if (url.StartsWith("//", StringComparison.Ordinal))
         {
@@ -224,7 +214,10 @@ internal sealed class CheckLinksStep : Step, IReduceStep, IReplayObserver
         }
         else
         {
-            var resolved = Resolve(page.Path, Uri.UnescapeDataString(path));
+            // Most links are the path of a page as it is.
+            var resolved = _ignore == null && path[0] == '/' && targets.ContainsKey(path[^1] == '/' ? path + "index.html" : path)
+                ? path
+                : Resolve(page.Path, Uri.UnescapeDataString(path));
 
             if (resolved != null && _ignore?.IsMatch(new FPath(resolved)) == true)
             {
@@ -249,7 +242,8 @@ internal sealed class CheckLinksStep : Step, IReduceStep, IReplayObserver
 
         var id = Uri.UnescapeDataString(fragment);
 
-        if (anchors.Any(x => x is NodeValue<string> { Value: var anchor } && anchor == id))
+        // The members of a large type link to each other: a set, not a search of the list for each link.
+        if (anchorSets.GetOrAdd(target, static (_, x) => [.. x.OfType<NodeValue<string>>().Select(a => a.Value)], anchors).Contains(id))
         {
             return null;
         }

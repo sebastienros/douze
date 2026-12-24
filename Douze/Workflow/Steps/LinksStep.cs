@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Douze.Markdown;
 using Douze.Nodes;
 
@@ -23,6 +24,10 @@ internal sealed class LinksStep : Step, IMapStep
 
     private readonly bool _addsBasePath;
     private string _prefix = "";
+
+    // The links that pages share: a navigation has the same urls at the same lines on every page of a section, which is
+    // most of the links of a large site. Those with a fragment are mostly to the page itself, and are not looked up.
+    private readonly ConcurrentDictionary<HtmlLink, NodeObject> _shared = new();
 
     public LinksStep(StepDefinition definition) : base(definition)
     {
@@ -83,7 +88,7 @@ internal sealed class LinksStep : Step, IMapStep
 
         foreach (var link in links.Distinct().Order(LinkOrder.Instance))
         {
-            linkNodes.Add(new NodeObject { ["url"] = NodeValue.Create(link.Url), ["line"] = NodeValue.Create(link.Line) });
+            linkNodes.Add(link.Url.Contains('#') ? Node(link) : _shared.GetOrAdd(link, Node));
         }
 
         var anchorNodes = new NodeArray();
@@ -99,6 +104,8 @@ internal sealed class LinksStep : Step, IMapStep
             own[AnchorsKey] = anchorNodes;
         })));
     }
+
+    private static NodeObject Node(HtmlLink link) => new(capacity: 2) { ["url"] = NodeValue.Create(link.Url), ["line"] = NodeValue.Create(link.Line) };
 
     private sealed class LinkOrder : IComparer<HtmlLink>
     {

@@ -62,10 +62,13 @@ public class WriteStepTests : StepTestBase
         Assert.Equal(["/blog/2020/post/index.html", "/images/logo.png"], result.Outputs.Select(x => x.Path.FullName));
     }
 
-    [Fact]
-    public async Task IdenticalDuplicateIsWrittenOnce()
+    [Theory]
+    [InlineData(true, 1)]    // added besides the page: it goes on once
+    [InlineData(false, 2)]   // returned by the step: write gets it twice
+    public async Task IdenticalDuplicateIsWrittenOnce(bool added, int units)
     {
-        // Two pages using one image both add its variant: the same path, content and metadata.
+        // Two units with the same output: the same path, content and metadata. (A file that units add to their own output
+        // reaches the step once.)
         await Source.WriteTextFileAsync("/a.txt", "a");
         await Source.WriteTextFileAsync("/b.txt", "b");
         var output = new CountingFileSystem(Output);
@@ -75,7 +78,14 @@ public class WriteStepTests : StepTestBase
             {
                 Process = (f, context, _) =>
                 {
-                    context.AddOutput(new VirtualFile("/assets/shared.txt", FileContent.FromText("shared"), Metadata.Empty, null, Provenance.Source));
+                    var shared = new VirtualFile("/assets/shared.txt", FileContent.FromText("shared"), Metadata.Empty, null, Provenance.Source);
+
+                    if (!added)
+                    {
+                        return new(FileList.Of(shared));
+                    }
+
+                    context.AddOutput(shared);
                     return new(FileList.Of(f));
                 },
             }, inputs: ["**"])
@@ -87,7 +97,7 @@ public class WriteStepTests : StepTestBase
         Assert.True(result.Succeeded, string.Join("\n", result.Errors));
         Assert.Equal("shared", await Output.ReadAllTextAsync("/assets/shared.txt"));
         Assert.Equal(1, output.Created["/assets/shared.txt"]);
-        Assert.Equal(2, result["write"].Results.Count(x => x.Key.Unit == "/assets/shared.txt"));
+        Assert.Equal(units, result["write"].Results.Count(x => x.Key.Unit == "/assets/shared.txt"));
     }
 
     [Fact]

@@ -17,13 +17,17 @@ internal static partial class WorkflowSchema
 
     public static readonly ImmutableArray<string> TopLevelKeys = ["site", "vars", "markdown", "steps"];
 
-    public static readonly ImmutableArray<string> SiteKeys = ["content", "data", "includes", "shortcodes", "output", "url", "theme", "parallelism", "locales"];
+    public static readonly ImmutableArray<string> SiteKeys = ["content", "data", "includes", "shortcodes", "output", "url", "theme", "parallelism", "locales", "sitemap"];
 
-    public static readonly ImmutableArray<string> MarkdownKeys = ["extensions", "aside", "links", "code", "images"];
+    public static readonly ImmutableArray<string> MarkdownKeys = ["extensions", "aside", "links", "broken-links", "code", "images", "tabs", "math", "mermaid"];
+
+    public static readonly ImmutableArray<string> MathKeys = ["output", "macros"];
 
     public static readonly ImmutableArray<string> AsideKeys = ["tag", "class", "kinds", "titles", "icons", "titles-from"];
 
     public static readonly ImmutableArray<string> CodeKeys = ["class-prefix", "passthrough"];
+
+    public static readonly ImmutableArray<string> TabsKeys = ["output", "url"];
 
     public static readonly ImmutableArray<string> ImageKeys = ["widths", "formats", "quality", "output", "loading"];
 
@@ -40,7 +44,7 @@ internal static partial class WorkflowSchema
     /// </summary>
     public static readonly ImmutableArray<WorkflowField> StepFields =
     [
-        Globs("inputs", x => x.Inputs, (x, v) => x with { Inputs = v }),
+        Globs("inputs", x => x.Inputs, (x, v) => x with { Inputs = v }, liquid: true),
         Names("needs", x => x.Needs, (x, v) => x with { Needs = v }),
         Globs("match", x => x.Match, (x, v) => x with { Match = v }),
         String("uses", x => x.Uses, (x, v) => x with { Uses = v }),
@@ -182,9 +186,10 @@ internal static partial class WorkflowSchema
         };
     }
 
-    private static WorkflowField Globs(string name, Func<StepDefinition, ImmutableArray<string>> get, Func<StepDefinition, ImmutableArray<string>, StepDefinition> set, bool commandOnly = false)
+    // liquid: Whether {{ }} in a glob is Liquid over the WorkflowEnvironment, rendered when the file is loaded.
+    private static WorkflowField Globs(string name, Func<StepDefinition, ImmutableArray<string>> get, Func<StepDefinition, ImmutableArray<string>, StepDefinition> set, bool commandOnly = false, bool liquid = false)
     {
-        return new WorkflowField(name, commandOnly, "a glob or a list of globs", (yaml, node, step, _, errors) =>
+        return new WorkflowField(name, commandOnly, "a glob or a list of globs", (yaml, node, step, environment, errors) =>
         {
             if (!TryReadStrings(yaml, name, "a glob or a list of globs", node, errors, out var values, out var offending))
             {
@@ -197,7 +202,17 @@ internal static partial class WorkflowSchema
             {
                 try
                 {
+                    if (liquid && values[i].Contains("{{", StringComparison.Ordinal))
+                    {
+                        values = values.SetItem(i, environment.Render(values[i]));
+                    }
+
                     Glob.Parse(values[i]);
+                }
+                catch (DouzeException e)
+                {
+                    errors.Add(new($"'{name}': {e.Message}", yaml.Location(offending[i])));
+                    valid = false;
                 }
                 catch (GlobFormatException e)
                 {

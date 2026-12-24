@@ -1,0 +1,22 @@
+<div class="api">
+{% include 'api/title' %}
+{%- if item.assemblies.size > 0 %}
+<table class="api-table">
+  <thead data-search-ignore><tr><th>Assembly</th><th>Version</th><th>Target framework</th></tr></thead>
+  <tbody>
+  {%- for assembly in item.assemblies %}
+    <tr><td><code>{{ assembly.name }}</code></td><td>{{ assembly.informationalVersion | default: assembly.version | split: "+" | first }}</td><td>{{ assembly.targetFramework }}</td></tr>
+  {%- endfor %}
+  </tbody>
+</table>
+{%- endif %}
+<h2 id="api-namespaces">Namespaces</h2>
+<table class="api-table">
+  <thead data-search-ignore><tr><th>Name</th><th>Description</th></tr></thead>
+  <tbody>
+  {%- for ns in item.namespaces %}
+    <tr><td><a href="{{ ns.url }}"><code>{{ ns.name }}</code></a></td><td>{{ ns.summary | raw }}</td></tr>
+  {%- endfor %}
+  </tbody>
+</table>
+</div>

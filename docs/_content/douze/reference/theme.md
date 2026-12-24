@@ -68,9 +68,10 @@ page, or an object with these keys.
 | `items` | The items of a group, which can be groups too. |
 | `collapsed` | `true` closes the group until one of its pages is shown. |
 | `badge` | A short text after the label, such as `new`. |
+| `folder` | Stands for [the pages of a folder](../guide/navigation.md#mixed-with-a-written-sidebar). |
 
 The sidebar is beside the text of the pages, and in the menu of a phone on every page, the home page included. Without
-`_data/sidebar.yml`, there is none.
+`_data/sidebar.yml`, it is [the tree of the content folder](../guide/navigation.md#generated-from-the-folders).
 
 For more than one sidebar, name the others in `_data/sidebars.yml`, and choose one with the `sidebar` key of a page, or of
 a folder with [folder data](../guide/data.md):

@@ -43,6 +43,12 @@ internal sealed class StepContext
 
     public void Log(LogLevel level, string message) => Build.View.Message(level, StepName, message);
 
+    /// <summary>
+    /// Set by a unit whose result is only right for this build (it depends on the current time): it is not stored in the
+    /// cache, and the unit runs again in the next build.
+    /// </summary>
+    public bool SkipCache { get; set; }
+
     private readonly Lock _addedLock = new();
     private List<VirtualFile>? _added;
 

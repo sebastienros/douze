@@ -26,6 +26,7 @@ internal sealed class SiteOptions
     public FPath ShortcodesFolder { get; init; } = FPath.Combine(DefaultIncludesFolder, "shortcodes/");   // site.shortcodes, default <includes>/shortcodes/
     public string? Url { get; init; }                   // site.url
     public int? Parallelism { get; init; }              // site.parallelism, used when -p is not given
+    public bool Sitemap { get; init; } = true;          // site.sitemap: false leaves the sitemap out of the default workflow
     public MarkdownOptions Markdown { get; init; } = MarkdownOptions.None;   // the markdown section of douze.yml
     public LocaleSet Locales { get; init; } = LocaleSet.None;  // site.locales, its root resolved in the content folder
     public string? Theme { get; init; }                 // site.theme: Source has the files of the theme below the site's
@@ -74,6 +75,7 @@ internal sealed class SiteOptions
             Url = settings.Url,
             Theme = settings.Theme,
             Parallelism = settings.Parallelism,
+            Sitemap = settings.Sitemap,
             Markdown = markdown ?? MarkdownOptions.None,
             Locales = settings.Locales?.WithContentFolder(contentFolder) ?? LocaleSet.None,
             Vars = vars ?? new NodeObject(),

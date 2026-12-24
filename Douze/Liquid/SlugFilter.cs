@@ -10,16 +10,22 @@ internal static class SlugFilter
 {
     public static ValueTask<FluidValue> Slugify(FluidValue input, FilterArguments arguments, TemplateContext context)
     {
-        var text = input.ToStringValue(context);
+        return StringValue.Create(Slug(input.ToStringValue(context)));
+    }
 
+    /// <summary>
+    /// The text in lowercase without accents, with a dash for each run of other characters than letters and digits.
+    /// </summary>
+    public static string Slug(string text)
+    {
         if (string.IsNullOrEmpty(text))
         {
-            return StringValue.Empty;
+            return "";
         }
 
         using var sb = ZString.CreateStringBuilder();
 
-        var stFormKD = text.Trim().ToLower().Normalize(NormalizationForm.FormKD);
+        var stFormKD = text.Trim().ToLowerInvariant().Normalize(NormalizationForm.FormKD);
         foreach (var t in stFormKD)
         {
             // Allowed symbols
@@ -75,6 +81,6 @@ internal static class SlugFilter
 
         slug = slug.Trim('-', '_', '.');
 
-        return StringValue.Create(slug);
+        return slug;
     }
 }

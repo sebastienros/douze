@@ -22,9 +22,9 @@ and walkthroughs, start with the [guide](../guide/workflow-architecture.md) or t
 
 | Group | Steps |
 |---|---|
-| Data | [data](steps/data.md), [frontmatter](steps/frontmatter.md), [parse](steps/parse.md), [dotnet-api](steps/dotnet-api.md) |
+| Data | [data](steps/data.md), [frontmatter](steps/frontmatter.md), [parse](steps/parse.md), [dotnet-api](steps/dotnet-api.md), [api-pages](steps/api-pages.md) |
 | Paths and lists | [permalink](steps/permalink.md), [collect](steps/collect.md), [paginate](steps/paginate.md), [localize](steps/localize.md), [fork](steps/fork.md) |
 | Rendering | [replace](steps/replace.md), [liquid](steps/liquid.md), [markdown](steps/markdown.md), [headings](steps/headings.md), [layout](steps/layout.md) |
 | Code | [highlight](steps/highlight.md), [hover-typescript](steps/hover-typescript.md), [hover-csharp](steps/hover-csharp.md), [hover-go](steps/hover-go.md), [check-code](steps/check-code.md) |
 | Images | [images](steps/images.md), [image-map](steps/image-map.md), [pictures](steps/pictures.md), [social-image](steps/social-image.md) |
-| Output | [links and check-links](steps/check-links.md), [minisearch](steps/minisearch.md), [write](steps/write.md) |
+| Output | [links and check-links](steps/check-links.md), [redirects](steps/redirects.md), [minisearch](steps/minisearch.md), [sitemap](steps/sitemap.md), [write](steps/write.md) |

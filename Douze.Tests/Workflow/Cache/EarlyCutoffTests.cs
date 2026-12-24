@@ -47,6 +47,22 @@ public class EarlyCutoffTests : CacheTestBase
     private async Task<string> OutputAsync(FPath path) => await Output.ReadAllTextAsync(path);
 
     [Fact]
+    public async Task WhatIsReadAfterABuildIsNotStored()
+    {
+        await WriteSiteAsync();
+        await BuildCachedAsync();
+        var result = await BuildCachedAsync();
+        var files = Files();
+
+        // The default sidebar is made when it is read, here once the cache is closed.
+        _ = result.Scopes.Hash;
+
+        Assert.Equal(files, Files());
+
+        string[] Files() => [.. Directory.GetFiles(CacheDirectory, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal)];
+    }
+
+    [Fact]
     public async Task NoChangeBuildExecutesZeroUnits()
     {
         await WriteSiteAsync();
@@ -385,5 +401,32 @@ public class EarlyCutoffTests : CacheTestBase
         Assert.Equal("guide 2", await OutputAsync("/guide/index.md"));
         Assert.Equal("guide 2", await OutputAsync("/ja/guide/index.md"));
         Assert.Equal("guide 2", await OutputAsync("/de/guide/index.md"));
+    }
+
+    /// <summary>
+    /// The files are grouped again in every build: a group with the same files does not depend on the data that the keys
+    /// of the others read.
+    /// </summary>
+    [Fact]
+    public async Task AGroupDoesNotDependOnTheKeysOfTheOthers()
+    {
+        var workflow = Douze.Workflow.Yaml.WorkflowLoader.Load("""
+            steps:
+              data: { inputs: "_data/**", uses: data, with: { scope: site } }
+              pages: { inputs: "_content/**", needs: data, uses: frontmatter }
+              search: { needs: pages, uses: minisearch, group-by: "{{ data.areas[file.name] }}", with: { output: "{group}", assets: false } }
+              write: { needs: search, uses: write }
+            """, "douze.yml").Workflow!;
+
+        await Source.WriteTextFileAsync("/_data/areas.yml", "a.html: x\nb.html: y\nc.html: y");
+        await Source.WriteTextFileAsync("/_content/a.html", "a");
+        await Source.WriteTextFileAsync("/_content/b.html", "b");
+        await Source.WriteTextFileAsync("/_content/c.html", "c");
+        await BuildCachedAsync(workflow);
+
+        await Source.WriteTextFileAsync("/_data/areas.yml", "a.html: x\nb.html: y\nc.html: z");
+        Site = null;
+
+        Assert.Equal(["y", "z"], Executed(await BuildCachedAsync(workflow), "search"));
     }
 }

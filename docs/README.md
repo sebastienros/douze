@@ -2,7 +2,7 @@
 
 The site at <https://sebastienros.github.io/douze/>, built by Douze itself from this folder (`douze.yml`). Every pull
 request builds it with its own Douze on Linux, macOS and Windows and checks it (`.github/workflows/pr.yml`), and
-`.github/workflows/docs.yml` deploys it from `main`. The design documents in this folder (`*-plan.md`, `code-hover-steps.md`) are not part
+`.github/workflows/docs.yml` deploys it from `main`. The design documents in this folder (`*-plan.md`, `code-hover-steps.md`, `diagrams-and-math.md`) are not part
 of the site.
 
 ```bash
@@ -41,8 +41,8 @@ cd docs && npm run test:theme
 | `_content/douze/migrate/` | Migration guides from other generators |
 | `_content/douze/reference/` | Exhaustive reference: command line, `douze.yml`, template data, Liquid, every built-in step |
 | `_content/douze/assets/` | The theme's stylesheet, script and icons; `code.css` is written by the `highlight` step |
-| `_includes/` | Layouts (`base.html`, `doc.html`), partials, and shortcodes (`shortcodes/tabs.liquid`, `tab.liquid`) |
-| `_data/` | `sidebar.yml` (the navigation), `meta.yml`, `layout.yml` (the default layout) |
+| `_includes/` | Layouts (`base.html`, `doc.html`) and partials |
+| `_data/` | `sidebar.yml` (the navigation), `meta.yml`, `layout.yml` (the default layout), `redirects.yml` (short and old addresses: add the old address of a page that moves) |
 | `tests/` | Playwright tests (`e2e/`, and `theme/` for the documentation theme) and the Docker validation of the install page and the tutorial (`docker/`) |
 
 ## Writing
@@ -63,5 +63,6 @@ cd docs && npm run test:theme
 - Link to other pages with relative links to their `.md` file (`../reference/cli.md#options`): Douze rewrites them to
   urls, and the link check finds the broken ones.
 - Asides: `:::note`, `:::tip`, `:::caution`, `:::danger` (`:::tip[A title]`), closed by `:::`. Fence titles:
-  ```` ```yaml title="douze.yml" ````. Tabs: `{% tabs %}{% tab "macOS and Linux" %}...{% endtab %}{% endtabs %}`.
+  ```` ```yaml title="douze.yml" ````. Tabs: `::::tabs[Operating system]` around
+  `:::tab[macOS and Linux]` ... `:::`, closed by `::::`.
 - A new page gets an entry in `_data/sidebar.yml`.

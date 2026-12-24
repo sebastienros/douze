@@ -25,9 +25,9 @@ internal readonly record struct Hash128(ulong Low, ulong High) : IComparable<Has
     /// </summary>
     public static Hash128 OfText(string text)
     {
-        var hash = new XxHash128();
-        AppendText(hash, text);
-        return FromUInt128(hash.GetCurrentHashAsUInt128());
+        var hash = new HashWriter(stackalloc byte[HashWriter.BufferSize]);
+        hash.Append(text);
+        return hash.ToHash();
     }
 
     /// <summary>
@@ -35,16 +35,14 @@ internal readonly record struct Hash128(ulong Low, ulong High) : IComparable<Has
     /// </summary>
     public static Hash128 Combine(params ReadOnlySpan<Hash128> hashes)
     {
-        var hash = new XxHash128();
-        Span<byte> buffer = stackalloc byte[16];
+        var hash = new HashWriter(stackalloc byte[HashWriter.BufferSize]);
 
         foreach (var h in hashes)
         {
-            h.WriteTo(buffer);
-            hash.Append(buffer);
+            hash.Append(h);
         }
 
-        return FromUInt128(hash.GetCurrentHashAsUInt128());
+        return hash.ToHash();
     }
 
     /// <summary>
@@ -110,6 +108,13 @@ internal readonly record struct Hash128(ulong Low, ulong High) : IComparable<Has
     {
         if (text.Length == 0)
         {
+            return;
+        }
+
+        if (text.Length <= 256)
+        {
+            Span<byte> bytes = stackalloc byte[text.Length * 3];
+            hash.Append(bytes[..Encoding.UTF8.GetBytes(text, bytes)]);
             return;
         }
 
