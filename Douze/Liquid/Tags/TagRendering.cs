@@ -1,5 +1,6 @@
 using System.Text.Encodings.Web;
 using Douze.ApiReference;
+using Douze.Markdown;
 using Douze.Progress;
 using Douze.Workflow;
 using Fluid;
@@ -72,9 +73,11 @@ internal static class TagRendering
 
     /// <summary>
     /// Renders Markdown to HTML with the site's pipeline, with the page's folder for links and the unit's tracker.
-    /// With <paramref name="inline"/>, a single paragraph is returned without its <c>&lt;p&gt;</c> element.
+    /// With <paramref name="reportsLinks"/> false (an excerpt, whose page reports them), broken links are not reported.
+    /// With <paramref name="inline"/>, a single paragraph is returned without its <c>&lt;p&gt;</c> element;
+    /// <paramref name="truncated"/>: the text is the start of a page, whose last blocks may not be closed.
     /// </summary>
-    public static async ValueTask<string> RenderMarkdownAsync(string markdown, TemplateContext context, bool inline, string tag)
+    public static async ValueTask<string> RenderMarkdownAsync(string markdown, TemplateContext context, bool inline, string tag, bool reportsLinks = true, bool truncated = false)
     {
         var step = RequireStep(context, tag);
         var file = File(context);
@@ -82,10 +85,13 @@ internal static class TagRendering
 
         var deps = Dependencies(context) ?? step.Dependencies;
 
+        var links = file == null ? null : new LinkContext(file.Metadata, step.Scopes, deps, file.SourcePath ?? file.Path, tag,
+            reportsLinks && step.Build.WarnsOfBrokenLinks(step.StepName) ? message => step.Build.WarnOnce(step.StepName, message) : null, reportsLinks);
+
         try
         {
-            var html = await step.Build.Markdown.RenderAsync(markdown, file?.Metadata.Directory, deps,
-                warn: warning => step.Log(LogLevel.Warning, $"{page}: {tag}: {warning.Message}"),
+            var html = await step.Build.Markdown.RenderAsync(markdown, links,
+                warn: warning => step.Log(LogLevel.Warning, $"{page}: {tag}: {warning.Message}"), addOutput: step.AddOutput, truncated: truncated,
                 api: file == null ? null : new ApiLinkContext(file.Metadata, step.Scopes, deps));
 
             return inline ? Inline(html) : html;

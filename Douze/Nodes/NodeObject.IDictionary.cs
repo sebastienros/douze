@@ -26,6 +26,12 @@ internal partial class NodeObject : IDictionary<string, Node?>
     internal NodeHashCache HashCache;
 
     /// <summary>
+    /// Whether the disk cache stores the object once, apart from the nodes that hold it, whatever its size: for an object
+    /// that many nodes share, which is then one instance again when they are read back.
+    /// </summary>
+    internal bool IsShared { get; init; }
+
+    /// <summary>
     /// The number of properties.
     /// </summary>
     public int Count => _count;

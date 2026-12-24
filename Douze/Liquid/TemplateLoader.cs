@@ -14,7 +14,8 @@ internal sealed record ParsedTemplate(IFluidTemplate Template, Hash128 Hash);
 internal sealed record LoadedTemplate(FPath Path, ParsedTemplate Template, NodeObject FrontMatter, Hash128 ContentHash);
 
 /// <summary>
-/// Parses templates once per distinct content, and loads layouts, includes and templates from the includes folders.
+/// Parses templates once per distinct content, and loads layouts, includes and templates from the includes folders, then
+/// from the includes of Douze (<see cref="BuiltInIncludes"/>).
 /// Also the file provider and template cache of Fluid's <c>{% include %}</c> and <c>{% render %}</c>.
 /// </summary>
 internal sealed class TemplateLoader : ITemplateFileProvider, ITemplateCache
@@ -371,7 +372,8 @@ internal sealed class TemplateLoader : ITemplateFileProvider, ITemplateCache
             return new Resolution(new IncludeFile(this, path, bytes, Hash128.Of(bytes)), missing.ToImmutable());
         }
 
-        return new Resolution(null, missing.ToImmutable());
+        // Not a file of the site: an include of Douze.
+        return new Resolution(BuiltInIncludes.TryGet(relativePath) is { } builtIn ? new IncludeFile(this, relativePath, builtIn, Hash128.Of(builtIn)) { IsBuiltIn = true } : null, missing.ToImmutable());
     }
 
     /// <summary>
@@ -387,7 +389,8 @@ internal sealed class TemplateLoader : ITemplateFileProvider, ITemplateCache
                 deps.RecordTemplate(path, DependencySet.Absent);
             }
 
-            if (File != null)
+            // A built-in include only changes with Douze, whose version is that of the cache.
+            if (File is { IsBuiltIn: false })
             {
                 deps.RecordTemplate(File.Path, File.ContentHash);
             }
@@ -404,6 +407,7 @@ internal sealed class TemplateLoader : ITemplateFileProvider, ITemplateCache
             Loaded = new Lazy<LoadedTemplate>(() => Load(loader), LazyThreadSafetyMode.ExecutionAndPublication);
         }
 
+        public bool IsBuiltIn { get; init; }
         public FPath Path { get; }
         public byte[] Bytes { get; }
         public Hash128 ContentHash { get; }

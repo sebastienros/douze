@@ -709,8 +709,8 @@ paginates over `api.types`; "same steps" is `api-pages` with the steps of the re
 A rebuild of `serve` after the same edit takes 1.3 s (same steps) and 1.7 s (all), 4.3 s for the recipe on `main`. The
 session keeps 550 MB of live objects, and up to 3.3 GB of RSS at its peak.
 
-What changed: a `NodeObject` keeps its properties in an array instead of a dictionary, `NodeHash` reuses its hashers,
-a large value of cached metadata is read when its property is (reading the title of 2,840 pages loaded everything they
+What changed: a `NodeObject` keeps its properties in an array instead of a dictionary, `NodeHash` allocates no hasher
+(finding 20), a large value of cached metadata is read when its property is (reading the title of 2,840 pages loaded everything they
 show: 1.0 s of an edit), the types of an API are made into nodes in parallel, the search keeps the sections of each
 page in the cache, and links are checked in parallel, with the links that pages share as one node.
 
@@ -924,3 +924,75 @@ time.
    posts in Docker (0.330 to 0.325 s), within noise on macOS. Left: opening 4000 sources still takes most of the 45 to
    130 ms before the first page renders, on macOS especially; the scan could read them with fewer threads too, which
    was not measured.
+
+18. *Fixed: `PicturesStep`.* **`pictures` was quadratic in the images of a page**: each `<img>` searched the page
+   backwards for a `<picture`. The scan of the tags now tells the images in a `<picture>`. Two pages of 5,000 images on
+   4 cores of a cloud VM: 3.46 to 0.08 s; 2,000 pages of 50 images: 0.67 to 0.59 s.
+
+19. **Relative links and images cost about 1.7 us of CPU each** in the `markdown` step (4,000 pages of 50 each: 0.86 to
+   0.98 s of wall time at `-p 4`, 2.35 to 2.87 s at `-p 1`), half of it to resolve and rewrite the url, half to record
+   and hash that the page depends on the file. A page is one unit and its links are rewritten serially: 20,000 links in
+   one page take 0.02 s, less than parsing it. A site without relative links does not change (medians of 15 clean
+   builds of 4,000 pages: 1.05 and 1.07 s). A dependency set read from the cache keeps the hash stored with it instead
+   of computing it again, which was 9% of a warm build of that site.
+
+20. *Fixed: `HashWriter`, `DependencySet.Restore`.* **A warm build allocated a hasher object per hash.** An
+   `XxHash128` is a few hundred bytes, and a replay hashes every path, key and dependency of every unit: 776 MB of the
+   1,866 MB that a warm build of 32,000 pages with three `.md` links each allocated. Small inputs are now hashed in a
+   stack buffer (the same hashes), a dependency set read from the index keeps the hash it is stored under, and objects
+   read from the cache are created at their size: 940 MB. 4 cores, Linux, medians of 5 alternating runs, synthetic
+   32,000: warm 1.88 to 1.65 s, clean 10.98 to 8.90 s. The peak RSS of a clean build went from 1.9 to 2.2 GB with
+   Satori, which collects less often when less is allocated; with the standard GC it is the same (1.1 GB).
+
+21. *Fixed: `Scheduler.ReadAllInputsAsync`, `ResultKey`, `Utf8Blocks.Encode`.* **A barrier over a site of cached files
+   worked for nothing.** Before a reduce step replayed, the scheduler "loaded" 32,000 files whose hashes were known
+   (28 ms of `Parallel.ForEachAsync`), and the result key sorted inputs that were in order. `collect` paid it on every
+   site. A text waiting at a barrier was also encoded through 64 KB buffers, whatever its size. Synthetic sites, 4 cores,
+   Linux, native binary, runs of main (with 20) and of the change alternated (medians):
+
+   | Build | Runs | Wall (s) | CPU (s) | Peak RSS (MB) |
+   |---|---:|---:|---:|---:|
+   | 32,000 pages, edit | 11 | 1.32 to 1.23 | 2.69 to 2.32 | 771 to 863 |
+   | 32,000 pages, warm | 11 | 0.95 to 0.89 | 2.17 to 1.95 | 627 to 700 |
+   | 32,000 pages, clean | 9 | 5.33 to 4.97 | 15.52 to 14.49 | 2298 to 2431 |
+   | 4,000 pages, clean | 11 | 0.66 to 0.60 | 1.88 to 1.75 | 384 to 306 |
+
+   The peak memory of a large site is higher with Satori, as in 20. Nothing more is kept: with the standard GC the peak
+   goes down (5 runs, not native: warm 743 to 638 MB, edit 856 to 747 MB).
+
+22. *Fixed: `BuildCache.InputIndex`, `Scheduler.CheckContents`.* **A unit with many inputs and many outputs compared each
+   output with every input**, twice: to store it, and to check that a step that reads no content passes none through. The
+   `redirects` step showed it, with 10,000 redirects on the synthetic site of 4,000 pages (Linux, 4 cores, 2026-12-23):
+   2.11 to 1.48 s for a clean build, against 1.12 s without the step. The step now also checks its entries and makes its
+   pages on the threads of the build; its unit, medians of 5 clean builds:
+
+   | Redirects | `-p 1` | `-p 2` | `-p 4` | on one thread, `-p 4` |
+   |---:|---:|---:|---:|---:|
+   | 10,000 | 106 ms | 69 ms | 65 ms | 90 ms |
+   | 50,000 | 385 ms | 297 ms | 299 ms | 382 ms |
+
+   With 50,000, about 40 ms is reading the YAML, 45 ms sorting and following the redirects, 60 ms filling the table and
+   the links to check, and 50 ms storing the results in the cache, all on one thread. The rest of what redirects cost is
+   writing a folder and a file for each, bound by the file system (findings 4 and 16). Tried and not kept:
+
+   - Storing the outputs of a large unit on every thread: the build went from 3.40 to 3.72 s, they share the lock of a pack.
+   - Releasing the contents that wait for a step that does not read them (32,000 pages, the step after `layout`): the
+     highest peak went from 2.8 to 2.0 GB, but the median did not improve (1.8 to 2.0 GB) and the build took 10% longer
+     (10.5 to 11.6 s).
+
+   **The peak memory of a clean build is higher.** The shorter path of `OfText` and `ResultKey` alone does it, and it
+   keeps nothing more; the likely reason is that the GC runs less often when less is allocated, which was not verified.
+
+23. **The `sitemap` step.** On the same site it adds 0.03 to 0.04 s to a warm or an edit build, and nothing that can be
+   measured to a clean one. The unit alone, one page per item of a list, `--no-cache` (medians of 5 and 3 runs):
+
+   | Pages | `-p 1` | `-p 2` | `-p 4` |
+   |---:|---:|---:|---:|
+   | 32,000 | 71 ms | 48 ms | 33 ms |
+   | 200,000 | 589 ms | 392 ms | 267 ms |
+
+   Reading the metadata, sorting and encoding run in parallel. Serial: the provenance of the inputs, the links between
+   translations and the entries of the site data (dictionaries over every page), the last merge of the sort, and the hash
+   of each file. Tried and dropped: letting go of the contents of the pages in front of the step, which reads none of
+   them, was 11 to 14% slower on clean builds and saved 2% of peak memory with pages of 140 KB, nothing with small ones;
+   PLINQ for the sort, whose generic instantiations took the native binary from 36 to 98 MB.

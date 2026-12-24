@@ -32,7 +32,7 @@ internal interface INodeSource
 /// <summary>
 /// Writes nodes in a compact binary form that keeps the type of every value, so that a node read back hashes and
 /// renders like the original. An object or an array whose serialized size exceeds <see cref="SeparateSize"/> is stored
-/// apart and written as a reference to its hash: the pages of a pagination, shared by every page, are stored once, and
+/// apart and written as a reference to its hash, and so is an object that says it is shared (<see cref="NodeObject.IsShared"/>): the pages of a pagination, shared by every page, are stored once, and
 /// read back as one shared node.
 /// </summary>
 internal static class NodeSerializer
@@ -80,7 +80,7 @@ internal static class NodeSerializer
                 writer.Write((byte)Tag.Null);
                 return;
 
-            case NodeObject or NodeArray or DeferredNode when !root && NodeHash.Measure(node) is { Size: > SeparateSize } measured:
+            case NodeObject or NodeArray or DeferredNode when !root && NodeHash.Measure(node) is var measured && (measured.Size > SeparateSize || node is NodeObject { IsShared: true }):
                 store.PutNode(node, measured.Hash);
                 writer.Write((byte)Tag.Reference);
                 WriteHash(writer, measured.Hash);
@@ -214,7 +214,7 @@ internal static class NodeSerializer
 
             case Tag.Object:
                 var count = reader.Read7BitEncodedInt();
-                var obj = new NodeObject();
+                var obj = new NodeObject(count);
 
                 for (var i = 0; i < count; i++)
                 {

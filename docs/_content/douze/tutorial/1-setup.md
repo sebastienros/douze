@@ -14,25 +14,25 @@ In this unit you will:
 
 Run the install script of your system:
 
-{% tabs %}
+::::tabs[Operating system]
 
-{% tab "macOS and Linux" %}
+:::tab[macOS and Linux]
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/sebastienros/douze/main/install.sh | sh -s -- --preview
 ```
 
-{% endtab %}
+:::
 
-{% tab "Windows (PowerShell)" %}
+:::tab[Windows (PowerShell)]
 
 ```powershell
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/sebastienros/douze/main/install.ps1))) -Preview
 ```
 
-{% endtab %}
+:::
 
-{% endtabs %}
+::::
 
 Open a new terminal, so that it sees the updated `PATH`, and check the installation:
 
