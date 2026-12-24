@@ -124,8 +124,8 @@ docs/
 ```
 
 `_content/my-site/guide.md` is written to `docs/_site/my-site/guide/index.html`, its `url` starts with `/my-site/`, and
-so do the links that Douze makes from `.md` links between pages (`[Guide](guide.md)` is `/my-site/guide/`). Upload the
-folder of the repository:
+so do the links that Douze makes from the relative links of Markdown pages (`[Guide](guide.md)` is `/my-site/guide/`,
+`![](pic.png)` is `/my-site/pic.png`). Upload the folder of the repository:
 
 ```yaml
       - uses: actions/upload-pages-artifact@v5
@@ -134,7 +134,8 @@ folder of the repository:
 ```
 
 `douze serve -s docs` then serves the site at `http://localhost:8080/my-site/`, as GitHub Pages does. This
-documentation site is built this way.
+documentation site is built this way. To keep the pages where they are, set the `prefix` option of the `permalink` step
+to `my-site` instead: see [Publish a source folder under another path](source-folder.md).
 
 Links written by hand in layouts can also use `relative_url`, which adds the path of `site.url`:
 
@@ -151,8 +152,9 @@ site:
 <link href="/my-site/assets/site.css" rel="stylesheet">
 ```
 
-`relative_url` does not apply to Markdown links, nor to the links Douze makes from `.md` links: with this approach,
-write Markdown links as relative URLs (`../guide/`) rather than links to `.md` files.
+`relative_url` does not apply to Markdown links, nor to the links Douze makes from relative links to files: with this
+approach, set `links: false` in the `markdown` section and write Markdown links and images as URLs relative to the
+output page (`../guide/`, `../pic.png`).
 
 ## Other deployment targets
 

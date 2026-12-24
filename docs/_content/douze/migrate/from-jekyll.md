@@ -35,13 +35,15 @@ templates.
 | `site.categories`, `categories` | none: use `tags` |
 | Custom collections (`collections:` in `_config.yml`) | a folder whose data file sets `tags` |
 | Front matter defaults (`defaults:`) | a data file in the folder: `blog/blog.yml` applies to every page under `blog/` |
+| `README.md` as the index of its folder (`jekyll-readme-index` on GitHub Pages) | the same, built in ([Routing](../guide/routing.md)) |
 | `permalink: pretty`, `/:year/:month/:title/` | a `permalink` template ([Routing](../guide/routing.md)) |
 | `jekyll-paginate`, `paginator.posts` | `pagination` front matter, `pagination.items` ([Pagination](../guide/pagination.md)) |
 | `post.excerpt`, `excerpt_separator` | the `excerpt` filter on HTML (`<!-- more -->`), or a `description` in front matter |
 | `{% highlight ruby %}` | a fence and the [`highlight` step](../guide/syntax-highlighting.md) |
-| `{% link %}`, `{% post_url %}` | a relative link to the `.md` file, rewritten to the page's url ([Markdown](../guide/markdown.md)) |
+| `{% link %}`, `{% post_url %}` | a relative link to the `.md` file, rewritten to the page's url, `permalink` included ([Markdown](../guide/markdown.md)) |
 | kramdown | Markdig: enable `pipetables`, `footnotes`, `smartypants` and others in `markdown` |
-| kramdown IAL `{: .note}`, auto ids | Markdig `attributes` (`{.note}`), the `headings` step |
+| kramdown IAL `{: .note #id}` | `{.note #id}`, without the colon, with the [`attributes` extension](../guide/markdown.md#custom-ids-and-attributes); `{: .note}` stays in the text, and the attributes of a list, a table or a quote go before it |
+| Automatic heading ids | the [`headings` step](../reference/steps/headings.md) |
 | Sass (`_sass`, `assets/main.scss`) | not built in: a [command step](../guide/command-steps.md) that runs `sass` |
 | `jekyll-feed`, `jekyll-sitemap` | a template ([RSS](../recipes/rss.md), [sitemap](../recipes/sitemap.md)) |
 | `jekyll-seo-tag` | meta tags in the layout; images from the [`social-image` step](../guide/social-images.md) |
@@ -73,8 +75,9 @@ Douze has Fluid's standard Liquid filters (`date`, `where`, `sort`, `map`, `uniq
 - **HTML encoding.** Jekyll writes Liquid values as they are. Douze encodes them as HTML in pages: a value that
   holds HTML needs the `raw` filter. See [Liquid output is encoded](index.md#liquid-output-is-encoded).
 - **Order.** `site.posts` is newest first; `collections.posts` is oldest first.
-- **Links rewritten from `.md` files** are root-relative and do not include the path of `site.url`: a site served
-  under `/blog/` writes its internal links with `relative_url` in templates.
+- **Relative links in Markdown** start from the source file, not from the url of the page, when the file exists.
+- **Links rewritten from relative links to files** are root-relative and do not include the path of `site.url`: a site
+  served under `/blog/` writes its internal links with `relative_url` in templates.
 - **Dates.** A front matter `date` without a time is midnight in the build machine's time zone, and Douze has no
   `timezone` setting: set `TZ` for the build, or write the time and offset (`2024-03-05T10:00:00+01:00`).
 - **Includes.** The Jekyll form `{% include note.html kind="tip" %}` is a syntax error (`Invalid 'include' tag`).
@@ -92,7 +95,8 @@ git mv _layouts/* _includes/
 git mv index.html about.md assets _content/
 ```
 
-Keep `_data` and `_includes` at the root. Leave `Gemfile`, `README.md` and the other project files out of `_content`.
+Keep `_data` and `_includes` at the root. Leave `Gemfile`, the `README.md` of the project and the other project files out of
+`_content`: a `README.md` there is the page of its folder.
 
 ### 2. Replace `_config.yml`
 

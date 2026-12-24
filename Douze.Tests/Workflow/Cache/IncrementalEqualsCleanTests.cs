@@ -17,6 +17,7 @@ public class IncrementalEqualsCleanTests : CacheTestBase
 {
     private const int Pages = 200;
     private const int Edits = 12;
+    private const int Pictures = 4;
 
     private static readonly string[] Tags = ["red", "green", "blue", "cyan", "pink"];
     private static readonly string[] Sections = ["blog", "docs", "news"];
@@ -121,6 +122,8 @@ public class IncrementalEqualsCleanTests : CacheTestBase
         await Source.WriteTextFileAsync("/_content/products.md", ProductsPage(5));
         await Source.WriteTextFileAsync("/_content/latest.md", "---\ntitle: Latest\ndate: 2019-01-03\npagination:\n  data: collections.blue\n  size: 3\n---\n{% for p in pagination.items %}{{ p.data.title }} {% endfor %}");
         await Source.WriteTextFileAsync("/_content/styles.css", "body { color: red; }");
+        await Source.WriteTextFileAsync("/_content/blog/pic-0.png", "png");
+        await Source.WriteTextFileAsync("/_content/docs/pic-1.png", "png");
 
         for (var i = 0; i < Pages; i++)
         {
@@ -165,6 +168,12 @@ public class IncrementalEqualsCleanTests : CacheTestBase
             builder.Append(" {{ colors.main }}");
         }
 
+        // Images and files that may not exist, or may be deleted.
+        if (random.Next(3) == 0)
+        {
+            builder.Append($"\n\n![Pic](pic-{random.Next(Pictures)}.png) <img src=\"../blog/pic-{random.Next(Pictures)}.png\">");
+        }
+
         return builder.ToString();
     }
 
@@ -189,7 +198,7 @@ public class IncrementalEqualsCleanTests : CacheTestBase
     {
         var version = random.Next(1, 1000);
 
-        switch (random.Next(16))
+        switch (random.Next(18))
         {
             case 0:
             case 1:
@@ -314,6 +323,23 @@ public class IncrementalEqualsCleanTests : CacheTestBase
             case 14:
                 await WriteAsync("/_content/blog/blog.yml", random.Next(2) == 0 ? $"layout: post.html\nsection: Blog {version}" : $"section: Blog {version}", changes);
                 return $"blog folder data v{version}";
+            case 15:
+            case 16:
+                {
+                    // An image that pages link to added, or deleted when it is there.
+                    var path = (FPath)$"/_content/{Sections[random.Next(Sections.Length)]}/pic-{random.Next(Pictures)}.png";
+
+                    if ((await Source.GetFileEntryAsync(path)).Exists)
+                    {
+                        await Source.DeleteFileAsync(path);
+                        changes.Add(path, ChangeKind.Deleted);
+                        return $"delete {path}";
+                    }
+
+                    await WriteAsync(path, $"png {version}", changes);
+                    return $"add {path}";
+                }
+
             default:
                 {
                     // Fewer or more pages.

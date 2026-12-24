@@ -7,7 +7,8 @@ namespace Douze.Markdown;
 
 /// <summary>
 /// Builds the Markdig pipeline of <see cref="MarkdownOptions"/>: the Markdig extensions by name, then Douze's raw
-/// regions, asides (with <c>alerts</c> or <c>customcontainers</c>) and code fence markup. Heading ids come from
+/// regions, asides (with <c>alerts</c> or <c>customcontainers</c>) and code fence markup. <c>attributes</c> is Douze's
+/// (<see cref="AttributesExtension"/>), not Markdig's. Heading ids come from
 /// <c>{#id}</c> (<c>attributes</c>) only; the <c>headings</c> step assigns the others.
 /// </summary>
 internal static class MarkdownPipelineFactory
@@ -91,6 +92,12 @@ internal static class MarkdownPipelineFactory
             {
                 // The ~~ of emphasisextras alone: its ~ subscript would turn "~1 minute, up to ~" into one.
                 builder.UseEmphasisExtras(Markdig.Extensions.EmphasisExtras.EmphasisExtraOptions.Strikethrough);
+                continue;
+            }
+
+            if (name == "attributes")
+            {
+                builder.Extensions.Add(new AttributesExtension());
                 continue;
             }
 

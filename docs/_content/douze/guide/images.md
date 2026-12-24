@@ -81,7 +81,9 @@ An SVG or a GIF is copied as it is, fingerprinted (`arch.ca50de10.svg`), with it
 
 ## Markdown images
 
-For the images of Markdown pages (`![The hero](images/hero.png)`), three steps do what the tag does, without a tag:
+`![The hero](images/hero.png)` shows the image next to the page's source file, as it is, without any step: see
+[Images and files next to a page](markdown.md#images-and-files-next-to-a-page). To resize and convert these images,
+three steps do what the tag does, without a tag:
 
 ```yaml title="douze.yml"
 steps:

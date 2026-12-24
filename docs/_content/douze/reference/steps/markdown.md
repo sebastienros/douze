@@ -1,6 +1,7 @@
 ---
 title: markdown
 description: Renders Markdown files to HTML with the site's Markdown pipeline.
+liquid: false
 ---
 
 `uses: markdown` renders Markdown files to HTML with the site's Markdown pipeline, configured by the `markdown`
@@ -16,8 +17,10 @@ section of `douze.yml`, and changes their extension to `.html`, so that the step
 ## What it does
 
 - Renders the file's content with Markdig and the pipeline of the `markdown` section: its extensions, asides, code
-  fence markup, `.md` link rewriting and raw regions. Without a `markdown` section, Markdown is CommonMark with no
+  fence markup, relative links and raw regions. Without a `markdown` section, Markdown is CommonMark with no
   extension (Douze's own fence markup, raw regions and link rewriting still apply).
+- Rewrites the relative links and images that lead to a source file, resolved from the folder of the page's source file
+  ([below](#links)).
 - Changes the path's extension to `.html` (`/blog/post.md` becomes `/blog/post.html`, or `/blog/post/index.md`
   becomes `/blog/post/index.html` when `permalink` ran first). The data does not change.
 - A file whose `markdown` resolves to `false` (front matter, folder data or site data) passes through unchanged.
@@ -25,8 +28,82 @@ section of `douze.yml`, and changes their extension to `.html`, so that the step
   longer ends with `.md`, so the default `match` leaves it out.
 - Markdown warnings, such as an unknown aside kind, are logged with the source file and position.
 
+## Links
+
+With `links: true` in the [`markdown` section](../configuration.md#markdown) (the default), relative urls are resolved
+from the folder of the source file, percent-decoded, and become the urls of the files they lead to:
+
+- links and images, inline or by reference, and images in links;
+- in raw HTML, and in the HTML that tags, shortcodes and includes write in the page, the attributes `href`, `src`,
+  `poster` and `data-src`, and each candidate of `srcset`.
+
+The query and the fragment are kept. Absolute paths (`/a.png`), other hosts (`//host/a.png`), urls with a scheme
+(`https:`, `mailto:`, `data:`), anchors, links to a folder (`../usage/`) and paths with a backslash are not changed.
+
+The same links work wherever Markdown is rendered: the `markdownify` filter, the `markdown` and `include_markdown`
+tags, and the bodies of shortcodes. They start from the folder of the page, also in an included file.
+
+### Links to pages
+
+A link to a `.md` file leads to where the page of that file is written:
+
+| Link, in `_content/docs/a.md` | Target | Becomes |
+|---|---|---|
+| `b.md#install` | `_content/docs/b.md` | `/docs/b/#install` |
+| `../index.md` | `_content/index.md` | `/` |
+| `api/README.md` | an [index page](permalink.md#index-pages) of its folder | `/docs/api/` |
+| `moved.md` | sets `permalink: /moved/there/`, itself or in folder data | `/moved/there/` |
+| `list.md` | a [paginated](paginate.md) page | the url of its first page |
+| `plain.md` | sets `markdown: false`, so it is written as Markdown | `/docs/plain/index.md` |
+
+The urls come from the [`collect`](collect.md) step named `collections` that ran before (`name` is not set), as in the
+default workflow. The step sees every page after [`permalink`](permalink.md). Without such a step, or for a page it does
+not receive (its `match` leaves the page out, or it does not need the `permalink` step of the page), the url is the one
+of the default paths, with the options of the `permalink` step whose `root` contains the page.
+
+With [`site.locales`](../configuration.md#sitelocales), a link in a page of a locale leads to the translation of its
+target, else to the fallback copy, else to the page of the default locale. A link into the folder of another locale
+is followed as it is written.
+
+A Markdown link to a file that does not exist or is not published is left as it is, and reported with the source file of
+the page, once for each link:
+
+```
+warning: markdown: /_content/a/linker.md: broken link 'missing.md': '/_content/a/missing.md' does not exist
+```
+
+`broken-links` in the [`markdown` section](../configuration.md#markdown) makes it an error (`fail`) or silences it
+(`ignore`). In a workflow with a [`check-links`](check-links.md) step after this one, `warn` leaves the report to that
+step, which checks every link of the site and fails the build. `strip_markdown` and `excerpt` do not report links: the
+page that the text comes from does. A broken link in HTML (`<a href="missing.md">`) is not reported here either, but by
+`check-links`.
+
+### Images and other files
+
+A link to a file that is not Markdown leads to the file next to the page's source. From `_content/docs/setup.md`, whose
+url is `/docs/setup/`:
+
+| As written | Url | |
+|---|---|---|
+| `![](pic.png)` | `/docs/pic.png` | |
+| `[Guide](../files/guide.pdf#page=2)` | `/files/guide.pdf#page=2` | |
+| `[Demo](demo.html)` | `/docs/demo/` | an HTML page too, unless its front matter sets a `permalink`: then as written |
+| `![](missing.png)` | `missing.png` | no such file: as written, and reported by [`check-links`](check-links.md) |
+
+- The url is the one of the default paths: the `root` of the [permalink](permalink.md) step is removed and its `prefix`
+  added, or the locale root is removed. With several `permalink` steps, those of the longest `root` that contains the
+  file apply; without any, files keep their path. A file outside the content folder and these roots is not a target.
+- A link to a file that is right as written is not changed: in `index.md`, which is written to its own folder, `pic.png`
+  stays `pic.png`.
+- The Markdown that a tag or a filter renders can be written to another path than the page's: its links to files are
+  always rewritten.
+- When the step runs before `permalink`, the url of the page is not known yet, and every link to a file is rewritten.
+
+## Heading ids
+
 Heading ids are not set here (Markdig's `autoidentifiers` is not available): the [headings](headings.md)
-step gives every heading an id, except those set with `{#id}` and the `attributes` extension.
+step gives every heading an id, except those set with `{#id}` and the
+[`attributes` extension](../configuration.md#attributes).
 
 ## Options
 
@@ -38,9 +115,17 @@ The names are those of the `markdown.extensions` key: see [`markdown` in douze.y
 
 ## Caching
 
-The step's version includes the hash of the Markdown options (the section, or the step's `extensions`), so changing
-them renders every page again. A page also depends on the `.md` files its relative links point to: a link to a file
-that does not exist is left as written, and the page renders again when the file is created.
+The step's version includes the hash of the Markdown options (the section, or the step's `extensions`), of the locales and
+of the `root`, `prefix` and `index` options of the [`permalink`](permalink.md) steps, so changing them renders every page
+again. A page also depends on what its links lead to, and on nothing else of it:
+
+- the urls of the `.md` files it links to: when a page gets another `permalink`, the pages that link to it render again,
+  and no others;
+- whether the other files exist: the page renders again when one is created, renamed or deleted, not when its content
+  changes (but for a linked `.html` page, whose front matter is read).
+
+A page that logged a broken link renders again in every build, so that the warning is not lost. The fallback copies that
+`localize` makes of a page share its result, unless the page has a link that is kept because it is right as written.
 
 ## Errors
 
@@ -48,9 +133,10 @@ that does not exist is left as written, and the page renders again when the file
 option 'extensions' of step 'markdown': unknown Markdown extension 'tabels'; did you mean 'pipetables'?
 option 'extensions' of step 'markdown': use the headings step for heading ids
 option 'extensions' of step 'markdown' must be a string or a list of strings
+error: markdown: /a/linker/index.md: /_content/a/linker.md: broken link 'draft.md': '/_content/a/draft.md' is not published ('permalink: false', or not an input of the workflow)
 ```
 
-The second one is for `autoidentifiers`.
+The second one is for `autoidentifiers`, the last one for `broken-links: fail`.
 
 ## Example
 
@@ -82,4 +168,5 @@ steps:
 - [`markdown` section of douze.yml](../configuration.md)
 - [liquid](liquid.md), [headings](headings.md), [highlight](highlight.md),
   [layout](layout.md)
+- [collect](collect.md), [check-links](check-links.md)
 - Guides: [Markdown](../../guide/markdown.md), [Syntax highlighting](../../guide/syntax-highlighting.md)
