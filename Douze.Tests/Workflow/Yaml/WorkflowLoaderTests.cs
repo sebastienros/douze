@@ -72,6 +72,19 @@ public class WorkflowLoaderTests
     }
 
     [Fact]
+    public void InputsAreLiquid()
+    {
+        var environment = new WorkflowEnvironment("linux", "x64", new Dictionary<string, string>(), watch: false, [VarOverride.FromValue("version", "3.0")]);
+        const string Yaml = "vars: { version: '*' }\nsteps: { pages: { inputs: ['_content/*', '_content/{{ vars.version }}/**'], uses: frontmatter } }";
+
+        Assert.Equal(["_content/*", "_content/3.0/**"], WorkflowLoader.Load(Yaml, "douze.yml", environment: environment).Workflow!.Steps[0].Inputs);
+        Assert.Equal(["_content/*", "_content/*/**"], WorkflowLoader.Load(Yaml, "douze.yml").Workflow!.Steps[0].Inputs);
+
+        var error = Assert.Throws<WorkflowValidationException>(() => WorkflowLoader.Load("steps: { pages: { inputs: '{{ vars. }}/**', uses: frontmatter } }", "douze.yml"));
+        Assert.Contains("error: 'inputs': invalid expression '{{ vars. }}/**'", error.Message);
+    }
+
+    [Fact]
     public void EnabledExpressionsSeeTheEnvironment()
     {
         var environment = new WorkflowEnvironment("windows", "arm64", new Dictionary<string, string> { ["Douze_OG"] = "1" }, watch: true);

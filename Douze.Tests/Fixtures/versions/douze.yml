@@ -1,0 +1,72 @@
+site:
+  url: https://example.com
+  locales:
+    default: en
+    fallback: true
+    languages:
+      en:
+        label: English
+      ja:
+        label: 日本語
+
+vars:
+  version: "*" # one version only: douze serve --var version=next
+
+steps:
+  site-data:
+    inputs: "_data/**/*.{yml,yaml,json}"
+    uses: data
+    with:
+      scope: site
+  pages:
+    inputs:
+      - "_content/*"
+      - "_content/{assets,{{ vars.version }}}/**"
+      - "_content/ja/{{ vars.version }}/**"
+    needs: site-data
+    uses: frontmatter
+  permalink:
+    needs: pages
+    uses: permalink
+  collections:
+    needs: permalink
+    uses: collect
+  localize:
+    needs: [permalink, collections]
+    uses: localize
+  versions:
+    needs: localize
+    uses: versions
+  render:
+    needs: [localize, versions]
+    uses: liquid
+  markdown:
+    needs: render
+    uses: markdown
+  headings:
+    needs: markdown
+    uses: headings
+    with:
+      anchors: true
+  layout:
+    needs: headings
+    uses: layout
+  search:
+    needs: layout
+    uses: minisearch
+    group-by: "{{ data.page_versions[data.url].prefix | default: '/site' }}"
+    with:
+      output: "{group}/search"
+  aliases:
+    needs: layout
+    uses: version-aliases
+  links:
+    needs: [aliases, search]
+    uses: links
+  check-links:
+    needs: links
+    uses: check-links
+    enabled: "vars.version == '*'"
+  write:
+    needs: links
+    uses: write

@@ -12,6 +12,12 @@ internal partial class NodeObject : IDictionary<string, Node?>
     internal NodeHashCache HashCache;
 
     /// <summary>
+    /// Whether the disk cache stores the object once, apart from the nodes that hold it, whatever its size: for an object
+    /// that many nodes share, which is then one instance again when they are read back.
+    /// </summary>
+    internal bool IsShared { get; init; }
+
+    /// <summary>
     ///   Adds an element with the provided property name and value to the <see cref="NodeObject"/>.
     /// </summary>
     /// <param name="propertyName">The property name of the element to add.</param>

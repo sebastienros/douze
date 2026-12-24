@@ -188,5 +188,6 @@ once, without a prefix: the filters remove the locale prefix of the page's URL w
 - [douze.yml reference](../reference/configuration.md)
 - [Liquid filters and tags](../reference/liquid.md)
 - [Navigation and sidebars](navigation.md)
+- [Versioned docs](versions.md)
 - [Routing and permalinks](routing.md)
 - [Redirect old addresses](../recipes/redirects.md), in every locale

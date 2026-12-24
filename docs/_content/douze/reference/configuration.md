@@ -313,7 +313,7 @@ A step has either `uses` (a [built-in step](steps/index.md)) or `run` (a [comman
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `inputs` | glob or list | none | The source files that enter this step, relative to the source folder. |
+| `inputs` | glob or list | none | The source files that enter this step, relative to the source folder. Can use [variables](#needs-inputs-and-match). |
 | `needs` | step name or list | none | The steps whose output files, and data, enter this step. |
 | `match` | glob or list | the step's own | The entering files the step consumes. The others pass through. |
 | `uses` | built-in step name | | The built-in step to run. |
@@ -344,6 +344,20 @@ A step has either `uses` (a [built-in step](steps/index.md)) or `run` (a [comman
 - `match` selects among the entering files. It is matched against a file's current path, which changes when a
   [permalink step](steps/permalink.md) moves files to their output paths (`docs/guide.md` becomes
   `/guide/index.html`).
+
+A glob of `inputs` that contains `{{` is a Liquid template, rendered when the workflow file is loaded with the names
+that [`enabled`](#enabled) sees. A variable can then choose what is built:
+
+```yaml title="douze.yml"
+vars:
+  version: "*"
+steps:
+  pages:
+    inputs: "_content/{{ vars.version }}/**"
+    uses: frontmatter
+```
+
+`douze serve --var version=3.0` only loads `_content/3.0`.
 
 ### group-by
 

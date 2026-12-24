@@ -136,6 +136,7 @@ steps:
 ```
 
 For multilingual sites, add `group-by: "{{ data.locale }}"` and `output: "/search/{group}/"` to emit one index per locale.
+[Versioned docs](../../guide/versions.md#search-in-one-version) has one per version and locale.
 
 ## Errors
 

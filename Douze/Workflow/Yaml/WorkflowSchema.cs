@@ -40,7 +40,7 @@ internal static partial class WorkflowSchema
     /// </summary>
     public static readonly ImmutableArray<WorkflowField> StepFields =
     [
-        Globs("inputs", x => x.Inputs, (x, v) => x with { Inputs = v }),
+        Globs("inputs", x => x.Inputs, (x, v) => x with { Inputs = v }, liquid: true),
         Names("needs", x => x.Needs, (x, v) => x with { Needs = v }),
         Globs("match", x => x.Match, (x, v) => x with { Match = v }),
         String("uses", x => x.Uses, (x, v) => x with { Uses = v }),
@@ -182,9 +182,10 @@ internal static partial class WorkflowSchema
         };
     }
 
-    private static WorkflowField Globs(string name, Func<StepDefinition, ImmutableArray<string>> get, Func<StepDefinition, ImmutableArray<string>, StepDefinition> set, bool commandOnly = false)
+    // liquid: Whether {{ }} in a glob is Liquid over the WorkflowEnvironment, rendered when the file is loaded.
+    private static WorkflowField Globs(string name, Func<StepDefinition, ImmutableArray<string>> get, Func<StepDefinition, ImmutableArray<string>, StepDefinition> set, bool commandOnly = false, bool liquid = false)
     {
-        return new WorkflowField(name, commandOnly, "a glob or a list of globs", (yaml, node, step, _, errors) =>
+        return new WorkflowField(name, commandOnly, "a glob or a list of globs", (yaml, node, step, environment, errors) =>
         {
             if (!TryReadStrings(yaml, name, "a glob or a list of globs", node, errors, out var values, out var offending))
             {
@@ -197,7 +198,17 @@ internal static partial class WorkflowSchema
             {
                 try
                 {
+                    if (liquid && values[i].Contains("{{", StringComparison.Ordinal))
+                    {
+                        values = values.SetItem(i, environment.Render(values[i]));
+                    }
+
                     Glob.Parse(values[i]);
+                }
+                catch (DouzeException e)
+                {
+                    errors.Add(new($"'{name}': {e.Message}", yaml.Location(offending[i])));
+                    valid = false;
                 }
                 catch (GlobFormatException e)
                 {

@@ -11,7 +11,8 @@ Douze renders templates with [Fluid](https://github.com/sebastienros/fluid), a .
 This page lists what Douze adds or changes.
 
 The values templates see are on the [template data](template-data.md) page. `include` and `render` load files from
-the includes folder, with `.liquid` as the default extension.
+the includes folder, with `.liquid` as the default extension. `version-head`, `version-picker` and `version-banner` come
+with Douze, for [versioned docs](steps/versions.md#includes), unless the folder has a file with that name.
 
 ## Filters
 
@@ -304,6 +305,10 @@ group), and anything a layout reads (`icon`, `badge`, `collapsed`, `external`). 
 Every navigation filter compares links and urls without `index.html`, and removes the url's locale prefix when no link
 of the sidebar has one. A page that uses one depends on the whole sidebar. See
 [Navigation and sidebars](../guide/navigation.md).
+
+The named argument `prefix` of the navigation filters (`nav_active: url, prefix: "/ja/3.0"`) is removed from the url
+instead of the locale prefix, and gives the titles of bare urls, for a
+[sidebar shared by versions](../guide/navigation.md#a-sidebar-shared-by-versions). Links stay as written.
 
 ### nav_prev_next
 

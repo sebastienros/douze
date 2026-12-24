@@ -60,6 +60,7 @@ aliases); in Douze some of them are templates or command steps, and some are mis
 | Built-in sitemap and robots.txt | written when `site.url` is set in `douze.yml` ([sitemap](../recipes/sitemap.md)); a `sitemap.xml.liquid` replaces it |
 | Built-in RSS | a template ([RSS](../recipes/rss.md)) |
 | Multilingual sites | `site.locales` and the `localize` step |
+| Versioned docs (`params.versions` and a branch or a site per version) | a folder per version and the `versions` step ([Versioned docs](../guide/versions.md)) |
 | `getJSON`, `resources.GetRemote` | data written before the build ([Data files](../guide/data.md)) |
 
 ## Differences to watch for

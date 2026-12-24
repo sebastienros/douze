@@ -163,6 +163,16 @@ Set by the [localize step](steps/localize.md) on every page under the locale roo
 The `t` filter reads the page's `locale` and the strings of `site.locales.strings`
 (`i18n.<locale>`). See [Internationalization](../guide/internationalization.md).
 
+## Version values
+
+Published by the [versions step](steps/versions.md) as site data, for a site with
+[versioned docs](../guide/versions.md):
+
+| Name | Value |
+|---|---|
+| `page_versions[url]` | `{ version, prefix, path, url, canonical, links, aliases }` of the page |
+| `versions` | The list of versions, as `_data/versions.yml` has it |
+
 ## Image data
 
 | Name | Set by | Value |

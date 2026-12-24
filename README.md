@@ -68,6 +68,7 @@ douze watch [options]            build, then rebuild on changes
 douze serve [options]            watch + dev server with live reload
 douze doctor [options]           check what the steps need (libvips, tools, commands) without building
 douze tools install [options]    download the tools the steps need into the cache folder
+douze versions add <name>        copy the docs of a version to a new one and register it
 douze worker-helper              print douze-worker.mjs to stdout
 
 Options:
@@ -351,9 +352,9 @@ entering files that its `match` selects, and the others pass through it unchange
 | Field | Default | Meaning |
 |---|---|---|
 | `needs` | none | a step name or a list: the steps whose files, and data, enter this step |
-| `inputs` | none | a glob or a list: the source files that enter this step |
+| `inputs` | none | a glob or a list: the source files that enter this step; `{{ vars.<name> }}` is rendered when the file is loaded |
 | `match` | the step's own | a glob or a list: the entering files the step consumes |
-| `uses` | | a built-in step: `data`, `frontmatter`, `parse`, `dotnet-api`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `replace`, `fork`, `liquid`, `layout`, `images`, `image-map`, `pictures`, `social-image`, `hover-typescript`, `hover-csharp`, `hover-go`, `highlight`, `check-code`, `links`, `redirects`, `check-links`, `minisearch`, `sitemap`, `write` |
+| `uses` | | a built-in step: `data`, `frontmatter`, `parse`, `dotnet-api`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `versions`, `version-aliases`, `replace`, `fork`, `liquid`, `layout`, `images`, `image-map`, `pictures`, `social-image`, `hover-typescript`, `hover-csharp`, `hover-go`, `highlight`, `check-code`, `links`, `redirects`, `check-links`, `minisearch`, `sitemap`, `write` |
 | `with` | none | the options of the built-in step |
 | `group-by` | none | `file`, `dir`, or a Liquid template: processes the files in groups (`liquid` with a `template`, `minisearch`) |
 | `incremental` | `true` | `false` runs the step on every build |
@@ -555,6 +556,7 @@ string, or an object of labels by locale.
 | `sidebar \| nav_section: url` | the top-level item that contains the url |
 | `item \| nav_label` | the label in the page's `locale` (or the one given), else the default locale's |
 
+The named argument `prefix` of these filters is the prefix of the page's version, for a sidebar shared by versions.
 Links and urls are compared without `index.html`, and a locale prefix (`/ja/x/`) is removed from the url when no link
 of the sidebar has one. Each sidebar is indexed once per build. A page that shows a sidebar depends on all of it: a
 sidebar edit renders every such page again. Front matter `prev: false` or `next: false` is for the layout to read.
@@ -601,6 +603,28 @@ same.
 | `url \| locale_url: "ja"` | the url in another locale, whether or not a page exists there (`/ja/guide/`); no argument: without its prefix |
 | `url \| locale_of` | the locale of a url |
 | `collections.all \| locale_pages` | every page of every locale as `{ locale, lang, url, fallback, data }`, fallback copies included |
+
+# versions
+
+Docs published in several versions keep each one in a folder, and list them in `_data/versions.yml`, the newest first:
+
+```yaml
+- { name: next, status: unreleased }
+- { name: "3.0", status: stable, aliases: [stable, v3.0.0] }
+- { name: "2.1", status: unmaintained }
+```
+
+`uses: versions`, after `permalink` and `localize`, publishes `page_versions[url]`: the page's `version`, `prefix` and
+`path`, its `canonical` page in the stable version, its `aliases`, and `links`, the same page in every version, or the
+closest one when it does not exist there. A page that moved names its earlier path: `moved_from: /setup/`.
+`douze versions add 3.1` copies the first version of the list to a new one and registers it.
+
+A layout uses the includes that come with Douze, `{% include 'version-head' %}`, `version-picker` and `version-banner`; a
+file with the same name in `_includes` replaces one. `uses: version-aliases`, after `layout`, serves the `aliases`: pages
+that redirect, copies of the other files.
+
+The [guide](https://sebastienros.github.io/douze/guide/versions/) has the workflow of a complete site, with a sidebar and
+a search index per version, and one version only while writing.
 
 # shortcodes
 
