@@ -439,7 +439,8 @@ step's). An unknown name is an error (`unknown Markdown extension 'tabels'; did 
 - Raw regions: a line that starts and ends with the U+001E character is HTML written as it is, its U+001D characters
   being newlines, for tags that produce block HTML (shortcodes).
 
-`markdown: false` in front matter or folder data leaves a page as Markdown.
+`markdown: false` in front matter or folder data leaves a page as Markdown, with the HTML of its raw regions as the tags
+wrote it.
 
 # headings
 
@@ -528,7 +529,7 @@ markdown: { needs: twins, uses: markdown, match: ["**/*.md", "!**/page.md"] }
 | `permalink` | | the copy's path, a template over the file's data; without an extension, a folder (`index.html` is added) |
 | `data` | none | merged over the copy's data; the copy's `url` is its path |
 | `content` | the file's | a template over the file's data, with the file's text as `content` |
-| `strip-regions` | `true` | removes the lines that are a single U+001E character (the markers of raw HTML regions) |
+| `strip-regions` | `true` | replaces the raw regions of the copy (see "markdown") with what the shortcodes wrote |
 
 `uses: replace` replaces literal tokens everywhere in a page, code blocks included, before Liquid:
 
