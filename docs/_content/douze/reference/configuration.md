@@ -191,6 +191,8 @@ markdown:
     quality: 80
     output: assets/images
     loading: lazy
+  tabs:
+    output: assets/tabs
 ```
 
 | Key | Type | Default | Meaning |
@@ -202,6 +204,7 @@ markdown:
 | `code.class-prefix` | string | `language-` | The prefix of the language class of a fence's `code` element. |
 | `code.passthrough` | string or list | `[mermaid]` | Fence languages rendered as `<pre class="mermaid">` without `code`, for a client script. |
 | `images` | mapping | see below | The defaults of the image features. |
+| `tabs` | mapping | see below | Where the script and the styles of `::::tabs` go. |
 
 ### extensions
 
@@ -285,6 +288,70 @@ A `:::note` container renders as:
 
 `:::tip[Before you start]` sets the title. The alerts `IMPORTANT` and `WARNING` are `note` and `caution`. `titles` and
 `icons` keys must be kinds of `kinds`.
+
+### tabs
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `output` | folder | `/assets/tabs/` | The folder of `tabs.js` and `tabs.css` in the output. A site with its pages in a folder (`_content/my-repo/`) puts them there: `my-repo/assets/tabs`. |
+| `url` | string | `output` | Their url in the pages, when it is not the folder: see below. |
+
+A site whose output folder is served under a path (`site.url: https://example.com/docs`, links written with
+`relative_url`) sets `url` to the path and the folder, `/docs/assets/tabs`: like the links that Douze rewrites from
+`.md` files, the default does not include the path of `site.url`.
+The [check-links](steps/check-links.md) step reads urls in the output folder: leave these out with
+`ignore: "docs/assets/tabs/**"`.
+
+With `customcontainers`, `::::tabs[Group]` around `:::tab[Label]` blocks renders every panel under its label:
+
+```html
+<link rel="stylesheet" href="/assets/tabs/tabs.css">
+<script src="/assets/tabs/tabs.js"></script>
+<div class="douze-tabs" data-group="Group">
+<div class="douze-tabs__panel">
+<div class="douze-tabs__label">Label</div>
+<p>...</p>
+</div>
+</div>
+```
+
+- The `<link>` and the `<script>` are before the first tabs of a page. A page without tabs loads nothing, and a site
+  without tabs has neither file. Tabs in the body of a shortcode, in `markdownify` or in the `markdown` tag load them
+  too: they are rendered apart from the page, and the script runs once.
+- The script adds the tab list (`douze-tabs__list`, `douze-tabs__tab`), the ARIA roles and `data-ready` to each group,
+  also to the groups that another script adds to the page later. It keeps the chosen labels in the browser's
+  `localStorage`, under `douze-tabs:<group>`.
+- `{#some-id .some-class}` after a name sets the attributes of the group or of the panel (`attributes`). Give an id at
+  least two characters.
+- `tabs` and `tab` cannot be kinds of asides.
+
+The stylesheet takes its colors from the text of the page, light or dark. These CSS variables, set on `:root` or any
+ancestor, change it:
+
+| Variable | Default |
+|---|---|
+| `--douze-tabs-accent` | the text color: the line under the selected tab |
+| `--douze-tabs-active` | the text color: the label of the selected tab |
+| `--douze-tabs-text` | the text color: the other labels |
+| `--douze-tabs-border` | the text color at 25% |
+| `--douze-tabs-focus` | the text color: the focus outline |
+| `--douze-tabs-background` | `transparent` |
+| `--douze-tabs-font` | `inherit`, a `font` value for the labels |
+| `--douze-tabs-margin` | `0 0 1.25rem` |
+| `--douze-tabs-padding` | `1rem` |
+| `--douze-tabs-radius` | `8px` |
+
+Malformed tabs fail the page:
+
+| Error | Fix |
+|---|---|
+| `':::tab[A]' is not directly inside '::::tabs'; the tabs need more colons than each ':::tab'` | Put the tab in `::::tabs`. |
+| `':::tabs' needs more colons than the ':::tab[A]' inside it, or the first ':::' closes both` | Write `::::tabs`. |
+| `':::tab[B]' is inside ':::tab[A]'; close that tab with ':::' first` | Close every tab. |
+| `':::tab[A]' is not closed; add ':::' after its content`, `'::::tabs' is not closed; add '::::' after its last tab` | Close the block with as many colons as it opens with. |
+| `'::::tabs' can only contain ':::tab[Label]' blocks`, `'::::tabs' has no ':::tab[Label]' block` | Move the content into a tab. A `:::` line in a fence also closes the tab: give the tab more colons. |
+| `a tab needs a label: ':::tab[Label]'`, `two tabs of the same group are named 'A'` | Give each tab its own label. |
+| `cannot read ':::tab[A'; write ':::tab[Name]', without text after the ']'` | Close the bracket. After it, only attributes (`{#id .class}`) are allowed. |
 
 ### images
 

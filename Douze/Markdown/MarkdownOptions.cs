@@ -34,6 +34,8 @@ internal sealed record MarkdownOptions
         CodeClassPrefix = original.CodeClassPrefix;
         PassthroughLanguages = original.PassthroughLanguages;
         Images = original.Images;
+        TabsFolder = original.TabsFolder;
+        TabsUrl = original.TabsUrl;
     }
 
     public MarkdownOptions()
@@ -74,14 +76,26 @@ internal sealed record MarkdownOptions
     public ImageOptions Images { get; init; } = ImageOptions.Default;
 
     /// <summary>
+    /// The output folder of the script and the styles of the tabs (<see cref="TabsAssets"/>), between slashes.
+    /// </summary>
+    public string TabsFolder { get; init; } = "/assets/tabs/";
+
+    /// <summary>
+    /// The url of <see cref="TabsFolder"/> in the pages, with its last slash (<c>markdown.tabs.url</c>), when it is not
+    /// the folder itself: a site served under a path.
+    /// </summary>
+    public string? TabsUrl { get; init; }
+
+    /// <summary>
     /// A hash of every option: a result rendered with other options is not reused.
     /// </summary>
     /// <summary>
     /// Changes when the rendering of the same options changes (a Douze extension, a Markdig update): every step that
     /// renders Markdown folds <see cref="Hash"/> into its cache version. Version 2: typographic apostrophes. Version 3:
-    /// <see cref="AttributesExtension"/>, relative images and files, links that follow permalinks.
+    /// <see cref="AttributesExtension"/>, relative images and files, links that follow permalinks. Version 4: tabs, whose
+    /// script and styles are part of the rendering.
     /// </summary>
-    private static readonly Hash128 RenderingVersion = Hash128.OfText("markdown-3");
+    private static readonly Hash128 RenderingVersion = Hash128.Combine(Hash128.OfText("markdown-4"), TabsAssets.Hash);
 
     public Hash128 Hash => _hash.Get(this, static x => Hash128.Combine(Hash128.OfText(x.Canonical()), RenderingVersion));
 
@@ -117,6 +131,8 @@ internal sealed record MarkdownOptions
         builder.Append("images.quality=").Append(Images.Quality?.ToString(CultureInfo.InvariantCulture)).Append('\n');
         builder.Append("images.output=").Append(Images.Output).Append('\n');
         builder.Append("images.loading=").Append(Images.Loading).Append('\n');
+        builder.Append("tabs.output=").Append(TabsFolder).Append('\n');
+        builder.Append("tabs.url=").Append(TabsUrl).Append('\n');
         return builder.ToString();
     }
 }

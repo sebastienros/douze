@@ -507,12 +507,12 @@ display: block
 args: [label]
 params: [variant]
 ---
-<div class="tabs" data-label="{{ label }}" data-variant="{{ variant }}">{{ body }}</div>
+<div class="card" data-label="{{ label }}" data-variant="{{ variant }}">{{ body }}</div>
 ```
 
 | Front matter | Default | Meaning |
 |---|---|---|
-| `block` | `false` | `true`: a paired tag, `{% tabs %}...{% endtabs %}`. |
+| `block` | `false` | `true`: a paired tag, `{% card %}...{% endcard %}`. |
 | `display` | `block` when paired, `inline` otherwise | `block`: in a Markdown page, the output is a raw region at the column of the tag. `inline`: the output is written in the text, and a paired body has no `<p>`. |
 | `args` | none | Names of the positional arguments, which become variables. |
 | `params` | none | Names of the named arguments the template reads: one a call does not pass is nil instead of the page's value of that name. |
@@ -547,6 +547,6 @@ build before it starts (exit code 2), with their position:
 | `unknown key '<key>' in the front matter of shortcode '<name>'; expected 'block', 'display', 'args' or 'params'` |
 
 An error while rendering names the shortcode and the page:
-`error: render: /docs/a.md: shortcode 'tabs' (/_includes/shortcodes/tabs.liquid(3,12)): ...`, and an unknown tag
-suggests a shortcode: `Unknown tag 'tabss'; did you mean 'tabs'?`. See
+`error: render: /docs/a.md: shortcode 'card' (/_includes/shortcodes/card.liquid(3,12)): ...`, and an unknown tag
+suggests a shortcode: `Unknown tag 'cardd'; did you mean 'card'?`. See
 [Includes and shortcodes](../guide/shortcodes.md).

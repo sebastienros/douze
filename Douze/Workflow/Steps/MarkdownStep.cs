@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Douze.FileSystems;
+using Douze.Liquid;
 using Douze.Markdown;
 using Douze.Nodes;
 using Douze.Progress;
@@ -86,12 +87,42 @@ internal sealed class MarkdownStep : Step, IMapStep
         var markdown = await file.Content.ReadTextAsync(ct);
         var source = file.SourcePath ?? file.Path;
 
-        var html = await renderer.RenderAsync(markdown,
-            new LinkContext(file.Metadata, context.Scopes, context.Dependencies, source, Warn: _warns ? message => context.Build.WarnOnce(Name, message) : null),
-            warn: warning => context.Log(LogLevel.Warning, $"{source}({warning.Line},{warning.Column}): {warning.Message}"));
+        string html;
+
+        try
+        {
+            html = await renderer.RenderAsync(markdown,
+                new LinkContext(file.Metadata, context.Scopes, context.Dependencies, source, Warn: _warns ? message => context.Build.WarnOnce(Name, message) : null),
+                warn: warning => context.Log(LogLevel.Warning, $"{source}({warning.Line},{warning.Column}): {warning.Message}"),
+                addOutput: context.AddOutput);
+        }
+        catch (MarkdownException e)
+        {
+            throw new TemplateRenderException(null, await SourceLineAsync(markdown, e.Line, source, context), e.Column, e.Reason);
+        }
 
         var path = new FPath(Path.ChangeExtension(file.Path.FullName, ".html"));
 
         return FileList.Of(file.With(Name, path: path, content: FileContent.FromText(html)));
+    }
+
+    /// <summary>
+    /// The line of the source file for a line of the Markdown being rendered, which starts after the front matter: the
+    /// line itself when the source does not have the same text there (Liquid added or removed lines).
+    /// </summary>
+    private static async ValueTask<int> SourceLineAsync(string markdown, int line, FPath path, StepContext context)
+    {
+        try
+        {
+            var source = (await context.Build.Site.Source.ReadAllTextAsync(path)).Split('\n');
+            var rendered = markdown.Split('\n');
+            var sourceLine = line + source.Length - rendered.Length;
+
+            return sourceLine > 0 && sourceLine <= source.Length && source[sourceLine - 1].TrimEnd('\r') == rendered[line - 1].TrimEnd('\r') ? sourceLine : line;
+        }
+        catch (IOException)
+        {
+            return line;   // a file that is not in the source folder
+        }
     }
 }

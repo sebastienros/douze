@@ -73,7 +73,7 @@ rewritten.
 - **Markdown.** Eleventy's markdown-it renders tables and strikethrough by default; Douze renders CommonMark until a
   `markdown` section enables extensions. `{#id .class}`, a plugin of markdown-it, is the
   [`attributes` extension](../guide/markdown.md#custom-ids-and-attributes); a name without a value (`{download}`) is
-  text, write `{download=""}`.
+  text, write `{download=""}`. [Tabs](../guide/markdown.md#tabs) are built in, without a plugin or a shortcode.
 - **What is published.** Eleventy processes its template formats and copies only what `addPassthroughCopy` names.
   Douze copies every file of the content folder that no step claims, and treats `.json`, `.yml` and `.xml` files there
   as folder data.

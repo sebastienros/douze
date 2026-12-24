@@ -214,6 +214,32 @@ public class SourceLinksTests : CacheTestBase
     }
 
     [Fact]
+    public async Task LinksImagesAndBracesInTabs()
+    {
+        await WriteAsync("/_content/a/pic.png", "png");
+        await WriteAsync("/_content/a/moved.md", "---\npermalink: /there/\n---\nMoved");
+        await WriteAsync("/_content/a/page.md", """
+            ::::tabs[OS]
+            :::tab[Linux] {#linux}
+            [Moved](moved.md) ![Pic](pic.png) /api/{name}
+            :::
+            :::tab[Windows]
+            [Gone](gone.md)
+            :::
+            ::::
+            """);
+
+        await BuildCachedAsync(await LoadAsync("markdown:\n  links: true"));
+
+        var html = await ReadAsync("/a/page/index.html");
+        Assert.Contains("id=\"linux\"", html);
+        Assert.Contains("<a href=\"/there/\">Moved</a> <img src=\"/a/pic.png\" alt=\"Pic\" /> /api/{name}", html);
+        Assert.Contains("href=\"gone.md\"", html);
+        Assert.True((await Output.GetFileEntryAsync("/assets/tabs/tabs.js")).Exists);
+        Assert.Contains("broken link 'gone.md'", Assert.Single(Warnings()));
+    }
+
+    [Fact]
     public async Task AReadmeInALocale()
     {
         await WriteAsync("/_content/a/README.md", "[page](page.md)");

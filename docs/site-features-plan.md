@@ -443,6 +443,10 @@ built-in tag is rejected; editing a shortcode file re-runs only its users (an `E
 protection (`LiquidStepTests`): `{{ x }}` inside a fence is kept verbatim, outside it is rendered, positions of an
 error after a fence are the original lines, `with.protect: none`. `MarkdownStepTests.MarkdownFalsePassesThrough`.
 
+**Built in since.** Synchronized tabs are Markdown, not a shortcode: `::::tabs[Group]` around `:::tab[Label]` blocks
+(`customcontainers`, `Douze/Markdown/TabsMarkup.cs`), so that they work in pages with `liquid: false` and stay readable in
+Markdown twins. `tabs` and `tab` are the examples of this section only.
+
 **Acceptance.** The Sample's new docs section (5.3) has tabs, asides, steps and a badge, converted from a component
 Markdown page kept next to it as documentation; the engine plan's shared criteria.
 

@@ -297,6 +297,32 @@ internal static partial class WorkflowLoader
                 case "images":
                     options = options with { Images = ReadImages(yaml, value, errors) };
                     break;
+
+                case "tabs":
+                    foreach (var (tabsKey, _, tabsValue) in Section(yaml, value, "markdown.tabs", WorkflowSchema.TabsKeys, errors))
+                    {
+                        if (ReadString(yaml, tabsValue, tabsKey, errors) is not { } folder)
+                        {
+                            continue;
+                        }
+
+                        if (tabsKey == "url")
+                        {
+                            options = options with { TabsUrl = folder.TrimEnd('/') + "/" };
+                        }
+                        else
+                        {
+                            if (folder.Split('/', '\\').Contains(".."))
+                            {
+                                errors.Add(new("'output' must be a folder inside the output folder", yaml.Location(tabsValue)));
+                                continue;
+                            }
+
+                            options = options with { TabsFolder = StepPaths.Directory(folder).FullName };
+                        }
+                    }
+
+                    break;
             }
         }
 

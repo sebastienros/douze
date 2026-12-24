@@ -56,9 +56,9 @@ unless the page, or its folder, sets its own. You will add more data files in un
 The pages included the header and footer themselves; now the layout does. Remove the two `include` lines from the
 three pages:
 
-{% tabs %}
+::::tabs[Files]
 
-{% tab "index.md" %}
+:::tab[index.md]
 
 ```md title="_content/index.md"
 ---
@@ -78,9 +78,9 @@ This is where I write about learning Douze.
 - [What I learned about Liquid](/posts/third-post/)
 ```
 
-{% endtab %}
+:::
 
-{% tab "about.md" %}
+:::tab[about.md]
 
 ```md title="_content/about.md"
 ---
@@ -112,9 +112,9 @@ I am still learning Liquid, so expect a few mistakes.
 [Back to the home page](/)
 ```
 
-{% endtab %}
+:::
 
-{% tab "projects.html" %}
+:::tab[projects.html]
 
 ```html title="_content/projects.html"
 ---
@@ -129,9 +129,9 @@ title: My projects
 <p><a href="/">Back to the home page</a></p>
 ```
 
-{% endtab %}
+:::
 
-{% endtabs %}
+::::
 
 Open `http://localhost:8080/` and view the page source: it is a complete document now, with a `<head>`, the header, the
 page in `<main>`, and the footer. The posts and the 404 page have the header and footer too, without any change.
@@ -177,9 +177,9 @@ Data files are not published: there is no `posts.yml` in `_site`.
 The layout shows the title, the date and the author, and the folder data sets the author. Remove the title, the date
 line and the `author` from the three posts (the badge of the second post moves to its first paragraph):
 
-{% tabs %}
+::::tabs[Files]
 
-{% tab "first-post.md" %}
+:::tab[first-post.md]
 
 ```md title="_content/posts/first-post.md"
 ---
@@ -198,9 +198,9 @@ Douze turns it into HTML.
 - How to list my posts automatically.
 ```
 
-{% endtab %}
+:::
 
-{% tab "second-post.md" %}
+:::tab[second-post.md]
 
 ```md title="_content/posts/second-post.md"
 ---
@@ -219,9 +219,9 @@ A page with `permalink: false` is not written at all. That is handy for **drafts
 {% endcallout %}
 ```
 
-{% endtab %}
+:::
 
-{% tab "third-post.md" %}
+:::tab[third-post.md]
 
 ````md title="_content/posts/third-post.md"
 ---
@@ -259,9 +259,9 @@ A `for` tag repeats its content for each item of a list:
 ```
 ````
 
-{% endtab %}
+:::
 
-{% endtabs %}
+::::
 
 Open `http://localhost:8080/posts/first-post/`. The post has the header, its title, the date and author line from the
 post layout, and the footer.

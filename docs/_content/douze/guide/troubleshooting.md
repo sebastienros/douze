@@ -56,7 +56,7 @@ and the links of the layouts), add the [`check-links` step](../reference/steps/c
 A build error names the step, the file and, when it is known, the line and column:
 
 ```
-error: render: /docs/a.md(12,3): Unknown tag 'tabss'; did you mean 'tabs'?
+error: render: /docs/a.md(12,3): Unknown tag 'cardd'; did you mean 'card'?
 ```
 
 The path is the file's path in the site at that step: after the `permalink` step, `docs/a.md` is

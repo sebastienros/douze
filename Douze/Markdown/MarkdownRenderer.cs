@@ -57,8 +57,11 @@ internal sealed class MarkdownRenderer
     /// <param name="links">The page, which relative links start from; <c>null</c> leaves links as they are.</param>
     /// <param name="asideTitles">Titles of aside kinds that replace the configured ones (localized titles).</param>
     /// <param name="warn">Receives the warnings of the render: unknown aside kinds.</param>
+    /// <param name="addOutput">Receives the files that the HTML loads: the script and the styles of tabs.</param>
+    /// <param name="truncated">The source is the start of a page: its last blocks may not be closed.</param>
     /// <exception cref="DouzeException">A link is broken, with <see cref="BrokenLinks.Fail"/>.</exception>
-    public async ValueTask<string> RenderAsync(string markdown, LinkContext? links, IReadOnlyDictionary<string, string>? asideTitles = null, Action<MarkdownWarning>? warn = null)
+    /// <exception cref="MarkdownException">Tabs are malformed.</exception>
+    public async ValueTask<string> RenderAsync(string markdown, LinkContext? links, IReadOnlyDictionary<string, string>? asideTitles = null, Action<MarkdownWarning>? warn = null, Action<VirtualFile>? addOutput = null, bool truncated = false)
     {
         var document = Markdig.Markdown.Parse(markdown, Pipeline);
 
@@ -82,8 +85,16 @@ internal sealed class MarkdownRenderer
             Pipeline.Setup(renderer);
         }
 
-        renderer.State = asideTitles == null && warn == null ? null : new MarkdownRenderState(asideTitles, warn);
+        var state = new MarkdownRenderState(asideTitles, warn, truncated);
+        renderer.State = state;
         renderer.Render(document);
+
+        if (state.HasTabs && addOutput != null)
+        {
+            var assets = new FPath(Options.TabsFolder);
+            addOutput(new VirtualFile(FPath.Combine(assets, new FPath("tabs.css")), TabsAssets.Stylesheet, Metadata.Empty, "text/css; charset=utf-8", Provenance.Source));
+            addOutput(new VirtualFile(FPath.Combine(assets, new FPath("tabs.js")), TabsAssets.Script, Metadata.Empty, "text/javascript; charset=utf-8", Provenance.Source));
+        }
 
         var html = renderer.TakeOutput(out var capacity);
 
@@ -102,9 +113,15 @@ internal sealed class MarkdownRenderer
 internal readonly record struct MarkdownWarning(int Line, int Column, string Message);
 
 /// <summary>
-/// What the Douze renderers read during one render.
+/// What the Douze renderers read and record during one render.
 /// </summary>
-internal sealed record MarkdownRenderState(IReadOnlyDictionary<string, string>? AsideTitles, Action<MarkdownWarning>? Warn);
+internal sealed record MarkdownRenderState(IReadOnlyDictionary<string, string>? AsideTitles, Action<MarkdownWarning>? Warn, bool Truncated)
+{
+    /// <summary>
+    /// Whether tabs were written: the first ones load the script and the styles.
+    /// </summary>
+    public bool HasTabs { get; set; }
+}
 
 /// <summary>
 /// An HTML renderer over a reusable buffer, with the state of the current render.
