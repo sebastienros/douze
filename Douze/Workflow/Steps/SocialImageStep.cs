@@ -29,7 +29,10 @@ internal sealed partial class SocialImageStep : Step, IMapStep
     private readonly int _width;
     private readonly int _height;
     private readonly string _output;
-    private readonly string? _skip;
+    private readonly Hash128 _outputHash;
+    private readonly bool _outputIsLiteral;
+    private readonly string? _skipTemplate;
+    private readonly Hash128 _skipHash;
     private readonly ImmutableArray<TextOptions> _text;
 
     // Font files copied to the temporary folder of the step, where Pango reads them, by content hash. Each step has its
@@ -50,7 +53,7 @@ internal sealed partial class SocialImageStep : Step, IMapStep
         }
     }
 
-    private sealed record TextOptions(string Value, string Font, string? FontFile, int X, int Y, int? Width, int? Height, string Color, string Align);
+    private sealed record TextOptions(string Value, Hash128 ValueHash, bool IsLiteral, string Font, string? FontFile, int X, int Y, int? Width, int? Height, string Color, string Align);
 
     public SocialImageStep(StepDefinition definition) : base(definition)
     {
@@ -60,7 +63,17 @@ internal sealed partial class SocialImageStep : Step, IMapStep
         _width = options.GetInt("width", 1200);
         _height = options.GetInt("height", 630);
         _output = options.GetRequiredString("output");
-        _skip = options.GetString("skip");
+        _outputIsLiteral = !LiquidStep.HasLiquidSyntax(_output);
+        _outputHash = _outputIsLiteral ? default : Hash128.OfText(_output);
+
+        var skip = options.GetString("skip");
+
+        if (skip != null)
+        {
+            _skipTemplate = $"{{% if {skip} %}}true{{% endif %}}";
+            _skipHash = Hash128.OfText(_skipTemplate);
+        }
+
         _text = ReadText(definition);
 
         if (_width is < 1 or > 10_000 || _height is < 1 or > 10_000)
@@ -131,8 +144,13 @@ internal sealed partial class SocialImageStep : Step, IMapStep
                 throw Error($"has an {e.Message}");
             }
 
+            var value = Text(block, "value") ?? throw Error("needs a 'value'");
+            var isLiteral = !LiquidStep.HasLiquidSyntax(value);
+
             result.Add(new TextOptions(
-                Text(block, "value") ?? throw Error("needs a 'value'"),
+                value,
+                isLiteral ? default : Hash128.OfText(value),
+                isLiteral,
                 Text(block, "font") ?? "sans 32",
                 Text(block, "fontfile"),
                 Int(block, "x") ?? 0,
@@ -169,7 +187,7 @@ internal sealed partial class SocialImageStep : Step, IMapStep
     {
         var model = new MetadataValue(file.Metadata);
 
-        if (_skip != null && await RenderAsync($"{{% if {_skip} %}}true{{% endif %}}", $"skip of step '{Name}'", model, file, context, ct) == "true")
+        if (_skipTemplate != null && await RenderAsync(_skipTemplate, _skipHash, isLiteral: false, $"skip of step '{Name}'", model, file, context, ct) == "true")
         {
             return FileList.Of(file);
         }
@@ -186,7 +204,7 @@ internal sealed partial class SocialImageStep : Step, IMapStep
 
         foreach (var text in _text)
         {
-            var value = await RenderAsync(text.Value, $"text of step '{Name}'", model, file, context, ct);
+            var value = await RenderAsync(text.Value, text.ValueHash, text.IsLiteral, $"text of step '{Name}'", model, file, context, ct);
             var fontFile = text.FontFile == null ? null : await FontFileAsync(text.FontFile, context);
 
             blocks.Add(new TextBlock(
@@ -201,7 +219,7 @@ internal sealed partial class SocialImageStep : Step, IMapStep
                 text.Align));
         }
 
-        var path = OutputPath(await RenderAsync(_output, $"output of step '{Name}'", model, file, context, ct));
+        var path = OutputPath(await RenderAsync(_output, _outputHash, _outputIsLiteral, $"output of step '{Name}'", model, file, context, ct));
         var images = build.Images;
         var png = images.Compose(images.Rasterize(svg, _width, _height), blocks);
 
@@ -227,9 +245,14 @@ internal sealed partial class SocialImageStep : Step, IMapStep
         return FPath.Combine(FPath.Root, new FPath(text.TrimStart('/')));
     }
 
-    private static async ValueTask<string> RenderAsync(string text, string name, MetadataValue model, VirtualFile file, StepContext context, CancellationToken ct)
+    private static async ValueTask<string> RenderAsync(string text, Hash128 hash, bool isLiteral, string name, MetadataValue model, VirtualFile file, StepContext context, CancellationToken ct)
     {
-        var template = context.Build.Templates.GetOrParse(Hash128.OfText(text), text, name);
+        if (isLiteral)
+        {
+            return text;
+        }
+
+        var template = context.Build.Templates.GetOrParse(hash, text, name);
         var templateContext = context.CreateTemplateContext(model, file, ct);
         return await template.Template.RenderAsync(templateContext, NullEncoder.Default);
     }
@@ -240,6 +263,11 @@ internal sealed partial class SocialImageStep : Step, IMapStep
     /// </summary>
     private async ValueTask<string> InlineImagesAsync(string svg, FPath directory, StepContext context)
     {
+        if (!svg.Contains("href", StringComparison.Ordinal))
+        {
+            return svg;
+        }
+
         var matches = Reference().Matches(svg);
 
         if (matches.Count == 0)
@@ -247,7 +275,7 @@ internal sealed partial class SocialImageStep : Step, IMapStep
             return svg;
         }
 
-        var builder = new StringBuilder(svg.Length);
+        StringBuilder? builder = null;
         var position = 0;
 
         foreach (Match match in matches)
@@ -261,9 +289,15 @@ internal sealed partial class SocialImageStep : Step, IMapStep
 
             var file = await ReadAsync(path, value.Value, context);
 
+            builder ??= new StringBuilder(svg.Length);
             builder.Append(svg, position, value.Index - position);
             builder.Append(file.DataUri(path));
             position = value.Index + value.Length;
+        }
+
+        if (builder == null)
+        {
+            return svg;
         }
 
         builder.Append(svg, position, svg.Length - position);

@@ -47,6 +47,11 @@ internal static class HtmlSearchExtractor
         "tfoot", "th", "thead", "tr", "ul",
     };
 
+    private static readonly HashSet<string>.AlternateLookup<ReadOnlySpan<char>> VoidLookup = VoidElements.GetAlternateLookup<ReadOnlySpan<char>>();
+    private static readonly HashSet<string>.AlternateLookup<ReadOnlySpan<char>> RawTextLookup = RawTextElements.GetAlternateLookup<ReadOnlySpan<char>>();
+    private static readonly HashSet<string>.AlternateLookup<ReadOnlySpan<char>> SkippedLookup = SkippedElements.GetAlternateLookup<ReadOnlySpan<char>>();
+    private static readonly HashSet<string>.AlternateLookup<ReadOnlySpan<char>> BlockLookup = BlockElements.GetAlternateLookup<ReadOnlySpan<char>>();
+
     private enum ScopeMode
     {
         All,
@@ -56,7 +61,8 @@ internal static class HtmlSearchExtractor
     }
 
     private readonly record struct OpenTag(
-        string Name,
+        int NameStart,
+        int NameLength,
         bool OpenedScope,
         bool OpenedIgnore,
         bool OpenedPre,
@@ -69,6 +75,22 @@ internal static class HtmlSearchExtractor
         bool indexCode,
         IReadOnlySet<string> ignoreClasses)
     {
+        var levelMask = 0;
+
+        for (var l = 0; l < levels.Length; l++)
+        {
+            var lvl = levels[l];
+
+            if ((uint)lvl <= 6)
+            {
+                levelMask |= 1 << lvl;
+            }
+        }
+
+        var hasIgnoreClasses = ignoreClasses.Count > 0;
+        var ignoreClassSet = ignoreClasses as HashSet<string>;
+        var hasIgnoreLookup = ignoreClassSet != null && ignoreClassSet.TryGetAlternateLookup<ReadOnlySpan<char>>(out _);
+
         var scopeMode = DetectScopeMode(html);
         var scopeDepth = scopeMode == ScopeMode.All ? 1 : 0;
         var ignoreDepth = 0;
@@ -91,7 +113,7 @@ internal static class HtmlSearchExtractor
 
         // Heading hierarchy stack for breadcrumb labels (e.g. "Options › boost").
         var headingStack = new List<(int Depth, string Text)>();
-        var openTags = new Stack<OpenTag>();
+        var openTags = new List<OpenTag>(32);
 
         var i = 0;
         var len = html.Length;
@@ -147,7 +169,7 @@ internal static class HtmlSearchExtractor
             }
 
             // Opening tag: <name ...>
-            if (!TryParseOpenTag(html, lt, out var tagName, out var tagEnd, out var selfClosing, out var hasSearchBody, out var ignored, out var id))
+            if (!TryParseOpenTag(html, lt, out var tagNameStart, out var tagNameLength, out var tagEnd, out var selfClosing, out var hasSearchBody, out var ignored, out var id))
             {
                 // Stray '<' in text.
                 AppendText(html.AsSpan(lt, 1));
@@ -155,34 +177,36 @@ internal static class HtmlSearchExtractor
                 continue;
             }
 
+            var tagName = html.AsSpan(tagNameStart, tagNameLength);
+
             // Raw-text elements (<script>, <style>, <textarea>): skip straight to matching closing tag.
-            if (!selfClosing && RawTextElements.Contains(tagName))
+            if (!selfClosing && tagNameLength is 5 or 6 or 8 && RawTextLookup.Contains(tagName))
             {
                 i = SkipRawTextElement(html, tagEnd, tagName);
                 continue;
             }
 
-            if (BlockElements.Contains(tagName))
+            if (BlockLookup.Contains(tagName))
             {
                 AppendBoundary();
             }
 
-            var isVoid = selfClosing || VoidElements.Contains(tagName);
+            var isVoid = selfClosing || VoidLookup.Contains(tagName);
             var openedScope = scopeMode switch
             {
                 ScopeMode.SearchBodyAttribute => hasSearchBody,
-                ScopeMode.MainTag => tagName.Equals("main", StringComparison.OrdinalIgnoreCase),
-                ScopeMode.BodyTag => tagName.Equals("body", StringComparison.OrdinalIgnoreCase),
+                ScopeMode.MainTag => tagNameLength == 4 && tagName.Equals("main", StringComparison.OrdinalIgnoreCase),
+                ScopeMode.BodyTag => tagNameLength == 4 && tagName.Equals("body", StringComparison.OrdinalIgnoreCase),
                 _ => false,
             };
 
             var openedIgnore = ignored
-                || SkippedElements.Contains(tagName)
-                || (scopeMode == ScopeMode.BodyTag && tagName.Equals("nav", StringComparison.OrdinalIgnoreCase));
+                || SkippedLookup.Contains(tagName)
+                || (scopeMode == ScopeMode.BodyTag && tagNameLength == 3 && tagName.Equals("nav", StringComparison.OrdinalIgnoreCase));
 
-            var openedPre = tagName.Equals("pre", StringComparison.OrdinalIgnoreCase);
+            var openedPre = tagNameLength == 3 && tagName.Equals("pre", StringComparison.OrdinalIgnoreCase);
             // Not the <title> of an SVG.
-            var openedTitleTag = htmlTitle is null && ignoreDepth == 0 && tagName.Equals("title", StringComparison.OrdinalIgnoreCase);
+            var openedTitleTag = htmlTitle is null && ignoreDepth == 0 && tagNameLength == 5 && tagName.Equals("title", StringComparison.OrdinalIgnoreCase);
             var headingLevel = (scopeDepth > 0 && ignoreDepth == 0 && preDepth == 0 && activeHeadingLevel == 0)
                 ? GetHeadingLevel(tagName)
                 : 0;
@@ -221,7 +245,7 @@ internal static class HtmlSearchExtractor
                 activeHeadingBuffer.Clear();
             }
 
-            openTags.Push(new OpenTag(tagName, openedScope, openedIgnore, openedPre, openedTitleTag, headingLevel));
+            openTags.Add(new OpenTag(tagNameStart, tagNameLength, openedScope, openedIgnore, openedPre, openedTitleTag, headingLevel));
             i = tagEnd;
         }
 
@@ -292,31 +316,34 @@ internal static class HtmlSearchExtractor
 
         void CloseTag(ReadOnlySpan<char> closingName)
         {
-            if (BlockElements.Contains(closingName.ToString()))
+            if (BlockLookup.Contains(closingName))
             {
                 AppendBoundary();
             }
 
-            // Pop until the matching open tag (tolerates unclosed inner tags like <li> or <p>).
-            var found = false;
+            // Search from top of stack (most closing tags match the very top frame).
+            var matchIndex = -1;
 
-            foreach (var frame in openTags)
+            for (var idx = openTags.Count - 1; idx >= 0; idx--)
             {
-                if (closingName.Equals(frame.Name, StringComparison.OrdinalIgnoreCase))
+                var frame = openTags[idx];
+
+                if (frame.NameLength == closingName.Length
+                    && closingName.Equals(html.AsSpan(frame.NameStart, frame.NameLength), StringComparison.OrdinalIgnoreCase))
                 {
-                    found = true;
+                    matchIndex = idx;
                     break;
                 }
             }
 
-            if (!found)
+            if (matchIndex < 0)
             {
                 return;
             }
 
-            while (openTags.Count > 0)
+            for (var idx = openTags.Count - 1; idx >= matchIndex; idx--)
             {
-                var frame = openTags.Pop();
+                var frame = openTags[idx];
 
                 if (frame.OpenedTitleTag)
                 {
@@ -350,12 +377,9 @@ internal static class HtmlSearchExtractor
                 {
                     scopeDepth--;
                 }
-
-                if (closingName.Equals(frame.Name, StringComparison.OrdinalIgnoreCase))
-                {
-                    break;
-                }
             }
+
+            openTags.RemoveRange(matchIndex, openTags.Count - matchIndex);
         }
 
         void FinishHeading(int level, string? id, string text)
@@ -365,7 +389,7 @@ internal static class HtmlSearchExtractor
                 firstH1 = text;
             }
 
-            if (levels.Contains(level))
+            if ((levelMask & (1 << level)) != 0)
             {
                 FlushSection();
 
@@ -398,8 +422,8 @@ internal static class HtmlSearchExtractor
 
         void FlushSection()
         {
-            var text = currentText.ToString().Trim();
-            var code = currentCode.ToString().Trim();
+            var text = currentText.Length == 0 ? "" : currentText.ToString().Trim();
+            var code = currentCode.Length == 0 ? "" : currentCode.ToString().Trim();
 
             if (currentHeading.Length > 0 || text.Length > 0 || code.Length > 0)
             {
@@ -413,14 +437,16 @@ internal static class HtmlSearchExtractor
         bool TryParseOpenTag(
             string source,
             int start,
-            out string name,
+            out int nameStart,
+            out int nameLength,
             out int end,
             out bool selfClosing,
             out bool hasSearchBody,
             out bool ignored,
             out string? id)
         {
-            name = "";
+            nameStart = 0;
+            nameLength = 0;
             end = start;
             selfClosing = false;
             hasSearchBody = false;
@@ -433,13 +459,13 @@ internal static class HtmlSearchExtractor
                 return false;
             }
 
-            var nameStart = p;
+            nameStart = p;
             while (p < source.Length && (char.IsAsciiLetterOrDigit(source[p]) || source[p] is '-' or '_' or ':'))
             {
                 p++;
             }
 
-            name = source[nameStart..p];
+            nameLength = p - nameStart;
 
             while (p < source.Length)
             {
@@ -523,36 +549,69 @@ internal static class HtmlSearchExtractor
                     }
                 }
 
-                if (attrName.Equals("data-search-body", StringComparison.OrdinalIgnoreCase))
+                switch (attrName.Length)
                 {
-                    hasSearchBody = true;
-                }
-                else if (attrName.Equals("data-search-ignore", StringComparison.OrdinalIgnoreCase)
-                    || attrName.Equals("hidden", StringComparison.OrdinalIgnoreCase))
-                {
-                    // The source of a diagram, which its SVG shows.
-                    if ((!hasValue || !attrValue.Equals("false", StringComparison.OrdinalIgnoreCase)) && !source.AsSpan(start).StartsWith(Markdown.RenderedMarkup.SourceTag))
-                    {
-                        ignored = true;
-                    }
-                }
-                else if (attrName.Equals("aria-hidden", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (hasValue && attrValue.Equals("true", StringComparison.OrdinalIgnoreCase))
-                    {
-                        ignored = true;
-                    }
-                }
-                else if (attrName.Equals("id", StringComparison.OrdinalIgnoreCase) && hasValue)
-                {
-                    id = DecodeIfNeeded(attrValue);
-                }
-                else if (attrName.Equals("class", StringComparison.OrdinalIgnoreCase) && hasValue && ignoreClasses.Count > 0)
-                {
-                    if (HasIgnoredClass(attrValue, ignoreClasses))
-                    {
-                        ignored = true;
-                    }
+                    case 2:
+                        if (hasValue && attrName.Equals("id", StringComparison.OrdinalIgnoreCase))
+                        {
+                            id = DecodeIfNeeded(attrValue);
+                        }
+
+                        break;
+
+                    case 5:
+                        if (hasValue && hasIgnoreClasses && attrName[0] is 'c' or 'C' && attrName.Equals("class", StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (HasIgnoredClass(attrValue, ignoreClasses, ignoreClassSet, hasIgnoreLookup))
+                            {
+                                ignored = true;
+                            }
+                        }
+
+                        break;
+
+                    case 6:
+                        if (attrName[0] is 'h' or 'H' && attrName.Equals("hidden", StringComparison.OrdinalIgnoreCase))
+                        {
+                            // The source of a diagram, which its SVG shows.
+                            if ((!hasValue || !attrValue.Equals("false", StringComparison.OrdinalIgnoreCase)) && !source.AsSpan(start).StartsWith(Markdown.RenderedMarkup.SourceTag))
+                            {
+                                ignored = true;
+                            }
+                        }
+
+                        break;
+
+                    case 11:
+                        if (hasValue && attrName[0] is 'a' or 'A' && attrName.Equals("aria-hidden", StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (attrValue.Equals("true", StringComparison.OrdinalIgnoreCase))
+                            {
+                                ignored = true;
+                            }
+                        }
+
+                        break;
+
+                    case 16:
+                        if (attrName[0] is 'd' or 'D' && attrName.Equals("data-search-body", StringComparison.OrdinalIgnoreCase))
+                        {
+                            hasSearchBody = true;
+                        }
+
+                        break;
+
+                    case 18:
+                        if (attrName[0] is 'd' or 'D' && attrName.Equals("data-search-ignore", StringComparison.OrdinalIgnoreCase))
+                        {
+                            // The source of a diagram, which its SVG shows.
+                            if ((!hasValue || !attrValue.Equals("false", StringComparison.OrdinalIgnoreCase)) && !source.AsSpan(start).StartsWith(Markdown.RenderedMarkup.SourceTag))
+                            {
+                                ignored = true;
+                            }
+                        }
+
+                        break;
                 }
             }
 
@@ -562,6 +621,15 @@ internal static class HtmlSearchExtractor
 
     private static ScopeMode DetectScopeMode(string html)
     {
+        var checkSearchBody = html.Contains("data-search-body", StringComparison.OrdinalIgnoreCase);
+        var checkMain = html.Contains("<main", StringComparison.OrdinalIgnoreCase);
+        var checkBody = html.Contains("<body", StringComparison.OrdinalIgnoreCase);
+
+        if (!checkSearchBody && !checkMain && !checkBody)
+        {
+            return ScopeMode.All;
+        }
+
         var hasMain = false;
         var hasBody = false;
         var i = 0;
@@ -591,22 +659,32 @@ internal static class HtmlSearchExtractor
                     break;
                 }
 
-                if (RawTextElements.Contains(tagName.ToString()))
+                if (tagName.Length is 5 or 6 or 8 && RawTextLookup.Contains(tagName))
                 {
-                    i = SkipRawTextElement(html, tagEnd, tagName.ToString());
+                    i = SkipRawTextElement(html, tagEnd, tagName);
                     continue;
                 }
 
-                if (tagName.Equals("main", StringComparison.OrdinalIgnoreCase))
+                if (checkMain && tagName.Length == 4 && tagName.Equals("main", StringComparison.OrdinalIgnoreCase))
                 {
+                    if (!checkSearchBody)
+                    {
+                        return ScopeMode.MainTag;
+                    }
+
                     hasMain = true;
                 }
-                else if (tagName.Equals("body", StringComparison.OrdinalIgnoreCase))
+                else if (checkBody && tagName.Length == 4 && tagName.Equals("body", StringComparison.OrdinalIgnoreCase))
                 {
+                    if (!checkSearchBody && !checkMain)
+                    {
+                        return ScopeMode.BodyTag;
+                    }
+
                     hasBody = true;
                 }
 
-                if (p < tagEnd - 1 && html.AsSpan(p, tagEnd - 1 - p).Contains("data-search-body", StringComparison.OrdinalIgnoreCase))
+                if (checkSearchBody && p < tagEnd - 1 && html.AsSpan(p, tagEnd - 1 - p).Contains("data-search-body", StringComparison.OrdinalIgnoreCase))
                 {
                     if (TagHasAttribute(html.AsSpan(p, tagEnd - 1 - p), "data-search-body"))
                     {
@@ -718,9 +796,14 @@ internal static class HtmlSearchExtractor
         return false;
     }
 
-    private static int SkipRawTextElement(string html, int start, string tagName)
+    private static int SkipRawTextElement(string html, int start, ReadOnlySpan<char> tagName)
     {
-        var needle = "</" + tagName;
+        var needle = tagName.Length switch
+        {
+            5 => "</style",
+            6 => "</script",
+            _ => "</textarea",
+        };
         var pos = start;
 
         while ((pos = html.IndexOf(needle, pos, StringComparison.OrdinalIgnoreCase)) >= 0)
@@ -738,16 +821,48 @@ internal static class HtmlSearchExtractor
         return html.Length;
     }
 
-    private static int GetHeadingLevel(string tagName)
+    private static int GetHeadingLevel(ReadOnlySpan<char> tagName)
     {
         return tagName.Length == 2 && (tagName[0] is 'h' or 'H') && tagName[1] is >= '1' and <= '6'
             ? tagName[1] - '0'
             : 0;
     }
 
-    private static bool HasIgnoredClass(ReadOnlySpan<char> classAttr, IReadOnlySet<string> ignoreClasses)
+    private static bool HasIgnoredClass(ReadOnlySpan<char> classAttr, IReadOnlySet<string> ignoreClasses, HashSet<string>? hashSet, bool hasLookup)
     {
         var p = 0;
+
+        if (hasLookup)
+        {
+            var lookup = hashSet!.GetAlternateLookup<ReadOnlySpan<char>>();
+
+            while (p < classAttr.Length)
+            {
+                while (p < classAttr.Length && char.IsWhiteSpace(classAttr[p]))
+                {
+                    p++;
+                }
+
+                if (p >= classAttr.Length)
+                {
+                    break;
+                }
+
+                var start = p;
+                while (p < classAttr.Length && !char.IsWhiteSpace(classAttr[p]))
+                {
+                    p++;
+                }
+
+                if (lookup.Contains(classAttr[start..p]))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         while (p < classAttr.Length)
         {
             while (p < classAttr.Length && char.IsWhiteSpace(classAttr[p]))
@@ -783,16 +898,31 @@ internal static class HtmlSearchExtractor
     private static void AppendDecoded(StringBuilder target, ReadOnlySpan<char> raw)
     {
         var text = raw.Contains('&') ? WebUtility.HtmlDecode(raw.ToString()).AsSpan() : raw;
+        var pos = 0;
 
-        foreach (var c in text)
+        while (pos < text.Length)
         {
-            if (char.IsWhiteSpace(c))
+            if (char.IsWhiteSpace(text[pos]))
             {
                 AppendSpace(target);
+                pos++;
+
+                while (pos < text.Length && char.IsWhiteSpace(text[pos]))
+                {
+                    pos++;
+                }
             }
             else
             {
-                target.Append(c);
+                var start = pos;
+                pos++;
+
+                while (pos < text.Length && !char.IsWhiteSpace(text[pos]))
+                {
+                    pos++;
+                }
+
+                target.Append(text[start..pos]);
             }
         }
     }

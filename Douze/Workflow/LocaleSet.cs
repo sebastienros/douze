@@ -11,6 +11,12 @@ namespace Douze.Workflow;
 internal sealed record Locale(string Key, string Label, string Lang, string Dir, string Prefix)
 {
     public bool IsDefault => Prefix.Length == 0;
+
+    public NodeValue KeyNode { get; } = NodeValue.Create(Key)!;
+
+    public NodeValue LangNode { get; } = NodeValue.Create(Lang)!;
+
+    public NodeValue DirNode { get; } = NodeValue.Create(Dir)!;
 }
 
 /// <summary>
@@ -26,6 +32,7 @@ internal sealed class LocaleSet
     public static readonly LocaleSet None = new();
 
     private readonly Dictionary<string, Locale> _byKey;
+    private readonly Dictionary<string, Locale>.AlternateLookup<ReadOnlySpan<char>> _byKeySpan;
     private NodeObject? _node;
     private HashSlot _hash;
 
@@ -36,6 +43,7 @@ internal sealed class LocaleSet
         All = [];
         Strings = DefaultStrings;
         _byKey = new(StringComparer.Ordinal);
+        _byKeySpan = _byKey.GetAlternateLookup<ReadOnlySpan<char>>();
     }
 
     /// <param name="defaultLocale">The settings of the default locale.</param>
@@ -54,6 +62,7 @@ internal sealed class LocaleSet
         Strings = strings;
         IsEnabled = true;
         _byKey = All.ToDictionary(x => x.Key, StringComparer.Ordinal);
+        _byKeySpan = _byKey.GetAlternateLookup<ReadOnlySpan<char>>();
     }
 
     private LocaleSet(LocaleSet source, FPath root)
@@ -67,6 +76,7 @@ internal sealed class LocaleSet
         Strings = source.Strings;
         IsEnabled = source.IsEnabled;
         _byKey = source._byKey;
+        _byKeySpan = source._byKeySpan;
     }
 
     public bool IsEnabled { get; }
@@ -131,7 +141,7 @@ internal sealed class LocaleSet
         var relative = directory.FullName.AsSpan(Root.FullName.Length);
         var slash = relative.IndexOf('/');
 
-        if (slash > 0 && _byKey.TryGetValue(relative[..slash].ToString(), out var locale) && !locale.IsDefault)
+        if (slash > 0 && _byKeySpan.TryGetValue(relative[..slash], out var locale) && !locale.IsDefault)
         {
             return locale;
         }

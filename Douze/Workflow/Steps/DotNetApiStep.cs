@@ -1,4 +1,5 @@
-﻿using System.Text;
+using System.Runtime.InteropServices;
+using System.Text;
 using System.Xml.Linq;
 using Douze.DotNetApi;
 using Douze.Nodes;
@@ -80,10 +81,15 @@ internal sealed class DotNetApiStep : Step, IReduceStep, IReplayObserver
 
         await Parallel.ForEachAsync(Enumerable.Range(0, dlls.Count), options, async (i, ct) =>
         {
-            var bytes = await dlls[i].Content.ReadBytesAsync(ct);
-            var symbols = pdbs.TryGetValue(dlls[i].Path.FullName[..^4], out var pdb) ? (await pdb.Content.ReadBytesAsync(ct)).ToArray() : null;
-            assemblies[i] = AssemblyReader.Read(bytes.ToArray(), dlls[i].Path.FullName, _protected, symbols);
+            var bytes = AsArray(await dlls[i].Content.ReadBytesAsync(ct));
+            var symbols = pdbs.TryGetValue(dlls[i].Path.FullName[..^4], out var pdb) ? AsArray(await pdb.Content.ReadBytesAsync(ct)) : null;
+            assemblies[i] = AssemblyReader.Read(bytes, dlls[i].Path.FullName, _protected, symbols);
         });
+
+        static byte[] AsArray(ReadOnlyMemory<byte> memory) =>
+            MemoryMarshal.TryGetArray(memory, out var segment) && segment.Offset == 0 && segment.Count == segment.Array!.Length
+                ? segment.Array
+                : memory.ToArray();
 
         var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
@@ -110,6 +116,13 @@ internal sealed class DotNetApiStep : Step, IReduceStep, IReplayObserver
 
         // The documentation of the assemblies first, so that it wins over the files that document what they inherit.
         var docs = new DocSet();
+        var xmlByPath = new Dictionary<string, VirtualFile>(xmls.Count, StringComparer.OrdinalIgnoreCase);
+
+        for (var i = 0; i < xmls.Count; i++)
+        {
+            xmlByPath.TryAdd(xmls[i].Path.FullName, xmls[i]);
+        }
+
         var paired = new HashSet<VirtualFile>();
         var warnings = new List<string>();
 
@@ -125,7 +138,7 @@ internal sealed class DotNetApiStep : Step, IReduceStep, IReplayObserver
         {
             var xmlPath = dll.Path.FullName[..^4] + ".xml";
 
-            if (xmls.FirstOrDefault(x => string.Equals(x.Path.FullName, xmlPath, StringComparison.OrdinalIgnoreCase)) is { } xml)
+            if (xmlByPath.TryGetValue(xmlPath, out var xml))
             {
                 docs.Add(documents[xml]);
                 paired.Add(xml);

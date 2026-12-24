@@ -23,8 +23,6 @@ internal static class LinkScanner
 
     private static readonly string[] VoidElements = ["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"];
 
-    private static readonly string[] RawTextElements = ["script", "style", "textarea"];
-
     /// <param name="html">The HTML.</param>
     /// <param name="links">Receives the links, in the order of the text.</param>
     /// <param name="anchors">Receives the anchors.</param>
@@ -89,13 +87,31 @@ internal static class LinkScanner
     /// </summary>
     internal static bool IsLink(ReadOnlySpan<char> name, out bool isSrcset)
     {
-        isSrcset = name.Equals("srcset", StringComparison.OrdinalIgnoreCase);
+        isSrcset = false;
 
-        return isSrcset
-            || name.Equals("href", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("src", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("poster", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("data-src", StringComparison.OrdinalIgnoreCase);
+        switch (name.Length)
+        {
+            case 3:
+                return name.Equals("src", StringComparison.OrdinalIgnoreCase);
+
+            case 4:
+                return name.Equals("href", StringComparison.OrdinalIgnoreCase);
+
+            case 6:
+                if (name.Equals("srcset", StringComparison.OrdinalIgnoreCase))
+                {
+                    isSrcset = true;
+                    return true;
+                }
+
+                return name.Equals("poster", StringComparison.OrdinalIgnoreCase);
+
+            case 8:
+                return name[0] is ('d' or 'D') && name.Equals("data-src", StringComparison.OrdinalIgnoreCase);
+
+            default:
+                return false;
+        }
     }
 
     /// <summary>
@@ -109,7 +125,7 @@ internal static class LinkScanner
 
         while ((i = html.IndexOf('<', i)) >= 0)
         {
-            if (string.CompareOrdinal(html, i, "<!--", 0, 4) == 0)
+            if (i + 3 < html.Length && html[i + 1] == '!' && html[i + 2] == '-' && html[i + 3] == '-')
             {
                 var close = html.IndexOf("-->", i + 4, StringComparison.Ordinal);
                 i = close < 0 ? html.Length : close + 3;
@@ -130,7 +146,8 @@ internal static class LinkScanner
                 nameEnd++;
             }
 
-            var name = html.AsSpan(nameStart, nameEnd - nameStart);
+            var nameLen = nameEnd - nameStart;
+            var name = html.AsSpan(nameStart, nameLen);
 
             if (mayIgnore)
             {
@@ -144,15 +161,22 @@ internal static class LinkScanner
                 }
             }
 
-            i = ReadAttributes(html, ref visitor, nameEnd, isAnchor: name.Equals("a", StringComparison.OrdinalIgnoreCase), out _);
+            i = ReadAttributes(html, ref visitor, nameEnd, isAnchor: nameLen == 1 && (name[0] is 'a' or 'A'), out _);
 
-            foreach (var raw in RawTextElements)
+            if (nameLen is 5 or 6 or 8)
             {
-                if (name.Equals(raw, StringComparison.OrdinalIgnoreCase))
+                var closeTag = nameLen switch
                 {
-                    var close = html.IndexOf("</" + raw, i, StringComparison.OrdinalIgnoreCase);
-                    i = close < 0 ? html.Length : close + 2 + raw.Length;
-                    break;
+                    5 when name.Equals("style", StringComparison.OrdinalIgnoreCase) => "</style",
+                    6 when name.Equals("script", StringComparison.OrdinalIgnoreCase) => "</script",
+                    8 when name.Equals("textarea", StringComparison.OrdinalIgnoreCase) => "</textarea",
+                    _ => null,
+                };
+
+                if (closeTag != null)
+                {
+                    var close = html.IndexOf(closeTag, i, StringComparison.OrdinalIgnoreCase);
+                    i = close < 0 ? html.Length : close + closeTag.Length;
                 }
             }
         }
@@ -379,7 +403,7 @@ internal static class LinkScanner
     private struct Collector(string html, List<HtmlLink> links, List<string> anchors, List<int>? rootRelative) : IVisitor
     {
         private int _line = 1;
-        private int _lineOffset;
+        private int _lineOffset = 0;
 
         public void Attribute(ReadOnlySpan<char> name, int valueStart, int valueEnd, bool isAnchor)
         {
@@ -388,26 +412,76 @@ internal static class LinkScanner
                 AddRootRelative(html, rootRelative, name, valueStart, valueEnd);
             }
 
-            if (name.Equals("id", StringComparison.OrdinalIgnoreCase) || isAnchor && name.Equals("name", StringComparison.OrdinalIgnoreCase))
-            {
-                if (valueEnd > valueStart)
-                {
-                    anchors.Add(WebUtility.HtmlDecode(html[valueStart..valueEnd]));
-                }
+            var isSrcset = false;
 
-                return;
-            }
-
-            if (!IsLink(name, out var isSrcset))
+            switch (name.Length)
             {
-                return;
+                case 2:
+                    if (name.Equals("id", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (valueEnd > valueStart)
+                        {
+                            anchors.Add(DecodeSlice(html, valueStart, valueEnd));
+                        }
+                    }
+
+                    return;
+
+                case 3:
+                    if (!name.Equals("src", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return;
+                    }
+
+                    break;
+
+                case 4:
+                    if (isAnchor && name.Equals("name", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (valueEnd > valueStart)
+                        {
+                            anchors.Add(DecodeSlice(html, valueStart, valueEnd));
+                        }
+
+                        return;
+                    }
+
+                    if (!name.Equals("href", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return;
+                    }
+
+                    break;
+
+                case 6:
+                    if (name.Equals("srcset", StringComparison.OrdinalIgnoreCase))
+                    {
+                        isSrcset = true;
+                    }
+                    else if (!name.Equals("poster", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return;
+                    }
+
+                    break;
+
+                case 8:
+                    if (name[0] is not ('d' or 'D') || !name.Equals("data-src", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return;
+                    }
+
+                    break;
+
+                default:
+                    return;
             }
 
             // Lines are counted forward: attributes come in the order of the text.
             _line += html.AsSpan(_lineOffset, valueStart - _lineOffset).Count('\n');
             _lineOffset = valueStart;
 
-            var value = WebUtility.HtmlDecode(html[valueStart..valueEnd]);
+            var value = DecodeSlice(html, valueStart, valueEnd);
 
             if (isSrcset)
             {
@@ -424,14 +498,14 @@ internal static class LinkScanner
 
         private static void AddRootRelative(string html, List<int> positions, ReadOnlySpan<char> name, int start, int end)
         {
-            if (name.Equals("srcset", StringComparison.OrdinalIgnoreCase))
+            if (name.Length == 6 && name.Equals("srcset", StringComparison.OrdinalIgnoreCase))
             {
                 foreach (var url in SrcsetUrls(html[start..end]))
                 {
                     Add(start + url.Start.Value);
                 }
             }
-            else if (IsLink(name, out _) || name.Equals("data-base", StringComparison.OrdinalIgnoreCase))
+            else if (IsLink(name, out _) || (name.Length == 9 && name.Equals("data-base", StringComparison.OrdinalIgnoreCase)))
             {
                 while (start < end && char.IsWhiteSpace(html[start]))
                 {
@@ -451,6 +525,13 @@ internal static class LinkScanner
                     positions.Add(position);
                 }
             }
+        }
+
+        private static string DecodeSlice(string source, int start, int end)
+        {
+            var slice = source.AsSpan(start, end - start);
+            var raw = source[start..end];
+            return slice.Contains('&') ? WebUtility.HtmlDecode(raw) : raw;
         }
     }
 }

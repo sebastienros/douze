@@ -25,8 +25,11 @@ internal sealed class LocalizeStep : Step, IMapStep
 {
     private static readonly GlobSet Pages = GlobSet.Parse(["**/*.html", "**/*.md"]);
 
+    private static readonly Hash128 VersionSalt = Hash128.OfText("2");
+
     private readonly string _collections;
     private LocaleSet _locales = LocaleSet.None;
+    private Hash128 _cacheVersion = Hash128.Combine(LocaleSet.None.Hash, VersionSalt);
 
     public LocalizeStep(StepDefinition definition) : base(definition)
     {
@@ -40,11 +43,12 @@ internal sealed class LocalizeStep : Step, IMapStep
 
     // The locale settings are read from the build, not through the scopes.
     // Version 2: the opt-out lookup is part of a unit's dependencies.
-    public override Hash128 CacheVersion => Hash128.Combine(_locales.Hash, Hash128.OfText("2"));
+    public override Hash128 CacheVersion => _cacheVersion;
 
     public override ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
     {
         _locales = context.Locales;
+        _cacheVersion = Hash128.Combine(_locales.Hash, VersionSalt);
         return default;
     }
 
@@ -69,13 +73,14 @@ internal sealed class LocalizeStep : Step, IMapStep
         var localeUrl = normalized == null ? null : !locale.IsDefault && LocaleSet.HasPrefix(normalized, locale.Prefix) ? normalized[locale.Prefix.Length..] : normalized;
 
         // Whether each locale has a page at the url: the page's own locale does.
-        var exists = new bool[locales.All.Length];
+        var localeCount = locales.All.Length;
+        Span<bool> exists = localeCount <= 32 ? stackalloc bool[localeCount] : new bool[localeCount];
 
         if (localeUrl != null)
         {
             var urls = TrackedUrls(metadata, context);
 
-            for (var i = 0; i < locales.All.Length; i++)
+            for (var i = 0; i < localeCount; i++)
             {
                 var other = locales.All[i];
                 exists[i] = other == locale || urls.Contains(other.Prefix + localeUrl);
@@ -84,20 +89,25 @@ internal sealed class LocalizeStep : Step, IMapStep
 
         // With fallback, a url of the default locale (All[0]) is served in every locale, by a translation or a copy.
         var servedEverywhere = locales.Fallback && exists[0];
-        var alternates = new NodeArray();
+        NodeArray? alternates = null;
 
-        for (var i = 0; i < locales.All.Length; i++)
+        if (localeUrl != null)
         {
-            if (exists[i] || servedEverywhere)
-            {
-                var other = locales.All[i];
+            alternates = new NodeArray(localeCount);
 
-                alternates.Add(new NodeObject
+            for (var i = 0; i < localeCount; i++)
+            {
+                if (exists[i] || servedEverywhere)
                 {
-                    ["locale"] = NodeValue.Create(other.Key),
-                    ["lang"] = NodeValue.Create(other.Lang),
-                    ["url"] = NodeValue.Create(other.Prefix + localeUrl),
-                });
+                    var other = locales.All[i];
+
+                    alternates.Add(new NodeObject
+                    {
+                        ["locale"] = other.KeyNode,
+                        ["lang"] = other.LangNode,
+                        ["url"] = NodeValue.Create(other.Prefix + localeUrl),
+                    });
+                }
             }
         }
 
@@ -119,36 +129,45 @@ internal sealed class LocalizeStep : Step, IMapStep
             return new(FileList.Of(page));
         }
 
-        var copies = new List<Locale>();
+        var copyCount = 0;
 
-        for (var i = 1; i < locales.All.Length; i++)
+        for (var i = 1; i < localeCount; i++)
         {
             if (!exists[i])
             {
-                copies.Add(locales.All[i]);
+                copyCount++;
             }
         }
 
-        if (copies.Count == 0)
+        if (copyCount == 0)
         {
             return new(FileList.Of(page));
         }
 
         // The page and its copies are variants: they differ by their locale keys and the prefix of their paths only.
-        var members = copies.Count + 1;
-        var outputs = new List<VirtualFile>(members) { page.WithVariant(new FileVariant("", VariantKeys, members)) };
+        var members = copyCount + 1;
+        var outputs = new VirtualFile[members];
+        outputs[0] = page.WithVariant(new FileVariant("", VariantKeys, members));
+        var urlNode = NodeValue.Create(url);
+        var outIndex = 1;
 
-        foreach (var other in copies)
+        for (var i = 1; i < localeCount; i++)
         {
+            if (exists[i])
+            {
+                continue;
+            }
+
+            var other = locales.All[i];
             var copy = localized.With(own =>
             {
                 SetLocale(own, other);
                 own["url"] = NodeValue.Create(other.Prefix + url);
                 own["fallback"] = NodeValue.Create(true);
-                own["original_url"] = NodeValue.Create(url);
+                own["original_url"] = urlNode;
             });
 
-            outputs.Add(file.With(Name, path: new(other.Prefix + file.Path.FullName), metadata: copy).WithVariant(new FileVariant(other.Prefix, VariantKeys, members)));
+            outputs[outIndex++] = file.With(Name, path: new(other.Prefix + file.Path.FullName), metadata: copy).WithVariant(new FileVariant(other.Prefix, VariantKeys, members));
         }
 
         return new(FileList.Of(outputs));
@@ -161,9 +180,9 @@ internal sealed class LocalizeStep : Step, IMapStep
 
     private static void SetLocale(NodeObject own, Locale locale)
     {
-        own["locale"] = NodeValue.Create(locale.Key);
-        own["lang"] = NodeValue.Create(locale.Lang);
-        own["dir"] = NodeValue.Create(locale.Dir);
+        own["locale"] = locale.KeyNode;
+        own["lang"] = locale.LangNode;
+        own["dir"] = locale.DirNode;
     }
 
     /// <summary>

@@ -30,6 +30,7 @@ internal sealed class CheckCodeStep : Step, IMapStep, IReplayObserver
     private readonly string _skip;
     private readonly GlobSet? _ignore;
     private readonly bool _warn;
+    private readonly Func<string, string, bool> _select;
     private BuildContext? _build;
     private FluidParser? _parser;
     private Hash128 _cacheVersion;
@@ -94,6 +95,7 @@ internal sealed class CheckCodeStep : Step, IMapStep, IReplayObserver
         _workflowNames = new HashSet<string>(options.Has("workflow") ? options.GetStrings("workflow") : ["douze.yml"], StringComparer.Ordinal);
         _skip = options.GetString("skip", "nocheck")!;
         _ignore = options.GetGlobs("ignore");
+        _select = (language, meta) => _validators.ContainsKey(language) && !Skips(meta);
     }
 
     public override StepShape NativeShape => StepShape.Map;
@@ -120,44 +122,65 @@ internal sealed class CheckCodeStep : Step, IMapStep, IReplayObserver
             return FileList.Of(file);
         }
 
-        var errors = new List<string>();
-        var extension = Path.GetExtension(file.Path.FullName).TrimStart('.').ToLowerInvariant();
+        List<string>? errors = null;
+        var fullName = file.Path.FullName;
 
-        if (extension == "html")
+        if (fullName.EndsWith(".html", StringComparison.OrdinalIgnoreCase))
         {
             var text = await file.Content.ReadTextAsync(ct);
 
             if (text.Contains("<pre", StringComparison.Ordinal))
             {
-                var page = file.SourcePath?.FullName ?? file.Path.FullName;
+                string? page = null;
                 var index = 0;
 
-                foreach (var (_, language, meta, code) in CodeFenceScanner.FindFences(text, (language, meta) => _validators.ContainsKey(language) && !Skips(meta), 0, false))
+                foreach (var (_, language, meta, code) in CodeFenceScanner.FindFences(text, _select, 0, false))
                 {
                     index++;
-                    var title = new CodeMeta(meta).GetString("title");
+                    var title = meta.Contains("title", StringComparison.OrdinalIgnoreCase)
+                        ? CodeMeta.ParseOrEmpty(meta).GetString("title")
+                        : null;
                     var workflow = title != null && (_workflowNames.Contains(title) || _workflowNames.Contains(Path.GetFileName(title)));
 
-                    foreach (var error in await CheckAsync(_validators[language], code, workflow, fragment: true))
+                    var fenceErrors = await CheckAsync(_validators[language], code, workflow, fragment: true);
+
+                    if (fenceErrors.Count > 0)
                     {
-                        errors.Add($"{page}: {language} fence {index} ('{CodeFenceScanner.FirstLine(code)}'): {error}");
+                        page ??= file.SourcePath?.FullName ?? fullName;
+                        errors ??= [];
+
+                        foreach (var error in fenceErrors)
+                        {
+                            errors.Add($"{page}: {language} fence {index} ('{CodeFenceScanner.FirstLine(code)}'): {error}");
+                        }
                     }
                 }
             }
         }
-        else if (_validators.TryGetValue(extension, out var validator))
+        else
         {
-            var text = await file.Content.ReadTextAsync(ct);
-            var name = file.SourcePath is { } source && source != file.Path ? $"{file.Path.FullName} ({source.FullName})" : file.Path.FullName;
-            var workflow = _workflowNames.Contains(Path.GetFileName(file.Path.FullName));
+            var extension = Path.GetExtension(fullName).TrimStart('.').ToLowerInvariant();
 
-            foreach (var error in await CheckAsync(validator, text, workflow, fragment: false))
+            if (_validators.TryGetValue(extension, out var validator))
             {
-                errors.Add($"{name}: {validator}: {error}");
+                var text = await file.Content.ReadTextAsync(ct);
+                var workflow = _workflowNames.Contains(Path.GetFileName(fullName));
+                var fileErrors = await CheckAsync(validator, text, workflow, fragment: false);
+
+                if (fileErrors.Count > 0)
+                {
+                    var name = file.SourcePath is { } source && source != file.Path ? $"{fullName} ({source.FullName})" : fullName;
+                    errors = new List<string>(fileErrors.Count);
+
+                    foreach (var error in fileErrors)
+                    {
+                        errors.Add($"{name}: {validator}: {error}");
+                    }
+                }
             }
         }
 
-        if (errors.Count == 0)
+        if (errors == null)
         {
             return FileList.Of(file);
         }
@@ -203,7 +226,10 @@ internal sealed class CheckCodeStep : Step, IMapStep, IReplayObserver
     private Hash128 WarningsKey(VirtualFile file) =>
         Hash128.Combine(Definition.ConfigHash, Hash128.OfText(file.Path.FullName), file.ContentHash);
 
-    private bool Skips(string meta) => meta.Length > 0 && new CodeMeta(meta).GetBoolean(_skip) == true;
+    private bool Skips(string meta) =>
+        meta.Length > 0
+        && meta.Contains(_skip, StringComparison.OrdinalIgnoreCase)
+        && CodeMeta.ParseOrEmpty(meta).GetBoolean(_skip) == true;
 
     private async ValueTask<IReadOnlyList<CodeError>> CheckAsync(string validator, string code, bool workflow, bool fragment)
     {

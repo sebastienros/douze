@@ -19,20 +19,35 @@ internal static class Slugger
     public static string Slug(string text)
     {
         var builder = new StringBuilder(text.Length);
+        Span<char> utf16 = stackalloc char[2];
+        var i = 0;
 
-        foreach (var rune in text.EnumerateRunes())
+        while (i < text.Length)
         {
-            if (rune.Value == ' ')
+            var c = text[i];
+
+            if (c < 128)
             {
-                builder.Append('-');
+                i++;
+
+                if (c == ' ')
+                {
+                    builder.Append('-');
+                }
+                else if (c is >= 'a' and <= 'z' or >= '0' and <= '9' or '-' or '_')
+                {
+                    builder.Append(c);
+                }
+                else if (c is >= 'A' and <= 'Z')
+                {
+                    builder.Append((char)(c + 32));
+                }
+
                 continue;
             }
 
-            if (rune.Value is '-' or '_')
-            {
-                builder.Append((char)rune.Value);
-                continue;
-            }
+            var status = Rune.DecodeFromUtf16(text.AsSpan(i), out var rune, out var consumed);
+            i += status == System.Buffers.OperationStatus.Done ? consumed : 1;
 
             switch (Rune.GetUnicodeCategory(rune))
             {
@@ -47,7 +62,8 @@ internal static class Slugger
                 case UnicodeCategory.DecimalDigitNumber:
                 case UnicodeCategory.LetterNumber:
                 case UnicodeCategory.OtherNumber:
-                    builder.Append(Rune.ToLowerInvariant(rune).ToString());
+                    var written = Rune.ToLowerInvariant(rune).EncodeToUtf16(utf16);
+                    builder.Append(utf16[..written]);
                     break;
             }
         }

@@ -1,5 +1,6 @@
+using System.Buffers;
 using System.Net;
-using System.Text.RegularExpressions;
+using System.Text;
 
 namespace Douze.Workflow.Steps;
 
@@ -7,16 +8,9 @@ namespace Douze.Workflow.Steps;
 /// Finds the code fences of a page as the <c>markdown</c> step writes them, for the steps that check fences (the hover
 /// steps, <c>check-code</c>).
 /// </summary>
-internal static partial class CodeFenceScanner
+internal static class CodeFenceScanner
 {
-    [GeneratedRegex(@"\Gpre((?:\s+data-(?:lang|meta)=""[^""]*"")*)\s*>")]
-    private static partial Regex PreTag();
-
-    [GeneratedRegex(@"\G<code(?:\s[^>]*)?>")]
-    private static partial Regex CodeTag();
-
-    [GeneratedRegex(@"data-(lang|meta)=""([^""]*)""")]
-    private static partial Regex PreAttribute();
+    private static readonly SearchValues<char> NonLfLineEndings = SearchValues.Create("\r\u0085\u2028\u2029");
 
     /// <summary>
     /// The fences of a page that <paramref name="select"/> selects (by language and meta), as the <c>markdown</c> step
@@ -27,62 +21,151 @@ internal static partial class CodeFenceScanner
     /// </summary>
     public static IEnumerable<(int TagEnd, string Language, string Meta, string Code)> FindFences(string html, Func<string, string, bool> select, int tabWidth, bool trim)
     {
+        var spaces = tabWidth > 0 ? new string(' ', tabWidth) : null;
         var index = 0;
 
         while ((index = html.IndexOf("<pre", index, StringComparison.Ordinal)) >= 0)
         {
-            var pre = PreTag().Match(html, index + 1);
+            var pos = index + 4;
+            var tagEnd = pos;
+            var langStart = -1;
+            var langLen = 0;
+            var metaStart = -1;
+            var metaLen = 0;
+            var matched = false;
 
-            if (!pre.Success)
+            while (pos < html.Length)
+            {
+                var beforeSpace = pos;
+
+                while (pos < html.Length && char.IsWhiteSpace(html[pos]))
+                {
+                    pos++;
+                }
+
+                if (pos >= html.Length)
+                {
+                    break;
+                }
+
+                if (html[pos] == '>')
+                {
+                    tagEnd = beforeSpace;
+                    pos++;
+                    matched = true;
+                    break;
+                }
+
+                // Attributes must be separated by whitespace and limited to data-lang="..." or data-meta="...".
+                if (pos == beforeSpace)
+                {
+                    break;
+                }
+
+                var rem = html.AsSpan(pos);
+                bool isLang;
+
+                if (rem.StartsWith("data-lang=\"", StringComparison.Ordinal))
+                {
+                    isLang = true;
+                }
+                else if (rem.StartsWith("data-meta=\"", StringComparison.Ordinal))
+                {
+                    isLang = false;
+                }
+                else
+                {
+                    break;
+                }
+
+                var valueStart = pos + 11;
+                var quoteEnd = html.IndexOf('"', valueStart);
+
+                if (quoteEnd < 0)
+                {
+                    break;
+                }
+
+                if (isLang)
+                {
+                    langStart = valueStart;
+                    langLen = quoteEnd - valueStart;
+                }
+                else
+                {
+                    metaStart = valueStart;
+                    metaLen = quoteEnd - valueStart;
+                }
+
+                pos = quoteEnd + 1;
+            }
+
+            if (!matched)
             {
                 index += 4;
                 continue;
             }
 
-            var code = CodeTag().Match(html, pre.Index + pre.Length);
-            var end = code.Success ? html.IndexOf("</code></pre>", code.Index + code.Length, StringComparison.Ordinal) : -1;
+            // Immediately followed by <code...> ... </code></pre>.
+            var codeContentStart = -1;
+
+            if (html.AsSpan(pos).StartsWith("<code", StringComparison.Ordinal))
+            {
+                var codePos = pos + 5;
+
+                if (codePos < html.Length)
+                {
+                    if (html[codePos] == '>')
+                    {
+                        codeContentStart = codePos + 1;
+                    }
+                    else if (char.IsWhiteSpace(html[codePos]))
+                    {
+                        var gt = html.IndexOf('>', codePos + 1);
+
+                        if (gt >= 0)
+                        {
+                            codeContentStart = gt + 1;
+                        }
+                    }
+                }
+            }
+
+            var end = codeContentStart >= 0 ? html.IndexOf("</code></pre>", codeContentStart, StringComparison.Ordinal) : -1;
 
             if (end < 0)
             {
-                index = pre.Index + pre.Length;
+                index = pos;
                 continue;
             }
 
-            var language = "";
-            var meta = "";
-
-            foreach (Match attribute in PreAttribute().Matches(pre.Groups[1].Value))
-            {
-                var value = WebUtility.HtmlDecode(attribute.Groups[2].Value);
-
-                if (attribute.Groups[1].Value == "lang")
-                {
-                    language = value;
-                }
-                else
-                {
-                    meta = value;
-                }
-            }
+            var language = DecodeSlice(html, langStart, langLen);
+            var meta = DecodeSlice(html, metaStart, metaLen);
 
             index = end;
-            var text = html.AsSpan(code.Index + code.Length, end - code.Index - code.Length);
+            var text = html.AsSpan(codeContentStart, end - codeContentStart);
 
             if (!select(language, meta) || text.Contains('<'))
             {
                 continue;
             }
 
-            var decoded = WebUtility.HtmlDecode(text.ToString()).ReplaceLineEndings("\n");
+            var raw = text.ToString();
+            var decoded = text.Contains('&') ? WebUtility.HtmlDecode(raw) : raw;
+
+            if (decoded.AsSpan().IndexOfAny(NonLfLineEndings) >= 0)
+            {
+                decoded = decoded.ReplaceLineEndings("\n");
+            }
 
             if (decoded.EndsWith('\n'))
             {
                 decoded = decoded[..^1];
             }
 
-            if (tabWidth > 0)
+            if (spaces != null && decoded.Contains('\t'))
             {
-                decoded = decoded.Replace("\t", new string(' ', tabWidth), StringComparison.Ordinal);
+                decoded = decoded.Replace("\t", spaces, StringComparison.Ordinal);
             }
 
             if (trim)
@@ -90,16 +173,20 @@ internal static partial class CodeFenceScanner
                 decoded = TrimCode(decoded);
             }
 
-            // The end of the attributes: before the '>' of the tag, and its spaces.
-            var tagEnd = pre.Index + pre.Length - 1;
-
-            while (char.IsWhiteSpace(html[tagEnd - 1]))
-            {
-                tagEnd--;
-            }
-
             yield return (tagEnd, language, meta, decoded);
         }
+    }
+
+    private static string DecodeSlice(string html, int start, int length)
+    {
+        if (length <= 0)
+        {
+            return "";
+        }
+
+        var span = html.AsSpan(start, length);
+        var str = html.Substring(start, length);
+        return span.Contains('&') ? WebUtility.HtmlDecode(str) : str;
     }
 
     /// <summary>
@@ -107,8 +194,27 @@ internal static partial class CodeFenceScanner
     /// </summary>
     public static string FirstLine(string code)
     {
-        var line = code.Split('\n').FirstOrDefault(x => x.Trim().Length > 0)?.Trim() ?? "";
-        return line.Length > 60 ? line[..57] + "..." : line;
+        var span = code.AsSpan();
+
+        while (!span.IsEmpty)
+        {
+            var nl = span.IndexOf('\n');
+            var line = (nl < 0 ? span : span[..nl]).Trim();
+
+            if (!line.IsEmpty)
+            {
+                return line.Length > 60 ? string.Concat(line[..57], "...") : line.ToString();
+            }
+
+            if (nl < 0)
+            {
+                break;
+            }
+
+            span = span[(nl + 1)..];
+        }
+
+        return "";
     }
 
     /// <summary>
@@ -116,15 +222,41 @@ internal static partial class CodeFenceScanner
     /// </summary>
     private static string TrimCode(string code)
     {
-        var lines = code.Split('\n').Select(x => x.TrimEnd()).ToList();
-        var start = lines.FindIndex(x => x.Length > 0);
+        if (code.Length == 0)
+        {
+            return "";
+        }
+
+        var lines = code.Split('\n');
+        var start = -1;
+        var end = -1;
+
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var trimmed = lines[i].TrimEnd();
+            lines[i] = trimmed;
+
+            if (trimmed.Length > 0)
+            {
+                if (start < 0)
+                {
+                    start = i;
+                }
+
+                end = i;
+            }
+        }
 
         if (start < 0)
         {
             return "";
         }
 
-        var end = lines.FindLastIndex(x => x.Length > 0);
-        return string.Join('\n', lines.Skip(start).Take(end - start + 1));
+        if (start == end)
+        {
+            return lines[start];
+        }
+
+        return string.Join('\n', lines, start, end - start + 1);
     }
 }

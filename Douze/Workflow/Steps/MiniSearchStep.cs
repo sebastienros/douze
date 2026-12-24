@@ -203,7 +203,7 @@ internal sealed class MiniSearchStep : Step, IReduceStep, IGroupStep
                 var section = page.Sections[s];
                 var url = string.IsNullOrEmpty(section.HeadingId)
                     ? entry.Url
-                    : $"{entry.Url}#{Uri.EscapeDataString(section.HeadingId)}";
+                    : $"{entry.Url}#{EscapeFragment(section.HeadingId)}";
 
                 var keywords = s == 0 && hasIntro ? entry.Keywords : "";
 
@@ -238,6 +238,20 @@ internal sealed class MiniSearchStep : Step, IReduceStep, IGroupStep
         }
 
         return new StepOutput(FileList.Of(outputs));
+    }
+
+    private static string EscapeFragment(string value)
+    {
+        for (var i = 0; i < value.Length; i++)
+        {
+            var c = value[i];
+            if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c is '-' or '_' or '.' or '~'))
+            {
+                return Uri.EscapeDataString(value);
+            }
+        }
+
+        return value;
     }
 
     private FPath ResolveOutputDirectory(string? groupKey)
@@ -280,13 +294,13 @@ internal sealed class MiniSearchStep : Step, IReduceStep, IGroupStep
 
     private static string ResolveKeywords(Metadata metadata, ScopeSet scopes, DependencyTracker deps)
     {
-        var parts = new List<string>();
+        List<string>? parts = null;
 
-        AppendField(metadata, scopes, deps, "description", parts);
-        AppendField(metadata, scopes, deps, "keywords", parts);
-        AppendField(metadata, scopes, deps, "tags", parts);
+        AppendField(metadata, scopes, deps, "description", ref parts);
+        AppendField(metadata, scopes, deps, "keywords", ref parts);
+        AppendField(metadata, scopes, deps, "tags", ref parts);
 
-        return parts.Count == 0 ? "" : string.Join(' ', parts);
+        return parts == null ? "" : parts.Count == 1 ? parts[0] : string.Join(' ', parts);
     }
 
     private Dictionary<string, string>? ResolveExtraFields(Metadata metadata, ScopeSet scopes, DependencyTracker deps)
@@ -300,19 +314,19 @@ internal sealed class MiniSearchStep : Step, IReduceStep, IGroupStep
 
         foreach (var field in _extraFields)
         {
-            var parts = new List<string>();
-            AppendField(metadata, scopes, deps, field, parts);
+            List<string>? parts = null;
+            AppendField(metadata, scopes, deps, field, ref parts);
 
-            if (parts.Count > 0)
+            if (parts != null)
             {
-                (values ??= new Dictionary<string, string>(StringComparer.Ordinal))[field] = string.Join(' ', parts);
+                (values ??= new Dictionary<string, string>(StringComparer.Ordinal))[field] = parts.Count == 1 ? parts[0] : string.Join(' ', parts);
             }
         }
 
         return values;
     }
 
-    private static void AppendField(Metadata metadata, ScopeSet scopes, DependencyTracker deps, string key, List<string> target)
+    private static void AppendField(Metadata metadata, ScopeSet scopes, DependencyTracker deps, string key, ref List<string>? target)
     {
         if (!scopes.TryResolve(metadata, key, null, deps, out var node, out _) || node is null)
         {
@@ -322,11 +336,11 @@ internal sealed class MiniSearchStep : Step, IReduceStep, IGroupStep
         switch (node)
         {
             case NodeArray array:
-                foreach (var item in array)
+                for (var i = 0; i < array.Count; i++)
                 {
-                    if (AsNonEmptyString(item) is { } text)
+                    if (AsNonEmptyString(array[i]) is { } text)
                     {
-                        target.Add(text);
+                        (target ??= []).Add(text);
                     }
                 }
                 break;
@@ -334,7 +348,7 @@ internal sealed class MiniSearchStep : Step, IReduceStep, IGroupStep
             default:
                 if (AsNonEmptyString(node) is { } scalar)
                 {
-                    target.Add(scalar);
+                    (target ??= []).Add(scalar);
                 }
                 break;
         }

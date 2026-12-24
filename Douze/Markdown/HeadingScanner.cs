@@ -23,7 +23,8 @@ internal readonly record struct Heading(int Depth, string Text, string? Id, int 
 /// </summary>
 internal static class HeadingScanner
 {
-    private static readonly string[] SkippedElements = ["pre", "code", "script", "style", "template", "textarea"];
+    private static readonly string[] CloseHeadingTags = ["", "</h1", "</h2", "</h3", "</h4", "</h5", "</h6"];
+    private static readonly char[] AsciiWhitespace = [' ', '\t', '\n', '\r', '\f', '\v'];
 
     /// <param name="html">The HTML to scan.</param>
     /// <param name="skipClasses">The headings inside an element with one of these classes are left out.</param>
@@ -31,11 +32,12 @@ internal static class HeadingScanner
     public static List<Heading> Scan(string html, IReadOnlyCollection<string>? skipClasses = null, IReadOnlyCollection<string>? ignoreClasses = null)
     {
         var headings = new List<Heading>();
+        var hasSkipClasses = skipClasses is { Count: > 0 };
         var i = 0;
 
         while ((i = html.IndexOf('<', i)) >= 0)
         {
-            if (string.CompareOrdinal(html, i, "<!--", 0, 4) == 0)
+            if (i + 3 < html.Length && html[i + 1] == '!' && html[i + 2] == '-' && html[i + 3] == '-')
             {
                 var close = html.IndexOf("-->", i + 4, StringComparison.Ordinal);
                 i = close < 0 ? html.Length : close + 3;
@@ -44,16 +46,16 @@ internal static class HeadingScanner
 
             // An element with one of the skipped classes (a component whose headings are not the page's) is skipped
             // whole, nested elements of the same name included.
-            if (skipClasses is { Count: > 0 } && SkippedByClass(html, i, skipClasses) is { } afterElement)
+            if (hasSkipClasses && SkippedByClass(html, i, skipClasses!) is { } afterElement)
             {
                 i = afterElement;
                 continue;
             }
 
-            if (SkippedElement(html, i) is { } skipped)
+            if (SkippedElementCloseTag(html, i) is { } closeTag)
             {
-                var close = html.IndexOf("</" + skipped, i + 1 + skipped.Length, StringComparison.OrdinalIgnoreCase);
-                i = close < 0 ? html.Length : close + 2 + skipped.Length;
+                var close = html.IndexOf(closeTag, i + closeTag.Length - 1, StringComparison.OrdinalIgnoreCase);
+                i = close < 0 ? html.Length : close + closeTag.Length;
                 continue;
             }
 
@@ -82,14 +84,30 @@ internal static class HeadingScanner
     /// </summary>
     public static string Rewrite(string html, IReadOnlyList<Heading> headings, Func<Heading, string?> id, Func<Heading, string?> append, Func<Heading, string?>? before = null, Func<Heading, string?>? after = null)
     {
+        return Rewrite(
+            html,
+            headings,
+            (h, _) => id(h),
+            (h, _) => append(h),
+            before == null ? null : (h, _) => before(h),
+            after == null ? null : (h, _) => after(h));
+    }
+
+    /// <summary>
+    /// Indexed overload of <see cref="Rewrite(string, IReadOnlyList{Heading}, Func{Heading, string?}, Func{Heading, string?}, Func{Heading, string?}?, Func{Heading, string?}?)"/>
+    /// avoiding a position-to-index dictionary in callers.
+    /// </summary>
+    public static string Rewrite(string html, IReadOnlyList<Heading> headings, Func<Heading, int, string?> id, Func<Heading, int, string?> append, Func<Heading, int, string?>? before = null, Func<Heading, int, string?>? after = null)
+    {
         using var builder = ZString.CreateStringBuilder();
         var position = 0;
 
-        foreach (var heading in headings)
+        for (var i = 0; i < headings.Count; i++)
         {
+            var heading = headings[i];
             builder.Append(html.AsSpan(position, heading.Start - position));
 
-            if (before?.Invoke(heading) is { } opening)
+            if (before?.Invoke(heading, i) is { } opening)
             {
                 builder.Append(opening);
             }
@@ -97,7 +115,7 @@ internal static class HeadingScanner
             // "<hN"
             builder.Append(html.AsSpan(heading.Start, 3));
 
-            if (heading.Id == null && id(heading) is { } value)
+            if (heading.Id == null && id(heading, i) is { } value)
             {
                 builder.Append(" id=\"");
                 builder.Append(EncodeAttribute(value));
@@ -106,7 +124,7 @@ internal static class HeadingScanner
 
             builder.Append(html.AsSpan(heading.Start + 3, heading.CloseStart - heading.Start - 3));
 
-            if (append(heading) is { } extra)
+            if (append(heading, i) is { } extra)
             {
                 builder.Append(extra);
             }
@@ -114,7 +132,7 @@ internal static class HeadingScanner
             // "</hN>"
             builder.Append(html.AsSpan(heading.CloseStart, heading.End - heading.CloseStart));
 
-            if (after?.Invoke(heading) is { } closing)
+            if (after?.Invoke(heading, i) is { } closing)
             {
                 builder.Append(closing);
             }
@@ -135,7 +153,7 @@ internal static class HeadingScanner
             return false;
         }
 
-        var closeTag = "</h" + (char)('0' + depth);
+        var closeTag = CloseHeadingTags[depth];
         var closeStart = openTagEnd;
 
         while (true)
@@ -176,7 +194,7 @@ internal static class HeadingScanner
     {
         value = null;
         selfClosing = false;
-        var valueEnd = i;
+        var lastValueEnd = i;
 
         while (i < html.Length)
         {
@@ -184,7 +202,7 @@ internal static class HeadingScanner
 
             if (c == '>')
             {
-                selfClosing = i > valueEnd && html[i - 1] == '/';
+                selfClosing = i > lastValueEnd && html[i - 1] == '/';
                 return i + 1;
             }
 
@@ -221,7 +239,7 @@ internal static class HeadingScanner
                 i++;
             }
 
-            Range range;
+            int valueStart, valueEnd;
 
             if (i < html.Length && html[i] is '"' or '\'')
             {
@@ -233,26 +251,28 @@ internal static class HeadingScanner
                     return null;
                 }
 
-                range = (i + 1)..close;
+                valueStart = i + 1;
+                valueEnd = close;
                 i = close + 1;
             }
             else
             {
-                var valueStart = i;
+                valueStart = i;
 
                 while (i < html.Length && !char.IsWhiteSpace(html[i]) && html[i] != '>')
                 {
                     i++;
                 }
 
-                range = valueStart..i;
+                valueEnd = i;
             }
 
-            valueEnd = i;
+            lastValueEnd = i;
 
-            if (name.Equals(attribute, StringComparison.OrdinalIgnoreCase))
+            if (name.Length == attribute.Length && name.Equals(attribute, StringComparison.OrdinalIgnoreCase))
             {
-                value = WebUtility.HtmlDecode(html[range]);
+                var raw = html[valueStart..valueEnd];
+                value = raw.Contains('&') ? WebUtility.HtmlDecode(raw) : raw;
             }
         }
 
@@ -262,18 +282,22 @@ internal static class HeadingScanner
     /// <summary>
     /// The text of inner HTML: tags removed, entities decoded, whitespace collapsed and trimmed.
     /// </summary>
-    private static readonly char[] AsciiWhitespace = [' ', '\t', '\n', '\r', '\f', '\v'];
-
     internal static string TextOf(ReadOnlySpan<char> html)
     {
-        using var builder = ZString.CreateStringBuilder();
+        using var stripped = ZString.CreateStringBuilder();
+        var hasAmp = false;
         var inTag = false;
 
-        foreach (var c in html)
+        for (var i = 0; i < html.Length; i++)
         {
+            var c = html[i];
+
             if (inTag)
             {
-                inTag = c != '>';
+                if (c == '>')
+                {
+                    inTag = false;
+                }
             }
             else if (c == '<')
             {
@@ -281,14 +305,52 @@ internal static class HeadingScanner
             }
             else
             {
-                builder.Append(c);
+                if (c == '&')
+                {
+                    hasAmp = true;
+                }
+
+                stripped.Append(c);
             }
         }
 
         // Runs of ASCII whitespace collapse to one space; a no-break space is text (the slug of 3.3 drops it, as GitHub does).
-        var decoded = WebUtility.HtmlDecode(builder.ToString());
-        return string.Join(' ', decoded.Split(AsciiWhitespace, StringSplitOptions.RemoveEmptyEntries));
+        ReadOnlySpan<char> decoded = hasAmp ? WebUtility.HtmlDecode(stripped.ToString()).AsSpan() : stripped.AsSpan();
+
+        using var result = ZString.CreateStringBuilder();
+        var pos = 0;
+
+        while (pos < decoded.Length)
+        {
+            while (pos < decoded.Length && IsAsciiWhitespace(decoded[pos]))
+            {
+                pos++;
+            }
+
+            if (pos >= decoded.Length)
+            {
+                break;
+            }
+
+            if (result.Length > 0)
+            {
+                result.Append(' ');
+            }
+
+            var start = pos;
+
+            while (pos < decoded.Length && !IsAsciiWhitespace(decoded[pos]))
+            {
+                pos++;
+            }
+
+            result.Append(decoded[start..pos]);
+        }
+
+        return result.ToString();
     }
+
+    private static bool IsAsciiWhitespace(char c) => c is ' ' or '\t' or '\n' or '\r' or '\f' or '\v';
 
     /// <summary>
     /// Escapes <c>&amp;</c>, <c>&lt;</c>, <c>&gt;</c> and <c>"</c>, and nothing else (ids keep their letters).
@@ -458,17 +520,42 @@ internal static class HeadingScanner
         return i < 0 ? html.Length : i;
     }
 
-    private static string? SkippedElement(string html, int i)
+    private static string? SkippedElementCloseTag(string html, int i)
     {
-        foreach (var name in SkippedElements)
+        var start = i + 1;
+
+        if (start >= html.Length)
         {
-            if (string.Compare(html, i + 1, name, 0, name.Length, StringComparison.OrdinalIgnoreCase) == 0 && IsNameEnd(html, i + 1 + name.Length))
-            {
-                return name;
-            }
+            return null;
         }
 
-        return null;
+        switch (html[start])
+        {
+            case 'p' or 'P':
+                return Matches(html, start, "pre") ? "</pre" : null;
+            case 'c' or 'C':
+                return Matches(html, start, "code") ? "</code" : null;
+            case 's' or 'S':
+                if (Matches(html, start, "script"))
+                {
+                    return "</script";
+                }
+
+                return Matches(html, start, "style") ? "</style" : null;
+            case 't' or 'T':
+                if (Matches(html, start, "template"))
+                {
+                    return "</template";
+                }
+
+                return Matches(html, start, "textarea") ? "</textarea" : null;
+            default:
+                return null;
+        }
+
+        static bool Matches(string html, int start, string name) =>
+            string.Compare(html, start, name, 0, name.Length, StringComparison.OrdinalIgnoreCase) == 0
+            && IsNameEnd(html, start + name.Length);
     }
 
     private static bool IsNameEnd(string html, int i) => i >= html.Length || char.IsWhiteSpace(html[i]) || html[i] is '>' or '/';

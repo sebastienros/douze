@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Runtime.InteropServices;
 using Douze.FileSystems;
 using Douze.Nodes;
 
@@ -96,11 +98,13 @@ internal sealed class CollectStep : Step, IReduceStep, IDerivedScope
     {
         var scopes = context.Scopes;
         var deps = context.Dependencies;
-        var items = new List<Item>(files.Count);
-        var tagged = new SortedDictionary<string, List<Item>>(StringComparer.Ordinal);
+        var count = files.Count;
+        var items = new List<Item>(count);
 
-        foreach (var file in files)
+        for (var i = 0; i < count; i++)
         {
+            var file = files[i];
+
             if (Definition.Match.IsEmpty && !Pages.IsMatch(file.Path))
             {
                 continue;
@@ -118,9 +122,16 @@ internal sealed class CollectStep : Step, IReduceStep, IDerivedScope
                 node[Date] = dateNode;
             }
 
+            string? urlValue = null;
+
             if (file.Metadata.Own[Url] is { } url)
             {
                 node[Url] = url;
+
+                if (url is NodeValue<string> { Value: { Length: > 0 } u })
+                {
+                    urlValue = u;
+                }
             }
 
             node[InputPath] = NodeValue.Create((file.SourcePath ?? file.Path).FullName);
@@ -130,33 +141,63 @@ internal sealed class CollectStep : Step, IReduceStep, IDerivedScope
                 node["content"] = file.Content.IsText ? NodeValue.Create(await file.Content.ReadTextAsync(ct)) : null;
             }
 
-            var item = new Item(node, date, file.Path);
-            items.Add(item);
+            scopes.TryResolve(file.Metadata, Collection, null, deps, out var collectionNode, out _);
+            scopes.TryResolve(file.Metadata, "tags", null, deps, out var tagsNode, out _);
+            items.Add(new Item(node, date, file.Path, i, urlValue, collectionNode, tagsNode));
+        }
 
-            foreach (var tag in GetCollections(file.Metadata, scopes, deps))
+        // Sort once by (Date, Path, Index) so 'all', every tag collection, and 'urls' are built in sorted order.
+        var span = CollectionsMarshal.AsSpan(items);
+        span.Sort(static (a, b) =>
+        {
+            var cmp = a.Date.CompareTo(b.Date);
+            if (cmp != 0)
             {
-                if (!tagged.TryGetValue(tag, out var list))
-                {
-                    tagged[tag] = list = [];
-                }
+                return cmp;
+            }
 
-                // A name listed twice adds the file once.
-                if (list.Count == 0 || !ReferenceEquals(list[^1], item))
+            cmp = a.Path.CompareTo(b.Path);
+            return cmp != 0 ? cmp : a.Index.CompareTo(b.Index);
+        });
+
+        var allList = new List<Node?>(span.Length);
+        var tagged = new SortedDictionary<string, List<Node?>>(StringComparer.Ordinal);
+        var urls = new NodeObject();
+
+        for (var i = 0; i < span.Length; i++)
+        {
+            ref readonly var item = ref span[i];
+            allList.Add(item.Node);
+
+            if (item.Url != null)
+            {
+                var normalized = LocaleSet.NormalizeUrl(item.Url);
+
+                if (!urls.ContainsKey(normalized))
                 {
-                    list.Add(item);
+                    urls[normalized] = item.Node;
                 }
+            }
+
+            if (item.Collection != null)
+            {
+                AddTags(item.Collection, item.Node, tagged);
+            }
+
+            if (item.Tags != null)
+            {
+                AddTags(item.Tags, item.Node, tagged);
             }
         }
 
-        var all = Sorted(items);
-        var collections = new NodeObject { [All] = all };
+        var collections = new NodeObject { [All] = NodeArray.FromList(allList) };
 
         foreach (var (tag, list) in tagged)
         {
-            collections[tag] = Sorted(list);
+            collections[tag] = NodeArray.FromList(list);
         }
 
-        collections[Urls] = ByUrl(all);
+        collections[Urls] = urls;
 
         var values = new NodeObject { [_name] = collections };
 
@@ -307,41 +348,57 @@ internal sealed class CollectStep : Step, IReduceStep, IDerivedScope
         return _sidebar ? SidebarBuilder.Generate(files, scopes, build, Name) : null;
     }
 
-    /// <summary>
-    /// The items by normalized url (<see cref="LocaleSet.NormalizeUrl"/>), in the order of <paramref name="all"/>.
-    /// </summary>
-    private static NodeObject ByUrl(NodeArray all)
+    private static void AddTags(Node tagsNode, NodeObject itemNode, SortedDictionary<string, List<Node?>> tagged)
     {
-        var urls = new NodeObject();
-
-        foreach (var item in all)
+        switch (tagsNode)
         {
-            if (item is NodeObject obj
-                && obj[Url] is NodeValue<string> { Value: { Length: > 0 } url }
-                && !urls.ContainsKey(LocaleSet.NormalizeUrl(url)))
-            {
-                urls[LocaleSet.NormalizeUrl(url)] = item;
-            }
+            case NodeValue<string> s:
+                AddTag(s.Value, itemNode, tagged);
+                break;
+
+            case NodeArray array:
+                for (var i = 0; i < array.Count; i++)
+                {
+                    AddTagNode(array[i], itemNode, tagged);
+                }
+
+                break;
+
+            case NodeValue value:
+                AddTagNode(value, itemNode, tagged);
+                break;
+        }
+    }
+
+    private static void AddTagNode(Node? node, NodeObject itemNode, SortedDictionary<string, List<Node?>> tagged)
+    {
+        var tag = node is NodeValue<string> s
+            ? s.Value
+            : (node as IFormattable)?.ToString(null, CultureInfo.InvariantCulture);
+
+        if (!string.IsNullOrWhiteSpace(tag))
+        {
+            AddTag(tag, itemNode, tagged);
+        }
+    }
+
+    private static void AddTag(string tag, NodeObject itemNode, SortedDictionary<string, List<Node?>> tagged)
+    {
+        if (string.IsNullOrWhiteSpace(tag))
+        {
+            return;
         }
 
-        return urls;
-    }
+        if (!tagged.TryGetValue(tag, out var list))
+        {
+            tagged[tag] = list = [];
+        }
 
-    private static NodeArray Sorted(List<Item> items)
-    {
-        return new NodeArray(items.OrderBy(x => x.Date).ThenBy(x => x.Path).Select(x => (Node?)x.Node).ToArray());
-    }
-
-    /// <summary>
-    /// The collections of a page: its <c>collection</c> and its <c>tags</c>. The first is for the kind of page (a folder
-    /// data file sets it for a whole folder), which keeps the second for the topics.
-    /// </summary>
-    private static IEnumerable<string> GetCollections(Metadata metadata, ScopeSet scopes, DependencyTracker deps)
-    {
-        scopes.TryResolve(metadata, Collection, null, deps, out var collection, out _);
-        scopes.TryResolve(metadata, "tags", null, deps, out var tags, out _);
-
-        return Taxonomy.Names(collection).Concat(Taxonomy.Names(tags));
+        // A name listed twice adds the file once.
+        if (list.Count == 0 || !ReferenceEquals(list[^1], itemNode))
+        {
+            list.Add(itemNode);
+        }
     }
 
     /// <summary>
@@ -356,13 +413,18 @@ internal sealed class CollectStep : Step, IReduceStep, IDerivedScope
             return (result, NodeValue.Create(result));
         }
 
-        if (scopes.TryResolve(metadata, "page", null, deps, out var page, out _) && page is NodeObject pageObject && NodeDates.TryGet(pageObject[Date], out result))
+        if (scopes.TryResolve(metadata, "page", null, deps, out var page, out _) && page is NodeObject pageObject)
         {
-            return (result, pageObject[Date] is FileDateNode fileDate ? fileDate : NodeValue.Create(result));
+            var pageDate = pageObject[Date];
+
+            if (NodeDates.TryGet(pageDate, out result))
+            {
+                return (result, pageDate is FileDateNode fileDate ? fileDate : NodeValue.Create(result));
+            }
         }
 
         return (DateTimeOffset.MinValue, null);
     }
 
-    private sealed record Item(NodeObject Node, DateTimeOffset Date, FPath Path);
+    private readonly record struct Item(NodeObject Node, DateTimeOffset Date, FPath Path, int Index, string? Url, Node? Collection, Node? Tags);
 }

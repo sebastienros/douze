@@ -23,18 +23,40 @@ namespace Douze.Workflow.Steps;
 internal sealed class ForkStep : Step, IMapStep
 {
     private readonly string _permalink;
+    private readonly Hash128 _permalinkHash;
+    private readonly bool _permalinkIsLiteral;
     private readonly string? _content;
+    private readonly Hash128 _contentHash;
+    private readonly bool _contentIsLiteral;
     private readonly NodeObject? _data;
     private readonly bool _stripRegions;
-    private readonly string? _skip;
+    private readonly string? _skipTemplate;
+    private readonly Hash128 _skipHash;
     private readonly bool _strict;
 
     public ForkStep(StepDefinition definition) : base(definition)
     {
         var options = new WithOptions(definition, "permalink", "data", "content", "strip-regions", "skip", "strict");
         _permalink = options.GetRequiredString("permalink");
-        _skip = options.GetString("skip");
+        _permalinkIsLiteral = !LiquidStep.HasLiquidSyntax(_permalink);
+        _permalinkHash = _permalinkIsLiteral ? default : Hash128.OfText(_permalink);
+
+        var skip = options.GetString("skip");
+
+        if (skip != null)
+        {
+            _skipTemplate = $"{{% if {skip} %}}true{{% endif %}}";
+            _skipHash = Hash128.OfText(_skipTemplate);
+        }
+
         _content = options.GetString("content");
+
+        if (_content != null)
+        {
+            _contentIsLiteral = !LiquidStep.HasLiquidSyntax(_content);
+            _contentHash = _contentIsLiteral ? default : Hash128.OfText(_content);
+        }
+
         _stripRegions = options.GetBool("strip-regions", defaultValue: true);
         _strict = options.GetBool("strict");
 
@@ -61,11 +83,12 @@ internal sealed class ForkStep : Step, IMapStep
 
     public async ValueTask<FileList> ProcessAsync(VirtualFile file, StepContext context, CancellationToken ct)
     {
-        var model = new MetadataValue(file.Metadata);
+        MetadataValue? model = null;
 
-        if (_skip != null)
+        if (_skipTemplate != null)
         {
-            var skipTemplate = context.Build.Templates.GetOrParse(Hash128.OfText(_skip), $"{{% if {_skip} %}}true{{% endif %}}", $"skip of step '{Name}'");
+            var skipTemplate = context.Build.Templates.GetOrParse(_skipHash, _skipTemplate, $"skip of step '{Name}'");
+            model = new MetadataValue(file.Metadata);
 
             if (await skipTemplate.Template.RenderAsync(context.CreateTemplateContext(model, file, ct), NullEncoder.Default) == "true")
             {
@@ -73,8 +96,18 @@ internal sealed class ForkStep : Step, IMapStep
             }
         }
 
-        var permalinkTemplate = context.Build.Templates.GetOrParse(Hash128.OfText(_permalink), _permalink, $"permalink of step '{Name}'");
-        var rendered = (await permalinkTemplate.Template.RenderAsync(CreateTemplateContext(model, file, context, ct), NullEncoder.Default)).Trim();
+        string rendered;
+
+        if (_permalinkIsLiteral)
+        {
+            rendered = _permalink.Trim();
+        }
+        else
+        {
+            var permalinkTemplate = context.Build.Templates.GetOrParse(_permalinkHash, _permalink, $"permalink of step '{Name}'");
+            model ??= new MetadataValue(file.Metadata);
+            rendered = (await permalinkTemplate.Template.RenderAsync(CreateTemplateContext(model, file, context, ct), NullEncoder.Default)).Trim();
+        }
 
         if (rendered.Length == 0)
         {
@@ -102,10 +135,18 @@ internal sealed class ForkStep : Step, IMapStep
 
             if (_content != null)
             {
-                var contentTemplate = context.Build.Templates.GetOrParse(Hash128.OfText(_content), _content, $"content of step '{Name}'");
-                var templateContext = CreateTemplateContext(model, file, context, ct);
-                templateContext.SetValue("content", StringValue.Create(text));
-                text = await contentTemplate.Template.RenderAsync(templateContext, NullEncoder.Default);
+                if (_contentIsLiteral)
+                {
+                    text = _content;
+                }
+                else
+                {
+                    var contentTemplate = context.Build.Templates.GetOrParse(_contentHash, _content, $"content of step '{Name}'");
+                    model ??= new MetadataValue(file.Metadata);
+                    var templateContext = CreateTemplateContext(model, file, context, ct);
+                    templateContext.SetValue("content", StringValue.Create(text));
+                    text = await contentTemplate.Template.RenderAsync(templateContext, NullEncoder.Default);
+                }
             }
 
             if (_stripRegions)
@@ -148,21 +189,21 @@ internal sealed class ForkStep : Step, IMapStep
     /// </summary>
     internal static string? EmptyPart(string permalink)
     {
-        var trimmed = permalink.Replace('\\', '/').Trim('/');
+        var span = permalink.Contains('\\') ? permalink.Replace('\\', '/').AsSpan() : permalink.AsSpan();
+        var trimmed = span.Trim('/');
 
-        if (trimmed.Length == 0)
+        if (trimmed.IsEmpty)
         {
             return null;
         }
 
-        var segments = trimmed.Split('/');
-
-        if (segments.Any(x => x.Length == 0))
+        if (trimmed.Contains("//", StringComparison.Ordinal))
         {
             return "segment";
         }
 
-        var name = segments[^1];
+        var lastSlash = trimmed.LastIndexOf('/');
+        var name = lastSlash < 0 ? trimmed : trimmed[(lastSlash + 1)..];
         return !permalink.EndsWith('/') && name.LastIndexOf('.') == 0 ? "file name" : null;
     }
 }

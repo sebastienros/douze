@@ -120,7 +120,7 @@ internal sealed class PaginateStep : Step, IMapStep
 
         // The permalink step told the root: collect records the files that have a url only.
         var first = list.Groups?[0];
-        var pages = new PageSet(file, first?.Items ?? (IReadOnlyList<Node?>)list.Items, list.Size, list.Alias, first?.Term, FPath.Root);
+        var pages = new PageSet(file, first?.Items ?? list.Items, list.Size, list.Alias, first?.Term, FPath.Root);
 
         if (pages.Count == 0 || (await pages.PageAsync(0, context, ct)).Path is not { } path)
         {
@@ -163,17 +163,24 @@ internal sealed class PaginateStep : Step, IMapStep
         var resolveValues = pagination["resolve"] is NodeValue<string> { Value: "values" };
         var alias = pagination["alias"] is NodeValue<string> { Value: { Length: > 0 } a } ? a : null;
 
-        Node?[] items = data switch
+        IList<Node?> items = data switch
         {
             // The items of an object are its keys, or its values with 'resolve: values'.
-            NodeObject obj => obj.Select(x => resolveValues ? x.Value : NodeValue.Create(x.Key)).ToArray(),
-            NodeArray array => array.ToArray(),
+            NodeObject obj => CollectObjectItems(obj, resolveValues),
+            NodeArray array => array,
             _ => throw new DouzeException($"'pagination.data' of '{file.SourcePath ?? file.Path}' must name a list or an object, '{dataName}' is neither"),
         };
 
         if (pagination["reverse"] is NodeValue<bool> { Value: true })
         {
-            Array.Reverse(items);
+            var reversed = new Node?[items.Count];
+
+            for (var i = 0; i < reversed.Length; i++)
+            {
+                reversed[i] = items[reversed.Length - 1 - i];
+            }
+
+            items = reversed;
         }
 
         if (pagination["by"] is not NodeValue<string> { Value: { Length: > 0 } key })
@@ -190,19 +197,19 @@ internal sealed class PaginateStep : Step, IMapStep
     /// <param name="Alias">The key a page has its items under.</param>
     /// <param name="By">The key that groups the items.</param>
     /// <param name="Groups">The groups, null without <paramref name="By"/>.</param>
-    private sealed record Listing(Node?[] Items, int Size, string? Alias, string? By, List<TermGroup<Node?>>? Groups);
+    private sealed record Listing(IList<Node?> Items, int Size, string? Alias, string? By, List<TermGroup<Node?>>? Groups);
 
     /// <summary>
     /// The items by the values of <paramref name="key"/>: in the data of a page (a collection item), resolved with its
     /// folder data like in a template, else of the item itself. With <paramref name="format"/>, the values are dates.
     /// </summary>
-    private static async ValueTask<List<TermGroup<Node?>>> GroupAsync(Node?[] items, string key, string? format, Metadata page, StepContext context)
+    private static async ValueTask<List<TermGroup<Node?>>> GroupAsync(IList<Node?> items, string key, string? format, Metadata page, StepContext context)
     {
         var scopes = context.Scopes;
         var deps = context.Dependencies;
-        var named = new (Node?, IReadOnlyList<string>, string?)[items.Length];
+        var named = new (Node?, IReadOnlyList<string>, string?)[items.Count];
 
-        await context.Build.ForEachAsync(items.Length, 1024, async i =>
+        await context.Build.ForEachAsync(items.Count, 1024, async i =>
         {
             var item = items[i];
             var obj = item as NodeObject;
@@ -241,22 +248,41 @@ internal sealed class PaginateStep : Step, IMapStep
         var pageCount = pages.Count;
         var metadatas = new Metadata[pageCount];
         var paths = new FPath?[pageCount];
+        var cachedPermalink = pageCount > 0 ? PermalinkResolver.TryPrepareTemplate(pages.File, context) : null;
 
-        await context.Build.ForEachAsync(pageCount, 32, async i => (metadatas[i], paths[i]) = await pages.PageAsync(i, context, ct));
+        await context.Build.ForEachAsync(pageCount, 32, async i => (metadatas[i], paths[i]) = await pages.PageAsync(i, context, ct, cachedPermalink));
 
         // Pages that all resolve to one path (no permalink, or one that ignores the page) get paged paths.
-        if (pageCount > 1 && paths.All(x => x == paths[0]) && paths[0] is { } shared)
+        if (pageCount > 1 && paths[0] is { } shared)
         {
-            for (var i = 0; i < pageCount; i++)
+            var allSame = true;
+
+            for (var i = 1; i < pageCount; i++)
             {
-                paths[i] = PermalinkResolver.Paged(shared, i);
+                if (paths[i] != shared)
+                {
+                    allSame = false;
+                    break;
+                }
+            }
+
+            if (allSame)
+            {
+                for (var i = 0; i < pageCount; i++)
+                {
+                    paths[i] = PermalinkResolver.Paged(shared, i);
+                }
             }
         }
 
         // The pagination objects are not published yet: hrefs can still be filled in.
+        var urlNodes = new Node?[pageCount];
+
         for (var i = 0; i < pageCount; i++)
         {
-            pages.SetHref(i, paths[i] is { } p ? NodeValue.Create(PermalinkResolver.Url(p)) : null);
+            var urlNode = paths[i] is { } p ? NodeValue.Create(PermalinkResolver.Url(p)) : null;
+            urlNodes[i] = urlNode;
+            pages.SetHref(i, urlNode);
         }
 
         var outputs = new List<VirtualFile>(pageCount);
@@ -269,10 +295,11 @@ internal sealed class PaginateStep : Step, IMapStep
                 continue;
             }
 
+            var url = urlNodes[i]!;
             var metadata = metadatas[i].With(own =>
             {
                 own[PermalinkResolver.Key] = NodeValue.Create(path.FullName);
-                own["url"] = NodeValue.Create(PermalinkResolver.Url(path));
+                own["url"] = url;
                 own.Remove(PermalinkResolver.Base);
             });
 
@@ -288,16 +315,16 @@ internal sealed class PaginateStep : Step, IMapStep
     /// </summary>
     private sealed class PageSet
     {
-        private readonly IReadOnlyList<Node?> _items;
+        private readonly IList<Node?> _items;
         private readonly int _size;
         private readonly string? _alias;
         private readonly NodeObject? _group;
         private readonly FPath _root;
         private readonly NodeObject[] _summaries;
-        private readonly NodeArray _pages = new();
-        private readonly NodeArray _hrefs = new();
+        private readonly NodeArray _pages;
+        private readonly NodeArray _hrefs;
 
-        public PageSet(VirtualFile file, IReadOnlyList<Node?> items, int size, string? alias, NodeObject? group, FPath root)
+        public PageSet(VirtualFile file, IList<Node?> items, int size, string? alias, NodeObject? group, FPath root)
         {
             File = file;
             _items = items;
@@ -305,7 +332,10 @@ internal sealed class PaginateStep : Step, IMapStep
             _alias = alias;
             _group = group;
             _root = root;
-            _summaries = new NodeObject[(int)(((long)items.Count + size - 1) / size)];
+            var count = (int)(((long)items.Count + size - 1) / size);
+            _summaries = new NodeObject[count];
+            _pages = new NodeArray(count);
+            _hrefs = new NodeArray(count);
 
             for (var i = 0; i < _summaries.Length; i++)
             {
@@ -328,9 +358,18 @@ internal sealed class PaginateStep : Step, IMapStep
         /// The metadata of page <paramref name="i"/>, with its <c>pagination</c> and its alias, and its path; null when its
         /// permalink is <c>false</c>.
         /// </summary>
-        public async ValueTask<(Metadata Metadata, FPath? Path)> PageAsync(int i, StepContext context, CancellationToken ct)
+        public async ValueTask<(Metadata Metadata, FPath? Path)> PageAsync(int i, StepContext context, CancellationToken ct, (string Text, ParsedTemplate Template)? cachedPermalink = null)
         {
-            var items = new NodeArray([.. _items.Skip(_size * i).Take(_size)]);
+            var start = _size * i;
+            var sliceCount = Math.Min(_size, _items.Count - start);
+            var slice = new List<Node?>(sliceCount);
+
+            for (var j = 0; j < sliceCount; j++)
+            {
+                slice.Add(_items[start + j]);
+            }
+
+            var items = NodeArray.FromList(slice);
 
             var page = new NodeObject
             {
@@ -363,7 +402,7 @@ internal sealed class PaginateStep : Step, IMapStep
             });
 
             metadata = await RenderTextsAsync(File, metadata, context, ct);
-            var path = await PermalinkResolver.ResolveAsync(File, metadata, context, _root, ct);
+            var path = await PermalinkResolver.ResolveAsync(File, metadata, context, _root, ct, cachedPermalink);
 
             if (_group != null && path is { } shared && !HasPermalink(File.Metadata, context))
             {
@@ -398,6 +437,19 @@ internal sealed class PaginateStep : Step, IMapStep
         }
 
         return metadata;
+    }
+
+    private static Node?[] CollectObjectItems(NodeObject obj, bool resolveValues)
+    {
+        var result = new Node?[obj.Count];
+        var index = 0;
+
+        foreach (var (key, value) in obj)
+        {
+            result[index++] = resolveValues ? value : NodeValue.Create(key);
+        }
+
+        return result;
     }
 
     /// <summary>

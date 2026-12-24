@@ -60,7 +60,10 @@ internal sealed class FrontMatterStep : Step, IMapStep
                 own["page"] = page;
             }
 
-            MergeInto(own, values);
+            if (values.Count > 0)
+            {
+                MergeInto(own, values);
+            }
         });
 
         var draft = IsTrue("draft");
@@ -85,15 +88,26 @@ internal sealed class FrontMatterStep : Step, IMapStep
             }
         }
 
-        var missing = _require
-            .Where(key => !context.Scopes.TryResolve(metadata, key, null, context.Dependencies, out var value, out _) || value is null)
-            .ToList();
-
-        if (missing.Count > 0)
+        if (_require.Count > 0)
         {
-            throw new DouzeException(missing.Count == 1
-                ? $"required key '{missing[0]}' is missing"
-                : $"required keys {string.Join(", ", missing.Select(x => $"'{x}'"))} are missing");
+            List<string>? missing = null;
+
+            for (var i = 0; i < _require.Count; i++)
+            {
+                var key = _require[i];
+
+                if (!context.Scopes.TryResolve(metadata, key, null, context.Dependencies, out var value, out _) || value is null)
+                {
+                    (missing ??= []).Add(key);
+                }
+            }
+
+            if (missing != null)
+            {
+                throw new DouzeException(missing.Count == 1
+                    ? $"required key '{missing[0]}' is missing"
+                    : $"required keys {string.Join(", ", missing.Select(x => $"'{x}'"))} are missing");
+            }
         }
 
         // Without front matter the content is kept as is, with its hash.

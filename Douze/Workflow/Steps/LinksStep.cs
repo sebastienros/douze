@@ -86,16 +86,44 @@ internal sealed class LinksStep : Step, IMapStep
 
         var linkNodes = new NodeArray();
 
-        foreach (var link in links.Distinct().Order(LinkOrder.Instance))
+        if (links.Count > 0)
         {
-            linkNodes.Add(link.Url.Contains('#') ? Node(link) : _shared.GetOrAdd(link, Node));
+            links.Sort(LinkOrder.Instance);
+            HtmlLink? prevLink = null;
+
+            for (var i = 0; i < links.Count; i++)
+            {
+                var link = links[i];
+
+                if (prevLink is { } prev && prev.Line == link.Line && string.Equals(prev.Url, link.Url, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                prevLink = link;
+                linkNodes.Add(link.Url.Contains('#') ? Node(link) : _shared.GetOrAdd(link, Node));
+            }
         }
 
         var anchorNodes = new NodeArray();
 
-        foreach (var anchor in anchors.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
+        if (anchors.Count > 0)
         {
-            anchorNodes.Add(NodeValue.Create(anchor));
+            anchors.Sort(StringComparer.Ordinal);
+            string? prevAnchor = null;
+
+            for (var i = 0; i < anchors.Count; i++)
+            {
+                var anchor = anchors[i];
+
+                if (string.Equals(prevAnchor, anchor, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                prevAnchor = anchor;
+                anchorNodes.Add(NodeValue.Create(anchor));
+            }
         }
 
         return FileList.Of(file.With(Name, content: ReferenceEquals(prefixed, html) ? null : FileContent.FromText(prefixed), metadata: file.Metadata.With(own =>

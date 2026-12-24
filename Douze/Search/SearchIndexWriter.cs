@@ -122,15 +122,16 @@ internal static class SearchIndexWriter
 
         writer.WriteEndObject();
 
-        writer.WritePropertyName("documents");
+        writer.WritePropertyName("documents"u8);
         writer.WriteStartArray();
 
-        foreach (var doc in documents)
+        for (var i = 0; i < documents.Count; i++)
         {
+            var doc = documents[i];
             writer.WriteStartObject();
-            writer.WriteNumber("id", doc.Id);
-            writer.WriteString("url", doc.Url);
-            writer.WriteString("title", doc.Title);
+            writer.WriteNumber("id"u8, doc.Id);
+            writer.WriteString("url"u8, doc.Url);
+            writer.WriteString("title"u8, doc.Title);
 
             if (doc.Symbol)
             {
@@ -139,22 +140,22 @@ internal static class SearchIndexWriter
 
             if (doc.Heading.Length > 0)
             {
-                writer.WriteString("heading", doc.Heading);
+                writer.WriteString("heading"u8, doc.Heading);
             }
 
             if (doc.Keywords.Length > 0)
             {
-                writer.WriteString("keywords", doc.Keywords);
+                writer.WriteString("keywords"u8, doc.Keywords);
             }
 
             if (doc.Text.Length > 0)
             {
-                writer.WriteString("text", doc.Text);
+                writer.WriteString("text"u8, doc.Text);
             }
 
             if (options.IndexCode && doc.Code.Length > 0)
             {
-                writer.WriteString("code", doc.Code);
+                writer.WriteString("code"u8, doc.Code);
             }
 
             if (doc.ExtraFields is { Count: > 0 })
