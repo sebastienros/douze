@@ -21,10 +21,12 @@ internal sealed partial class CodeMeta
 {
     public static readonly CodeMeta Empty = new("");
 
+    public static CodeMeta ParseOrEmpty(string meta) => string.IsNullOrWhiteSpace(meta) ? Empty : new CodeMeta(meta);
+
     public CodeMeta(string meta)
     {
         Raw = meta;
-        Options = Parse(meta);
+        Options = string.IsNullOrWhiteSpace(meta) ? [] : Parse(meta);
     }
 
     public string Raw { get; }
@@ -36,21 +38,111 @@ internal sealed partial class CodeMeta
     /// </summary>
     public IEnumerable<MetaOption> List(IEnumerable<string> keys, MetaKind? kind = null)
     {
+        if (Options.Count == 0)
+        {
+            return [];
+        }
+
         var set = new HashSet<string>(keys, StringComparer.OrdinalIgnoreCase);
         return Options.Where(x => set.Contains(x.Key) && (kind == null || x.Kind == kind));
     }
 
-    public string? GetString(string key) => List([key], MetaKind.String).LastOrDefault()?.Value;
+    public string? GetString(string key)
+    {
+        for (var i = Options.Count - 1; i >= 0; i--)
+        {
+            var option = Options[i];
 
-    public bool? GetBoolean(string key) => List([key], MetaKind.Boolean).LastOrDefault()?.Boolean;
+            if (option.Kind == MetaKind.String && string.Equals(option.Key, key, StringComparison.OrdinalIgnoreCase))
+            {
+                return option.Value;
+            }
+        }
+
+        return null;
+    }
+
+    public bool? GetBoolean(string key)
+    {
+        for (var i = Options.Count - 1; i >= 0; i--)
+        {
+            var option = Options[i];
+
+            if (option.Kind == MetaKind.Boolean && string.Equals(option.Key, key, StringComparison.OrdinalIgnoreCase))
+            {
+                return option.Boolean;
+            }
+        }
+
+        return null;
+    }
 
     public int? GetInteger(string key)
     {
-        var values = List([key]).Where(x => x.Kind is MetaKind.String or MetaKind.Range && IntegerPattern().IsMatch(x.Value.Trim())).ToList();
-        return values.Count == 0 ? null : int.Parse(values[^1].Value.Trim(), System.Globalization.CultureInfo.InvariantCulture);
+        for (var i = Options.Count - 1; i >= 0; i--)
+        {
+            var option = Options[i];
+
+            if (option.Kind is MetaKind.String or MetaKind.Range && string.Equals(option.Key, key, StringComparison.OrdinalIgnoreCase))
+            {
+                var span = option.Value.AsSpan().Trim();
+
+                if (IsInteger(span) && int.TryParse(span, System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out var parsed))
+                {
+                    return parsed;
+                }
+            }
+        }
+
+        return null;
     }
 
-    public IEnumerable<string> GetRanges(string key) => List([key], MetaKind.Range).Select(x => x.Value);
+    public IEnumerable<string> GetRanges(string key)
+    {
+        if (Options.Count == 0)
+        {
+            return [];
+        }
+
+        List<string>? ranges = null;
+
+        for (var i = 0; i < Options.Count; i++)
+        {
+            var option = Options[i];
+
+            if (option.Kind == MetaKind.Range && string.Equals(option.Key, key, StringComparison.OrdinalIgnoreCase))
+            {
+                (ranges ??= []).Add(option.Value);
+            }
+        }
+
+        return ranges ?? (IEnumerable<string>)[];
+    }
+
+    private static bool IsInteger(ReadOnlySpan<char> span)
+    {
+        if (span.IsEmpty)
+        {
+            return false;
+        }
+
+        var start = span[0] == '-' ? 1 : 0;
+
+        if (start >= span.Length)
+        {
+            return false;
+        }
+
+        for (var i = start; i < span.Length; i++)
+        {
+            if ((uint)(span[i] - '0') > 9)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     private static List<MetaOption> Parse(string input)
     {
@@ -65,7 +157,9 @@ internal sealed partial class CodeMeta
                 : match.Groups["re"].Success ? (match.Groups["rek"], match.Groups["re"], '/')
                 : (match.Groups["rgk"], match.Groups["rg"], '}');
 
-            var unescaped = Regex.Replace(value.Value, @"\\(\\|" + Regex.Escape(delimiter.ToString()) + ")", "$1");
+            var unescaped = value.Value.Contains('\\')
+                ? Regex.Replace(value.Value, @"\\(\\|" + Regex.Escape(delimiter.ToString()) + ")", "$1")
+                : value.Value;
             var kind = delimiter switch { '/' => MetaKind.Regex, '}' => MetaKind.Range, _ => MetaKind.String };
             options.Add(new MetaOption(match.Index, key.Success ? key.Value : "", kind, unescaped));
 
@@ -103,7 +197,4 @@ internal sealed partial class CodeMeta
 
     [GeneratedRegex(@"([^\s=]+)(?:\s*=\s*(\S+))?")]
     private static partial Regex SimpleOption();
-
-    [GeneratedRegex(@"^-?\d+$")]
-    private static partial Regex IntegerPattern();
 }

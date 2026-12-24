@@ -1,13 +1,15 @@
 using System.Collections.Concurrent;
+using System.Text;
 using Tint;
 using Tint.Grammars;
 
 namespace Douze.Highlighting;
 
 /// <summary>
-/// A run of characters of a line with one style per theme.
+/// A run of characters of a line with one style per theme and its pre-formatted CSS style attribute (when no marker
+/// contrast adjustment is applied).
 /// </summary>
-internal readonly record struct Token(int Start, int End, TokenStyle[] Styles);
+internal readonly record struct Token(int Start, int End, TokenStyle[] Styles, string? Css = null);
 
 /// <summary>
 /// Tokenizes code with TextMate grammars (Tint, on GregsEx), and styles the tokens in every theme at once: a line is
@@ -23,6 +25,7 @@ internal sealed class CodeTokenizer
     internal static readonly TimeSpan DefaultLineTimeLimit = TimeSpan.FromSeconds(30);
 
     private static readonly HashSet<string> PlainLanguages = new(["", "plaintext", "txt", "text", "plain", "ansi"], StringComparer.Ordinal);
+    private static readonly List<Token> EmptyLine = [];
 
     private readonly Dictionary<string, string> _scopeByName = new(StringComparer.Ordinal);
     private readonly Dictionary<string, CodeGrammar> _byScope = new(StringComparer.Ordinal);
@@ -30,6 +33,8 @@ internal sealed class CodeTokenizer
     private readonly ConcurrentDictionary<string, Lazy<Language>> _languages = new(StringComparer.Ordinal);
     private readonly IReadOnlyList<CodeTheme> _themes;
     private readonly TimeSpan _lineTimeLimit;
+    private readonly TokenStyle[] _plainStyles;
+    private readonly string _plainCss;
 
     /// <param name="grammars">The grammars, the first one of a name or scope winning.</param>
     /// <param name="themes">The themes tokens are styled in.</param>
@@ -42,6 +47,8 @@ internal sealed class CodeTokenizer
     {
         _themes = themes;
         _lineTimeLimit = lineTimeLimit ?? DefaultLineTimeLimit;
+        _plainStyles = [.. themes.Select(x => new TokenStyle(x.Foreground, 0))];
+        _plainCss = FormatStyle(_plainStyles);
 
         foreach (var grammar in grammars)
         {
@@ -70,6 +77,43 @@ internal sealed class CodeTokenizer
     public IReadOnlyList<CodeTheme> Themes => _themes;
 
     /// <summary>
+    /// Formats a token's styles across themes as the CSS custom property attribute value (<c>--0:#...;--1:#...</c>).
+    /// </summary>
+    internal static string FormatStyle(TokenStyle[] styles)
+    {
+        var builder = new StringBuilder(styles.Length * 16);
+
+        for (var t = 0; t < styles.Length; t++)
+        {
+            var style = styles[t];
+
+            if (builder.Length > 0)
+            {
+                builder.Append(';');
+            }
+
+            builder.Append("--").Append(t).Append(':').Append(style.Color.ToUpperInvariant());
+
+            if (style.Italic)
+            {
+                builder.Append(";--").Append(t).Append("fs:italic");
+            }
+
+            if (style.Bold)
+            {
+                builder.Append(";--").Append(t).Append("fw:bold");
+            }
+
+            if (style.Underline || style.Strikethrough)
+            {
+                builder.Append(";--").Append(t).Append("td:").Append(style.Underline && style.Strikethrough ? "underline line-through" : style.Underline ? "underline" : "line-through");
+            }
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>
     /// Whether a fence language is plain text: no language, <c>text</c>, <c>txt</c>, <c>plain</c>, <c>plaintext</c>
     /// (and <c>ansi</c>, whose escape sequences are not interpreted).
     /// </summary>
@@ -93,11 +137,9 @@ internal sealed class CodeTokenizer
 
         if (grammar == null)
         {
-            var plain = _themes.Select(x => new TokenStyle(x.Foreground, 0)).ToArray();
-
             for (var i = 0; i < lines.Length; i++)
             {
-                result[i] = lines[i].Length == 0 ? [] : [new Token(0, lines[i].Length, plain)];
+                result[i] = lines[i].Length == 0 ? EmptyLine : [new Token(0, lines[i].Length, _plainStyles, _plainCss)];
             }
 
             return result;
@@ -120,13 +162,15 @@ internal sealed class CodeTokenizer
             for (var i = 0; i < lines.Length; i++)
             {
                 var line = lines[i];
-                var tokens = new List<Token>();
-                result[i] = tokens;
 
                 if (line.Length == 0)
                 {
+                    result[i] = EmptyLine;
                     continue;
                 }
+
+                var tokens = new List<Token>();
+                result[i] = tokens;
 
                 var tokenized = rented.Tokenizer.TokenizeLine(line, state, out state);
 
@@ -145,15 +189,16 @@ internal sealed class CodeTokenizer
                         continue;
                     }
 
-                    var styles = rented.Styles(token.Scopes, _themes);
+                    var (styles, css) = rented.Styles(token.Scopes, _themes);
 
-                    if (tokens.Count > 0 && tokens[^1].End == start && tokens[^1].Styles.AsSpan().SequenceEqual(styles))
+                    if (tokens.Count > 0 && tokens[^1].End == start
+                        && (ReferenceEquals(tokens[^1].Styles, styles) || tokens[^1].Styles.AsSpan().SequenceEqual(styles)))
                     {
                         tokens[^1] = tokens[^1] with { End = end };
                     }
                     else
                     {
-                        tokens.Add(new Token(start, end, styles));
+                        tokens.Add(new Token(start, end, styles, css));
                     }
                 }
             }
@@ -213,30 +258,32 @@ internal sealed class CodeTokenizer
     }
 
     /// <summary>
-    /// A tokenizer and the styles of the scope stacks it met: a stack is resolved in every theme once.
+    /// A tokenizer and the styles of the scope stacks it met: a stack is resolved in every theme once, and its CSS
+    /// attribute string is formatted once.
     /// </summary>
     private sealed class RentedTokenizer(Tokenizer tokenizer)
     {
-        private readonly Dictionary<AttributedScopeStack, TokenStyle[]> _styles = [];
+        private readonly Dictionary<AttributedScopeStack, (TokenStyle[] Styles, string Css)> _styles = [];
 
         public Tokenizer Tokenizer { get; } = tokenizer;
 
-        public TokenStyle[] Styles(AttributedScopeStack scopes, IReadOnlyList<CodeTheme> themes)
+        public (TokenStyle[] Styles, string Css) Styles(AttributedScopeStack scopes, IReadOnlyList<CodeTheme> themes)
         {
-            if (!_styles.TryGetValue(scopes, out var styles))
+            if (!_styles.TryGetValue(scopes, out var entry))
             {
                 var names = scopes.GetScopeNames();
-                styles = new TokenStyle[themes.Count];
+                var styles = new TokenStyle[themes.Count];
 
                 for (var t = 0; t < styles.Length; t++)
                 {
                     styles[t] = themes[t].Resolve(names);
                 }
 
-                _styles[scopes] = styles;
+                entry = (styles, FormatStyle(styles));
+                _styles[scopes] = entry;
             }
 
-            return styles;
+            return entry;
         }
     }
 
