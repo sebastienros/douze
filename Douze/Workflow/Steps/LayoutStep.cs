@@ -82,6 +82,8 @@ internal sealed class LayoutStep : Step, IMapStep
                     ?? await _loader.LoadAsync(new FPath(layout + ".html"), context.Dependencies, ct);
             }
 
+            loaded ??= _loader.LoadDefault(new FPath(layout), context.Dependencies);
+
             if (loaded == null)
             {
                 throw new DouzeException($"layout '{layout}' not found in '{_includes ?? context.Build.Site.IncludesFolder}'{(file.SourcePath is { } source ? $" (used by '{source}')" : "")}");

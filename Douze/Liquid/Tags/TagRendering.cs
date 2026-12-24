@@ -1,4 +1,5 @@
 using System.Text.Encodings.Web;
+using Douze.ApiReference;
 using Douze.Markdown;
 using Douze.Progress;
 using Douze.Workflow;
@@ -82,13 +83,23 @@ internal static class TagRendering
         var file = File(context);
         var page = PageName(context);
 
-        var links = file == null ? null : new LinkContext(file.Metadata, step.Scopes, Dependencies(context) ?? step.Dependencies, file.SourcePath ?? file.Path, tag,
+        var deps = Dependencies(context) ?? step.Dependencies;
+
+        var links = file == null ? null : new LinkContext(file.Metadata, step.Scopes, deps, file.SourcePath ?? file.Path, tag,
             reportsLinks && step.Build.WarnsOfBrokenLinks(step.StepName) ? message => step.Build.WarnOnce(step.StepName, message) : null, reportsLinks);
 
-        var html = await step.Build.Markdown.RenderAsync(markdown, links,
-            warn: warning => step.Log(LogLevel.Warning, $"{page}: {tag}: {warning.Message}"), addOutput: step.AddOutput, truncated: truncated);
+        try
+        {
+            var html = await step.Build.Markdown.RenderAsync(markdown, links,
+                warn: warning => step.Log(LogLevel.Warning, $"{page}: {tag}: {warning.Message}"), addOutput: step.AddOutput, truncated: truncated,
+                api: file == null ? null : new ApiLinkContext(file.Metadata, step.Scopes, deps));
 
-        return inline ? Inline(html) : html;
+            return inline ? Inline(html) : html;
+        }
+        catch (ApiLinkException e)
+        {
+            throw await e.LocateAsync(step.Build.Source, file?.SourcePath, markdown, context.CancellationToken);
+        }
     }
 
     /// <summary>

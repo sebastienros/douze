@@ -29,7 +29,7 @@ public sealed class DotNetApiStepTests : DotNetApiTestBase
         Assert.StartsWith(".NETCoreApp,Version=v", Text(assembly, "targetFramework"));
 
         var namespaces = (NodeArray)api["namespaces"]!;
-        Assert.Equal(["Contoso.Widgets", "Contoso.Widgets.Drawing"], namespaces.Select(x => Text(x, "name")));
+        Assert.Equal(["Contoso.Widgets", "Contoso.Widgets.Constructs", "Contoso.Widgets.Drawing"], namespaces.Select(x => Text(x, "name")));
 
         // A namespace is documented by its NamespaceDoc class, which is not part of the API, like internal types.
         var widgets = namespaces[0]!;
@@ -43,7 +43,7 @@ public sealed class DotNetApiStepTests : DotNetApiTestBase
         var ids = (NodeObject)api["ids"]!;
         Assert.Same(Type(api, "Contoso.Widgets.Widget"), ids["T:Contoso.Widgets.Widget"]);
         Assert.Same(widgets, ids["N:Contoso.Widgets"]);
-        Assert.Equal(18, ((NodeArray)api["types"]!).Count);
+        Assert.Equal(25, ((NodeArray)api["types"]!).Count);
     }
 
     [Fact]
@@ -358,6 +358,7 @@ public sealed class DotNetApiStepTests : DotNetApiTestBase
 
         Assert.Equal("""
             <a href="/api/contoso.widgets/">Contoso.Widgets</a>
+            <a href="/api/contoso.widgets.constructs/">Contoso.Widgets.Constructs</a>
             <a href="/api/contoso.widgets.drawing/">Contoso.Widgets.Drawing</a>
 
             """, await Output.ReadAllTextAsync("/api/index.html"));
@@ -372,7 +373,7 @@ public sealed class DotNetApiStepTests : DotNetApiTestBase
             """, page);
 
         // One page per type, and the dll and xml files are not written.
-        Assert.Equal(18, result.Outputs.Count(x => x.Path.FullName.StartsWith("/api/contoso.", StringComparison.Ordinal)));
+        Assert.Equal(25, result.Outputs.Count(x => x.Path.FullName.StartsWith("/api/contoso.", StringComparison.Ordinal)));
         Assert.DoesNotContain(result.Outputs, x => x.Path.FullName.EndsWith(".dll", StringComparison.Ordinal));
     }
 

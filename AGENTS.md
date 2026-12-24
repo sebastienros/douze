@@ -25,8 +25,8 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
 
 - `Douze/Cli/`: the command line (`CommandLine`, `BuildCommand`), `WorkflowSource` (finds the site options and the workflow), `ViewSelector`.
 - `Douze/Workflow/`: the engine. `WorkflowGraph` validates a `WorkflowDefinition` and instantiates its steps; `SiteBuilder` runs it with the `Scheduling/Scheduler`, which streams files between steps by shape (`map`, `group`, `reduce`). `DefaultWorkflow` is the workflow of a site without a workflow file.
-- `Douze/Workflow/Steps/`: the built-in steps (`uses:` ids `data`, `frontmatter`, `parse`, `dotnet-api`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `versions`, `version-aliases`, `replace`, `fork`, `liquid`, `layout`, `check-code`, `links`, `redirects`, `check-links`, `minisearch`, `sitemap`, `write`). `links` extracts links and anchors with `Markdown/LinkScanner`; `check-links` is a metadata-only reduce that emits nothing, a branch `write` does not wait for (`docs/site-features-plan.md` 3.11).
-- `Douze/Search/`: the `minisearch` step's engine (`Workflow/Steps/MiniSearchStep.cs`): `HtmlSearchExtractor` extracts heading-delimited prose and code sections in one forward scan, `SearchIndexWriter` writes `index.json` with `Utf8JsonWriter`, and `SearchAssets` loads the embedded `minisearch.js` (updated by `scripts/update-minisearch.cs`), `search.js` (`DouzeSearch` / `DouzeSearchUI`) and `search.css`.
+- `Douze/Workflow/Steps/`: the built-in steps (`uses:` ids `data`, `frontmatter`, `parse`, `dotnet-api`, `api-pages`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `versions`, `version-aliases`, `replace`, `fork`, `liquid`, `layout`, `check-code`, `links`, `redirects`, `check-links`, `minisearch`, `sitemap`, `write`). `links` extracts links and anchors with `Markdown/LinkScanner`; `check-links` is a metadata-only reduce that emits nothing, a branch `write` does not wait for (`docs/site-features-plan.md` 3.11).
+- `Douze/Search/`: the `minisearch` step's engine (`Workflow/Steps/MiniSearchStep.cs`): `HtmlSearchExtractor` extracts heading-delimited prose and code sections in one forward scan, `SearchIndexWriter` writes `index.json` with `Utf8JsonWriter`, and `SearchAssets` loads the embedded `minisearch.js` (updated by `scripts/update-minisearch.cs`), `search.js` (`DouzeSearch` / `DouzeSearchUI`) and `search.css`. The sections of a page are memoized by its content (`ExtractedPageCodec`: raise its version when the extraction changes); the pages with `symbols: true` rank exact names first.
 - `Douze/Workflow/SidebarBuilder.cs`: the sidebar the `collect` step builds from the folders, in the shape the
   `nav_*` filters read: the `folder` items of a `sidebar` of the site or folder data, and the default `sidebar`, a derived
   scope (`IDerivedScope`, `ScopeSet.Default`: the lowest precedence, built in parallel when a unit reads it, never stored
@@ -59,6 +59,8 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
 - `Douze/Workflow/Cache/`: the disk cache (`<source>/.douze/cache/`, `--no-cache`, `--cache-dir`). `BuildCache` stores the
   result of every unit by `ResultKey` (step, configuration, input refs) with its dependency set, in pack files
   (`PackFile`) under a binary index (`CacheIndex`); `NodeSerializer` writes metadata and nodes keeping their types. The
+  A large value of an object that is read back is a `DeferredNode`, read when its property is: it never leaves
+  `NodeObject`, but code that uses `NodeObject.Items` sees it. The
   scheduler replays a unit whose key is cached and whose dependencies did not change (`Scheduling/ReplayState`). A watch
   session keeps the cache open: each build commits to it in memory (`Commit`), the session writes the index once
   (`Persist`).
@@ -95,7 +97,14 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
   against the SDK's reference assemblies by `FrameworkDocIdTests`) and as C# (`CSharpWriter`); nullable metadata is
   decoded by `AssemblyReader.Annotate`. `DocSet` holds the XML documentation and resolves `<inheritdoc/>`, `DocHtml`
   turns comments into HTML, `ApiNodeBuilder` assigns urls and builds the `api` site value. `Douze.Tests.ApiSample` is
-  the library its tests read, from its output folder.
+  the library its tests read, from its output folder. The types are made into nodes in parallel, which share what is
+  the same (type references, member references, empty lists).
+- `Douze/ApiReference/`: the pages of an API reference, whatever its language (`Workflow/Steps/ApiPagesStep.cs`). The
+  step reads the data of `dotnet-api`, or a data file with its shape, and emits a page per item that carries only what
+  it shows, so that a change renders few pages again. `Templates/` has the default templates and stylesheet
+  (`ApiAssets`), which `TemplateLoader` falls back to when no includes folder has `api/<name>`. An include sets a
+  variable of its own name: a template's parameter must not be named like its file. `ApiLinks` is the table of names
+  of the `api:` links that `ApiLinkRewriter` resolves in Markdown.
 - `Douze/Markdown/`: Markdown rendering. `MarkdownOptions` is the `markdown:` section of `douze.yml`;
   `MarkdownPipelineFactory` builds the one Markdig pipeline of a build, which `MarkdownRenderer` (`BuildContext.Markdown`)
   renders with pooled renderers: anything that renders Markdown uses it, never a second configuration. Douze's own

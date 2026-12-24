@@ -683,6 +683,41 @@ Parsing alone (native AOT, the standard GC, one thread), from the text or the by
 - Most of the gain is the missing layer: `YamlHelper` builds the nodes from the tokens of `Utf8YamlReader`, where the
   SharpYaml version built a model (events, scalars, elements) first.
 
+### API reference without templates, 2026-12-23
+
+Linux x64, 4 cores, 16 GB, native AOT `douze`, median of 5 runs, `main` (81e0881) and the branch alternating. The
+reference is 16 assemblies of the .NET reference pack: 2,840 pages. "Recipe" is a site with its own templates that
+paginates over `api.types`; "same steps" is `api-pages` with the steps of the recipe, and "all" adds `minisearch`,
+`links` and `check-links`. The edit changes the documentation of one extension method, which 100 pages show.
+
+| Label | Clean (s) | Warm (s) | Edit (s) | Peak RSS (MB), clean / warm / edit | Pages rendered on edit |
+|---|---:|---:|---:|---:|---:|
+| Recipe, main | 5.28 | 0.90 | 4.72 | 1078 / 870 / 1003 | 2839 |
+| Recipe, branch | 3.93 | 0.13 | 3.63 | 1062 / 159 / 1053 | 2839 |
+| `api-pages`, same steps | 2.83 | 0.23 | 1.71 | 1273 / 253 / 1118 | 100 |
+| `api-pages`, all | 4.08 | 0.23 | 2.18 | 1733 / 274 / 1396 | 100 |
+| synthetic 4000, main | 1.10 | 0.21 | 0.24 | 366 / 178 / 190 | |
+| synthetic 4000, branch | 1.02 | 0.21 | 0.22 | 326 / 160 / 169 | |
+| synthetic 32000, main | 9.27 | 1.55 | 2.05 | 1852 / 695 / 868 | |
+| synthetic 32000, branch | 8.57 | 1.40 | 1.86 | 2233 / 572 / 745 | |
+
+| Clean, no cache | -p 1 (s) | -p 2 (s) | -p 4 (s) |
+|---|---:|---:|---:|
+| Recipe, main | 11.09 | 6.59 | 3.97 |
+| `api-pages`, all | 8.01 | 4.63 | 2.94 |
+
+A rebuild of `serve` after the same edit takes 1.3 s (same steps) and 1.7 s (all), 4.3 s for the recipe on `main`. The
+session keeps 550 MB of live objects, and up to 3.3 GB of RSS at its peak.
+
+What changed: a `NodeObject` keeps its properties in an array instead of a dictionary, `NodeHash` allocates no hasher
+(finding 20), a large value of cached metadata is read when its property is (reading the title of 2,840 pages loaded everything they
+show: 1.0 s of an edit), the types of an API are made into nodes in parallel, the search keeps the sections of each
+page in the cache, and links are checked in parallel, with the links that pages share as one node.
+
+The peak is mostly the headroom of the collector: the live objects of the reference are 445 MB late in the build. The
+clean build of 32,000 pages takes 380 MB more RSS than `main` with the Satori GC, and 120 MB less with the standard GC
+(1,155 MB instead of 1,274): the branch makes less garbage, and Satori collects later.
+
 ## Findings
 
 Measured on the engine of phase 1b. None of these are fixed here (phase B owns only `bench/`); they feed phase 5.

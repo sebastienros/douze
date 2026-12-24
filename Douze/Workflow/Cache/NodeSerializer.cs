@@ -80,7 +80,7 @@ internal static class NodeSerializer
                 writer.Write((byte)Tag.Null);
                 return;
 
-            case NodeObject or NodeArray when !root && NodeHash.Measure(node) is var measured && (measured.Size > SeparateSize || node is NodeObject { IsShared: true }):
+            case NodeObject or NodeArray or DeferredNode when !root && NodeHash.Measure(node) is var measured && (measured.Size > SeparateSize || node is NodeObject { IsShared: true }):
                 store.PutNode(node, measured.Hash);
                 writer.Write((byte)Tag.Reference);
                 WriteHash(writer, measured.Hash);
@@ -90,7 +90,7 @@ internal static class NodeSerializer
                 writer.Write((byte)Tag.Object);
                 writer.Write7BitEncodedInt(obj.Count);
 
-                foreach (var property in obj)
+                foreach (var property in obj.Items)
                 {
                     writer.Write(property.Key);
                     Write(writer, property.Value, store, root: false);
@@ -165,7 +165,12 @@ internal static class NodeSerializer
         }
     }
 
-    public static Node? Read(BinaryReader reader, INodeSource source)
+    public static Node? Read(BinaryReader reader, INodeSource source) => Read(reader, source, defer: false);
+
+    /// <param name="reader">The serialized node.</param>
+    /// <param name="source">Reads what was stored apart.</param>
+    /// <param name="defer">Whether a value stored apart is read later, when it is needed: the property of an object.</param>
+    private static Node? Read(BinaryReader reader, INodeSource source, bool defer)
     {
         var tag = (Tag)reader.ReadByte();
 
@@ -205,7 +210,7 @@ internal static class NodeSerializer
                 return new NodeValue<Metadata>(source.GetMetadata(ReadHash(reader)));
 
             case Tag.Reference:
-                return source.GetNode(ReadHash(reader));
+                return defer ? new DeferredNode(ReadHash(reader), source.GetNode) : source.GetNode(ReadHash(reader));
 
             case Tag.Object:
                 var count = reader.Read7BitEncodedInt();
@@ -214,7 +219,7 @@ internal static class NodeSerializer
                 for (var i = 0; i < count; i++)
                 {
                     var key = reader.ReadString();
-                    obj[key] = Read(reader, source);
+                    obj[key] = Read(reader, source, defer: true);
                 }
 
                 return obj;

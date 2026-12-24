@@ -256,6 +256,12 @@ site, writes its pages under that path: see
 [Publish a source folder under another path](../recipes/source-folder.md).
 :::
 
+### Links to an API reference
+
+In a site with an [API reference](../recipes/dotnet-api-reference.md), `[](api:Contoso.Widgets.Widget)` links to a type
+or a member by its name, and is an error when it does not exist.
+[api-pages](../reference/steps/api-pages.md#links-from-markdown) has the details.
+
 ## Images and files next to a page
 
 Keep an image or a download next to the page that shows it, and link it by its path from the source file:

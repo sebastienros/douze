@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Douze.FileSystems;
 using Douze.Nodes;
+using Douze.Search;
 using Douze.Workflow;
 using Xunit;
 
@@ -15,6 +16,31 @@ public class MiniSearchStepTests : StepTestBase
         Step("headings", "headings", needs: ["markdown"], with: With(("anchors", NodeValue.Create(true)))),
         Step("search", "minisearch", needs: ["headings"], with: with, groupBy: groupBy),
         Step("write", "write", needs: ["headings", "search"]));
+
+    [Fact]
+    public async Task OnlyPagesOfSymbolsRankNamesFirst()
+    {
+        await Source.WriteTextFileAsync("/guide.md", "---\ntitle: Guide\n---\nText.");
+        await BuildSuccessfullyAsync(SearchWorkflow());
+        Assert.DoesNotContain("symbol", await Output.ReadAllTextAsync("/search/index.json"));
+
+        await Source.WriteTextFileAsync("/widget.md", "---\ntitle: Widget class\nsymbols: true\n---\nText.");
+        await BuildSuccessfullyAsync(SearchWorkflow());
+        using var doc = JsonDocument.Parse(await Output.ReadAllTextAsync("/search/index.json"));
+        Assert.True(doc.RootElement.GetProperty("options").GetProperty("symbols").GetBoolean());
+        Assert.Contains("symbol", doc.RootElement.GetProperty("options").GetProperty("storeFields").EnumerateArray().Select(x => x.GetString()));
+        Assert.Equal([false, true], doc.RootElement.GetProperty("documents").EnumerateArray().Select(x => x.TryGetProperty("symbol", out _)));
+    }
+
+    [Fact]
+    public void AnExtractedPageIsReadBack()
+    {
+        var page = new ExtractedPage("Title", [new ExtractedSection(null, "", "é text", ""), new ExtractedSection("id", "A › B", "", "code")]);
+        var read = ExtractedPageCodec.Read(ExtractedPageCodec.Write(page));
+        Assert.Equal(page.Title, read.Title);
+        Assert.Equal(page.Sections, read.Sections);
+        Assert.Null(ExtractedPageCodec.Read(ExtractedPageCodec.Write(new ExtractedPage(null, []))).Title);
+    }
 
     [Fact]
     public async Task EmitsIndexAndClientAssets()

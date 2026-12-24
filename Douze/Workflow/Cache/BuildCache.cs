@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.ExceptionServices;
 using System.Text;
 using Douze.FileSystems;
 using Douze.Nodes;
@@ -367,13 +368,14 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
     /// <summary>
     /// Stores the contribution of a reduce unit. The values of each scope are a node blob.
     /// </summary>
-    public CachedScope StoreScope(ScopeSet contributions)
+    public CachedScope StoreScope(ScopeSet contributions, int maxDegreeOfParallelism = 1)
     {
         var site = ImmutableArray.CreateBuilder<CachedSiteScope>(contributions.Site.Count);
 
         foreach (var scope in contributions.Site)
         {
             var values = NodeHash.Of(scope.Values);
+            PutLists(scope.Values, maxDegreeOfParallelism);
             PutNode(scope.Values, values);
             site.Add(new CachedSiteScope(scope.Source, values, [.. scope.Values.Select(x => (x.Key, scope.KeyHash(x.Key))).OrderBy(x => x.Key, StringComparer.Ordinal)]));
         }
@@ -388,6 +390,45 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
         }
 
         return new CachedScope(site.MoveToImmutable(), folders.MoveToImmutable());
+    }
+
+    /// <summary>
+    /// Stores the items of the long lists of a contribution in parallel (the types of an API), before the value that
+    /// holds them, which then finds them stored.
+    /// </summary>
+    private void PutLists(NodeObject values, int maxDegreeOfParallelism)
+    {
+        if (maxDegreeOfParallelism < 2)
+        {
+            return;
+        }
+
+        foreach (var (_, value) in values)
+        {
+            foreach (var (_, member) in value as NodeObject ?? [])
+            {
+                if (member is not NodeArray { Count: >= 64 } list)
+                {
+                    continue;
+                }
+
+                try
+                {
+                    Parallel.ForEach(list, new ParallelOptions { MaxDegreeOfParallelism = maxDegreeOfParallelism }, item =>
+                    {
+                        if (item is NodeObject or NodeArray && NodeHash.Measure(item) is { Size: > NodeSerializer.SeparateSize } measured)
+                        {
+                            PutNode(item, measured.Hash);
+                        }
+                    });
+                }
+                catch (AggregateException e)
+                {
+                    // A disk that is full fails several at once: reported as the failure of one, a warning.
+                    ExceptionDispatchInfo.Throw(e.InnerExceptions[0]);
+                }
+            }
+        }
     }
 
     /// <summary>

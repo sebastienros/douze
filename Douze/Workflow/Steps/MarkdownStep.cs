@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Douze.ApiReference;
 using Douze.FileSystems;
 using Douze.Liquid;
 using Douze.Markdown;
@@ -94,11 +95,16 @@ internal sealed class MarkdownStep : Step, IMapStep
             html = await renderer.RenderAsync(markdown,
                 new LinkContext(file.Metadata, context.Scopes, context.Dependencies, source, Warn: _warns ? message => context.Build.WarnOnce(Name, message) : null),
                 warn: warning => context.Log(LogLevel.Warning, $"{source}({warning.Line},{warning.Column}): {warning.Message}"),
-                addOutput: context.AddOutput);
+                addOutput: context.AddOutput,
+                api: new ApiLinkContext(file.Metadata, context.Scopes, context.Dependencies));
         }
         catch (MarkdownException e)
         {
             throw new TemplateRenderException(null, await SourceLineAsync(markdown, e.Line, source, context), e.Column, e.Reason);
+        }
+        catch (ApiLinkException e)
+        {
+            throw await e.LocateAsync(context.Build.Source, file.SourcePath, markdown, ct);
         }
 
         var path = new FPath(Path.ChangeExtension(file.Path.FullName, ".html"));

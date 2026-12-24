@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
+using Douze.ApiReference;
 using Douze.FileSystems;
 using Douze.Workflow;
 using Markdig;
@@ -59,9 +60,11 @@ internal sealed class MarkdownRenderer
     /// <param name="warn">Receives the warnings of the render: unknown aside kinds.</param>
     /// <param name="addOutput">Receives the files that the HTML loads: the script and the styles of tabs.</param>
     /// <param name="truncated">The source is the start of a page: its last blocks may not be closed.</param>
+    /// <param name="api">What <c>api:</c> links are resolved against; <c>null</c> leaves them as they are.</param>
     /// <exception cref="DouzeException">A link is broken, with <see cref="BrokenLinks.Fail"/>.</exception>
     /// <exception cref="MarkdownException">Tabs are malformed.</exception>
-    public async ValueTask<string> RenderAsync(string markdown, LinkContext? links, IReadOnlyDictionary<string, string>? asideTitles = null, Action<MarkdownWarning>? warn = null, Action<VirtualFile>? addOutput = null, bool truncated = false)
+    /// <exception cref="ApiLinkException">An <c>api:</c> link names nothing.</exception>
+    public async ValueTask<string> RenderAsync(string markdown, LinkContext? links, IReadOnlyDictionary<string, string>? asideTitles = null, Action<MarkdownWarning>? warn = null, Action<VirtualFile>? addOutput = null, bool truncated = false, ApiLinkContext? api = null)
     {
         var document = Markdig.Markdown.Parse(markdown, Pipeline);
 
@@ -77,6 +80,12 @@ internal sealed class MarkdownRenderer
                 broken.ForEach(x => report(links.Describe(x)));
                 links.Dependencies?.DoNotReuse();
             }
+        }
+
+        // Looked for in the text first: most pages have none, and are not walked for them.
+        if (api != null && markdown.Contains(ApiLinks.Scheme, StringComparison.Ordinal))
+        {
+            ApiLinkRewriter.Rewrite(document, api);
         }
 
         if (!_pool.TryTake(out var renderer))

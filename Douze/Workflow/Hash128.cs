@@ -111,6 +111,13 @@ internal readonly record struct Hash128(ulong Low, ulong High) : IComparable<Has
             return;
         }
 
+        if (text.Length <= 256)
+        {
+            Span<byte> bytes = stackalloc byte[text.Length * 3];
+            hash.Append(bytes[..Encoding.UTF8.GetBytes(text, bytes)]);
+            return;
+        }
+
         var encoder = Encoding.UTF8.GetEncoder();
         var buffer = ArrayPool<byte>.Shared.Rent(BufferSize);
 

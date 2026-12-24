@@ -355,7 +355,7 @@ entering files that its `match` selects, and the others pass through it unchange
 | `needs` | none | a step name or a list: the steps whose files, and data, enter this step |
 | `inputs` | none | a glob or a list: the source files that enter this step; `{{ vars.<name> }}` is rendered when the file is loaded |
 | `match` | the step's own | a glob or a list: the entering files the step consumes |
-| `uses` | | a built-in step: `data`, `frontmatter`, `parse`, `dotnet-api`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `versions`, `version-aliases`, `replace`, `fork`, `liquid`, `layout`, `images`, `image-map`, `pictures`, `social-image`, `hover-typescript`, `hover-csharp`, `hover-go`, `highlight`, `check-code`, `links`, `redirects`, `check-links`, `minisearch`, `sitemap`, `write` |
+| `uses` | | a built-in step: `data`, `frontmatter`, `parse`, `dotnet-api`, `api-pages`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `versions`, `version-aliases`, `replace`, `fork`, `liquid`, `layout`, `images`, `image-map`, `pictures`, `social-image`, `hover-typescript`, `hover-csharp`, `hover-go`, `highlight`, `check-code`, `links`, `redirects`, `check-links`, `minisearch`, `sitemap`, `write` |
 | `with` | none | the options of the built-in step |
 | `group-by` | none | `file`, `dir`, or a Liquid template: processes the files in groups (`liquid` with a `template`, `minisearch`) |
 | `incremental` | `true` | `false` runs the step on every build |
@@ -1035,24 +1035,8 @@ Two steps check the links of the built site. `links` (HTML pages after `layout`)
 
 The `dotnet-api` step reads .NET assemblies and their XML documentation files (`<GenerateDocumentationFile>`, the
 `.xml` next to each `.dll`) and publishes their public API as site data, `api`, for API reference pages. It reads the
-metadata of the assemblies without loading them, so a reference assembly works too, and emits no files: pages
-paginate over `api.types` or `api.namespaces` with the site's own templates.
-
-````yaml
-  api:   { inputs: "_api/*.{dll,xml}", uses: dotnet-api }
-  pages: { inputs: "_content/**", needs: api, uses: frontmatter }
-````
-
-```liquid
----
-pagination: { data: api.types, size: 1, alias: type }
-permalink: "{{ type.url }}"
----
-<h1>{{ type.title }}</h1>
-{{ type.summary | raw }}
-<pre data-lang="csharp"><code>{{ type.signature }}</code></pre>
-{% for m in type.methods %}<h2 id="{{ m.anchor }}">{{ m.displayName }}</h2>{{ m.summary | raw }}{% endfor %}
-```
+metadata of the assemblies without loading them, so a reference assembly works too, and emits no files: the
+`api-pages` step makes the pages.
 
 - Types and members: the public types and their public and protected members (`protected: false` leaves those out),
   with their kind, modifiers, C# `signature`, base types, interfaces, type parameters and constraints, parameters
@@ -1065,6 +1049,28 @@ permalink: "{{ type.url }}"
 - Urls: `/api/contoso.widgets.widget/` (`url`), members as anchors of their type's page, or of a page per member name
   with `member-pages: true` (`api.members`). Types of `System` and `Microsoft` link to learn.microsoft.com, and
   `external` maps other namespaces to url patterns.
+- Source code: types and members have a `sourceUrl` when the symbols (embedded, or the `.pdb` next to the assembly)
+  have Source Link data.
+
+# api-pages
+
+The `api-pages` step makes a complete API reference from that data, without templates to write: an index, a page per
+namespace and per type (or per member with `member-pages: true`), with linked declarations, members by kind,
+inherited members and extension methods.
+
+````yaml
+  api:       { inputs: "_api/*.{dll,xml,pdb}", uses: dotnet-api }
+  api-pages: { needs: api, uses: api-pages, with: { title: Contoso.Widgets } }
+  render:    { needs: [permalink, api-pages], uses: liquid }
+````
+
+- Templates: a file such as `_includes/api/type.liquid` or `_includes/api/signature.liquid` replaces the default
+  template of that name, and `layout` is the layout of the pages (Douze's own by default).
+- Links: in a Markdown page, `[](api:Contoso.Widgets.Widget)` links to an item by its name or its documentation
+  comment ID, and an unknown name is an error with its file and line.
+- `apiReference.sidebar` is the navigation, for `nav_active` and the other navigation filters.
+- `data` names the site values to read (`api` by default): a JSON file of another language with the same shape gets the
+  same pages.
 - Type references (parameter types, base types) have `name`, `fullName`, `url` and `html`, which links each type of
   `Dictionary<string, Widget>`. `api.ids` has every item by documentation comment ID.
 

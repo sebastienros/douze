@@ -1,5 +1,7 @@
+using System.Buffers;
 using System.Buffers.Binary;
 using Douze.Nodes;
+using Douze.Workflow.Cache;
 
 namespace Douze.Workflow;
 
@@ -28,6 +30,10 @@ internal static class NodeHash
             case null:
                 return (Null, 1);
 
+            // Stored apart, so larger than what is not.
+            case DeferredNode deferred:
+                return (deferred.Hash, NodeSerializer.SeparateSize + 1);
+
             case NodeObject obj:
                 if (obj.HashCache.TryGet(out var objectHash, out var objectSize))
                 {
@@ -55,8 +61,11 @@ internal static class NodeHash
 
     private static (Hash128, long) MeasureObject(NodeObject obj)
     {
-        var properties = obj.ToArray();
-        Array.Sort(properties, static (a, b) => string.CompareOrdinal(a.Key, b.Key));
+        var count = obj.Count;
+        var rented = ArrayPool<KeyValuePair<string, Node?>>.Shared.Rent(count);
+        var properties = rented.AsSpan(0, count);
+        obj.Items.CopyTo(properties);
+        properties.Sort(static (a, b) => string.CompareOrdinal(a.Key, b.Key));
 
         var hash = new HashWriter(stackalloc byte[HashWriter.BufferSize]);
         long size = 1;
@@ -80,6 +89,7 @@ internal static class NodeHash
             size += property.Key.Length + childSize + 2;
         }
 
+        ArrayPool<KeyValuePair<string, Node?>>.Shared.Return(rented, clearArray: true);
         return (hash.ToHash(), size);
     }
 

@@ -56,6 +56,8 @@
     <!-- The grammars and themes of the highlight step (scripts/update-textmate.cs) and its default templates. -->
     <EmbeddedResource Include="Highlighting\textmate.zip" LogicalName="textmate.zip" />
     <EmbeddedResource Include="Highlighting\Templates\*.liquid" LogicalName="highlight/%(Filename)%(Extension)" />
+    <!-- The default templates and stylesheet of the pages of an API reference (the api-pages step). -->
+    <EmbeddedResource Include="ApiReference\Templates\*" LogicalName="api/%(Filename)%(Extension)" />
     <!-- The script and the default styles of Markdown tabs. -->
     <EmbeddedResource Include="Markdown\tabs.js" LogicalName="markdown/tabs.js" />
     <EmbeddedResource Include="Markdown\tabs.css" LogicalName="markdown/tabs.css" />

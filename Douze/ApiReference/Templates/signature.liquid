@@ -1,0 +1,5 @@
+{%- if of.signatureHtml -%}
+<pre class="api-signature"><code>{{ of.signatureHtml | raw }}</code></pre>
+{%- elsif of.signature -%}
+<pre data-lang="{{ item.language | default: 'text' }}"><code class="language-{{ item.language | default: 'text' }}">{{ of.signature }}</code></pre>
+{%- endif %}

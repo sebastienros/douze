@@ -36,6 +36,7 @@ internal static class BuiltInSteps
             ["hover-go"] = static d => new GoStep(d),
             ["highlight"] = static d => new HighlightStep(d),
             ["dotnet-api"] = static d => new DotNetApiStep(d),
+            ["api-pages"] = static d => new ApiPagesStep(d),
             ["check-code"] = static d => new CheckCodeStep(d),
             ["links"] = static d => new LinksStep(d),
             ["check-links"] = static d => new CheckLinksStep(d),
