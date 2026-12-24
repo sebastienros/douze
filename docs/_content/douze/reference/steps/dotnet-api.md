@@ -5,14 +5,13 @@ liquid: false
 ---
 The `dotnet-api` step reads .NET assemblies (`.dll`) and their XML documentation files, and publishes their public API
 as site data: assemblies, namespaces, types and members, each with its url, its C# signature and its documentation as
-HTML. It emits no files. Pages [paginate](paginate.md) over `api.types` or `api.namespaces`, so the site's own
-templates decide what an API page shows. [Write an API reference for a .NET library](../../recipes/dotnet-api-reference.md)
-has a complete site.
+HTML. It emits no files: the [api-pages](api-pages.md) step makes the pages from the data.
+[Write an API reference for a .NET library](../../recipes/dotnet-api-reference.md) has a complete site.
 
 | | |
 |---|---|
 | Shape | reduce (no `group-by`) |
-| Default `match` | `**/*.{dll,xml}` |
+| Default `match` | `**/*.{dll,xml,pdb}` |
 | Default workflow | no |
 
 ## What it does
@@ -58,6 +57,17 @@ a `<remarks>` keeps the remarks.
 A namespace is documented by a `NamespaceDoc` class in it, as with Sandcastle and DocFX: the class is internal, and its
 `<summary>` is the namespace's.
 
+### Links to the source code
+
+When the symbols of an assembly have Source Link data, its types and members have a `sourceUrl`: the file of a type,
+the line of the first statement of a member. The symbols are the ones embedded in the assembly
+(`<DebugType>embedded</DebugType>`), or its `.pdb` file in the same folder, as a portable PDB of the same build. The
+.NET SDK adds Source Link data to the build of a repository on GitHub, GitLab, Azure Repos or Bitbucket.
+
+The url is the page of the file on GitHub and GitLab, and the url of the Source Link data elsewhere. Without symbols
+or Source Link data there is no `sourceUrl`, and the pages have no link. A member without code (an abstract method, a
+field) has none either.
+
 ### Urls
 
 Every item has a url under `url` (`/api/` by default), made from its name in lowercase, a type's arity written `-1`:
@@ -98,8 +108,8 @@ and `Microsoft` link to `https://learn.microsoft.com/dotnet/api/{slug}`, the url
 | `url` | The `url` option |
 | `assemblies` | Each assembly: `name`, `version`, `informationalVersion`, `targetFramework` (`.NETCoreApp,Version=v10.0`) and `namespaces`, their names |
 | `namespaces` | Each namespace, sorted by name |
-| `types` | Each type, sorted by documentation comment ID: what a page paginates over |
-| `members` | Each member name of each type but the values of enums, with its overloads: what a page per member paginates over |
+| `types` | Each type, sorted by documentation comment ID |
+| `members` | Each member name of each type but the values of enums, with its overloads |
 | `ids` | Namespaces, types and members by documentation comment ID: `api.ids["T:Contoso.Widgets.Widget"].url` |
 
 A namespace:
@@ -124,9 +134,13 @@ A type:
 | `url` | Its url |
 | `accessibility`, `modifiers` | `public`, `protected` or `protected internal`; `static`, `abstract`, `sealed`, `readonly`, `ref` |
 | `signature` | Its C# declaration: `public class Widget : WidgetBase, IShape` |
+| `signatureHtml` | The same as HTML: its types link to their pages, keywords, names and literals have the classes `api-keyword`, `api-name` and `api-literal`, and a long one is on several lines |
+| `sourceUrl` | The [source file](#links-to-the-source-code) |
 | `baseType`, `interfaces` | Type references |
 | `inheritance` | The base types from `object` to the direct base, type references |
-| `derivedTypes`, `nestedTypes`, `declaringType` | Type references |
+| `derivedTypes`, `implementations`, `nestedTypes`, `declaringType` | Type references; `implementations` are the types that implement an interface |
+| `inheritedMembers` | The members inherited from the types of the assemblies, by base type (or by interface, for an interface): each a `type` and its `members`, without those the type overrides or hides |
+| `extensionMethods` | The extension methods of the assemblies for the type, its base types and its interfaces: members, with their `declaringType` and `summary` |
 | `underlyingType` | The type of an enum, when it is not `int` |
 | `typeParameters` | Type parameters |
 | `parameters`, `returns` | Of a delegate |
@@ -145,7 +159,8 @@ A member:
 | `title` | `Widget.Resize method`, `Widget constructor`, `Widget.+ operator`, `Widget.implicit operator` |
 | `url`, `anchor` | Its url, and the id of its element on the page |
 | `accessibility`, `modifiers` | As for a type (empty for an explicit implementation); `static`, `virtual`, `abstract`, `override`, `sealed override`, `const`, `readonly`, `required` |
-| `signature` | `public bool Resize(int width, int height)`, `public int Width { get; protected set; }` |
+| `signature`, `signatureHtml` | `public bool Resize(int width, int height)`, `public int Width { get; protected set; }`; as HTML with links |
+| `sourceUrl` | The [line of its source file](#links-to-the-source-code) |
 | `declaringType` | A type reference |
 | `typeParameters`, `parameters` | Of a method, or an indexer |
 | `returns` | Of a method or an operator that returns a value: `type`, `modifier` (`ref`, `ref readonly`), `description` |
@@ -163,7 +178,8 @@ An item of `members`: `kind`, `name` (without the target type for conversions: `
 
 Parameters: `name`, `type` (a type reference), `modifier` (`ref`, `out`, `in`, `ref readonly`, `params`, `this`),
 `defaultValue` (`"widget"`, `Color.Red`, `null`, `default`) and `description`. Type parameters: `name`, `variance`
-(`in`, `out`), `constraints` (`class, new()`) and `description`.
+(`in`, `out`), `constraints` (`class, new()`), `constraintsHtml` (the same with links) and `description`. A member of
+`inheritedMembers` or `extensionMethods` has `kind`, `id`, `name`, `displayName` and `url`.
 
 A type reference is a type as a signature writes it:
 
@@ -201,6 +217,8 @@ Warnings:
 
 ```text
 warning: api: '/_api/Contoso.Widgets.dll' has no XML documentation file next to it ('/_api/Contoso.Widgets.xml'): its API is listed without documentation
+warning: api: '/_api/Contoso.Widgets.pdb' is not of the same build as the assembly: its API has no links to source code
+warning: api: the documentation references 'Gone', which the compiler could not resolve: it is written without a link
 ```
 
 ## Example
@@ -208,7 +226,7 @@ warning: api: '/_api/Contoso.Widgets.dll' has no XML documentation file next to 
 ```yaml title="douze.yml"
 steps:
   api:
-    inputs: "_api/*.{dll,xml}"
+    inputs: "_api/*.{dll,xml,pdb}"
     uses: dotnet-api
   pages:
     inputs: "_content/**"
@@ -219,41 +237,27 @@ steps:
     uses: permalink
     with:
       root: _content
-  paginate:
-    needs: permalink
-    uses: paginate
-    with:
-      root: _content
   render:
-    needs: paginate
+    needs: permalink
     uses: liquid
   write:
     needs: render
     uses: write
 ```
 
-`_content/api/type.html` writes a page per type:
+Without `api-pages`, any page reads the data. `_content/index.html` lists the classes of the library:
 
 ```liquid
----
-pagination:
-  data: api.types
-  size: 1
-  alias: type
-permalink: "{{ type.url }}"
----
-<h1>{{ type.title }}</h1>
-{{ type.summary | raw }}
-<pre data-lang="csharp"><code>{{ type.signature }}</code></pre>
-{% for method in type.methods %}
-<h2 id="{{ method.anchor }}">{{ method.displayName }}</h2>
-{{ method.summary | raw }}
+<ul>
+{% assign classes = api.types | where: "kind", "class" %}
+{% for type in classes %}<li><code>{{ type.fullName }}</code>: {{ type.summary | raw }}</li>
 {% endfor %}
+</ul>
 ```
 
 ## Related
 
 - [Write an API reference for a .NET library](../../recipes/dotnet-api-reference.md)
-- [paginate](paginate.md)
-- [highlight](highlight.md): colors the signatures and the examples
+- [api-pages](api-pages.md): makes the pages
+- [highlight](highlight.md): colors the examples
 - [Template data](../template-data.md)

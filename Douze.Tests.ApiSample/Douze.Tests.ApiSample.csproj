@@ -7,6 +7,11 @@
     <RootNamespace>Contoso.Widgets</RootNamespace>
     <AssemblyName>Contoso.Widgets</AssemblyName>
     <Version>2.1.0</Version>
+    <!-- Source Link data that does not depend on the clone. -->
+    <DebugType>portable</DebugType>
+    <EnableSourceLink>false</EnableSourceLink>
+    <SourceLink>$(MSBuildProjectDirectory)/sourcelink.json</SourceLink>
+    <PathMap>$(MSBuildProjectDirectory)=/_</PathMap>
   </PropertyGroup>
 
 </Project>

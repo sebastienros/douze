@@ -65,6 +65,7 @@ file: `{{ post | excerpt }}` (see [Content in collections](#content-in-collectio
 </ul>
 ```
 
+Without a written one, `sidebar` is the tree of the folders and their pages ([Navigation and sidebars](navigation.md)).
 `collections.urls` finds a page from a link, for a sidebar or a "related pages" list:
 
 ```liquid

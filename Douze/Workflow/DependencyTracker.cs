@@ -23,6 +23,7 @@ internal sealed class DependencyTracker
     private readonly Dictionary<(FPath Directory, string Key), LookupRecord> _lookups = new();
     private readonly Dictionary<FPath, (long Length, DateTime LastWriteTimeUtc)> _written = new();
     private readonly Dictionary<FPath, DateTime> _dates = new();
+    private List<FPath>? _present;
 
     public DependencyTracker() : this(enabled: true)
     {
@@ -86,6 +87,30 @@ internal sealed class DependencyTracker
     }
 
     /// <summary>
+    /// Records that the unit depends on whether the source file <paramref name="path"/> exists, not on its content (a
+    /// link to it).
+    /// </summary>
+    public void RecordExistence(FPath path, bool exists)
+    {
+        if (!_enabled)
+        {
+            return;
+        }
+
+        lock (_lock)
+        {
+            if (exists)
+            {
+                (_present ??= []).Add(path);
+            }
+            else
+            {
+                _templates.TryAdd(path, DependencySet.Absent);
+            }
+        }
+    }
+
+    /// <summary>
     /// Records that <paramref name="key"/> was resolved for a file of <paramref name="directory"/> beyond its own
     /// metadata, and that its whole value was used: the unit depends on what it resolves to in <paramref name="scopes"/>
     /// (<see cref="ScopeSet.ResolveHash"/>).
@@ -99,7 +124,11 @@ internal sealed class DependencyTracker
 
         lock (_lock)
         {
-            _lookups[(directory, key)] = LookupRecord.Whole(scopes);
+            // A reduce step resolves the same keys of the same folders for every file.
+            if (!_lookups.TryGetValue((directory, key), out var existing) || !existing.IsWhole(scopes))
+            {
+                _lookups[(directory, key)] = LookupRecord.Whole(scopes);
+            }
         }
     }
 
@@ -217,6 +246,23 @@ internal sealed class DependencyTracker
     }
 
     /// <summary>
+    /// Whether the result of the unit can be replayed by a later build.
+    /// </summary>
+    public bool IsReusable { get; private set; } = true;
+
+    /// <summary>
+    /// Keeps the result of the unit out of the cache: the next build runs it again, to report the same warnings. The
+    /// steps after it are replayed when its outputs are the same.
+    /// </summary>
+    public void DoNotReuse()
+    {
+        if (_enabled)
+        {
+            IsReusable = false;
+        }
+    }
+
+    /// <summary>
     /// Records a file the unit wrote to the output folder, as it was once written: a result is reused only while the
     /// file is still there, unchanged.
     /// </summary>
@@ -250,6 +296,11 @@ internal sealed class DependencyTracker
                 _templates[path] = hash;
             }
 
+            if (!set.Present.IsEmpty)
+            {
+                (_present ??= []).AddRange(set.Present);
+            }
+
             foreach (var lookup in set.Lookups)
             {
                 if (!_lookups.TryGetValue((lookup.Directory, lookup.Key), out var existing))
@@ -260,6 +311,11 @@ internal sealed class DependencyTracker
                 {
                     // A key also read by this unit depends on its whole value: what each read is not merged.
                     _lookups[(lookup.Directory, lookup.Key)] = LookupRecord.Whole(existing.Scopes);
+                }
+                else
+                {
+                    // Two sets that read other parts of one value (two posts of a list, with other links): both are kept.
+                    existing.AddKnown(lookup);
                 }
             }
 
@@ -282,17 +338,44 @@ internal sealed class DependencyTracker
     {
         lock (_lock)
         {
-            if (_templates.Count == 0 && _lookups.Count == 0 && _written.Count == 0 && _dates.Count == 0)
+            if (_templates.Count == 0 && _lookups.Count == 0 && _written.Count == 0 && _dates.Count == 0 && _present == null)
             {
                 return DependencySet.Empty;
             }
 
+            // Most sets are the links of a page, without anything else.
             return new DependencySet(
-                [.. _templates.Select(x => (x.Key, x.Value)).OrderBy(x => x.Key)],
-                [.. _lookups.Select(x => x.Value.ToLookup(x.Key.Directory, x.Key.Key)).OrderBy(x => x.Directory).ThenBy(x => x.Key, StringComparer.Ordinal)],
-                [.. _written.Select(x => (x.Key, x.Value.Length, x.Value.LastWriteTimeUtc)).OrderBy(x => x.Key)],
-                [.. _dates.Select(x => (x.Key, x.Value)).OrderBy(x => x.Key)]);
+                _templates.Count == 0 ? [] : [.. _templates.Select(x => (x.Key, x.Value)).OrderBy(x => x.Key)],
+                _lookups.Count == 0 ? [] : [.. _lookups.SelectMany(x => x.Value.ToLookups(x.Key.Directory, x.Key.Key)).OrderBy(x => x.Directory).ThenBy(x => x.Key, StringComparer.Ordinal).ThenBy(x => x.Access?.Shape ?? default)],
+                _written.Count == 0 ? [] : [.. _written.Select(x => (x.Key, x.Value.Length, x.Value.LastWriteTimeUtc)).OrderBy(x => x.Key)],
+                _dates.Count == 0 ? [] : [.. _dates.Select(x => (x.Key, x.Value)).OrderBy(x => x.Key)],
+                PresentSet());
         }
+    }
+
+    /// <summary>
+    /// The paths of <see cref="_present"/>, sorted, each once.
+    /// </summary>
+    private ImmutableArray<FPath> PresentSet()
+    {
+        if (_present is not { } present)
+        {
+            return [];
+        }
+
+        present.Sort();
+        var count = 1;
+
+        for (var i = 1; i < present.Count; i++)
+        {
+            if (present[i] != present[count - 1])
+            {
+                present[count++] = present[i];
+            }
+        }
+
+        present.RemoveRange(count, present.Count - count);
+        return [.. present];
     }
 
     /// <summary>
@@ -300,28 +383,47 @@ internal sealed class DependencyTracker
     /// </summary>
     private sealed class LookupRecord
     {
-        private Lookup? _known;
+        // From other sets: what each of them read of the value. One when it read the whole value.
+        private List<Lookup>? _known;
 
         /// <summary>
-        /// The scopes the key was resolved in; null for a lookup known from another set.
+        /// The scopes the key was resolved in; null for lookups known from other sets.
         /// </summary>
         public ScopeSet? Scopes { get; private init; }
 
         public AccessRecorder? Recorder { get; private init; }
 
+        public bool IsWhole(ScopeSet scopes) => ReferenceEquals(Scopes, scopes) && Recorder == null;
+
         public static LookupRecord Whole(ScopeSet scopes) => new() { Scopes = scopes };
 
         public static LookupRecord Tracked(ScopeSet scopes) => new() { Scopes = scopes, Recorder = new AccessRecorder() };
 
-        public static LookupRecord Known(Lookup lookup) => new() { _known = lookup };
+        public static LookupRecord Known(Lookup lookup) => new() { _known = [lookup] };
 
-        public Lookup ToLookup(FPath directory, string key)
+        public void AddKnown(Lookup lookup)
         {
-            if (_known is { } known)
+            if (_known![0].Access == null)
             {
-                return known;
+                return;
             }
 
+            if (lookup.Access == null)
+            {
+                _known.Clear();
+            }
+            else if (_known.Exists(x => ReferenceEquals(x.Access, lookup.Access) || x.Access!.Shape == lookup.Access.Shape))
+            {
+                return;
+            }
+
+            _known.Add(lookup);
+        }
+
+        public IEnumerable<Lookup> ToLookups(FPath directory, string key) => _known ?? [ToLookup(directory, key)];
+
+        private Lookup ToLookup(FPath directory, string key)
+        {
             var scopes = Scopes!;
             var access = Recorder?.Snapshot();
 
@@ -348,36 +450,28 @@ internal readonly record struct Lookup(FPath Directory, string Key, Hash128 Hash
 /// What a unit read besides its inputs, sorted and deduplicated, with what each dependency was: a result is reused only
 /// when every template still has its hash, every lookup still resolves to the same value
 /// (<see cref="ScopeSet.ResolveHash"/>), every written file is still in the output folder as it was written, and every
-/// source file whose date was read still has that date.
+/// source file whose date was read still has that date, and every file that was there still is.
 /// </summary>
 /// <param name="Templates">Layouts, includes and templates, with the hash of their content, or <see cref="Absent"/> for a path looked for that did not exist.</param>
 /// <param name="Lookups">Keys resolved beyond the own metadata of a file of a directory, with the hash of what they resolved to, or <see cref="Absent"/>.</param>
 /// <param name="Written">Files written to the output folder, with their length and modification time once written.</param>
 /// <param name="Dates">Source files whose modification time was read (<c>page.date</c>), with that time.</param>
+/// <param name="Present">Source files that existed and whose content was not read (<see cref="DependencyTracker.RecordExistence"/>): a page has one per link to a file, so they are kept without a hash.</param>
 internal sealed record DependencySet(
     ImmutableArray<(FPath Path, Hash128 Hash)> Templates,
     ImmutableArray<Lookup> Lookups,
     ImmutableArray<(FPath Path, long Length, DateTime LastWriteTimeUtc)> Written,
-    ImmutableArray<(FPath Path, DateTime Date)> Dates)
+    ImmutableArray<(FPath Path, DateTime Date)> Dates,
+    ImmutableArray<FPath> Present)
 {
     /// <summary>
     /// The hash of a dependency that does not exist: a template that is not there, a key no scope defines.
     /// </summary>
     public static readonly Hash128 Absent = default;
 
-    public static readonly DependencySet Empty = new([], [], [], []);
+    public static readonly DependencySet Empty = new([], [], [], [], []);
 
     private HashSlot _hash;
-
-    /// <summary>
-    /// A set read from the cache index, which stores its hash: it is not computed again for every unit to check.
-    /// </summary>
-    public static DependencySet WithHash(Hash128 hash, ImmutableArray<(FPath Path, Hash128 Hash)> templates, ImmutableArray<Lookup> lookups, ImmutableArray<(FPath Path, long Length, DateTime LastWriteTimeUtc)> written, ImmutableArray<(FPath Path, DateTime Date)> dates)
-    {
-        var set = new DependencySet(templates, lookups, written, dates);
-        set._hash.Set(hash);
-        return set;
-    }
 
     // 'with' expressions must not copy the cached hash.
     private DependencySet(DependencySet original)
@@ -386,14 +480,24 @@ internal sealed record DependencySet(
         Lookups = original.Lookups;
         Written = original.Written;
         Dates = original.Dates;
+        Present = original.Present;
     }
 
-    public bool IsEmpty => Templates.IsEmpty && Lookups.IsEmpty && Written.IsEmpty && Dates.IsEmpty;
+    public bool IsEmpty => Templates.IsEmpty && Lookups.IsEmpty && Written.IsEmpty && Dates.IsEmpty && Present.IsEmpty;
 
     /// <summary>
     /// A hash of every dependency, to share equal sets between units and to check a set once per step.
     /// </summary>
     public Hash128 Hash => _hash.Get(this, static x => x.ComputeHash());
+
+    /// <summary>
+    /// A set read from the cache index, which has its hash.
+    /// </summary>
+    public static DependencySet Restore(DependencySet set, Hash128 hash)
+    {
+        set._hash.Set(hash);
+        return set;
+    }
 
     public bool Equals(DependencySet? other)
     {
@@ -404,7 +508,7 @@ internal sealed record DependencySet(
 
     private Hash128 ComputeHash()
     {
-        var hashes = new List<Hash128>(Templates.Length * 2 + Lookups.Length * 4 + Written.Length * 2 + Dates.Length * 2 + 3);
+        var hashes = new List<Hash128>(Templates.Length * 2 + Lookups.Length * 4 + Written.Length * 2 + Dates.Length * 2 + Present.Length + 4);
 
         foreach (var (path, hash) in Templates)
         {
@@ -436,6 +540,13 @@ internal sealed record DependencySet(
         {
             hashes.Add(Hash128.OfText(path.FullName));
             hashes.Add(new Hash128((ulong)date.Ticks, (ulong)date.Kind));
+        }
+
+        hashes.Add(Hash128.Empty);
+
+        foreach (var path in Present)
+        {
+            hashes.Add(Hash128.OfText(path.FullName));
         }
 
         return Hash128.Combine([.. hashes]);

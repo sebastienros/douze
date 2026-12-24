@@ -23,20 +23,17 @@ internal static class ResultKey
     /// </summary>
     public static Hash128 Compute(StepDefinition definition, ImmutableArray<FileRef> inputs, Hash128 commandVersion, bool contents = true, IReadOnlyList<FPath?>? sources = null)
     {
-        var order = Enumerable.Range(0, inputs.Length).ToArray();
-        if (order.Length > 1)
-        {
-            Array.Sort(order, (a, b) => inputs[a].Path.CompareTo(inputs[b].Path));
-        }
-
         var hashes = new Hash128[inputs.Length * 4 + 3];
         var i = 0;
 
         hashes[i++] = Hash128.OfText(definition.Name);
         hashes[i++] = definition.ConfigHash;
 
-        foreach (var index in order)
+        var order = Order(inputs);
+
+        for (var n = 0; n < inputs.Length; n++)
         {
+            var index = order?[n] ?? n;
             var input = inputs[index];
             hashes[i++] = Hash128.OfText(input.Path.FullName);
             hashes[i++] = contents ? input.ContentHash : Hash128.Empty;
@@ -47,5 +44,27 @@ internal static class ResultKey
         hashes[i++] = commandVersion;
 
         return Hash128.Combine(hashes.AsSpan(0, i));
+    }
+
+    /// <summary>
+    /// The order of the inputs by path, or null when they are in order, as those of a reduce or group unit are.
+    /// </summary>
+    private static int[]? Order(ImmutableArray<FileRef> inputs)
+    {
+        var sorted = true;
+
+        for (var i = 1; i < inputs.Length && sorted; i++)
+        {
+            sorted = inputs[i - 1].Path.CompareTo(inputs[i].Path) <= 0;
+        }
+
+        if (sorted)
+        {
+            return null;
+        }
+
+        var order = Enumerable.Range(0, inputs.Length).ToArray();
+        Array.Sort(order, (a, b) => inputs[a].Path.CompareTo(inputs[b].Path));
+        return order;
     }
 }

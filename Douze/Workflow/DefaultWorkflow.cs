@@ -14,7 +14,8 @@ internal static class DefaultWorkflow
     /// <summary>
     /// Data files of the data folder are site data, data files of the content folder are folder data, and every other
     /// file of the content folder goes through front matter, permalinks, collections, pagination, Liquid, Markdown and
-    /// layouts, then is written. Files no step claims (images, styles) are written as they are.
+    /// layouts, then is written, with a sitemap when <c>site.url</c> is set (and <c>site.sitemap</c> is not <c>false</c>). Files no step claims (images, styles) are
+    /// written as they are.
     /// </summary>
     public static WorkflowDefinition Create(SiteOptions site)
     {
@@ -67,7 +68,16 @@ internal static class DefaultWorkflow
         steps.Add(new StepDefinition { Name = "render", Needs = ["paginate"], Uses = "liquid" });
         steps.Add(new StepDefinition { Name = "markdown", Needs = ["render"], Uses = "markdown" });
         steps.Add(new StepDefinition { Name = "layout", Needs = ["markdown"], Uses = "layout" });
-        steps.Add(new StepDefinition { Name = "write", Needs = ["layout"], Uses = "write" });
+
+        // The urls of a sitemap are absolute: a site that says where it is published has one, unless it says otherwise.
+        var sitemap = site.Url != null && site.Sitemap;
+
+        if (sitemap)
+        {
+            steps.Add(new StepDefinition { Name = "sitemap", Needs = ["layout"], Uses = "sitemap" });
+        }
+
+        steps.Add(new StepDefinition { Name = "write", Needs = sitemap ? ["layout", "sitemap"] : ["layout"], Uses = "write" });
 
         return new WorkflowDefinition(steps.ToImmutable(), SourceFile: null);
     }

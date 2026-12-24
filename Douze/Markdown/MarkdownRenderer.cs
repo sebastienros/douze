@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
+using Douze.ApiReference;
 using Douze.FileSystems;
 using Douze.Workflow;
 using Markdig;
@@ -20,18 +21,19 @@ internal sealed class MarkdownRenderer
     private const int MaxPooledCapacity = 1 << 20;
 
     private readonly IFileSystem _source;
-    private readonly FPath _contentFolder;
+    private readonly SourceUrls _urls;
     private readonly LinkRewriter? _links;
     private readonly ConcurrentBag<PooledHtmlRenderer> _pool = [];
 
     /// <exception cref="ArgumentException">An extension name is invalid (the loader validates them first).</exception>
-    public MarkdownRenderer(MarkdownOptions options, IFileSystem source, FPath contentFolder)
+    public MarkdownRenderer(MarkdownOptions options, IFileSystem source, SourceUrls urls)
     {
         Options = options;
         _source = source;
-        _contentFolder = contentFolder;
+        _urls = urls;
         Pipeline = MarkdownPipelineFactory.Create(options);
-        _links = options.RewriteLinks ? new LinkRewriter(source, contentFolder) : null;
+        _links = options.RewriteLinks ? new LinkRewriter(source, urls) : null;
+        Hash = Hash128.Combine(options.Hash, urls.Hash);
     }
 
     public MarkdownOptions Options { get; }
@@ -39,25 +41,51 @@ internal sealed class MarkdownRenderer
     public MarkdownPipeline Pipeline { get; }
 
     /// <summary>
+    /// The hash of everything a render depends on besides its source and what it records: the options, and the settings
+    /// that the urls of links depend on. Part of the cache version of every step that renders Markdown.
+    /// </summary>
+    public Hash128 Hash { get; }
+
+    /// <summary>
     /// A renderer with the same options but other extensions (the <c>extensions</c> option of a <c>markdown</c> step).
     /// </summary>
     public MarkdownRenderer WithExtensions(ImmutableArray<string> extensions)
     {
-        return new MarkdownRenderer(Options with { Extensions = extensions }, _source, _contentFolder);
+        return new MarkdownRenderer(Options with { Extensions = extensions }, _source, _urls);
     }
 
     /// <param name="markdown">The Markdown source.</param>
-    /// <param name="directory">The source folder of the page, which relative <c>.md</c> links start from; <c>null</c> leaves links as they are.</param>
-    /// <param name="deps">Records the link targets that do not exist.</param>
+    /// <param name="links">The page, which relative links start from; <c>null</c> leaves links as they are.</param>
     /// <param name="asideTitles">Titles of aside kinds that replace the configured ones (localized titles).</param>
     /// <param name="warn">Receives the warnings of the render: unknown aside kinds.</param>
-    public async ValueTask<string> RenderAsync(string markdown, FPath? directory, DependencyTracker? deps, IReadOnlyDictionary<string, string>? asideTitles = null, Action<MarkdownWarning>? warn = null)
+    /// <param name="addOutput">Receives the files that the HTML loads: the script and the styles of tabs.</param>
+    /// <param name="truncated">The source is the start of a page: its last blocks may not be closed.</param>
+    /// <param name="api">What <c>api:</c> links are resolved against; <c>null</c> leaves them as they are.</param>
+    /// <exception cref="DouzeException">A link is broken, with <see cref="BrokenLinks.Fail"/>.</exception>
+    /// <exception cref="MarkdownException">Tabs are malformed.</exception>
+    /// <exception cref="ApiLinkException">An <c>api:</c> link names nothing.</exception>
+    public async ValueTask<string> RenderAsync(string markdown, LinkContext? links, IReadOnlyDictionary<string, string>? asideTitles = null, Action<MarkdownWarning>? warn = null, Action<VirtualFile>? addOutput = null, bool truncated = false, ApiLinkContext? api = null)
     {
         var document = Markdig.Markdown.Parse(markdown, Pipeline);
 
-        if (_links != null && directory is { } folder)
+        if (_links != null && links != null && await _links.RewriteAsync(document, links) is { } broken)
         {
-            await _links.RewriteAsync(document, folder, deps);
+            if (Options.BrokenLinks == BrokenLinks.Fail && links.Reports)
+            {
+                throw new DouzeException(string.Join(Environment.NewLine, broken.Distinct().Select(links.Describe)));
+            }
+
+            if (links.Warn is { } report)
+            {
+                broken.ForEach(x => report(links.Describe(x)));
+                links.Dependencies?.DoNotReuse();
+            }
+        }
+
+        // Looked for in the text first: most pages have none, and are not walked for them.
+        if (api != null && markdown.Contains(ApiLinks.Scheme, StringComparison.Ordinal))
+        {
+            ApiLinkRewriter.Rewrite(document, api);
         }
 
         if (!_pool.TryTake(out var renderer))
@@ -66,8 +94,16 @@ internal sealed class MarkdownRenderer
             Pipeline.Setup(renderer);
         }
 
-        renderer.State = asideTitles == null && warn == null ? null : new MarkdownRenderState(asideTitles, warn);
+        var state = new MarkdownRenderState(asideTitles, warn, truncated);
+        renderer.State = state;
         renderer.Render(document);
+
+        if (state.HasTabs && addOutput != null)
+        {
+            var assets = new FPath(Options.TabsFolder);
+            addOutput(new VirtualFile(FPath.Combine(assets, new FPath("tabs.css")), TabsAssets.Stylesheet, Metadata.Empty, "text/css; charset=utf-8", Provenance.Source));
+            addOutput(new VirtualFile(FPath.Combine(assets, new FPath("tabs.js")), TabsAssets.Script, Metadata.Empty, "text/javascript; charset=utf-8", Provenance.Source));
+        }
 
         var html = renderer.TakeOutput(out var capacity);
 
@@ -86,9 +122,15 @@ internal sealed class MarkdownRenderer
 internal readonly record struct MarkdownWarning(int Line, int Column, string Message);
 
 /// <summary>
-/// What the Douze renderers read during one render.
+/// What the Douze renderers read and record during one render.
 /// </summary>
-internal sealed record MarkdownRenderState(IReadOnlyDictionary<string, string>? AsideTitles, Action<MarkdownWarning>? Warn);
+internal sealed record MarkdownRenderState(IReadOnlyDictionary<string, string>? AsideTitles, Action<MarkdownWarning>? Warn, bool Truncated)
+{
+    /// <summary>
+    /// Whether tabs were written: the first ones load the script and the styles.
+    /// </summary>
+    public bool HasTabs { get; set; }
+}
 
 /// <summary>
 /// An HTML renderer over a reusable buffer, with the state of the current render.

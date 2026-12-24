@@ -1,0 +1,478 @@
+{
+  "url": "/api/",
+  "language": "typescript",
+  "assemblies": [],
+  "namespaces": [
+    {
+      "name": "contoso-widgets",
+      "title": "contoso-widgets module",
+      "url": "/api/contoso-widgets/",
+      "types": [
+        {
+          "kind": "enum",
+          "id": "contoso-widgets.Color",
+          "name": "Color",
+          "displayName": "Color",
+          "url": "/api/contoso-widgets.color/",
+          "signature": "enum Color",
+          "typeParameters": [],
+          "summary": "The colors of a widget.",
+          "fields": [
+            {
+              "kind": "field",
+              "id": "Color.Green",
+              "name": "Green",
+              "summary": "Green.",
+              "url": "/api/contoso-widgets.color/#green",
+              "anchor": "green",
+              "signature": "Green = \"green\"",
+              "value": "\"green\""
+            },
+            {
+              "kind": "field",
+              "id": "Color.Red",
+              "name": "Red",
+              "summary": "Red.",
+              "url": "/api/contoso-widgets.color/#red",
+              "anchor": "red",
+              "signature": "Red = \"red\"",
+              "value": "\"red\""
+            }
+          ],
+          "constructors": [],
+          "properties": [],
+          "methods": []
+        },
+        {
+          "kind": "class",
+          "id": "contoso-widgets.Box",
+          "name": "Box",
+          "displayName": "Box",
+          "url": "/api/contoso-widgets.box/",
+          "signature": "class Box",
+          "typeParameters": [],
+          "summary": "A box.",
+          "fields": [],
+          "constructors": [
+            {
+              "kind": "constructor",
+              "id": "Box.constructor",
+              "name": "constructor",
+              "url": "/api/contoso-widgets.box/#constructor",
+              "anchor": "constructor",
+              "displayName": "constructor()",
+              "signature": "new Box(): Box",
+              "typeParameters": [],
+              "parameters": []
+            }
+          ],
+          "properties": [
+            {
+              "kind": "property",
+              "id": "Box.area",
+              "name": "area",
+              "summary": "The area of the box.",
+              "url": "/api/contoso-widgets.box/#area",
+              "anchor": "area",
+              "signature": "readonly area: number",
+              "type": {
+                "name": "number",
+                "html": "number"
+              }
+            },
+            {
+              "kind": "property",
+              "id": "Box.label",
+              "name": "label",
+              "summary": "The label of the box.",
+              "url": "/api/contoso-widgets.box/#label",
+              "anchor": "label",
+              "signature": "label: string",
+              "type": {
+                "name": "string",
+                "html": "string"
+              }
+            }
+          ],
+          "methods": []
+        },
+        {
+          "kind": "class",
+          "id": "contoso-widgets.Widget",
+          "name": "Widget",
+          "displayName": "Widget<T>",
+          "url": "/api/contoso-widgets.widget/",
+          "signature": "class Widget<T> implements Shape",
+          "interfaces": [
+            {
+              "name": "Shape",
+              "html": "<a href=\"/api/contoso-widgets.shape/\">Shape</a>"
+            }
+          ],
+          "typeParameters": [
+            {
+              "name": "T"
+            }
+          ],
+          "summary": "A widget that can be resized, see <a href=\"/api/contoso-widgets.createwidget/\"><code>createWidget</code></a>.",
+          "example": "<pre data-lang=\"ts\"><code>const widget = new Widget(&quot;a&quot;);\nwidget.resize(1, 2);</code></pre>",
+          "fields": [],
+          "constructors": [
+            {
+              "kind": "constructor",
+              "id": "Widget.constructor",
+              "name": "constructor",
+              "summary": "Creates a widget.",
+              "url": "/api/contoso-widgets.widget/#constructor",
+              "anchor": "constructor",
+              "displayName": "constructor(name)",
+              "signature": "new Widget<T>(name: string): Widget<T>",
+              "typeParameters": [
+                {
+                  "name": "T"
+                }
+              ],
+              "parameters": [
+                {
+                  "name": "name",
+                  "type": {
+                    "name": "string",
+                    "html": "string"
+                  },
+                  "description": "The name of the widget."
+                }
+              ]
+            }
+          ],
+          "properties": [
+            {
+              "kind": "property",
+              "id": "Widget.color",
+              "name": "color",
+              "summary": "The color.",
+              "url": "/api/contoso-widgets.widget/#color",
+              "anchor": "color",
+              "signature": "color: Color",
+              "type": {
+                "name": "Color",
+                "html": "<a href=\"/api/contoso-widgets.color/\">Color</a>"
+              },
+              "value": "Color.Red"
+            },
+            {
+              "kind": "property",
+              "id": "Widget.data",
+              "name": "data",
+              "summary": "The data of the widget.",
+              "url": "/api/contoso-widgets.widget/#data",
+              "anchor": "data",
+              "signature": "data?: T",
+              "type": {
+                "name": "T",
+                "html": "T"
+              }
+            },
+            {
+              "kind": "property",
+              "id": "Widget.name",
+              "name": "name",
+              "summary": "The name of the widget.",
+              "url": "/api/contoso-widgets.widget/#name",
+              "anchor": "name",
+              "signature": "readonly name: string",
+              "type": {
+                "name": "string",
+                "html": "string"
+              }
+            }
+          ],
+          "methods": [
+            {
+              "kind": "method",
+              "id": "Widget.area",
+              "name": "area",
+              "summary": "Computes the area.",
+              "url": "/api/contoso-widgets.widget/#area",
+              "anchor": "area",
+              "displayName": "area()",
+              "signature": "area(): number",
+              "typeParameters": [],
+              "parameters": [],
+              "returns": {
+                "type": {
+                  "name": "number",
+                  "html": "number"
+                }
+              }
+            },
+            {
+              "kind": "method",
+              "id": "Widget.grow",
+              "name": "grow",
+              "summary": "Grows the widget.",
+              "obsolete": {
+                "message": "Use Widget.resize instead."
+              },
+              "url": "/api/contoso-widgets.widget/#grow",
+              "anchor": "grow",
+              "displayName": "grow()",
+              "signature": "grow(): void",
+              "typeParameters": [],
+              "parameters": [],
+              "returns": {
+                "type": {
+                  "name": "void",
+                  "html": "void"
+                }
+              }
+            },
+            {
+              "kind": "method",
+              "id": "Widget.resize",
+              "name": "resize",
+              "summary": "Resizes the widget.",
+              "url": "/api/contoso-widgets.widget/#resize",
+              "anchor": "resize",
+              "displayName": "resize(width, height)",
+              "signature": "resize(width: number, height: number): boolean",
+              "typeParameters": [],
+              "parameters": [
+                {
+                  "name": "width",
+                  "type": {
+                    "name": "number",
+                    "html": "number"
+                  },
+                  "description": "The new width."
+                },
+                {
+                  "name": "height",
+                  "type": {
+                    "name": "number",
+                    "html": "number"
+                  },
+                  "defaultValue": "10",
+                  "description": "The new height."
+                }
+              ],
+              "returns": {
+                "type": {
+                  "name": "boolean",
+                  "html": "boolean"
+                },
+                "description": "Whether the size changed."
+              }
+            }
+          ]
+        },
+        {
+          "kind": "interface",
+          "id": "contoso-widgets.Shape",
+          "name": "Shape",
+          "displayName": "Shape",
+          "url": "/api/contoso-widgets.shape/",
+          "signature": "interface Shape",
+          "implementations": [
+            {
+              "name": "Widget",
+              "html": "<a href=\"/api/contoso-widgets.widget/\">Widget</a>"
+            }
+          ],
+          "typeParameters": [],
+          "summary": "A shape that can be drawn.",
+          "fields": [],
+          "constructors": [],
+          "properties": [
+            {
+              "kind": "property",
+              "id": "Shape.name",
+              "name": "name",
+              "summary": "The name of the shape.",
+              "url": "/api/contoso-widgets.shape/#name",
+              "anchor": "name",
+              "signature": "readonly name: string",
+              "type": {
+                "name": "string",
+                "html": "string"
+              }
+            }
+          ],
+          "methods": [
+            {
+              "kind": "method",
+              "id": "Shape.area",
+              "name": "area",
+              "summary": "Computes the area.",
+              "url": "/api/contoso-widgets.shape/#area",
+              "anchor": "area",
+              "displayName": "area()",
+              "signature": "area(): number",
+              "typeParameters": [],
+              "parameters": [],
+              "returns": {
+                "type": {
+                  "name": "number",
+                  "html": "number"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "kind": "type",
+          "id": "contoso-widgets.Level",
+          "name": "Level",
+          "displayName": "Level",
+          "url": "/api/contoso-widgets.level/",
+          "signature": "type Level = \"low\" | \"high\"",
+          "typeParameters": [],
+          "summary": "A level.",
+          "fields": [],
+          "constructors": [],
+          "properties": [],
+          "methods": []
+        },
+        {
+          "kind": "type",
+          "id": "contoso-widgets.WidgetOptions",
+          "name": "WidgetOptions",
+          "displayName": "WidgetOptions",
+          "url": "/api/contoso-widgets.widgetoptions/",
+          "signature": "type WidgetOptions",
+          "typeParameters": [],
+          "summary": "The options of <a href=\"/api/contoso-widgets.createwidget/\"><code>createWidget</code></a>.",
+          "fields": [],
+          "constructors": [],
+          "properties": [
+            {
+              "kind": "property",
+              "id": "WidgetOptions.color",
+              "name": "color",
+              "url": "/api/contoso-widgets.widgetoptions/#color",
+              "anchor": "color",
+              "signature": "color?: Color",
+              "type": {
+                "name": "Color",
+                "html": "<a href=\"/api/contoso-widgets.color/\">Color</a>"
+              }
+            },
+            {
+              "kind": "property",
+              "id": "WidgetOptions.name",
+              "name": "name",
+              "url": "/api/contoso-widgets.widgetoptions/#name",
+              "anchor": "name",
+              "signature": "name: string",
+              "type": {
+                "name": "string",
+                "html": "string"
+              }
+            }
+          ],
+          "methods": []
+        },
+        {
+          "kind": "variable",
+          "id": "contoso-widgets.defaultName",
+          "name": "defaultName",
+          "displayName": "defaultName",
+          "url": "/api/contoso-widgets.defaultname/",
+          "signature": "const defaultName: \"widget\"",
+          "typeParameters": [],
+          "type": {
+            "name": "\"widget\"",
+            "html": "&quot;widget&quot;"
+          },
+          "summary": "The name of a widget without one.",
+          "fields": [],
+          "constructors": [],
+          "properties": [],
+          "methods": []
+        },
+        {
+          "kind": "variable",
+          "id": "contoso-widgets.Level",
+          "name": "Level",
+          "displayName": "Level",
+          "url": "/api/contoso-widgets.level-2/",
+          "signature": "const Level: object",
+          "typeParameters": [],
+          "type": {
+            "name": "object",
+            "html": "object"
+          },
+          "summary": "The levels.",
+          "fields": [],
+          "constructors": [],
+          "properties": [],
+          "methods": []
+        },
+        {
+          "kind": "function",
+          "id": "contoso-widgets.createWidget",
+          "name": "createWidget",
+          "displayName": "createWidget",
+          "url": "/api/contoso-widgets.createwidget/",
+          "signature": "function createWidget<T>(options: WidgetOptions): Widget<T>",
+          "typeParameters": [
+            {
+              "name": "T",
+              "description": "The type of the data."
+            }
+          ],
+          "summary": "Creates a widget.",
+          "parameters": [
+            {
+              "name": "options",
+              "type": {
+                "name": "WidgetOptions",
+                "html": "<a href=\"/api/contoso-widgets.widgetoptions/\">WidgetOptions</a>"
+              },
+              "description": "What to create."
+            }
+          ],
+          "returns": {
+            "type": {
+              "name": "Widget<T>",
+              "html": "<a href=\"/api/contoso-widgets.widget/\">Widget</a>&lt;T&gt;"
+            },
+            "description": "The widget."
+          },
+          "fields": [],
+          "constructors": [],
+          "properties": [],
+          "methods": []
+        },
+        {
+          "kind": "function",
+          "id": "contoso-widgets.log",
+          "name": "log",
+          "displayName": "log",
+          "url": "/api/contoso-widgets.log/",
+          "signature": "function log(...messages: string[]): void",
+          "typeParameters": [],
+          "summary": "Writes messages.",
+          "parameters": [
+            {
+              "name": "messages",
+              "type": {
+                "name": "string[]",
+                "html": "string[]"
+              }
+            }
+          ],
+          "returns": {
+            "type": {
+              "name": "void",
+              "html": "void"
+            }
+          },
+          "fields": [],
+          "constructors": [],
+          "properties": [],
+          "methods": []
+        }
+      ]
+    }
+  ]
+}

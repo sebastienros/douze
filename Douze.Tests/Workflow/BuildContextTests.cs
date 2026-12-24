@@ -70,7 +70,7 @@ public sealed class BuildContextTests : IDisposable
     public async Task ForEachUsesTheFreeSlots(int parallelism, int busy)
     {
         var site = await SiteOptions.DetectAsync(new MemoryFileSystem(), new MemoryFileSystem(), null, null);
-        await using var context = await BuildContext.CreateAsync(site, new BuildOptions { MaxDegreeOfParallelism = parallelism }, Douze.Progress.SilentProgressView.Discard, Douze.Tracing.NullTraceRecorder.Instance, TestContext.Current.CancellationToken);
+        await using var context = await BuildContext.CreateAsync(site, new BuildOptions { MaxDegreeOfParallelism = parallelism }, Douze.Progress.SilentProgressView.Discard, Douze.Tracing.NullTraceRecorder.Instance, ct: TestContext.Current.CancellationToken);
         var ct = TestContext.Current.CancellationToken;
 
         // The slot of the unit, and those of other units.

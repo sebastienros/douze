@@ -150,7 +150,7 @@ warning. Keys are dotted paths, or keys with dots. Named arguments replace place
 |---|---|
 | `url \| locale_url: "fr"` | The URL in another locale, whether or not a page exists there: `/fr/guide/`. Without an argument, the URL without its prefix. |
 | `url \| locale_of` | The locale of a URL |
-| `collections.all \| locale_pages` | Every page of every locale, fallback copies included, as `{ locale, lang, url, fallback, data }`: for sitemaps |
+| `collections.all \| locale_pages` | Every page of every locale, fallback copies included, as `{ locale, lang, url, fallback, data }` |
 | `item \| nav_label` | The label of a sidebar item in the page's locale |
 
 The switcher above links every locale. To link only the translations that exist, loop over `alternates` instead.
@@ -162,7 +162,12 @@ with its `locale`, `lang`, `dir` and URL, plus `fallback: true` and `original_ur
 locale, with a notice such as the one above. Every URL of the default locale then exists in every locale, so
 language switchers never lead to a missing page.
 
-Fallback copies are not in the collections. `locale_pages` includes them, for a sitemap of every URL.
+Links between `.md` files stay in the locale: `[Guide](guide.md)` is `/fr/guide/` in the French pages and copies,
+whether or not `guide.md` is translated. Without `fallback`, a link to a page that is not translated leads to the
+page of the default locale.
+
+Fallback copies are not in the collections; `locale_pages` includes them. The [sitemap](../reference/steps/sitemap.md)
+links the translations of a page to each other and leaves the copies out.
 
 ## Sidebars in several languages
 
@@ -177,10 +182,15 @@ once, without a prefix: the filters remove the locale prefix of the page's URL w
     - /guide/
 ```
 
+A sidebar [generated from the folders](navigation.md#generated-from-the-folders) takes its labels from the titles of the
+translated pages, and falls back to the default locale's.
+
 ## See also
 
 - [localize step](../reference/steps/localize.md)
 - [douze.yml reference](../reference/configuration.md)
 - [Liquid filters and tags](../reference/liquid.md)
 - [Navigation and sidebars](navigation.md)
+- [Versioned docs](versions.md)
 - [Routing and permalinks](routing.md)
+- [Redirect old addresses](../recipes/redirects.md), in every locale

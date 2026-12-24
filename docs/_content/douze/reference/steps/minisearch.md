@@ -38,6 +38,9 @@ large sites where downloading a single index is too heavy, use [Pagefind](../../
   (only `index.json` when `assets: false`). Because it replaces the HTML files it consumes with its outputs, `write`
   needs both the upstream page step and the search step (`needs: [layout, search]`).
 
+- With the disk cache, the sections of a page are extracted again only when its content changes. The index is written
+  again when any page changes.
+
 ## Options
 
 | Option | Type | Default | Meaning |
@@ -60,6 +63,14 @@ large sites where downloading a single index is too heavy, use [Pagefind](../../
 | `title`, `description`, `keywords`, `tags` | Front matter or folder data: `title` names the page (falling back to `page.heading`, the first `<h1>`, then `<title>`); `description`, `keywords` and `tags` populate the `keywords` field. |
 | `data-search-body` | Restricts indexing on that page to the marked element(s). |
 | `data-search-ignore` | Excludes an element and its descendants from the index. |
+
+### Symbols
+
+A query in camel case is searched by its parts: `HttpClient` finds every page with `http` and `client`. On a page whose
+`symbols` metadata is `true`, the title and the headings are names of code: a query of one word that is exactly one of
+them ranks it first, `HttpClient class` before `HttpClientHandler class`, and `Widget.Resize` finds the section
+`Resize(int, int)` of `Widget class`. The [api-pages](api-pages.md) step sets it on its pages. The ranking of the other
+pages does not change.
 
 ## Client API and UI
 
@@ -136,6 +147,7 @@ steps:
 ```
 
 For multilingual sites, add `group-by: "{{ data.locale }}"` and `output: "/search/{group}/"` to emit one index per locale.
+[Versioned docs](../../guide/versions.md#search-in-one-version) has one per version and locale.
 
 ## Errors
 

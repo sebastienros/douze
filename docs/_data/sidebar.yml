@@ -40,6 +40,7 @@
         - /douze/guide/outputs/
         - /douze/guide/navigation/
         - /douze/guide/internationalization/
+        - /douze/guide/versions/
     - label: Build your UI
       items:
         - /douze/guide/layouts/
@@ -76,10 +77,15 @@
         - /douze/recipes/minify-html/
         - /douze/recipes/node-worker/
         - /douze/recipes/output-paths/
+        - /douze/recipes/repository-docs/
+        - /douze/recipes/source-folder/
+        - /douze/recipes/redirects/
         - /douze/recipes/reading-time/
         - /douze/recipes/modified-time/
         - /douze/recipes/external-links/
         - /douze/recipes/dotnet-api-reference/
+        - /douze/recipes/api-reference-templates/
+        - /douze/recipes/typescript-api-reference/
         - /douze/recipes/github-pages/
         - /douze/recipes/docker/
     - label: Migrate to Douze
@@ -108,10 +114,13 @@
         - { label: frontmatter, link: /douze/reference/steps/frontmatter/ }
         - { label: parse, link: /douze/reference/steps/parse/ }
         - { label: dotnet-api, link: /douze/reference/steps/dotnet-api/ }
+        - { label: api-pages, link: /douze/reference/steps/api-pages/ }
         - { label: replace, link: /douze/reference/steps/replace/ }
         - { label: permalink, link: /douze/reference/steps/permalink/ }
         - { label: collect, link: /douze/reference/steps/collect/ }
         - { label: localize, link: /douze/reference/steps/localize/ }
+        - { label: versions, link: /douze/reference/steps/versions/ }
+        - { label: version-aliases, link: /douze/reference/steps/version-aliases/ }
         - { label: paginate, link: /douze/reference/steps/paginate/ }
         - { label: liquid, link: /douze/reference/steps/liquid/ }
         - { label: fork, link: /douze/reference/steps/fork/ }
@@ -127,7 +136,9 @@
         - { label: pictures, link: /douze/reference/steps/pictures/ }
         - { label: social-image, link: /douze/reference/steps/social-image/ }
         - { label: layout, link: /douze/reference/steps/layout/ }
+        - { label: redirects, link: /douze/reference/steps/redirects/ }
         - { label: check-links, link: /douze/reference/steps/check-links/ }
         - { label: minisearch, link: /douze/reference/steps/minisearch/ }
+        - { label: sitemap, link: /douze/reference/steps/sitemap/ }
         - { label: write, link: /douze/reference/steps/write/ }
         - { label: "run: (your own command)", link: /douze/reference/commands/ }

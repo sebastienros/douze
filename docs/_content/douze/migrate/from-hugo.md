@@ -14,7 +14,7 @@ them are templates or command steps, and some are missing. Term pages and feeds 
 | Hugo | Douze |
 |---|---|
 | `hugo.toml` / `hugo.yaml` | `douze.yml` ([Configuration](../guide/configuration.md)) and `_data/site.yml` for values |
-| `baseURL` | `site.url` |
+| `baseURL` | `site.url` in `douze.yml` |
 | `params` | any data file: `data/site.yml` with `params:` is `site.params` |
 | `content/` | `site.content: content` |
 | `layouts/` | `site.includes: layouts`, with Liquid files |
@@ -39,31 +39,34 @@ them are templates or command steps, and some are missing. Term pages and feeds 
 | `{{< figure src="x.png" >}}`, `{{% note %}}` | `{% figure src: "x.png" %}`, `{% note %}...{% endnote %}` with shortcode files |
 | Template lookup (`_default/single.html`, `posts/list.html`) | `layout` in front matter or in the folder's data file |
 | `_index.md` (a section's list page) | `index.md`; its front matter overrides the folder's data |
-| Page bundles (`posts/x/index.md` and its images) | the same: the page is `/posts/x/` and its files are copied next to it |
+| Page bundles (`posts/x/index.md` and its images) | the same: the page is `/posts/x/` and its files are copied next to it; an image next to `x.md` works too ([Markdown](../guide/markdown.md#images-and-files-next-to-a-page)) |
 | `range .Pages`, sections | `collections.<name>`: a data file in the folder sets `collection` |
 | Taxonomies, term pages | `pagination.by: tags`, or any other key ([a page per tag](../guide/blog.md#a-page-per-tag)); the list of terms with `group_by: "tags"` |
 | `content/tags/x/_index.md` (a term's title and text) | an entry of `_data/taxonomies.yml` |
-| `weight` ordering | `sort_by: "data.weight"` |
+| `weight` ordering | `sort_by: "data.weight"`; `nav.order` in a sidebar |
 | `.Paginate`, `GroupByDate` | `pagination` front matter, `group_by: "date", "%Y"` ([Pagination](../guide/pagination.md)) |
 | `[permalinks]` | a `permalink` template in the folder's data file ([Routing](../guide/routing.md)) |
 | `slug`, `url` front matter | `permalink` |
-| `aliases` | none |
+| `aliases` | the same, with the [`redirects` step](../reference/steps/redirects.md); an address that starts with `/` is from the root of the site, so a translated page writes its locale (`/ja/old/`) |
 | `draft: true` (skipped unless `-D`), a `date` in the future (`-F`) | the same: skipped unless `--drafts`, or in `douze serve`. `buildFuture` for some pages: `future: true` in their folder's data |
 | `--clock` | `--date` |
 | `publishDate`, `expiryDate` | none |
 | `.Summary`, `<!--more-->` | `{{ post \| excerpt }}` (the same marker) |
 | `.Site.RegularPages.Related` | `collections \| related: 5` |
+| Tabs shortcodes of a theme | `::::tabs` and `:::tab[Label]` in Markdown, with `customcontainers` ([Tabs](../guide/markdown.md#tabs)) |
 | `.TableOfContents` | the `headings` step and the `toc` filter |
 | `.ReadingTime` | the `reading_time` filter ([reading time](../recipes/reading-time.md)) |
-| `ref`, `relref` | relative links to `.md` files, rewritten to the page's url |
+| `ref`, `relref` | relative links to `.md` files, rewritten to the page's url, `permalink` included; `broken-links: fail` for `refLinksErrorLevel` |
 | `relURL`, `absURL` | `relative_url`, `absolute_url` |
 | Menus | a sidebar data file and the `nav_*` filters ([Navigation](../guide/navigation.md)) |
+| `sectionPagesMenu`, menus built from sections | `sidebar`, generated from the folders ([Navigation](../guide/navigation.md#generated-from-the-folders)) |
 | Image processing (`.Resize`, `.Fill`) | the `image` tag, `image_url` ([Images](../guide/images.md)) |
 | Chroma highlighting | the [`highlight` step](../guide/syntax-highlighting.md) (TextMate grammars) |
 | Goldmark (GFM extensions on) | Markdig: enable them in `markdown` |
+| Built-in sitemap and robots.txt | written when `site.url` is set in `douze.yml` ([sitemap](../recipes/sitemap.md)); a `sitemap.xml.liquid` replaces it |
 | Built-in RSS | a one-line template per feed with the `feed` filter ([feeds](../recipes/rss.md)) |
-| Built-in sitemap, robots.txt | templates ([sitemap](../recipes/sitemap.md)) |
 | Multilingual sites | `site.locales` and the `localize` step |
+| Versioned docs (`params.versions` and a branch or a site per version) | a folder per version and the `versions` step ([Versioned docs](../guide/versions.md)) |
 | `getJSON`, `resources.GetRemote` | data written before the build ([Data files](../guide/data.md)) |
 
 ## Differences to watch for
@@ -73,8 +76,8 @@ them are templates or command steps, and some are missing. Term pages and feeds 
   before the first build, or set `liquid: false` on the pages you have not ported yet.
 - **No lookup order.** Hugo picks `posts/single.html`, then `_default/single.html`. Douze renders the layout a page
   names. Set `layout` once per folder in a data file (`content/posts/posts.yml`).
-- **Lists are built from collections.** A section has no list of its pages: name their `collection` in the folder's data
-  file and loop over `collections.<name>`.
+- **Lists are built from collections.** Outside [sidebars](../guide/navigation.md), a section has no list of its pages:
+  name their `collection` in the folder's data file and loop over `collections.<name>`.
 - **Encoding.** Hugo's `html/template` escapes values for their context. Douze encodes Liquid output for the type
   of the file: HTML in pages, XML in feeds, JSON strings in `.json` files. In a page, a value that holds HTML needs
   `raw`. See [Liquid output is encoded](index.md#liquid-output-is-encoded).
@@ -96,6 +99,10 @@ site:
 markdown:
   extensions: [pipetables, strikethrough, tasklists, autolinks, footnotes, definitionlists, attributes]
 ```
+
+`attributes` reads Hugo's `## Title {#id .class}`. Attributes of another block go
+[before it](../reference/configuration.md#attributes), not on the line after it, and a name needs a value
+(`{hidden=""}`).
 
 ```yaml title="data/site.yml"
 title: My Hugo site
@@ -210,8 +217,9 @@ douze -o public --plain
 diff -r old public
 ```
 
-Hugo writes feeds, a sitemap and taxonomy pages without a template: add the ones you need from
-[Build a blog](../guide/blog.md) and [Add feeds](../recipes/rss.md), and set redirects for `aliases` on the web server.
+Hugo writes feeds and taxonomy pages without a template: add the ones you need from [Build a blog](../guide/blog.md) and
+[Add feeds](../recipes/rss.md). The [`redirects` step](../recipes/redirects.md) writes the pages of `aliases`, or the
+redirects of your web server.
 
 ## See also
 

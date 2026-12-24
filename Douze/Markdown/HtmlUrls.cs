@@ -80,9 +80,8 @@ internal static class HtmlUrls
         // The urls in the order of the text: everything between them (descriptors, commas) is kept.
         foreach (var url in LinkScanner.SrcsetUrls(srcset))
         {
-            var start = srcset.IndexOf(url, i, StringComparison.Ordinal);
-            builder.Append(srcset, i, start - i).Append(Resolve(url, page));
-            i = start + url.Length;
+            builder.Append(srcset, i, url.Start.Value - i).Append(Resolve(srcset[url], page));
+            i = url.End.Value;
         }
 
         return builder.Append(srcset, i, srcset.Length - i).ToString();

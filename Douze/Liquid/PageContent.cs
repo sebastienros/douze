@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Text.RegularExpressions;
+using Douze.ApiReference;
 using Douze.FileSystems;
 using Douze.Liquid.Filters;
 using Douze.Liquid.Tags;
@@ -28,12 +29,14 @@ internal sealed partial class PageContent
     private static readonly string[] Markers = [MarkdownFilters.MoreMarker, "<!--more-->", "<!-- truncate -->"];
 
     private readonly StepContext _step;
+    private readonly FPath _source;
     private readonly bool _isMarkdown;
     private readonly string _text;
 
-    private PageContent(StepContext step, Metadata data, string url, bool isMarkdown, string text)
+    private PageContent(StepContext step, FPath source, Metadata data, string url, bool isMarkdown, string text)
     {
         _step = step;
+        _source = source;
         Data = data;
         Url = url;
         _isMarkdown = isMarkdown;
@@ -159,7 +162,7 @@ internal sealed partial class PageContent
             text = await RenderLiquidAsync();
         }
 
-        return new PageContent(step, data, url, isMarkdown && !IsOff(MarkdownStep.OptOutKey), text);
+        return new PageContent(step, path, data, url, isMarkdown && !IsOff(MarkdownStep.OptOutKey), text);
 
         bool IsOff(string key) => step.Scopes.TryResolve(data, key, null, step.Dependencies, out var node, out _) && node is NodeValue<bool> { Value: false };
 
@@ -209,7 +212,7 @@ internal sealed partial class PageContent
                 before += "\n\n" + string.Join('\n', LinkDefinition().Matches(_text, end).Select(x => x.Value));
             }
 
-            return (await RenderAsync(before)).TrimEnd();
+            return (await RenderAsync(before, truncated: true)).TrimEnd();
         }
 
         if (Description is { } description)
@@ -245,15 +248,25 @@ internal sealed partial class PageContent
         return first;
     }
 
-    private async ValueTask<string> RenderAsync(string text)
+    private async ValueTask<string> RenderAsync(string text, bool truncated = false)
     {
         if (!_isMarkdown)
         {
             return text;
         }
 
-        // Warnings are reported once, by the step that renders the page.
-        return await _step.Build.Markdown.RenderAsync(text, Data.Directory, _step.Dependencies);
+        // Warnings and broken links are reported once, by the step that renders the page. It is shown elsewhere: no link is
+        // right as it is written.
+        var links = new LinkContext(Data, _step.Scopes, _step.Dependencies, _source, Tag: "page_content", Reports: false);
+
+        try
+        {
+            return await _step.Build.Markdown.RenderAsync(text, links, addOutput: _step.AddOutput, truncated: truncated, api: new ApiLinkContext(Data, _step.Scopes, _step.Dependencies));
+        }
+        catch (ApiLinkException e)
+        {
+            throw await e.LocateAsync(_step.Build.Source, _source, text, _step.Build.Cancellation);
+        }
     }
 
     [GeneratedRegex(@"^ {0,3}\[[^\]^][^\]]*\]:[ \t]*\S.*$", RegexOptions.Multiline | RegexOptions.CultureInvariant)]

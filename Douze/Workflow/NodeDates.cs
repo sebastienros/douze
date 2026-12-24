@@ -27,12 +27,22 @@ internal static class NodeDates
                 date = Of(dt.Value);
                 return true;
 
-            case NodeValue<string> s when DateTimeOffset.TryParse(s.Value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out date):
+            case NodeValue<string> s when TryParse(s.Value, out date):
                 return true;
         }
 
         date = default;
         return false;
+    }
+
+    /// <summary>
+    /// Parses a text that is a date with its year: one without a year (<c>12:30</c>, <c>May 5</c>) would be a date of today,
+    /// another one in every build.
+    /// </summary>
+    public static bool TryParse(string text, out DateTimeOffset date)
+    {
+        return DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out date)
+            && text.Contains(date.Year.ToString("0000", CultureInfo.InvariantCulture), StringComparison.Ordinal);
     }
 
     /// <summary>

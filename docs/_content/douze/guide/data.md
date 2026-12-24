@@ -80,6 +80,7 @@ A name in a template is looked up in this order, and the first that has it wins:
 3. Site data.
 4. The `site` section of `douze.yml`.
 5. The front matter of the page's layouts.
+6. For `sidebar` only, the [sidebar generated from the folders](navigation.md).
 
 So a page can set `layout` itself, inherit it from its folder, or from a `_data/layout.yml` that holds `post.liquid`.
 A layout's front matter gives defaults that everything above overrides:

@@ -7,11 +7,18 @@ using Fluid;
 namespace Douze.Workflow.Steps;
 
 /// <summary>
-/// Computes output paths, for <c>permalink</c> and <c>paginate</c>, so both produce identical paths.
+/// Computes output paths, for <c>permalink</c> and <c>paginate</c>, and the urls of links to source files
+/// (<see cref="SourceUrls"/>), so that all of them follow the same rules.
 /// </summary>
 internal static class PermalinkResolver
 {
     public const string Key = "permalink";
+
+    /// <summary>
+    /// The own key by which the <c>permalink</c> step tells the <c>paginate</c> and <c>collect</c> steps the root and the
+    /// prefix (a list of two) of the pages of a paginated file, whose path it already resolved. No template can name it.
+    /// </summary>
+    public const string Base = "permalink:base";
 
     private const string Html = ".html";
     private const string Markdown = ".md";
@@ -21,7 +28,8 @@ internal static class PermalinkResolver
     /// Returns the output path of <paramref name="file"/> with <paramref name="metadata"/>, or <c>null</c> when its
     /// <c>permalink</c> is <c>false</c>. A <c>permalink</c> is a Liquid template rendered with the metadata; a result
     /// without an extension is a folder (<c>blog/post</c> is <c>/blog/post/index.html</c>). Without a <c>permalink</c>,
-    /// a page <c>name.html</c> becomes <c>name/index.html</c> (<c>index.html</c> stays in place) and other files keep
+    /// a page <c>name.html</c> becomes <c>name/index.html</c> (<c>index.html</c> stays in place, and an index page of
+    /// another name, <see cref="IndexNames"/>, is <c>index.html</c>) and other files keep
     /// their path, but for a template <c>name.ext.liquid</c>, which is <c>name.ext</c> (then a page if <c>ext</c> is
     /// <c>html</c>). <paramref name="root"/> is removed from the start of the result, or the locale root
     /// (<see cref="LocaleSet.Root"/>) for a file under it, so that a page of <c>&lt;root&gt;/ja/</c> is under
@@ -35,11 +43,23 @@ internal static class PermalinkResolver
     /// </remarks>
     public static async ValueTask<FPath?> ResolveAsync(VirtualFile file, Metadata metadata, StepContext context, FPath root, CancellationToken ct)
     {
-        root = EffectiveRoot(file.Path, root, context.Build.Locales);
+        var prefix = FPath.Root;
+        var isResolved = false;
+
+        if (metadata.Own[Base] is NodeArray { Count: 2 } settled)
+        {
+            root = new FPath(settled[0]!.GetValue<string>());
+            prefix = new FPath(settled[1]!.GetValue<string>());
+            isResolved = true;
+        }
+        else
+        {
+            root = EffectiveRoot(file.Path, root, context.Build.Locales);
+        }
 
         if (!context.Scopes.TryResolve(metadata, Key, null, context.Dependencies, out var node, out _))
         {
-            return Default(file.Path, root);
+            return isResolved ? file.Path : Default(file.Path, root, context.Build.Urls.IndexNames);
         }
 
         string? text;
@@ -61,7 +81,7 @@ internal static class PermalinkResolver
 
         if (string.IsNullOrWhiteSpace(text))
         {
-            return Default(file.Path, root);
+            return isResolved ? file.Path : Default(file.Path, root, context.Build.Urls.IndexNames);
         }
 
         var isMarkdown = file.Path.GetExtensionWithDot() == Markdown;
@@ -83,14 +103,14 @@ internal static class PermalinkResolver
             path = new FPath(Path.ChangeExtension(path.FullName, Markdown));
         }
 
-        return StepPaths.StripRoot(path, root);
+        return StepPaths.AddPrefix(StepPaths.StripRoot(path, root), prefix);
     }
 
     /// <summary>
     /// The locale root when <paramref name="path"/> is under it and it is inside <paramref name="root"/>,
     /// <paramref name="root"/> otherwise.
     /// </summary>
-    private static FPath EffectiveRoot(FPath path, FPath root, LocaleSet locales)
+    public static FPath EffectiveRoot(FPath path, FPath root, LocaleSet locales)
     {
         return locales.IsEnabled
             && locales.Root.FullName.StartsWith(root.FullName, StringComparison.Ordinal)
@@ -111,7 +131,7 @@ internal static class PermalinkResolver
     /// <summary>
     /// The output path of a file without <c>permalink</c>.
     /// </summary>
-    public static FPath Default(FPath path, FPath root)
+    public static FPath Default(FPath path, FPath root, IndexNames indexNames)
     {
         // sitemap.xml.liquid is sitemap.xml; a bare name.liquid keeps its name.
         if (path.GetExtensionWithDot() == Liquid && Path.GetExtension(Path.GetFileNameWithoutExtension(path.FullName)).Length > 1)
@@ -121,13 +141,14 @@ internal static class PermalinkResolver
 
         if (path.GetExtensionWithDot() is Html or Markdown)
         {
-            // name.html -> name/index.html, so the URL is the folder; index.html stays in place. Markdown keeps .md.
+            // name.html -> name/index.html, so the URL is the folder; index.html and README.html -> index.html.
+            // Markdown keeps .md.
             var name = Path.GetFileNameWithoutExtension(path.FullName);
             var index = "index" + path.GetExtensionWithDot();
 
-            path = name != "index"
-                ? FPath.Combine(path.GetDirectory(), name, index)
-                : FPath.Combine(path.GetDirectory(), index);
+            path = indexNames.Contains(name)
+                ? FPath.Combine(path.GetDirectory(), index)
+                : FPath.Combine(path.GetDirectory(), name, index);
         }
 
         return StepPaths.StripRoot(path, root);

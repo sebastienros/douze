@@ -4,7 +4,7 @@ using Douze.Workflow.Yaml;
 
 namespace Douze.Cli;
 
-internal enum Command { Build, Watch, Serve, Doctor, ToolsInstall, WorkerHelper, Help, Version }
+internal enum Command { Build, Watch, Serve, Doctor, ToolsInstall, VersionsAdd, WorkerHelper, Help, Version }
 
 /// <summary>
 /// A command line usage error. Exit code 2.
@@ -23,6 +23,7 @@ internal sealed class CommandLine
           douze serve [options]            watch + dev server with live reload
           douze doctor [options]           check what the steps need (libvips, tools, commands) without building
           douze tools install [options]    download the tools the steps need into the cache folder
+          douze versions add <name>        copy the docs of a version to a new one and register it
           douze worker-helper              print douze-worker.mjs to stdout
 
         Options:
@@ -47,6 +48,7 @@ internal sealed class CommandLine
               --no-cache                 ignore and do not write the disk cache
               --cache-dir <dir>          cache location (default: <source>/.douze)
               --port <n>                 dev server port (serve, default 8080)
+              --from <name>              version to copy (versions add, default: the first of versions.yml)
           -h, --help                     show this help
               --version                  show the version
         """;
@@ -68,6 +70,8 @@ internal sealed class CommandLine
     public bool NoCache { get; private set; }
     public string? CacheDirectory { get; private set; }
     public int Port { get; private set; } = 8080;
+    public string? VersionName { get; private set; }   // versions add
+    public string? VersionFrom { get; private set; }   // null: the first version of the list
     public List<VarOverride> Vars { get; } = [];       // --var and --env, in order: the last one of a name wins
 
     public DateTimeOffset? Date { get; private set; }   // --date; null: when the build starts
@@ -89,6 +93,7 @@ internal sealed class CommandLine
                 "serve" => Command.Serve,
                 "doctor" => Command.Doctor,
                 "tools" => Command.ToolsInstall,
+                "versions" => Command.VersionsAdd,
                 "worker-helper" => Command.WorkerHelper,
                 var other => throw new CommandLineException($"unknown command '{other}'"),
             };
@@ -103,6 +108,17 @@ internal sealed class CommandLine
                 }
 
                 i++;
+            }
+
+            if (result.Command == Command.VersionsAdd)
+            {
+                if (args.Count < 3 || args[1] != "add" || args[2].StartsWith('-'))
+                {
+                    throw new CommandLineException("'versions' needs a subcommand and a name: 'versions add <name>'");
+                }
+
+                result.VersionName = args[2];
+                i += 2;
             }
         }
 
@@ -133,6 +149,7 @@ internal sealed class CommandLine
                 case "--no-cache": result.NoCache = true; break;
                 case "--cache-dir": result.CacheDirectory = Value(); break;
                 case "--port": result.Port = Positive(); break;
+                case "--from" when result.Command == Command.VersionsAdd: result.VersionFrom = Value(); break;
                 case "-h" or "--help": result.Command = Command.Help; break;
                 case "--version": result.Command = Command.Version; break;
                 default: throw new CommandLineException($"unknown option '{arg}'");
@@ -244,6 +261,9 @@ internal sealed class CommandLine
 
             case Command.ToolsInstall:
                 return await ToolsCommand.InstallAsync(commandLine, Console.Out, Console.Error);
+
+            case Command.VersionsAdd:
+                return await VersionsCommand.AddAsync(commandLine, Console.Out, Console.Error);
 
             case Command.Watch or Command.Serve:
                 return await WatchCommand.RunAsync(commandLine);

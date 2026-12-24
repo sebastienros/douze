@@ -282,6 +282,11 @@ Open `http://localhost:8080/sitemap.xml`. Two pages are left out: the 404 page, 
 pages, which `collections.all` holds once with the path of the template rather than one entry per tag. The feed and
 the sitemap are not in the collections either, because templates such as `feed.xml.liquid` are not pages.
 
+:::tip[The built-in sitemap]
+This template shows how to list the pages of a site. Douze also writes a complete sitemap itself, topic pages included,
+when `douze.yml` has the `url` of the site: see [Add a sitemap](../recipes/sitemap.md).
+:::
+
 See [Feeds, sitemaps and other outputs](../guide/outputs.md), and the
 [sitemap](../recipes/sitemap.md) recipe. The [blog guide](../guide/blog.md) goes further than this tutorial: excerpts,
 authors, archives, reading time, related posts and drafts.

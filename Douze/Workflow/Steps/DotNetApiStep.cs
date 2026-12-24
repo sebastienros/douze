@@ -1,4 +1,5 @@
 ﻿using System.Text;
+using System.Xml.Linq;
 using Douze.DotNetApi;
 using Douze.Nodes;
 using Douze.Progress;
@@ -8,15 +9,15 @@ namespace Douze.Workflow.Steps;
 /// <summary>
 /// <c>uses: dotnet-api</c>. Reads .NET assemblies (<c>.dll</c>, their metadata, with <see cref="AssemblyReader"/>) and
 /// their XML documentation files (the <c>.xml</c> of the same name; other <c>.xml</c> files document what the
-/// assemblies inherit), and contributes their API as a site value (<c>with.as</c>, default <c>api</c>): assemblies,
+/// assemblies inherit), with the links to source code of their symbols (embedded, or the <c>.pdb</c> of the same name),
+/// and contributes their API as a site value (<c>with.as</c>, default <c>api</c>): assemblies,
 /// namespaces, types and members, each with its url under <c>with.url</c> (default <c>/api/</c>), its signature and its
-/// documentation as HTML. It emits no files: pages paginate over <c>api.namespaces</c>, <c>api.types</c> or
-/// <c>api.members</c>, so that the site's templates decide what a page shows. Warnings are kept in a memo and logged
+/// documentation as HTML. It emits no files: <see cref="ApiPagesStep"/> makes the pages. Warnings are kept in a memo and logged
 /// again when the step is replayed.
 /// </summary>
 internal sealed class DotNetApiStep : Step, IReduceStep, IReplayObserver
 {
-    private static readonly GlobSet Files = GlobSet.Parse(["**/*.{dll,xml}"]);
+    private static readonly GlobSet Files = GlobSet.Parse(["**/*.{dll,xml,pdb}"]);
 
     private readonly string _as;
     private readonly string _url;
@@ -73,13 +74,15 @@ internal sealed class DotNetApiStep : Step, IReduceStep, IReplayObserver
     {
         var dlls = files.Where(x => IsExtension(x, ".dll")).ToList();
         var xmls = files.Where(x => IsExtension(x, ".xml")).ToList();
+        var pdbs = files.Where(x => IsExtension(x, ".pdb")).ToDictionary(x => x.Path.FullName[..^4], StringComparer.OrdinalIgnoreCase);
         var assemblies = new ApiAssembly[dlls.Count];
         var options = new ParallelOptions { MaxDegreeOfParallelism = context.Build.MaxDegreeOfParallelism, CancellationToken = ct };
 
         await Parallel.ForEachAsync(Enumerable.Range(0, dlls.Count), options, async (i, ct) =>
         {
             var bytes = await dlls[i].Content.ReadBytesAsync(ct);
-            assemblies[i] = AssemblyReader.Read(bytes.ToArray(), dlls[i].Path.FullName, _protected);
+            var symbols = pdbs.TryGetValue(dlls[i].Path.FullName[..^4], out var pdb) ? (await pdb.Content.ReadBytesAsync(ct)).ToArray() : null;
+            assemblies[i] = AssemblyReader.Read(bytes.ToArray(), dlls[i].Path.FullName, _protected, symbols);
         });
 
         var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -92,10 +95,31 @@ internal sealed class DotNetApiStep : Step, IReduceStep, IReplayObserver
             }
         }
 
+        var documents = new Dictionary<VirtualFile, XElement>();
+
+        await Parallel.ForEachAsync(xmls, options, async (xml, ct) =>
+        {
+            await using var stream = await xml.Content.OpenReadAsync(ct);
+            var root = DocSet.Load(stream, xml.Path.FullName);
+
+            lock (documents)
+            {
+                documents[xml] = root;
+            }
+        });
+
         // The documentation of the assemblies first, so that it wins over the files that document what they inherit.
         var docs = new DocSet();
         var paired = new HashSet<VirtualFile>();
         var warnings = new List<string>();
+
+        foreach (var assembly in assemblies)
+        {
+            if (assembly.SymbolsWarning is { } reason)
+            {
+                warnings.Add($"'{assembly.Path[..^4]}.pdb' {reason}: its API has no links to source code");
+            }
+        }
 
         foreach (var dll in dlls)
         {
@@ -103,7 +127,7 @@ internal sealed class DotNetApiStep : Step, IReduceStep, IReplayObserver
 
             if (xmls.FirstOrDefault(x => string.Equals(x.Path.FullName, xmlPath, StringComparison.OrdinalIgnoreCase)) is { } xml)
             {
-                await AddAsync(docs, xml, ct);
+                docs.Add(documents[xml]);
                 paired.Add(xml);
             }
             else
@@ -116,12 +140,12 @@ internal sealed class DotNetApiStep : Step, IReduceStep, IReplayObserver
         {
             if (!paired.Contains(xml))
             {
-                await AddAsync(docs, xml, ct);
+                docs.Add(documents[xml]);
             }
         }
 
         var builder = new ApiNodeBuilder(_url, _memberPages, _external, docs);
-        var api = builder.Build([.. assemblies.OrderBy(x => x.Name, StringComparer.Ordinal)]);
+        var api = builder.Build([.. assemblies.OrderBy(x => x.Name, StringComparer.Ordinal)], context.Build.MaxDegreeOfParallelism, ct);
 
         warnings.AddRange(builder.Warnings);
 
@@ -164,12 +188,6 @@ internal sealed class DotNetApiStep : Step, IReduceStep, IReplayObserver
         }
 
         return Hash128.Combine(hashes);
-    }
-
-    private static async ValueTask AddAsync(DocSet docs, VirtualFile xml, CancellationToken ct)
-    {
-        await using var stream = await xml.Content.OpenReadAsync(ct);
-        docs.Add(stream, xml.Path.FullName);
     }
 
     private static bool IsExtension(VirtualFile file, string extension)

@@ -11,7 +11,7 @@ using Fluid.Values;
 namespace Douze.Workflow.Yaml;
 
 /// <summary>
-/// What the <c>enabled</c> expression of a step sees: <c>os</c> (<c>windows</c>, <c>linux</c>, <c>macos</c> or
+/// What the <c>enabled</c> expression and the <c>inputs</c> templates of a step see: <c>os</c> (<c>windows</c>, <c>linux</c>, <c>macos</c> or
 /// <c>other</c>), <c>arch</c> (<c>x64</c>, <c>arm64</c>, ...), <c>env</c> (the environment variables), <c>watch</c>
 /// (true for <c>douze watch</c> and <c>douze serve</c>) and <c>vars</c> (<see cref="ResolveVars"/>). The values are the
 /// same for every step of a run.
@@ -157,9 +157,17 @@ internal sealed class WorkflowEnvironment
     /// Evaluates a Liquid expression, as in <c>{% if expression %}</c>.
     /// </summary>
     /// <exception cref="DouzeException">The expression is invalid, or fails.</exception>
-    public bool Evaluate(string expression)
+    public bool Evaluate(string expression) => Render($"{{% if {expression} %}}true{{% endif %}}", expression) == "true";
+
+    /// <summary>
+    /// Renders a Liquid template, such as a glob of <c>inputs</c>.
+    /// </summary>
+    /// <exception cref="DouzeException">The template is invalid, or fails.</exception>
+    public string Render(string template) => Render(template, template);
+
+    private string Render(string text, string expression)
     {
-        if (!Parser.TryParse($"{{% if {expression} %}}true{{% endif %}}", out var template, out var error))
+        if (!Parser.TryParse(text, out var template, out var error))
         {
             var end = error.IndexOf('\n');
             throw new DouzeException($"invalid expression '{expression}': {(end >= 0 ? error[..end] : error).TrimEnd()}");
@@ -175,7 +183,7 @@ internal sealed class WorkflowEnvironment
         try
         {
             // Nothing in the expression waits: the task is complete.
-            return template.RenderAsync(context, NullEncoder.Default).AsTask().GetAwaiter().GetResult() == "true";
+            return template.RenderAsync(context, NullEncoder.Default).AsTask().GetAwaiter().GetResult();
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {

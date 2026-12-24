@@ -85,7 +85,7 @@ internal sealed class RawRegionExtension : IMarkdownExtension
     /// </summary>
     internal sealed class RawRegionBlock(BlockParser parser) : LeafBlock(parser)
     {
-        public string Html { get; init; } = "";
+        public string Html { get; set; } = "";
     }
 
     private sealed class RawRegionParser : BlockParser
