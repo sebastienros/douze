@@ -130,6 +130,7 @@ internal static class BuildCommand
         UseCache = !commandLine.NoCache,
         Drafts = commandLine.Drafts,
         Date = commandLine.Date,
+        RecordResults = !commandLine.NoCache,
         Cancellation = ct,
     };
 

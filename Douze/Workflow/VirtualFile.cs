@@ -80,12 +80,16 @@ internal sealed class VirtualFile
     /// </summary>
     public VirtualFile With(string step, FPath? path = null, FileContent? content = null, Metadata? metadata = null, string? contentType = null)
     {
+        var inputs = DependencyTracker.Current is { TrackDependencies: false }
+            ? ImmutableArray<FileRef>.Empty
+            : [Ref];
+
         return new VirtualFile(
             path ?? Path,
             content ?? Content,
             metadata ?? Metadata,
             contentType ?? ContentType,
-            new Provenance(step, [Ref]),
+            new Provenance(step, inputs),
             LastWriteTimeUtc,
             SourcePath,
             Variant);
@@ -106,6 +110,11 @@ internal sealed class VirtualFile
     /// </summary>
     public static VirtualFile Derived(string step, IReadOnlyList<VirtualFile> inputs, FPath path, FileContent content, Metadata metadata, string? contentType)
     {
+        if (DependencyTracker.Current is { TrackDependencies: false })
+        {
+            return new VirtualFile(path, content, metadata, contentType, new Provenance(step, ImmutableArray<FileRef>.Empty));
+        }
+
         var refs = ImmutableArray.CreateBuilder<FileRef>(inputs.Count);
 
         foreach (var input in inputs)

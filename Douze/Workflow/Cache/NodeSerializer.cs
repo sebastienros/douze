@@ -177,11 +177,11 @@ internal static class NodeSerializer
         switch (tag)
         {
             case Tag.Null: return null;
-            case Tag.String: return new NodeValue<string>(reader.ReadString());
-            case Tag.True: return new NodeValue<bool>(true);
-            case Tag.False: return new NodeValue<bool>(false);
-            case Tag.Int: return new NodeValue<int>(reader.ReadInt32());
-            case Tag.Long: return new NodeValue<long>(reader.ReadInt64());
+            case Tag.String: return NodeValue.Create(reader.ReadString());
+            case Tag.True: return NodeValue.Create(true);
+            case Tag.False: return NodeValue.Create(false);
+            case Tag.Int: return NodeValue.Create(reader.ReadInt32());
+            case Tag.Long: return NodeValue.Create(reader.ReadInt64());
             case Tag.Decimal: return new NodeValue<decimal>(reader.ReadDecimal());
             case Tag.Double: return new NodeValue<double>(reader.ReadDouble());
             case Tag.Float: return new NodeValue<float>(reader.ReadSingle());
@@ -226,14 +226,20 @@ internal static class NodeSerializer
 
             case Tag.Array:
                 var length = reader.Read7BitEncodedInt();
-                var items = new Node?[length];
+
+                if (length == 0)
+                {
+                    return new NodeArray();
+                }
+
+                var items = new List<Node?>(length);
 
                 for (var i = 0; i < length; i++)
                 {
-                    items[i] = Read(reader, source);
+                    items.Add(Read(reader, source));
                 }
 
-                return new NodeArray(items);
+                return NodeArray.FromList(items);
 
             default:
                 throw new InvalidDataException($"Unknown node tag {(byte)tag}");

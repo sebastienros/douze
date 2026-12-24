@@ -18,6 +18,7 @@ internal sealed class BuildOptions
     public ITraceRecorder? Trace { get; init; }      // null: a TraceRecorder honoring TraceUnits
     public string? CacheDirectory { get; init; }     // default: <source>/.douze/
     public bool UseCache { get; init; } = true;      // --no-cache
+    public bool RecordResults { get; init; } = true; // records UnitResult (refs, dependencies, BuildResult.Outputs) for every unit; false in one-shot --no-cache CLI builds
     public bool KeepFiles { get; init; }             // keeps the output files of every unit in UnitResult.Files (tests)
     public BuildCache? Cache { get; init; }          // a cache kept open across builds (watch mode): committed, not saved, not disposed
     public TemplateLoader? Templates { get; init; }  // a template loader kept across builds (watch mode), invalidated by its owner

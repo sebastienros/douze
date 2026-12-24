@@ -809,6 +809,67 @@ public class SchedulerTests
         Assert.Equal(key == "title" ? "/a.txt|T" : "/a.txt|en", await outputs[0].Content.ReadTextAsync(Ct));
     }
 
+    [Fact]
+    public async Task RecordResultsFalseWritesOutputsSharesVariantsAndTracksSourceDates()
+    {
+        var site = await new FakeSite().WithFilesAsync("/a.txt", "/b.txt");
+        var keys = System.Collections.Immutable.ImmutableArray.Create("lang");
+        var runs = 0;
+
+        var graph = new FakeWorkflow()
+            .Add("variants", d => new FakeMapStep(d)
+            {
+                Process = (file, _, _) =>
+                {
+                    var page = file.With("variants", metadata: file.Metadata.With(own =>
+                    {
+                        own["lang"] = NodeValue.Create("en");
+                        own["title"] = NodeValue.Create("T");
+                    }));
+
+                    if (file.Path != "/a.txt")
+                    {
+                        return new(FileList.Of(page));
+                    }
+
+                    var copy = page.With("variants", path: new FPath("/x/a.txt"), metadata: page.Metadata.With(own => own["lang"] = NodeValue.Create("x")));
+                    return new(FileList.Of([page.WithVariant(new FileVariant("", keys, 2)), copy.WithVariant(new FileVariant("/x", keys, 2))]));
+                },
+            }, inputs: ["**"])
+            .Add("read", d => new FakeMapStep(d)
+            {
+                OwnReads = true,
+                Process = async (file, context, ct) =>
+                {
+                    Interlocked.Increment(ref runs);
+                    context.Scopes.TryResolve(file.Metadata, "title", null, context.Dependencies, out var value, out _);
+                    Assert.NotNull(context.Dependencies.SourceDates);
+                    Assert.True(context.Dependencies.SourceDates.TryGet(file.SourcePath ?? file.Path, out _));
+                    var text = await file.Content.ReadTextAsync(ct) + "|" + value!.GetValue<string>();
+                    return FileList.Of(file.With("read", content: FileContent.FromText(text)));
+                },
+            }, needs: ["variants"])
+            .Write("write", "read")
+            .Build();
+
+        var result = await SiteBuilder.BuildAsync(graph, site.Options, new BuildOptions
+        {
+            RecordResults = false,
+            KeepFiles = false,
+            View = Douze.Progress.SilentProgressView.Discard,
+            Trace = NullTraceRecorder.Instance,
+        });
+
+        Assert.True(result.Succeeded, string.Join("\n", result.Errors));
+        Assert.Equal(2, runs);
+        Assert.Equal(1, result["read"].UnitsShared);
+        Assert.Equal(3, result.FilesWritten);
+        Assert.Empty(result["read"].Results);
+        Assert.Equal("/a.txt|T", await site.Output.ReadAllTextAsync("/a.txt"));
+        Assert.Equal("/a.txt|T", await site.Output.ReadAllTextAsync("/x/a.txt"));
+        Assert.Equal("/b.txt|T", await site.Output.ReadAllTextAsync("/b.txt"));
+    }
+
     private static async Task<string[]> ContentsAsync(StepRun run)
     {
         var contents = new List<string>();

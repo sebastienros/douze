@@ -141,4 +141,31 @@ public class GlobTests
         Assert.Null(GlobSet.Parse("!**/*.yml").FixedPrefix);
         Assert.Null(GlobSet.All.FixedPrefix);
     }
+
+    [Fact]
+    public void SpanMatcherAndPrefixFastPaths()
+    {
+        // prefix/**
+        Assert.True(Match("_data/**", "/_data"));
+        Assert.True(Match("_data/**", "/_data/a.yml"));
+        Assert.True(Match("_data/**", "/_data/sub/b.json"));
+        Assert.False(Match("_data/**", "/_data2/a.yml"));
+
+        // prefix/**/*.{ext1,ext2}
+        Assert.True(Match("_data/**/*.{yml,json}", "/_data/site.yml"));
+        Assert.True(Match("_data/**/*.{yml,json}", "/_data/a/b/site.json"));
+        Assert.False(Match("_data/**/*.{yml,json}", "/_data/site.xml"));
+        Assert.False(Match("_data/**/*.{yml,json}", "/other/site.yml"));
+        Assert.False(Match("_data/**/*.{yml,json}", "/_data2/site.yml"));
+
+        // MatchSimple with *, **, ?, and multiple ** segments
+        Assert.True(Match("a/**/b/**/c*.md", "/a/b/c.md"));
+        Assert.True(Match("a/**/b/**/c*.md", "/a/x/y/b/z/c123.md"));
+        Assert.False(Match("a/**/b/**/c*.md", "/a/x/b/z/c/d.md"));
+        Assert.True(Match("a/b?c/*.txt", "/a/b1c/foo.txt"));
+        Assert.False(Match("a/b?c/*.txt", "/a/b/c/foo.txt"));
+        Assert.True(Match("a/**/b/**", "/a/b"));
+        Assert.True(Match("a/**/b/**", "/a/x/b/y/z"));
+        Assert.False(Match("a/**/b/**", "/a/x/bc/y"));
+    }
 }

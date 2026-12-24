@@ -73,7 +73,7 @@ internal abstract class FileContent
     /// whose bytes are not kept: the file is read again on each access. A file passed on by <c>write</c> does not hold
     /// its content until the steps after it are done.
     /// </summary>
-    public static FileContent FromWritten(IFileSystem fs, FPath path, long length, FileContent written) => new WrittenContent(fs, path, length, written.IsText, written.Hash);
+    public static FileContent FromWritten(IFileSystem fs, FPath path, long length, FileContent written, Hash128? hash = null) => new WrittenContent(fs, path, length, written.IsText, hash ?? written.Hash);
 
     /// <summary>
     /// The hash and the length of this content without its bytes, for a file that waits for a step that does not read
@@ -135,6 +135,44 @@ internal abstract class FileContent
     /// Whether <see cref="Hash"/> is known without reading anything.
     /// </summary>
     public bool IsHashKnown => _hashed;
+
+    /// <summary>
+    /// Records the content's hash when a caller already hashed its UTF-8/raw bytes (for example while writing it out),
+    /// avoiding a second encode or hash pass.
+    /// </summary>
+    internal void SetHashIfUnknown(Hash128 hash)
+    {
+        if (_hashed)
+        {
+            return;
+        }
+
+        var notify = false;
+
+        lock (_hashLock)
+        {
+            if (!_hashed)
+            {
+                _hash = hash;
+                _hashed = true;
+                notify = true;
+            }
+        }
+
+        if (notify)
+        {
+            OnHashComputed(hash);
+        }
+    }
+
+    protected virtual void OnHashComputed(Hash128 hash)
+    {
+    }
+
+    /// <summary>
+    /// Whether <see cref="EnsureHashAsync"/> performs asynchronous I/O (only unread lazy source files).
+    /// </summary>
+    internal virtual bool RequiresLoad => false;
 
     /// <summary>
     /// Loads the content when its hash is not known yet, so that <see cref="Hash"/> never blocks on a read.
@@ -233,17 +271,19 @@ internal abstract class FileContent
                     return;
                 }
 
-                // Known before the string goes.
-                var length = Encoding.UTF8.GetByteCount(text);
+                // Known before the string goes: encode once and hash the encoded blocks directly.
+                var length = _length >= 0 ? (int)_length : Encoding.UTF8.GetByteCount(text);
                 _length = length;
+
+                var blocks = Utf8Blocks.Encode(text, length);
 
                 if (!_hashed)
                 {
-                    _hash = Hash128.OfText(text);
+                    _hash = blocks.ComputeHash();
                     _hashed = true;
                 }
 
-                _state = Utf8Blocks.Encode(text, length);
+                _state = blocks;
                 _bytes = null;
             }
         }
@@ -283,13 +323,15 @@ internal abstract class FileContent
             }
 
             var text = (string)state;
-            var array = System.Buffers.ArrayPool<byte>.Shared.Rent(Encoding.UTF8.GetByteCount(text));
+            var byteCount = _length >= 0 ? (int)_length : Encoding.UTF8.GetByteCount(text);
+            _length = byteCount;
+            var array = System.Buffers.ArrayPool<byte>.Shared.Rent(byteCount);
             var length = Encoding.UTF8.GetBytes(text, array);
             return new(new PooledBytes(array.AsMemory(0, length), array));
         }
 
         // A compacted text has its hash.
-        protected override Hash128 ComputeHash() => Hash128.OfText((string)_state);
+        protected override Hash128 ComputeHash() => _bytes is { } bytes ? Hash128.Of(bytes) : Hash128.OfText((string)_state);
     }
 
     private sealed class BytesContent : FileContent
@@ -342,6 +384,8 @@ internal abstract class FileContent
 
         public override long? Length => _bytes.IsValueCreated && _bytes.Value.IsCompletedSuccessfully ? _bytes.Value.Result.Length : null;
 
+        internal override bool RequiresLoad => !_hashed && !(_bytes.IsValueCreated && _bytes.Value.IsCompletedSuccessfully);
+
         public override async ValueTask LoadAsync(CancellationToken ct)
         {
             await _bytes.Value.WaitAsync(ct);
@@ -374,6 +418,8 @@ internal abstract class FileContent
 
             return new ReadOnlyMemoryStream(await _bytes.Value.WaitAsync(ct));
         }
+
+        protected override void OnHashComputed(Hash128 hash) => _onHashed?.Invoke(hash);
 
         protected override Hash128 ComputeHash()
         {
@@ -513,12 +559,27 @@ internal abstract class FileContent
     {
         public const int BlockSize = 64 * 1024;
 
+        private static readonly Utf8Blocks Empty = new([], 0);
+
         private readonly ReadOnlyMemory<byte>[] _blocks;
 
         public Utf8Blocks(ReadOnlyMemory<byte>[] blocks)
         {
             _blocks = blocks;
-            Length = blocks.Sum(x => x.Length);
+            var length = 0;
+
+            for (var i = 0; i < blocks.Length; i++)
+            {
+                length += blocks[i].Length;
+            }
+
+            Length = length;
+        }
+
+        private Utf8Blocks(ReadOnlyMemory<byte>[] blocks, int length)
+        {
+            _blocks = blocks;
+            Length = length;
         }
 
         public int Length { get; }
@@ -527,6 +588,18 @@ internal abstract class FileContent
         /// <param name="length">The number of UTF-8 bytes of <paramref name="text"/>: most files fit in one block of that size.</param>
         public static Utf8Blocks Encode(string text, int length)
         {
+            if (length == 0)
+            {
+                return Empty;
+            }
+
+            if (length <= BlockSize)
+            {
+                var buffer = GC.AllocateUninitializedArray<byte>(length);
+                Encoding.UTF8.GetBytes(text, buffer);
+                return new Utf8Blocks([buffer], length);
+            }
+
             var encoder = Encoding.UTF8.GetEncoder();
             var blocks = new List<ReadOnlyMemory<byte>>(length / BlockSize + 1);
             var chars = text.AsSpan();
@@ -543,11 +616,21 @@ internal abstract class FileContent
                 remaining -= written;
             }
 
-            return new Utf8Blocks([.. blocks]);
+            return new Utf8Blocks([.. blocks], length);
         }
 
         public string Decode()
         {
+            if (_blocks.Length == 0)
+            {
+                return "";
+            }
+
+            if (_blocks.Length == 1)
+            {
+                return Encoding.UTF8.GetString(_blocks[0].Span);
+            }
+
             var decoder = Encoding.UTF8.GetDecoder();
             var chars = 0;
 
@@ -582,6 +665,16 @@ internal abstract class FileContent
 
         public Hash128 ComputeHash()
         {
+            if (_blocks.Length == 0)
+            {
+                return Hash128.Empty;
+            }
+
+            if (_blocks.Length == 1)
+            {
+                return Hash128.Of(_blocks[0].Span);
+            }
+
             var hash = new System.IO.Hashing.XxHash128();
 
             foreach (var block in _blocks)

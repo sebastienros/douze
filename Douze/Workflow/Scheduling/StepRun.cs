@@ -111,10 +111,12 @@ internal sealed class StepRun
 
     internal void Seal()
     {
-        _sortedResults = [.. _results.OrderBy(x => x.Key.Unit, StringComparer.Ordinal)];
-        _sortedErrors = [.. _errors
-            .OrderBy(x => x.File?.FullName ?? "", StringComparer.Ordinal)
-            .ThenBy(x => x.Message, StringComparer.Ordinal)];
+        _sortedResults = _results.IsEmpty ? [] : [.. _results.OrderBy(x => x.Key.Unit, StringComparer.Ordinal)];
+        _sortedErrors = _errors.IsEmpty
+            ? []
+            : [.. _errors
+                .OrderBy(x => x.File?.FullName ?? "", StringComparer.Ordinal)
+                .ThenBy(x => x.Message, StringComparer.Ordinal)];
     }
 
     public override string ToString() => $"{Node.Definition.Name}: {State}";

@@ -76,10 +76,12 @@ internal sealed class CacheIndex
 
     public void Write(Stream stream, string douzeVersion)
     {
-        var strings = new Dictionary<string, int>(StringComparer.Ordinal);
-        var table = new List<string>();
+        var estimatedStrings = Math.Max(64, Sources.Count * 2 + Units.Count / 2);
+        var strings = new Dictionary<string, int>(estimatedStrings, StringComparer.Ordinal);
+        var table = new List<string>(estimatedStrings);
 
-        using var body = new MemoryStream();
+        var estimatedBody = Math.Max(4096, Units.Count * 96 + Blobs.Count * 40 + Sources.Count * 36);
+        using var body = new MemoryStream(estimatedBody);
 
         using (var writer = new BinaryWriter(body, Encoding.UTF8, leaveOpen: true))
         {
@@ -285,14 +287,13 @@ internal sealed class CacheIndex
         header.Write(douzeVersion);
         header.Write7BitEncodedInt(table.Count);
 
-        foreach (var value in table)
+        for (var i = 0; i < table.Count; i++)
         {
-            header.Write(value);
+            header.Write(table[i]);
         }
 
         header.Flush();
-        body.Position = 0;
-        body.CopyTo(stream);
+        stream.Write(body.GetBuffer(), 0, (int)body.Length);
     }
 
     /// <summary>
@@ -352,19 +353,41 @@ internal sealed class CacheIndex
             }
 
             var memberCount = reader.Read7BitEncodedInt();
-            (string, ValueAccess)[] members = memberCount == 0 ? [] : new (string, ValueAccess)[memberCount];
+            ImmutableArray<(string, ValueAccess)> members;
 
-            for (var m = 0; m < members.Length; m++)
+            if (memberCount == 0)
             {
-                members[m] = (RequiredString(), Access() ?? throw new InvalidDataException("A member access is missing"));
+                members = [];
+            }
+            else
+            {
+                var arr = new (string, ValueAccess)[memberCount];
+
+                for (var m = 0; m < arr.Length; m++)
+                {
+                    arr[m] = (RequiredString(), Access() ?? throw new InvalidDataException("A member access is missing"));
+                }
+
+                members = ImmutableCollectionsMarshal.AsImmutableArray(arr);
             }
 
             var itemCount = reader.Read7BitEncodedInt();
-            (int, ValueAccess)[] items = itemCount == 0 ? [] : new (int, ValueAccess)[itemCount];
+            ImmutableArray<(int, ValueAccess)> items;
 
-            for (var i = 0; i < items.Length; i++)
+            if (itemCount == 0)
             {
-                items[i] = (reader.Read7BitEncodedInt(), Access() ?? throw new InvalidDataException("An item access is missing"));
+                items = [];
+            }
+            else
+            {
+                var arr = new (int, ValueAccess)[itemCount];
+
+                for (var i = 0; i < arr.Length; i++)
+                {
+                    arr[i] = (reader.Read7BitEncodedInt(), Access() ?? throw new InvalidDataException("An item access is missing"));
+                }
+
+                items = ImmutableCollectionsMarshal.AsImmutableArray(arr);
             }
 
             if ((flags & 2) != 0)
@@ -372,7 +395,7 @@ internal sealed class CacheIndex
                 return ValueAccess.Whole;
             }
 
-            return (flags & 4) == 0 && members.Length == 0 && items.Length == 0 ? ValueAccess.Untouched : new ValueAccess(false, (flags & 4) != 0, ImmutableCollectionsMarshal.AsImmutableArray(members), ImmutableCollectionsMarshal.AsImmutableArray(items));
+            return (flags & 4) == 0 && members.Length == 0 && items.Length == 0 ? ValueAccess.Untouched : new ValueAccess(false, (flags & 4) != 0, members, items);
         }
 
         DateTime? Date()
@@ -384,6 +407,7 @@ internal sealed class CacheIndex
 
         var index = new CacheIndex();
         var packs = reader.Read7BitEncodedInt();
+        index.Packs.EnsureCapacity(packs);
 
         for (var i = 0; i < packs; i++)
         {
@@ -391,16 +415,29 @@ internal sealed class CacheIndex
         }
 
         var blobs = reader.Read7BitEncodedInt();
+        index.Blobs.EnsureCapacity(blobs);
 
         for (var i = 0; i < blobs; i++)
         {
             var id = new BlobId((BlobKind)reader.ReadByte(), Hash());
             var location = new BlobLocation(reader.Read7BitEncodedInt(), reader.Read7BitEncodedInt64(), reader.Read7BitEncodedInt());
-            var children = new BlobId[reader.Read7BitEncodedInt()];
+            var childCount = reader.Read7BitEncodedInt();
+            ImmutableArray<BlobId> children;
 
-            for (var c = 0; c < children.Length; c++)
+            if (childCount == 0)
             {
-                children[c] = new BlobId((BlobKind)reader.ReadByte(), Hash());
+                children = [];
+            }
+            else
+            {
+                var arr = new BlobId[childCount];
+
+                for (var c = 0; c < arr.Length; c++)
+                {
+                    arr[c] = new BlobId((BlobKind)reader.ReadByte(), Hash());
+                }
+
+                children = ImmutableCollectionsMarshal.AsImmutableArray(arr);
             }
 
             if (location.Pack < 0 || location.Pack >= index.Packs.Count)
@@ -408,54 +445,116 @@ internal sealed class CacheIndex
                 throw new InvalidDataException("A blob is in an unknown pack");
             }
 
-            index.Blobs[id] = new BlobEntry(location, [.. children]);
+            index.Blobs[id] = new BlobEntry(location, children);
         }
 
         var sets = reader.Read7BitEncodedInt();
+        index.Dependencies.EnsureCapacity(sets);
 
         for (var i = 0; i < sets; i++)
         {
             var hash = Hash();
-            var templates = new (FPath, Hash128)[reader.Read7BitEncodedInt()];
+            var templateCount = reader.Read7BitEncodedInt();
+            ImmutableArray<(FPath, Hash128)> templates;
 
-            for (var t = 0; t < templates.Length; t++)
+            if (templateCount == 0)
             {
-                templates[t] = (new FPath(RequiredString()), Hash());
+                templates = [];
+            }
+            else
+            {
+                var arr = new (FPath, Hash128)[templateCount];
+
+                for (var t = 0; t < arr.Length; t++)
+                {
+                    arr[t] = (new FPath(RequiredString()), Hash());
+                }
+
+                templates = ImmutableCollectionsMarshal.AsImmutableArray(arr);
             }
 
-            var lookups = new Lookup[reader.Read7BitEncodedInt()];
+            var lookupCount = reader.Read7BitEncodedInt();
+            ImmutableArray<Lookup> lookups;
 
-            for (var l = 0; l < lookups.Length; l++)
+            if (lookupCount == 0)
             {
-                lookups[l] = new Lookup(new FPath(RequiredString()), RequiredString(), Hash(), Access());
+                lookups = [];
+            }
+            else
+            {
+                var arr = new Lookup[lookupCount];
+
+                for (var l = 0; l < arr.Length; l++)
+                {
+                    arr[l] = new Lookup(new FPath(RequiredString()), RequiredString(), Hash(), Access());
+                }
+
+                lookups = ImmutableCollectionsMarshal.AsImmutableArray(arr);
             }
 
-            var written = new (FPath, long, DateTime)[reader.Read7BitEncodedInt()];
+            var writtenCount = reader.Read7BitEncodedInt();
+            ImmutableArray<(FPath, long, DateTime)> written;
 
-            for (var w = 0; w < written.Length; w++)
+            if (writtenCount == 0)
             {
-                written[w] = (new FPath(RequiredString()), reader.ReadInt64(), Date() ?? default);
+                written = [];
+            }
+            else
+            {
+                var arr = new (FPath, long, DateTime)[writtenCount];
+
+                for (var w = 0; w < arr.Length; w++)
+                {
+                    arr[w] = (new FPath(RequiredString()), reader.ReadInt64(), Date() ?? default);
+                }
+
+                written = ImmutableCollectionsMarshal.AsImmutableArray(arr);
             }
 
-            var dates = new (FPath, DateTime)[reader.Read7BitEncodedInt()];
+            var dateCount = reader.Read7BitEncodedInt();
+            ImmutableArray<(FPath, DateTime)> dates;
 
-            for (var d = 0; d < dates.Length; d++)
+            if (dateCount == 0)
             {
-                dates[d] = (new FPath(RequiredString()), Date() ?? default);
+                dates = [];
+            }
+            else
+            {
+                var arr = new (FPath, DateTime)[dateCount];
+
+                for (var d = 0; d < arr.Length; d++)
+                {
+                    arr[d] = (new FPath(RequiredString()), Date() ?? default);
+                }
+
+                dates = ImmutableCollectionsMarshal.AsImmutableArray(arr);
             }
 
-            var present = new FPath[reader.Read7BitEncodedInt()];
+            var presentCount = reader.Read7BitEncodedInt();
+            ImmutableArray<FPath> present;
 
-            for (var p = 0; p < present.Length; p++)
+            if (presentCount == 0)
             {
-                // Normalized when it was recorded.
-                present[p] = new FPath(RequiredString(), validate: false);
+                present = [];
+            }
+            else
+            {
+                var arr = new FPath[presentCount];
+
+                for (var p = 0; p < arr.Length; p++)
+                {
+                    // Normalized when it was recorded.
+                    arr[p] = new FPath(RequiredString(), validate: false);
+                }
+
+                present = ImmutableCollectionsMarshal.AsImmutableArray(arr);
             }
 
-            index.Dependencies[hash] = DependencySet.Restore(new DependencySet([.. templates], [.. lookups], [.. written], [.. dates], ImmutableCollectionsMarshal.AsImmutableArray(present)), hash);
+            index.Dependencies[hash] = DependencySet.Restore(new DependencySet(templates, lookups, written, dates, present), hash);
         }
 
         var units = reader.Read7BitEncodedInt();
+        index.Units.EnsureCapacity(units);
 
         for (var i = 0; i < units; i++)
         {
@@ -463,49 +562,97 @@ internal sealed class CacheIndex
             var step = RequiredString();
             var unit = RequiredString();
             var dependencies = Hash();
-            var outputs = new CachedOutput[reader.Read7BitEncodedInt()];
+            var outputCount = reader.Read7BitEncodedInt();
+            ImmutableArray<CachedOutput> outputs;
 
-            for (var o = 0; o < outputs.Length; o++)
+            if (outputCount == 0)
             {
-                var path = new FPath(RequiredString());
-                var content = Hash();
-                var length = reader.Read7BitEncodedInt64();
-                var isText = reader.ReadBoolean();
-                var metadata = Hash();
-                var contentType = String();
-                var sourcePath = String();
-                var lastWrite = Date();
-                outputs[o] = new CachedOutput(path, content, length, isText, metadata, contentType, sourcePath == null ? (FPath?)null : new FPath(sourcePath), lastWrite);
+                outputs = [];
+            }
+            else
+            {
+                var arr = new CachedOutput[outputCount];
+
+                for (var o = 0; o < arr.Length; o++)
+                {
+                    var path = new FPath(RequiredString());
+                    var content = Hash();
+                    var length = reader.Read7BitEncodedInt64();
+                    var isText = reader.ReadBoolean();
+                    var metadata = Hash();
+                    var contentType = String();
+                    var sourcePath = String();
+                    var lastWrite = Date();
+                    arr[o] = new CachedOutput(path, content, length, isText, metadata, contentType, sourcePath == null ? (FPath?)null : new FPath(sourcePath), lastWrite);
+                }
+
+                outputs = ImmutableCollectionsMarshal.AsImmutableArray(arr);
             }
 
             CachedScope? scope = null;
 
             if (reader.ReadBoolean())
             {
-                var site = new CachedSiteScope[reader.Read7BitEncodedInt()];
+                var siteCount = reader.Read7BitEncodedInt();
+                ImmutableArray<CachedSiteScope> site;
 
-                for (var s = 0; s < site.Length; s++)
+                if (siteCount == 0)
                 {
-                    var source = RequiredString();
-                    var values = Hash();
-                    var keys = new (string, Hash128)[reader.Read7BitEncodedInt()];
+                    site = [];
+                }
+                else
+                {
+                    var siteArr = new CachedSiteScope[siteCount];
 
-                    for (var k = 0; k < keys.Length; k++)
+                    for (var s = 0; s < siteArr.Length; s++)
                     {
-                        keys[k] = (RequiredString(), Hash());
+                        var source = RequiredString();
+                        var values = Hash();
+                        var keyCount = reader.Read7BitEncodedInt();
+                        ImmutableArray<(string, Hash128)> keys;
+
+                        if (keyCount == 0)
+                        {
+                            keys = [];
+                        }
+                        else
+                        {
+                            var keyArr = new (string, Hash128)[keyCount];
+
+                            for (var k = 0; k < keyArr.Length; k++)
+                            {
+                                keyArr[k] = (RequiredString(), Hash());
+                            }
+
+                            keys = ImmutableCollectionsMarshal.AsImmutableArray(keyArr);
+                        }
+
+                        siteArr[s] = new CachedSiteScope(source, values, keys);
                     }
 
-                    site[s] = new CachedSiteScope(source, values, [.. keys]);
+                    site = ImmutableCollectionsMarshal.AsImmutableArray(siteArr);
                 }
 
-                var folders = new (FPath, Hash128)[reader.Read7BitEncodedInt()];
+                var folderCount = reader.Read7BitEncodedInt();
+                ImmutableArray<(FPath, Hash128)> folders;
 
-                for (var f = 0; f < folders.Length; f++)
+                if (folderCount == 0)
                 {
-                    folders[f] = (new FPath(RequiredString()), Hash());
+                    folders = [];
+                }
+                else
+                {
+                    var folderArr = new (FPath, Hash128)[folderCount];
+
+                    for (var f = 0; f < folderArr.Length; f++)
+                    {
+                        folderArr[f] = (new FPath(RequiredString()), Hash());
+                    }
+
+                    folders = ImmutableCollectionsMarshal.AsImmutableArray(folderArr);
                 }
 
-                scope = new CachedScope([.. site], [.. folders]);
+                scope = new CachedScope(site, folders);
             }
 
             if (!index.Dependencies.ContainsKey(dependencies))
@@ -513,10 +660,11 @@ internal sealed class CacheIndex
                 throw new InvalidDataException("A unit refers to an unknown dependency set");
             }
 
-            index.Units[key] = new CachedUnit(step, unit, dependencies, [.. outputs], scope);
+            index.Units[key] = new CachedUnit(step, unit, dependencies, outputs, scope);
         }
 
         var sources = reader.Read7BitEncodedInt();
+        index.Sources.EnsureCapacity(sources);
 
         for (var i = 0; i < sources; i++)
         {
@@ -527,6 +675,7 @@ internal sealed class CacheIndex
         }
 
         var memos = reader.Read7BitEncodedInt();
+        index.Memos.EnsureCapacity(memos);
 
         for (var i = 0; i < memos; i++)
         {

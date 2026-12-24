@@ -1,4 +1,4 @@
-﻿namespace Douze.Nodes;
+namespace Douze.Nodes;
 
 internal partial class NodeArray : Node
 {
@@ -16,6 +16,27 @@ internal partial class NodeArray : Node
     }
 
     /// <summary>
+    ///   Initializes a new instance of the <see cref="NodeArray"/> class with an initial capacity.
+    /// </summary>
+    internal NodeArray(int capacity)
+    {
+        if (capacity > 0)
+        {
+            _list = new List<Node?>(capacity);
+        }
+    }
+
+    private NodeArray(List<Node?> list)
+    {
+        _list = list;
+    }
+
+    /// <summary>
+    /// Wraps an already-built list without copying. Caller must not mutate <paramref name="list"/> afterwards.
+    /// </summary>
+    internal static NodeArray FromList(List<Node?> list) => new(list);
+
+    /// <summary>
     ///   Initializes a new instance of the <see cref="NodeArray"/> class that contains items from the specified array.
     /// </summary>
     /// <param name="items">The items to add to the new <see cref="NodeArray"/>.</param>
@@ -26,9 +47,10 @@ internal partial class NodeArray : Node
 
     private void InitializeFromArray(Node?[] items)
     {
-        var list = new List<Node?>(items);
-
-        _list = list;
+        if (items.Length > 0)
+        {
+            _list = new List<Node?>(items);
+        }
     }
 
     /// <summary>

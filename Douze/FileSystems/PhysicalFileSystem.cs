@@ -1,4 +1,4 @@
-﻿using System.Collections.Concurrent;
+using System.Collections.Concurrent;
 
 namespace Douze.FileSystems;
 
@@ -132,6 +132,86 @@ internal sealed class PhysicalFileSystem : IFileSystem
         path = new FPath(_basePathWithoutTrailingSeparator.FullName + path.ToAbsolute(), false);
 
         return new(EnumerateFileEntries(path.FullName, recursive, filter));
+    }
+
+    /// <summary>
+    /// Walks <paramref name="folder"/> in a single pass, reading each file's path, length and modification time from the
+    /// directory entry without a second stat pass or <see cref="FileInfo"/> allocation (falling back to <see cref="FileInfo"/>
+    /// for symbolic links), and skipping <paramref name="excluded"/> directories before entering them.
+    /// </summary>
+    internal IEnumerable<(FPath Path, long Length, DateTime LastWriteTimeUtc)> EnumerateFileInfos(FPath folder, IReadOnlyList<FPath> excluded)
+    {
+        var baseFull = _basePathWithoutTrailingSeparator.FullName;
+        var rootFull = (baseFull + folder.ToAbsolute().FullName).TrimEnd('/');
+
+        if (rootFull.Length == 0)
+        {
+            rootFull = "/";
+        }
+        else if (rootFull.Length == 2 && rootFull[1] == ':')
+        {
+            rootFull += "/";
+        }
+
+        if (!Directory.Exists(rootFull))
+        {
+            return [];
+        }
+
+        var baseLen = baseFull.Length;
+        var needsSlashNorm = Path.DirectorySeparatorChar != '/';
+        var options = new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            IgnoreInaccessible = false,
+            AttributesToSkip = 0,
+        };
+
+        return new System.IO.Enumeration.FileSystemEnumerable<(FPath Path, long Length, DateTime LastWriteTimeUtc)>(
+            rootFull,
+            (ref System.IO.Enumeration.FileSystemEntry entry) =>
+            {
+                var full = entry.ToFullPath();
+                var path = new FPath(full[baseLen..], true);
+
+                if ((entry.Attributes & FileAttributes.ReparsePoint) != 0)
+                {
+                    var info = new FileInfo(full);
+                    return (path, info.Length, info.LastWriteTimeUtc);
+                }
+
+                return (path, entry.Length, entry.LastWriteTimeUtc.UtcDateTime);
+            },
+            options)
+        {
+            ShouldIncludePredicate = (ref System.IO.Enumeration.FileSystemEntry entry) => !entry.IsDirectory,
+            ShouldRecursePredicate = excluded.Count == 0
+                ? null
+                : (ref System.IO.Enumeration.FileSystemEntry entry) =>
+                {
+                    var full = entry.ToFullPath();
+                    var local = needsSlashNorm
+                        ? full[baseLen..].Replace('\\', '/').AsSpan()
+                        : full.AsSpan(baseLen);
+
+                    for (var i = 0; i < excluded.Count; i++)
+                    {
+                        var ex = excluded[i].FullName.AsSpan(); // starts and ends with '/'
+
+                        if (local.Length == ex.Length - 1 && local.Equals(ex[..^1], StringComparison.Ordinal))
+                        {
+                            return false;
+                        }
+
+                        if (local.Length >= ex.Length && local.StartsWith(ex, StringComparison.Ordinal))
+                        {
+                            return false;
+                        }
+                    }
+
+                    return true;
+                },
+        };
     }
 
     private IEnumerable<FileSystemEntry> EnumerateFileEntries(string path, bool recursive, Predicate<string>? filter)

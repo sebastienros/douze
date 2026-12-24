@@ -156,6 +156,41 @@ internal sealed class SourceSnapshot
     /// </summary>
     public static async Task<SourceSnapshot> ScanAsync(IFileSystem source, SourceScope scope, IReadOnlyList<FPath> excluded, int parallelism, CancellationToken ct)
     {
+        if (source is PhysicalFileSystem physical)
+        {
+            var physicalFiles = new Dictionary<FPath, (long, DateTime)>();
+
+            foreach (var folder in scope.Folders)
+            {
+                ct.ThrowIfCancellationRequested();
+
+                if (IsExcluded(folder, excluded))
+                {
+                    continue;
+                }
+
+                foreach (var (path, length, date) in physical.EnumerateFileInfos(folder, excluded))
+                {
+                    if (!IsExcluded(path, excluded))
+                    {
+                        physicalFiles[path] = (length, date);
+                    }
+                }
+            }
+
+            foreach (var file in scope.Files)
+            {
+                ct.ThrowIfCancellationRequested();
+
+                if (!IsExcluded(file, excluded) && !physicalFiles.ContainsKey(file) && await StatAsync(source, file) is { } stat)
+                {
+                    physicalFiles[file] = stat;
+                }
+            }
+
+            return new SourceSnapshot(physicalFiles, scope, [.. excluded]);
+        }
+
         var paths = (await ListAsync(source, scope, excluded)).ToArray();
         var stats = new (long, DateTime)?[paths.Length];
 
@@ -215,7 +250,20 @@ internal sealed class SourceSnapshot
         return [.. paths];
     }
 
-    private static bool IsExcluded(FPath path, IReadOnlyList<FPath> excluded) => excluded.Any(x => path.FullName.StartsWith(x.FullName, StringComparison.Ordinal));
+    private static bool IsExcluded(FPath path, IReadOnlyList<FPath> excluded)
+    {
+        var full = path.FullName;
+
+        for (var i = 0; i < excluded.Count; i++)
+        {
+            if (full.StartsWith(excluded[i].FullName, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>
     /// Updates the snapshot with the paths that changed: a path that is a file now is stat'ed again, a folder is listed
@@ -348,7 +396,18 @@ internal sealed class SourceSnapshot
 
         foreach (var (path, (length, date)) in _files)
         {
-            if (excluded.Any(path.IsInDirectory))
+            var skip = false;
+
+            for (var i = 0; i < excluded.Count; i++)
+            {
+                if (path.IsInDirectory(excluded[i]))
+                {
+                    skip = true;
+                    break;
+                }
+            }
+
+            if (skip)
             {
                 continue;
             }
@@ -369,7 +428,8 @@ internal sealed class SourceSnapshot
             }
         }
 
-        var sorted = entries.OrderBy(x => x.Path).ToArray();
+        entries.Sort(static (a, b) => a.Path.CompareTo(b.Path));
+        var sorted = entries.ToArray();
         _matching = (graph, excludedKey, sorted);
         return sorted;
     }
