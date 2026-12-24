@@ -650,16 +650,24 @@ public sealed class GitStepTests : IDisposable
 
         if (before == 0)
         {
-            Assert.Fail(string.Join("\n---\n", new[]
-            {
-                _git.GitIn(clone, "--version", "--build-options"),
-                _git.GitIn(clone, "config", "--list", "--show-origin"),
-                _git.Git("config", "--list", "--show-origin"),
-                _git.Git("log", "--raw", "--no-abbrev", "--format=%H"),
-                _git.GitIn(clone, "rev-list", "--objects", "--all", "--missing=print"),
-                _git.GitIn(clone, "count-objects", "-v"),
-                string.Join('\n', Directory.EnumerateFiles(Path.Combine(clone, ".git", "objects"), "*", SearchOption.AllDirectories)),
-            }));
+            // TEMPORARY: which condition matters.
+            var script = """
+                export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+                src="$1"; dir="$2"; cd "$dir"
+                missing() { git -C "$1" rev-list --objects --all --missing=print | grep -c '^?'; }
+                GIT_TRACE=1 GIT_TRACE_PACKET=1 git clone --filter=blob:none "file://$src" t1 2>&1 | grep -iE 'warning|filter|run_command|unshallow' | cut -c1-260 | head -40
+                echo "== again: $(missing t1)"
+                cp -R "$src" plain; git clone -q --filter=blob:none "file://$dir/plain" t2; echo "== plain name: $(missing t2)"
+                git clone -q --bare "$src" "$dir/bare.git"; git -C bare.git config uploadpack.allowFilter true; git clone -q --filter=blob:none "file://$dir/bare.git" t3; echo "== bare: $(missing t3)"
+                git -c protocol.version=0 clone -q --filter=blob:none "file://$src" t4; echo "== protocol 0: $(missing t4)"
+                real=$(cd "$dir/plain" && pwd -P); mkdir -p /tmp/dz$$; cp -R plain /tmp/dz$$/p; git clone -q --filter=blob:none "file:///tmp/dz$$/p" /tmp/dz$$/t5; echo "== in /tmp: $(missing /tmp/dz$$/t5) ($real)"
+                git clone -q --no-checkout --filter=blob:none "file://$dir/plain" t6; echo "== no checkout: $(missing t6)"
+                git -C plain config --get uploadpack.allowFilter; git -C plain rev-list --objects --filter=blob:none --all | wc -l; git -C plain rev-list --objects --all | wc -l
+                """;
+            var info = new System.Diagnostics.ProcessStartInfo("bash", ["-c", script, "bash", _git.Root, _git.Folder]) { RedirectStandardOutput = true, RedirectStandardError = true };
+            using var process = System.Diagnostics.Process.Start(info)!;
+            var errors = process.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
+            Assert.Fail(await process.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken) + "\n--- stderr\n" + await errors);
         }
 
         var page = await _git.PageAsync("/_content/a.md");
