@@ -22,10 +22,11 @@ documentation pages of about 8 KB with highlighted code and heading ids.
 | Eleventy | 6.733 | 6.592 | 40.730 |
 | Astro | 3.367 | 16.113 | failed |
 
-Astro fails at 16,000 pages: its content layer data store grows past the largest string V8 allows. Hugo writes only the
-post pages in the Markdown benchmark, so it does less work there. The setup, the caveats and the other sizes are in the
-[benchmarks](https://sebastienros.github.io/douze/guide/benchmarks/) page; `bench/ssg-comparison/run.sh` and
-`run-docs-heavy.sh` run them again.
+Astro fails at 16,000 pages: its content layer data store grows past the largest string V8 allows. In the Markdown
+benchmark, Douze and Hugo build the same blog, page by page. These figures are from 2026-12-02, before that: Hugo's
+site only had the post pages then, and Douze did not render the tables of the docs pages. The setup, the caveats and
+the other sizes are in the [benchmarks](https://sebastienros.github.io/douze/guide/benchmarks/) page;
+`bench/ssg-comparison/run.sh` and `run-docs-heavy.sh` run them again.
 
 # installation
 
