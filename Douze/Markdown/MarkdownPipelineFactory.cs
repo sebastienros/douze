@@ -114,6 +114,10 @@ internal static class MarkdownPipelineFactory
                 // part of the smart punctuation of other site generators.
                 builder.Extensions.Add(new ApostropheExtension());
             }
+            else if (name == "tasklists")
+            {
+                builder.Extensions.Add(new TaskListMarkerExtension());
+            }
         }
 
         builder.Extensions.Add(new RawRegionExtension());
