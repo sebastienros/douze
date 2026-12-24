@@ -647,7 +647,20 @@ public sealed class GitStepTests : IDisposable
         _git.Site = clone;
         int Missing() => _git.GitIn(clone, "rev-list", "--objects", "--all", "--missing=print").Split('\n').Count(x => x.StartsWith('?'));
         var before = Missing();
-        Assert.True(before > 0);
+
+        if (before == 0)
+        {
+            Assert.Fail(string.Join("\n---\n", new[]
+            {
+                _git.GitIn(clone, "--version", "--build-options"),
+                _git.GitIn(clone, "config", "--list", "--show-origin"),
+                _git.Git("config", "--list", "--show-origin"),
+                _git.Git("log", "--raw", "--no-abbrev", "--format=%H"),
+                _git.GitIn(clone, "rev-list", "--objects", "--all", "--missing=print"),
+                _git.GitIn(clone, "count-objects", "-v"),
+                string.Join('\n', Directory.EnumerateFiles(Path.Combine(clone, ".git", "objects"), "*", SearchOption.AllDirectories)),
+            }));
+        }
 
         var page = await _git.PageAsync("/_content/a.md");
 
