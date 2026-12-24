@@ -8,6 +8,6 @@
     "runner": "Microsoft.Testing.Platform"
   },
   "msbuild-sdks": {
-    "PublishWithSatoriGC": "11.0.0-satori.42242472725.2"
+    "PublishWithSatoriGC": "11.0.2-satori.50427786344.1"
   }
 }
