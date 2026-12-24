@@ -1,12 +1,21 @@
 using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Configs;
+using BenchmarkDotNet.Jobs;
 using BenchmarkDotNet.Running;
+using Perfolizer.Horology;
 
 namespace Douze.MarkdownBench;
 
 internal static class BenchmarkCommand
 {
-    public static void Run(string[] args) => BenchmarkSwitcher.FromTypes([typeof(CommonMarkBenchmarks), typeof(ExtensionBenchmarks), typeof(DouzeBenchmarks)]).Run(args);
+    /// <summary>
+    /// Each benchmark in a process of its own, with the GC settings of this project, which are those of douze.
+    /// </summary>
+    public static void Run(string[] args)
+    {
+        var job = Job.Default.WithWarmupCount(6).WithIterationCount(12).WithIterationTime(TimeInterval.FromMilliseconds(250));
+        BenchmarkSwitcher.FromTypes([typeof(CommonMarkBenchmarks), typeof(ExtensionBenchmarks), typeof(DouzeBenchmarks)]).Run(args, DefaultConfig.Instance.AddJob(job));
+    }
 }
 
 /// <summary>

@@ -12,7 +12,7 @@ const string Usage = """
                                     the HTML of the standard input
       hostile [case]                hostile texts of growing sizes, each in a process
       cuts [changes] [folder]       parts of the specification, cut and changed at random; the differences go to the folder
-      equivalent                    whether the measured inputs give the same HTML
+      equivalent                    whether the measured inputs give the same HTML, on one thread and on every core
       time [rounds]                 time and allocations on one thread (JIT or native AOT)
       throughput [rounds] [threads] pages of a site on every core (JIT or native AOT)
       benchmarks [options]          BenchmarkDotNet (not in a native AOT publish); '--filter *' runs all
@@ -51,6 +51,16 @@ switch (args.FirstOrDefault())
                 var same = HtmlNormalizer.Normalize(a) == HtmlNormalizer.Normalize(b) ? "the same" : HtmlNormalizer.Normalize(Conformance.Loosen(a)) == HtmlNormalizer.Normalize(Conformance.Loosen(b)) ? "the same but for attributes" : "DIFFERENT";
                 Console.WriteLine($"{configuration}, {input}: {text.Length} characters, HTML {a.Length} and {b.Length}: {same}");
             }
+        }
+
+        // The same pages on every core: the output must be the one of a single thread.
+        foreach (var engine in new[] { "markdig", "meziantou", "douze" })
+        {
+            var pages = Inputs.DocumentationPages().Select(x => x.Text).ToArray();
+            var expected = pages.Select(x => Engines.Html(engine, x, Configuration.Extensions)).ToArray();
+            var wrong = 0;
+            Parallel.For(0, pages.Length * 100, i => Interlocked.Add(ref wrong, Engines.Html(engine, pages[i % pages.Length], Configuration.Extensions) == expected[i % pages.Length] ? 0 : 1));
+            Console.WriteLine($"{engine}, {pages.Length * 100} renders on {Environment.ProcessorCount} cores: {wrong} different from those of one thread");
         }
 
         return 0;

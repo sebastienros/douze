@@ -132,7 +132,7 @@ internal static class Robustness
 
         if (Path.GetFileNameWithoutExtension(Environment.ProcessPath) == "dotnet")
         {
-            start.ArgumentList.Add(typeof(Robustness).Assembly.Location);
+            start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "Douze.MarkdownBench.dll"));
         }
 
         Array.ForEach(arguments, start.ArgumentList.Add);
