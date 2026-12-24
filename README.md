@@ -286,6 +286,7 @@ site:
   output: public         # relative to the source folder; -o wins
   url: https://example.com  # site.url in templates
   parallelism: 8         # -p wins
+  sitemap: false         # default: true, a sitemap with url
 
 vars:                    # see "vars"
   og: true
@@ -352,7 +353,7 @@ entering files that its `match` selects, and the others pass through it unchange
 | `needs` | none | a step name or a list: the steps whose files, and data, enter this step |
 | `inputs` | none | a glob or a list: the source files that enter this step |
 | `match` | the step's own | a glob or a list: the entering files the step consumes |
-| `uses` | | a built-in step: `data`, `frontmatter`, `parse`, `dotnet-api`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `replace`, `fork`, `liquid`, `layout`, `images`, `image-map`, `pictures`, `social-image`, `hover-typescript`, `hover-csharp`, `hover-go`, `highlight`, `check-code`, `links`, `redirects`, `check-links`, `minisearch`, `write` |
+| `uses` | | a built-in step: `data`, `frontmatter`, `parse`, `dotnet-api`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `replace`, `fork`, `liquid`, `layout`, `images`, `image-map`, `pictures`, `social-image`, `hover-typescript`, `hover-csharp`, `hover-go`, `highlight`, `check-code`, `links`, `redirects`, `check-links`, `minisearch`, `sitemap`, `write` |
 | `with` | none | the options of the built-in step |
 | `group-by` | none | `file`, `dir`, or a Liquid template: processes the files in groups (`liquid` with a `template`, `minisearch`) |
 | `incremental` | `true` | `false` runs the step on every build |
@@ -451,20 +452,29 @@ page, whatever produced its headings:
 A layout renders the tree with the `toc` filter, as nested lists: `{{ toc | toc: class: "toc", max-depth: 3 }}`.
 # outputs
 
-Feeds, sitemaps and text exports are templates: `sitemap.xml.liquid`, `feed.xml.liquid` or `llms.txt.liquid` in the
-content folder are rendered like pages and written without `.liquid`, or to their `permalink`. They are not in the
-collections, and layouts apply to HTML files only.
+With `site.url` in `douze.yml`, the site gets a `sitemap.xml` with every HTML page, paginated and generated ones
+included, and a `robots.txt` that points to it (the `sitemap` step, in the default workflow; a workflow of your own adds
+`sitemap: { needs: layout, uses: sitemap }` and has `write` need it too).
+
+- Left out: the 404 page, locale fallback copies, the globs of `skip`, and the pages whose front matter or folder data
+  has `sitemap: false`, `noindex: true`, `robots: noindex` or a `redirect`.
+- `<lastmod>` is `lastmod`, `updated`, `page.updated` or `date`, and absent without one: never the time of the file.
+- Translations are linked with `hreflang` and `x-default`. More than 50,000 urls or 50 MB are split, with an index.
+- `_data/sitemap.yml`, a list of urls or of `{ url, lastmod, changefreq, priority }`, changes and adds entries. A
+  `sitemap.xml.liquid` or a `robots.txt` in the content folder replaces the built-in one.
+- `sitemap: false` in the `site` section turns both files off.
+
+Feeds and text exports are templates: `feed.xml.liquid` or `llms.txt.liquid` in the content folder are rendered like
+pages and written without `.liquid`, or to their `permalink`. They are not in the collections, and layouts apply to
+HTML files only.
 
 ```liquid
 ---
-permalink: /sitemap.xml
+permalink: /llms.txt
 ---
-<?xml version="1.0" encoding="utf-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-{%- for p in collections.all %}
-  <url><loc>{{ p.data.url | replace: 'index.html', '' | absolute_url }}</loc><lastmod>{{ p.data.page.date | date_to_xmlschema }}</lastmod></url>
+{% for p in collections.all %}
+- [{{ p.data.title }}]({{ p.data.url | replace: 'index.html', '' | absolute_url }})
 {%- endfor %}
-</urlset>
 ```
 
 The `liquid` step encodes the values of `{{ }}` for the content type of the output path (`encode: auto`): HTML in
@@ -590,7 +600,7 @@ same.
 | `"search.label" \| t` | the string in `i18n.<locale>` (a key with dots, or nested keys), else in the default locale's, else the key, with a warning; named arguments replace placeholders: `"count" \| t: n: 3` replaces `{n}` |
 | `url \| locale_url: "ja"` | the url in another locale, whether or not a page exists there (`/ja/guide/`); no argument: without its prefix |
 | `url \| locale_of` | the locale of a url |
-| `collections.all \| locale_pages` | every page of every locale as `{ locale, lang, url, fallback, data }`, fallback copies included: for sitemaps |
+| `collections.all \| locale_pages` | every page of every locale as `{ locale, lang, url, fallback, data }`, fallback copies included |
 
 # shortcodes
 

@@ -61,9 +61,10 @@ The folders of the site and the values every template sees under `site`.
 | `includes` | folder | `_includes` if it exists, else the source folder | Layouts, includes and templates. |
 | `shortcodes` | folder | `shortcodes` in the includes folder | Shortcode templates. |
 | `output` | folder | `_site` in the current folder | The output folder, relative to the source folder. `-o` wins. |
-| `url` | string | none | The site's url: `site.url` in templates, used by `absolute_url` and `relative_url`. |
+| `url` | string | none | The site's url: `site.url` in templates, used by `absolute_url` and `relative_url`. The default workflow then writes a [sitemap](steps/sitemap.md). |
 | `parallelism` | positive integer | the processor count | The maximum number of units that run at once. `-p` wins. |
 | `locales` | mapping | none | The locales of the site, see [locales](#sitelocales). |
+| `sitemap` | boolean | `true` | `false` leaves the [sitemap](steps/sitemap.md) and its `robots.txt` out of the default workflow. |
 
 Folders are relative to the source folder and must stay inside it (no `..`). The output folder, the cache folder and
 `.douze` are never sources when they are inside the source folder.
@@ -495,6 +496,17 @@ steps:
     uses: write
 ```
 
+When `site.url` is set, and `site.sitemap` is not `false`, the workflow also has the [`sitemap`](steps/sitemap.md) step, and `write` needs it:
+
+```yaml
+sitemap:
+  needs: layout
+  uses: sitemap
+write:
+  needs: [layout, sitemap]
+  uses: write
+```
+
 For a site whose content is the source folder (no `_content`) and without `_data`, there is no `site-data` step and
 the data, includes and output folders and `douze.yml` are excluded from the pages:
 
@@ -555,6 +567,7 @@ the shape is valid.
 | `unknown key '<key>' in 'site'; expected ...` | Also for `markdown`, `markdown.aside`, `markdown.code`, `markdown.images`, `site.locales` and its languages. |
 | `'<key>' must be a folder inside the source folder` | A `site` folder with `..`. |
 | `'parallelism' must be a positive integer` | |
+| `'sitemap' must be true or false` | |
 | `'site.locales' needs 'default', the locale whose pages have no url prefix` | |
 | `'default' must be a locale folder name`, `'<name>' is not a locale folder name` | Names with `/`, `\`, spaces, `.` or `..`. |
 | `'dir' must be 'ltr' or 'rtl'` | |

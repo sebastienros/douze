@@ -25,7 +25,7 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
 
 - `Douze/Cli/`: the command line (`CommandLine`, `BuildCommand`), `WorkflowSource` (finds the site options and the workflow), `ViewSelector`.
 - `Douze/Workflow/`: the engine. `WorkflowGraph` validates a `WorkflowDefinition` and instantiates its steps; `SiteBuilder` runs it with the `Scheduling/Scheduler`, which streams files between steps by shape (`map`, `group`, `reduce`). `DefaultWorkflow` is the workflow of a site without a workflow file.
-- `Douze/Workflow/Steps/`: the built-in steps (`uses:` ids `data`, `frontmatter`, `parse`, `dotnet-api`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `replace`, `fork`, `liquid`, `layout`, `check-code`, `links`, `redirects`, `check-links`, `minisearch`, `write`). `links` extracts links and anchors with `Markdown/LinkScanner`; `check-links` is a metadata-only reduce that emits nothing, a branch `write` does not wait for (`docs/site-features-plan.md` 3.11).
+- `Douze/Workflow/Steps/`: the built-in steps (`uses:` ids `data`, `frontmatter`, `parse`, `dotnet-api`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `replace`, `fork`, `liquid`, `layout`, `check-code`, `links`, `redirects`, `check-links`, `minisearch`, `sitemap`, `write`). `links` extracts links and anchors with `Markdown/LinkScanner`; `check-links` is a metadata-only reduce that emits nothing, a branch `write` does not wait for (`docs/site-features-plan.md` 3.11).
 - `Douze/Search/`: the `minisearch` step's engine (`Workflow/Steps/MiniSearchStep.cs`): `HtmlSearchExtractor` extracts heading-delimited prose and code sections in one forward scan, `SearchIndexWriter` writes `index.json` with `Utf8JsonWriter`, and `SearchAssets` loads the embedded `minisearch.js` (updated by `scripts/update-minisearch.cs`), `search.js` (`DouzeSearch` / `DouzeSearchUI`) and `search.css`.
 - `Douze/Redirects/`: the `redirects` step's engine (`Workflow/Steps/RedirectsStep.cs`): `RedirectReader` reads the data
   file with positions, `RedirectTable` checks the redirects against the paths of the site and each other, `RedirectUrl`
@@ -33,6 +33,12 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
   default page. The template documented in `reference/steps/redirects.md` must write the same page (a test compares them),
   with the hash of its script. The step runs after `layout`, not `links`, and checks its entries and writes its pages on the
   threads of the build, storing results by index.
+- `Douze/Sitemap/`: the `sitemap` step's writer (`Workflow/Steps/SitemapStep.cs`; the default workflow has the step when
+  `site.url` is set, unless `site.sitemap` is `false`). The step reads paths and metadata only: what leaves a page out must be a key of its data.
+  `SitemapWriter` encodes the entries once, in parallel, in UTF-8 blocks that the files are slices of
+  (`FileContent.FromUtf8`). A unit that runs work in parallel takes the slots nobody uses
+  (`BuildContext.TakeFreeSlots`), so that the build stays within `-p`. No PLINQ: a single parallel `OrderBy` makes the
+  native binary nearly three times larger.
 - `Douze/Workflow/LocaleSet.cs`: `site.locales` (`BuildContext.Locales`, `LocaleSet.None` without the section), also exposed to templates as `site.locales` in the settings scope.
 - `Douze/Workflow/Steps/`: the built-in steps (`uses:` ids `data`, `frontmatter`, `parse`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `liquid`, `layout`, `images`, `image-map`, `pictures`, `social-image`, `write`). A step or a tag that produces a file besides what its unit returns (an image variant) adds it with `StepContext.AddOutput`: it is stored and replayed with the unit, and `write` accepts identical files (same `FileRef`) for one path, written once.
 - `Douze/Cli/`: the command line (`CommandLine`, `BuildCommand`, `WatchCommand` for `watch` and `serve`, `DoctorCommand`, `ToolsCommand` for `tools install`), `WorkflowSource` (finds the site options and the workflow), `ViewSelector`.

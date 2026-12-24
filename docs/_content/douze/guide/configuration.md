@@ -200,7 +200,7 @@ unknown `needs` and `uses`, cycles, and the options of built-in steps. Every err
 the build stops with exit code `2`:
 
 ```txt
-douze.yml(3,3): error: unknown key 'titel' in 'site'; expected 'content', 'data', 'includes', 'shortcodes', 'output', 'url', 'parallelism' or 'locales'
+douze.yml(3,3): error: unknown key 'titel' in 'site'; expected 'content', 'data', 'includes', 'shortcodes', 'output', 'url', 'parallelism', 'locales' or 'sitemap'
 douze.yml(6,43): error: unknown field 'if' on step 'render'
 ```
 

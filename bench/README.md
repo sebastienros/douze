@@ -944,3 +944,20 @@ time.
    - Releasing the contents that wait for a step that does not read them (32,000 pages, the step after `layout`): the
      highest peak went from 2.8 to 2.0 GB, but the median did not improve (1.8 to 2.0 GB) and the build took 10% longer
      (10.5 to 11.6 s).
+
+   **The peak memory of a clean build is higher.** The shorter path of `OfText` and `ResultKey` alone does it, and it
+   keeps nothing more; the likely reason is that the GC runs less often when less is allocated, which was not verified.
+
+23. **The `sitemap` step.** On the same site it adds 0.03 to 0.04 s to a warm or an edit build, and nothing that can be
+   measured to a clean one. The unit alone, one page per item of a list, `--no-cache` (medians of 5 and 3 runs):
+
+   | Pages | `-p 1` | `-p 2` | `-p 4` |
+   |---:|---:|---:|---:|
+   | 32,000 | 71 ms | 48 ms | 33 ms |
+   | 200,000 | 589 ms | 392 ms | 267 ms |
+
+   Reading the metadata, sorting and encoding run in parallel. Serial: the provenance of the inputs, the links between
+   translations and the entries of the site data (dictionaries over every page), the last merge of the sort, and the hash
+   of each file. Tried and dropped: letting go of the contents of the pages in front of the step, which reads none of
+   them, was 11 to 14% slower on clean builds and saved 2% of peak memory with pages of 140 KB, nothing with small ones;
+   PLINQ for the sort, whose generic instantiations took the native binary from 36 to 98 MB.

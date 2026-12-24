@@ -14,7 +14,7 @@ templates.
 | Jekyll | Douze |
 |---|---|
 | `_config.yml` | `douze.yml` for the build ([Configuration](../guide/configuration.md)); site values in `_data/site.yml` |
-| `url` and `baseurl` | `site.url` with the base path: `https://example.com/blog` |
+| `url` and `baseurl` | `site.url` in `douze.yml`, with the base path: `https://example.com/blog` |
 | `site.title` and other `_config.yml` keys | `site.title` from `_data/site.yml` (or `site.json`) |
 | `_site`, `.jekyll-cache` | `_site` (`-o`), `.douze` ([Cache](../guide/cache.md)) |
 | `jekyll build`, `jekyll serve` (port 4000) | `douze`, `douze serve` (port 8080, `--port`) |
@@ -45,7 +45,8 @@ templates.
 | kramdown IAL `{: .note #id}` | `{.note #id}`, without the colon, with the [`attributes` extension](../guide/markdown.md#custom-ids-and-attributes); `{: .note}` stays in the text, and the attributes of a list, a table or a quote go before it |
 | Automatic heading ids | the [`headings` step](../reference/steps/headings.md) |
 | Sass (`_sass`, `assets/main.scss`) | not built in: a [command step](../guide/command-steps.md) that runs `sass` |
-| `jekyll-feed`, `jekyll-sitemap` | a template ([RSS](../recipes/rss.md), [sitemap](../recipes/sitemap.md)) |
+| `jekyll-feed` | a template ([RSS](../recipes/rss.md)) |
+| `jekyll-sitemap` | built in: set `site.url` ([sitemap](../recipes/sitemap.md)). `sitemap: false` leaves a page out, as with the plugin |
 | `jekyll-redirect-from` | the [`redirects` step](../recipes/redirects.md) with `key: redirect_from` |
 | `jekyll-seo-tag` | meta tags in the layout; images from the [`social-image` step](../guide/social-images.md) |
 | Liquid only in files with front matter | every `.md`, `.html`, `.json`, `.xml`, `.txt` and `.liquid` page is Liquid; `liquid: false` turns it off |
@@ -203,7 +204,7 @@ layout: default
   `{% include 'note.html', kind: "tip" %}`, and `include.kind` is `kind` in `note.html`.
 - Replace `{% highlight %}` blocks with fences and add the `highlight` step, and `{% post_url %}` with links to the
   `.md` files.
-- Write the feed and the sitemap as templates, and compile Sass with a command step.
+- Write the feed as a template, and compile Sass with a command step.
 
 ### 6. Build and compare
 

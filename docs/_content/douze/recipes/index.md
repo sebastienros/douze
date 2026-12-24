@@ -12,7 +12,7 @@ default folders (`_content`, `_includes`, `_data`) and, when they change the wor
 | Recipe | What it does |
 |---|---|
 | [Add an RSS feed](rss.md) | A `feed.xml.liquid` template over a collection, with the full content of the posts as an option |
-| [Add a sitemap](sitemap.md) | A `sitemap.xml.liquid` template over `collections.all`, and a `robots.txt` that points to it |
+| [Add a sitemap](sitemap.md) | `sitemap.xml` and `robots.txt` from `site.url`, pages left out, dates and added entries |
 | [Customize output paths](output-paths.md) | `permalink` in front matter and folder data, folders, extensions and dates in paths |
 | [Publish a source folder under another path](source-folder.md) | `src/docs` published at `/en/latest/` with the `prefix` of the `permalink` step, links included |
 | [Redirect old addresses](redirects.md) | Pages at old addresses that keep the query and the fragment, and the rules of Netlify, Cloudflare Pages, nginx, Apache and Azure |
