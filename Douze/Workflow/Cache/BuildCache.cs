@@ -43,7 +43,7 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
     private CacheIndex _previous;
     private PackFile?[] _packs;
     private readonly Lock _packsLock = new();
-    private bool _disposed;
+    private volatile bool _disposed;
     private bool _persisted = true;
 
     // The start of the build in progress: source files changed less than RacyWindow before it are read again.
@@ -277,6 +277,13 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
     /// </summary>
     public void PutMemo(string owner, Hash128 key, ReadOnlySpan<byte> value)
     {
+        // Computed once the build is over (a scope derived when it is read, by a caller that keeps the result of the build):
+        // writing it would open a file of the cache again, which nothing would close.
+        if (_disposed)
+        {
+            return;
+        }
+
         _memoOwners.TryAdd(owner, 0);
         var hash = Hash128.Of(value);
         var id = new BlobId(BlobKind.Content, hash);

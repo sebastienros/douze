@@ -47,6 +47,22 @@ public class EarlyCutoffTests : CacheTestBase
     private async Task<string> OutputAsync(FPath path) => await Output.ReadAllTextAsync(path);
 
     [Fact]
+    public async Task WhatIsReadAfterABuildIsNotStored()
+    {
+        await WriteSiteAsync();
+        await BuildCachedAsync();
+        var result = await BuildCachedAsync();
+        var files = Files();
+
+        // The default sidebar is made when it is read, here once the cache is closed.
+        _ = result.Scopes.Hash;
+
+        Assert.Equal(files, Files());
+
+        string[] Files() => [.. Directory.GetFiles(CacheDirectory, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal)];
+    }
+
+    [Fact]
     public async Task NoChangeBuildExecutesZeroUnits()
     {
         await WriteSiteAsync();
