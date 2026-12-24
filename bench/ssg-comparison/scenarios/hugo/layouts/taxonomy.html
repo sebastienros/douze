@@ -1,0 +1,14 @@
+{{ define "css" }}
+		{{ partialCached "css.html" "css/message-box.css" "css/message-box.css" }}
+{{- end }}
+
+{{ define "main" -}}
+{{ partialCached "message-box.html" . }}
+<h1>{{ .Title }}</h1>
+
+<ul>
+{{- range .Pages.ByTitle }}
+	<li><a href="{{ .RelPermalink }}" class="post-tag">{{ .LinkTitle }}</a></li>
+{{- end }}
+</ul>
+{{- end }}

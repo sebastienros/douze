@@ -12,7 +12,7 @@
 <div class="docs">
 {{- $current := .RelPermalink }}
 <nav class="sidebar"><ul>
-{{- range site.Data.sidebar }}
+{{- range hugo.Data.sidebar }}
 <li><a href="{{ .url }}"{{ if eq .url $current }} aria-current="page"{{ end }}>{{ .title }}</a></li>
 {{- end }}
 </ul></nav>

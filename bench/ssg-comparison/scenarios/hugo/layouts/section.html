@@ -1,0 +1,10 @@
+{{ define "css" }}
+		{{ partialCached "css.html" "css/message-box.css" "css/message-box.css" }}
+{{- end }}
+
+{{ define "main" -}}
+{{ partialCached "message-box.html" . }}
+<h1>{{ .Title }}</h1>
+
+{{ partial "postslist.html" (dict "posts" .RegularPages "page" .) }}
+{{- end }}

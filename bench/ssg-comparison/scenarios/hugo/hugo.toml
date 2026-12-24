@@ -1,0 +1,52 @@
+# The Hugo blog of the comparison: the same pages as scenarios/douze and eleventy-base-blog (see ../../README.md).
+baseURL = "https://example.com/"
+locale = "en"
+title = "Hugo Base Blog"
+disableHugoGeneratorInject = true
+
+# The posts only have a title: their date is the date of their file, as in the other blogs.
+[frontmatter]
+  date = ["date", ":fileModTime"]
+  lastmod = ["lastmod", ":fileModTime"]
+
+# Only tags: the default configuration also writes /categories/.
+[taxonomies]
+  tag = "tags"
+
+# One Atom feed, on the home page, instead of an RSS feed for every list page.
+[outputs]
+  home = ["html", "atom"]
+  section = ["html"]
+  taxonomy = ["html"]
+  term = ["html"]
+
+[mediaTypes."application/atom+xml"]
+  suffixes = ["xml"]
+
+[outputFormats.atom]
+  mediaType = "application/atom+xml"
+  path = "feed"
+  baseName = "feed"
+
+[[menus.main]]
+  name = "Home"
+  pageRef = "/"
+  weight = 10
+[[menus.main]]
+  name = "Archive"
+  pageRef = "/blog"
+  weight = 20
+[[menus.main]]
+  name = "About"
+  pageRef = "/about"
+  weight = 30
+[[menus.main]]
+  name = "Feed"
+  url = "/feed/feed.xml"
+  weight = 40
+
+[params]
+  description = "I am writing about my experiences as a naval navel-gazer."
+  [params.author]
+    name = "Your Name Here"
+    email = "youremailaddress@example.com"

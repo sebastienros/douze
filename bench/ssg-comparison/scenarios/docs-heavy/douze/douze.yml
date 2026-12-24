@@ -2,6 +2,10 @@
 site:
   url: https://example.com
 
+# The pages have a table each. Every other generator reads tables without a setting.
+markdown:
+  extensions: [pipetables]
+
 steps:
   site-data:   { inputs: "_data/**/*.json", uses: data, with: { scope: site } }
   folder-data: { inputs: "_content/**/*.json", uses: data, with: { scope: folder, root: _content } }

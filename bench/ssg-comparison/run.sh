@@ -7,7 +7,8 @@
 #   SIZES="250 1000" RUNS=1 ./run.sh
 #
 # Douze is built from the HEAD commit of this repository (git archive), as native AOT, inside Docker.
-# Results: results.json and results.md next to this script; raw runs, logs and versions in .work/out/.
+# Results: results.json and results.md next to this script; raw runs, logs and versions in .work/out/. The script stops
+# before it writes them when the sites that it compares are not equivalent (check-sites.mjs).
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -21,7 +22,7 @@ export RUNS="${RUNS:-3}"
 
 mkdir -p "$work/out"
 
-# The benchmark repository at the pinned commit: Markdown samples and the Hugo scenario.
+# The benchmark repository at the pinned commit, for its Markdown samples.
 if [ ! -d "$work/bench-framework-markdown/.git" ]; then
   git clone -q "$BENCH_REPO" "$work/bench-framework-markdown"
 fi
@@ -42,7 +43,7 @@ for gen in "${generators[@]}"; do
   contexts=(--build-context "samples=$samples" --build-context "bench=$here")
   case "$gen" in
     douze) contexts+=(--build-context "src=$work/douze-src" --build-context "scenario=$here/scenarios/douze") ;;
-    hugo) contexts+=(--build-context "scenario=$work/bench-framework-markdown/hugo/quickstart") ;;
+    hugo) contexts+=(--build-context "scenario=$here/scenarios/hugo") ;;
   esac
   echo "[bench] building image ssgbench-$gen"
   docker build -q -f "$here/docker/$gen.Dockerfile" "${build_args[@]}" "${contexts[@]}" -t "ssgbench-$gen" "$here/docker" > /dev/null
@@ -63,6 +64,9 @@ done
   echo "douze commit: $(cat "$work/out/douze-commit.txt")"
   echo "benchmark commit: $BENCH_COMMIT"
 } > "$work/out/environment.txt"
+
+# Fails when the sites are not equivalent; what it compared is in .work/out/sites.md.
+docker run --rm -v "$here:/bench" -w /bench "$NODE_IMAGE" node check-sites.mjs .work/out "${generators[@]}"
 
 docker run --rm -v "$here:/bench" -w /bench "$NODE_IMAGE" node report.mjs .work/out
 echo "[bench] wrote $here/results.json and $here/results.md"

@@ -1,0 +1,6 @@
+{{- /* Inlines a stylesheet of assets/. Context: its path. */ -}}
+{{- with resources.Get . -}}
+<style>{{ .Content | safeCSS }}</style>
+{{- else -}}
+{{- errorf "stylesheet %q not found" . -}}
+{{- end -}}
