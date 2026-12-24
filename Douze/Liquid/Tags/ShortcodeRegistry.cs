@@ -118,14 +118,7 @@ internal sealed class ShortcodeRegistry
                 continue;
             }
 
-            byte[] bytes;
-
-            await using (var stream = await source.OpenFileAsync(path))
-            using (var memory = new MemoryStream())
-            {
-                await stream.CopyToAsync(memory, ct);
-                bytes = memory.ToArray();
-            }
+            var bytes = await source.ReadFileAsync(path);
 
             var text = await FileContent.FromBytes(bytes, isText: true).ReadTextAsync(ct);
 

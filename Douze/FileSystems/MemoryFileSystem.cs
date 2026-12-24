@@ -1,4 +1,4 @@
-﻿using System.Collections.Concurrent;
+using System.Collections.Concurrent;
 
 namespace Douze.FileSystems;
 
@@ -10,8 +10,6 @@ internal sealed class MemoryFileSystem : IFileSystem
     /// <summary>
     /// Creates the directory represented by the <paramref name="path"/>.
     /// </summary>
-    /// <param name="path"></param>
-    /// <returns></returns>
     public ValueTask CreateDirectoryAsync(FPath path)
     {
         path = path.ToAbsolute().GetDirectory();
@@ -53,6 +51,34 @@ internal sealed class MemoryFileSystem : IFileSystem
         _contents.TryAdd(path, MemoryFile.Empty);
 
         return new WriteStream(this, path);
+    }
+
+    public ValueTask WriteFileAsync(FPath path, ReadOnlyMemory<byte> content)
+    {
+        WriteCore(path, content);
+        return ValueTask.CompletedTask;
+    }
+
+    public ValueTask<FileMetadata> WriteFileAndStatAsync(FPath path, ReadOnlyMemory<byte> content)
+    {
+        return new(WriteCore(path, content));
+    }
+
+    private FileMetadata WriteCore(FPath path, ReadOnlyMemory<byte> content)
+    {
+        path = path.ToAbsolute();
+        var directory = path.GetDirectory();
+
+        if (!_files.ContainsKey(directory))
+        {
+            _ = CreateDirectoryAsync(directory);
+        }
+
+        _files.TryAdd(path, new FileEntry(path, this));
+        var bytes = content.ToArray();
+        var now = DateTime.UtcNow;
+        _contents[path] = new MemoryFile(bytes, now);
+        return new FileMetadata(bytes.Length, now);
     }
 
     /// <summary>
@@ -121,6 +147,30 @@ internal sealed class MemoryFileSystem : IFileSystem
         return new(new MemoryStream(file.Bytes, writable: false));
     }
 
+    public ValueTask<byte[]> ReadFileAsync(FPath path)
+    {
+        path = path.ToAbsolute();
+
+        if (!_files.ContainsKey(path) || !_contents.TryGetValue(path, out var file))
+        {
+            throw new FileNotFoundException(path.FullName);
+        }
+
+        return new(file.Bytes);
+    }
+
+    public ValueTask<byte[]?> TryReadFileAsync(FPath path)
+    {
+        path = path.ToAbsolute();
+
+        if (!_files.ContainsKey(path) || !_contents.TryGetValue(path, out var file))
+        {
+            return new((byte[]?)null);
+        }
+
+        return new(file.Bytes);
+    }
+
     public ValueTask<FileMetadata> GetFileMetadataAsync(FPath path)
     {
         path = path.ToAbsolute();
@@ -130,7 +180,19 @@ internal sealed class MemoryFileSystem : IFileSystem
             throw new FileNotFoundException(path.FullName);
         }
 
-        return new(new FileMetadata(file.Bytes.Length, file.LastWriteTimeUtc, file.LastWriteTimeUtc, file.LastWriteTimeUtc));
+        return new(new FileMetadata(file.Bytes.Length, file.LastWriteTimeUtc));
+    }
+
+    public ValueTask<FileMetadata?> TryGetFileMetadataAsync(FPath path)
+    {
+        path = path.ToAbsolute();
+
+        if (!_files.ContainsKey(path) || !_contents.TryGetValue(path, out var file))
+        {
+            return new((FileMetadata?)null);
+        }
+
+        return new(new FileMetadata(file.Bytes.Length, file.LastWriteTimeUtc));
     }
 
     public ValueTask DeleteFileAsync(FPath path)

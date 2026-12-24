@@ -216,11 +216,9 @@ internal sealed class RenderedMarkup(MarkdownOptions options, MarkupCache cache,
         var path = file?.SourcePath ?? file?.Path;
         var source = "";
 
-        if (step != null && path is { } sourcePath && (await step.Build.Source.GetFileEntryAsync(sourcePath)).Exists)
+        if (step != null && path is { } sourcePath && await step.Build.Source.TryReadFileAsync(sourcePath) is { } sourceBytes)
         {
-            await using var stream = await step.Build.Source.OpenFileAsync(sourcePath);
-            using var reader = new StreamReader(stream);
-            source = (await reader.ReadToEndAsync(ct)).ReplaceLineEndings("\n");
+            source = (await FileContent.FromBytes(sourceBytes, isText: true).ReadTextAsync(ct)).ReplaceLineEndings("\n");
         }
 
         var located = new List<(int Line, int Column, string Message)>();

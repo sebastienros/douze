@@ -45,6 +45,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- Skip per-file flock/fstatfs/ftruncate on Unix reads and writes; BuildCache and ToolInstaller lock explicitly with FileLock. -->
+    <RuntimeHostConfigurationOption Include="System.IO.DisableFileLocking" Value="true" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="Douze.Tests" />
   </ItemGroup>
 

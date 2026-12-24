@@ -452,10 +452,7 @@ internal abstract class FileContent
 
         public override async ValueTask<ReadOnlyMemory<byte>> ReadBytesAsync(CancellationToken ct)
         {
-            await using var stream = await fileSystem.OpenFileAsync(path);
-            var bytes = new byte[length];
-            await stream.ReadExactlyAsync(bytes, ct);
-            return bytes;
+            return await fileSystem.ReadFileAsync(path);
         }
 
         public override async ValueTask<Stream> OpenReadAsync(CancellationToken ct) => await fileSystem.OpenFileAsync(path);

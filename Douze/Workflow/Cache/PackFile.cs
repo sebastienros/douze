@@ -1,3 +1,4 @@
+using System.Buffers;
 using Microsoft.Win32.SafeHandles;
 
 namespace Douze.Workflow.Cache;
@@ -11,13 +12,19 @@ internal readonly record struct BlobLocation(int Pack, long Offset, int Length);
 /// An append-only file of blobs. A build writes the blobs of the units it runs to a new pack, then the index makes them
 /// visible: a build that stops before saving its index leaves a pack nobody references, deleted by the next build.
 /// Thousands of small files would cost a file creation each, which is what limits writing a site (benchmark finding 4).
+/// Read-only packs use <see cref="FileOptions.RandomAccess"/> and pooled buffers for stream reads to avoid kernel
+/// readahead waste and per-blob array allocations without bloating process RSS via memory mapping.
 /// </summary>
 internal sealed class PackFile : IDisposable
 {
+    private const int WriteBufferSize = 1 << 20;
+
     private readonly Lock _lock = new();
     private readonly SafeFileHandle _handle;
     private readonly bool _writable;
-    private FileStream? _stream;
+    private byte[]? _writeBuffer;
+    private int _buffered;
+    private long _flushedLength;
     private long _length;
 
     private PackFile(string path, SafeFileHandle handle, bool writable, long length)
@@ -26,10 +33,11 @@ internal sealed class PackFile : IDisposable
         _handle = handle;
         _writable = writable;
         _length = length;
+        _flushedLength = length;
 
         if (writable)
         {
-            _stream = new FileStream(handle, FileAccess.ReadWrite, bufferSize: 1 << 20);
+            _writeBuffer = new byte[WriteBufferSize];
         }
     }
 
@@ -39,8 +47,17 @@ internal sealed class PackFile : IDisposable
 
     public static PackFile OpenRead(string path)
     {
-        var handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-        return new PackFile(path, handle, writable: false, RandomAccess.GetLength(handle));
+        var handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read, FileOptions.RandomAccess);
+
+        try
+        {
+            return new PackFile(path, handle, writable: false, RandomAccess.GetLength(handle));
+        }
+        catch
+        {
+            handle.Dispose();
+            throw;
+        }
     }
 
     public static PackFile Create(string path)
@@ -62,7 +79,29 @@ internal sealed class PackFile : IDisposable
         lock (_lock)
         {
             var offset = _length;
-            _stream!.Write(data);
+            var buffer = _writeBuffer!;
+
+            if (_buffered + data.Length <= buffer.Length)
+            {
+                data.CopyTo(buffer.AsSpan(_buffered));
+                _buffered += data.Length;
+            }
+            else
+            {
+                FlushLocked();
+
+                if (data.Length >= buffer.Length)
+                {
+                    RandomAccess.Write(_handle, data, _flushedLength);
+                    _flushedLength += data.Length;
+                }
+                else
+                {
+                    data.CopyTo(buffer);
+                    _buffered = data.Length;
+                }
+            }
+
             _length += data.Length;
             return offset;
         }
@@ -70,38 +109,114 @@ internal sealed class PackFile : IDisposable
 
     public byte[] Read(long offset, int length)
     {
-        if (_writable)
+        ValidateRange(offset, length);
+
+        if (length == 0)
         {
-            // A blob written by this build may still be in the stream's buffer.
-            lock (_lock)
-            {
-                _stream!.Flush();
-            }
+            return [];
         }
 
         var buffer = GC.AllocateUninitializedArray<byte>(length);
-        var read = 0;
+        ReadInto(offset, buffer);
+        return buffer;
+    }
 
-        while (read < length)
+    /// <summary>
+    /// Reads a blob into a pooled buffer and passes a <see cref="Stream"/> over it to <paramref name="reader"/>,
+    /// avoiding a GC allocation per deserialized metadata or node blob.
+    /// </summary>
+    public T ReadStream<TState, T>(long offset, int length, TState state, Func<Stream, int, TState, T> reader)
+    {
+        ValidateRange(offset, length);
+
+        if (length == 0)
         {
-            var count = RandomAccess.Read(_handle, buffer.AsSpan(read), offset + read);
-
-            if (count == 0)
-            {
-                throw new InvalidDataException($"The cache pack '{Path}' ends before the blob at {offset}");
-            }
-
-            read += count;
+            using var empty = new MemoryStream([], writable: false);
+            return reader(empty, 0, state);
         }
 
-        return buffer;
+        var rented = ArrayPool<byte>.Shared.Rent(length);
+
+        try
+        {
+            ReadInto(offset, rented.AsSpan(0, length));
+            using var memory = new MemoryStream(rented, 0, length, writable: false);
+            return reader(memory, length, state);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(rented);
+        }
     }
 
     public void Flush()
     {
+        if (!_writable)
+        {
+            return;
+        }
+
         lock (_lock)
         {
-            _stream?.Flush();
+            FlushLocked();
+        }
+    }
+
+    private void ValidateRange(long offset, int length)
+    {
+        if (offset < 0 || length < 0 || offset + length > _length)
+        {
+            throw new InvalidDataException($"The cache pack '{Path}' ends before the blob at {offset}");
+        }
+    }
+
+    private void ReadInto(long offset, Span<byte> destination)
+    {
+        if (_writable)
+        {
+            lock (_lock)
+            {
+                if (offset >= _flushedLength)
+                {
+                    var start = (int)(offset - _flushedLength);
+                    _writeBuffer.AsSpan(start, destination.Length).CopyTo(destination);
+                    return;
+                }
+
+                if (offset + destination.Length > _flushedLength)
+                {
+                    FlushLocked();
+                }
+            }
+        }
+
+        ReadAll(_handle, destination, offset, Path);
+    }
+
+    private void FlushLocked()
+    {
+        if (_buffered > 0)
+        {
+            RandomAccess.Write(_handle, _writeBuffer.AsSpan(0, _buffered), _flushedLength);
+            _flushedLength += _buffered;
+            _buffered = 0;
+        }
+    }
+
+    private static void ReadAll(SafeFileHandle handle, Span<byte> buffer, long offset, string path)
+    {
+        var read = 0;
+
+        while (read < buffer.Length)
+        {
+            var count = RandomAccess.Read(handle, buffer[read..], offset + read);
+
+            if (count == 0)
+            {
+                throw new InvalidDataException($"The cache pack '{path}' ends before the blob at {offset}");
+            }
+
+            read += count;
         }
     }
 
@@ -109,8 +224,12 @@ internal sealed class PackFile : IDisposable
     {
         lock (_lock)
         {
-            _stream?.Dispose();
-            _stream = null;
+            if (_writable && _writeBuffer != null)
+            {
+                FlushLocked();
+                _writeBuffer = null;
+            }
+
             _handle.Dispose();
         }
     }

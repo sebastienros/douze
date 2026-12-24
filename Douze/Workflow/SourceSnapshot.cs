@@ -150,15 +150,20 @@ internal sealed class SourceSnapshot
 
     public int Count => _files.Count;
 
+    public IReadOnlyCollection<FPath> Paths => _files.Keys;
+
     /// <summary>
     /// Lists every file of <paramref name="scope"/> outside the <paramref name="excluded"/> folders (the output, cache
     /// and <c>.douze</c> folders, when they are inside the source folder) with its length and modification time.
     /// </summary>
     public static async Task<SourceSnapshot> ScanAsync(IFileSystem source, SourceScope scope, IReadOnlyList<FPath> excluded, int parallelism, CancellationToken ct)
     {
-        if (source is PhysicalFileSystem physical)
+        var physical = source as PhysicalFileSystem ?? (source as Theme.ThemeFileSystem)?.Site as PhysicalFileSystem;
+
+        if (physical != null)
         {
-            var physicalFiles = new Dictionary<FPath, (long, DateTime)>();
+            var batches = new List<List<(FPath Path, long Length, DateTime LastWriteTimeUtc)>>(scope.Folders.Length);
+            var total = scope.Files.Length;
 
             foreach (var folder in scope.Folders)
             {
@@ -169,8 +174,21 @@ internal sealed class SourceSnapshot
                     continue;
                 }
 
-                foreach (var (path, length, date) in physical.EnumerateFileInfos(folder, excluded))
+                var scanned = physical.ScanFolder(folder, excluded, parallelism, ct);
+                total += scanned.Count;
+                batches.Add(scanned);
+            }
+
+            var physicalFiles = new Dictionary<FPath, (long, DateTime)>(total);
+
+            for (var b = 0; b < batches.Count; b++)
+            {
+                var batch = batches[b];
+
+                for (var i = 0; i < batch.Count; i++)
                 {
+                    var (path, length, date) = batch[i];
+
                     if (!IsExcluded(path, excluded))
                     {
                         physicalFiles[path] = (length, date);
@@ -182,10 +200,15 @@ internal sealed class SourceSnapshot
             {
                 ct.ThrowIfCancellationRequested();
 
-                if (!IsExcluded(file, excluded) && !physicalFiles.ContainsKey(file) && await StatAsync(source, file) is { } stat)
+                if (!IsExcluded(file, excluded) && !physicalFiles.ContainsKey(file) && await StatAsync(physical, file) is { } stat)
                 {
                     physicalFiles[file] = stat;
                 }
+            }
+
+            if (source is Theme.ThemeFileSystem theme)
+            {
+                await theme.OverlayThemeFilesAsync(physicalFiles, scope, excluded);
             }
 
             return new SourceSnapshot(physicalFiles, scope, [.. excluded]);
@@ -250,7 +273,7 @@ internal sealed class SourceSnapshot
         return [.. paths];
     }
 
-    private static bool IsExcluded(FPath path, IReadOnlyList<FPath> excluded)
+    internal static bool IsExcluded(FPath path, IReadOnlyList<FPath> excluded)
     {
         var full = path.FullName;
 
@@ -320,19 +343,33 @@ internal sealed class SourceSnapshot
 
             if (isDirectory)
             {
-                foreach (var entry in await source.EnumerateFileSystemEntriesAsync(directory, recursive: true, filter: x => !IsExcluded(new FPath(x.TrimEnd('/') + "/"), _excluded)))
+                if (source is PhysicalFileSystem physicalDir)
                 {
-                    var under = entry.Path.ToAbsolute();
-
-                    if (entry.IsDirectory || !under.IsInDirectory(directory) || !Scope.Contains(under) || IsExcluded(under, _excluded))
+                    foreach (var (under, length, date) in physicalDir.ScanFolder(directory, _excluded, Environment.ProcessorCount, CancellationToken.None))
                     {
-                        continue;
+                        if (under.IsInDirectory(directory) && Scope.Contains(under) && !IsExcluded(under, _excluded))
+                        {
+                            _files[under] = (length, date);
+                            listChanged = true;
+                        }
                     }
-
-                    if (await StatAsync(source, under) is { } underStat)
+                }
+                else
+                {
+                    foreach (var entry in await source.EnumerateFileSystemEntriesAsync(directory, recursive: true, filter: x => !IsExcluded(new FPath(x.TrimEnd('/') + "/"), _excluded)))
                     {
-                        _files[under] = underStat;
-                        listChanged = true;
+                        var under = entry.Path.ToAbsolute();
+
+                        if (entry.IsDirectory || !under.IsInDirectory(directory) || !Scope.Contains(under) || IsExcluded(under, _excluded))
+                        {
+                            continue;
+                        }
+
+                        if (await StatAsync(source, under) is { } underStat)
+                        {
+                            _files[under] = underStat;
+                            listChanged = true;
+                        }
                     }
                 }
             }
@@ -348,15 +385,7 @@ internal sealed class SourceSnapshot
     /// </summary>
     private static async ValueTask<(long, DateTime)?> StatAsync(IFileSystem source, FPath path)
     {
-        try
-        {
-            var info = await source.GetFileMetadataAsync(path);
-            return (info.Length, info.LastWriteTimeUtc);
-        }
-        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
-        {
-            return null;
-        }
+        return await source.TryGetFileMetadataAsync(path) is { } info ? (info.Length, info.LastWriteTimeUtc) : null;
     }
 
     private void Refresh(bool listChanged)

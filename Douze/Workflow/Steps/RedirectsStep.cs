@@ -167,19 +167,10 @@ internal sealed class RedirectsStep : Step, IReduceStep
             return links;
         }
 
-        if (!(await context.Build.Source.GetFileEntryAsync(path)).Exists)
+        if (await context.Build.Source.TryReadFileAsync(path) is not { } bytes)
         {
             context.Dependencies.RecordTemplate(path, DependencySet.Absent);
             throw new DouzeException($"the file '{path}' of option 'data' does not exist");
-        }
-
-        byte[] bytes;
-
-        await using (var stream = await context.Build.Source.OpenFileAsync(path))
-        using (var memory = new MemoryStream())
-        {
-            await stream.CopyToAsync(memory, ct);
-            bytes = memory.ToArray();
         }
 
         context.Dependencies.RecordTemplate(path, Hash128.Of(bytes));

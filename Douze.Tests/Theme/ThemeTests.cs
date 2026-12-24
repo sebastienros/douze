@@ -3,6 +3,7 @@ using Douze.FileSystems;
 using Douze.Progress;
 using Douze.Tests.Workflow.Cache;
 using Douze.Tests.Workflow.Watch;
+using Douze.Theme;
 using Douze.Workflow;
 using Douze.Workflow.Watch;
 using Douze.Workflow.Yaml;
@@ -589,5 +590,48 @@ public class ThemeTests : CacheTestBase
         await Source.WriteTextFileAsync("/_content/index.md", "# Hello");
         await BuildSuccessfullyAsync();
         Assert.Equal(["/index.html"], (await TestSession.SnapshotAsync(Output)).Keys);
+    }
+
+    [Fact]
+    public async Task PhysicalThemeSourceSnapshotMatchesMemoryOverlay()
+    {
+        var temp = Path.Combine(Path.GetTempPath(), "douze-theme-scan-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temp);
+
+        try
+        {
+            var physical = new PhysicalFileSystem(temp);
+            var memory = new MemoryFileSystem();
+
+            foreach (var fs in new IFileSystem[] { physical, memory })
+            {
+                await fs.WriteTextFileAsync("/_content/index.md", "# Home");
+                await fs.WriteTextFileAsync("/_content/assets/theme.css", "body {}");
+                await fs.WriteTextFileAsync("/_data/theme_text/en.json", "{\"next\":\"Next\"}");
+                await fs.WriteTextFileAsync("/_content/ignored/skip.md", "skip");
+            }
+
+            var files = ThemeResources.Files("docs", "_content", "_data", "_includes");
+            var themePhysical = new ThemeFileSystem(physical, files);
+            var themeMemory = new ThemeFileSystem(memory, files);
+            var scope = SourceScope.Of([GlobSet.Parse(["_content/**", "_data/**", "_includes/**"])]);
+            IReadOnlyList<FPath> excluded = [new FPath("/_content/ignored/")];
+
+            var snapPhysical = await SourceSnapshot.ScanAsync(themePhysical, scope, excluded, parallelism: 4, TestContext.Current.CancellationToken);
+            var snapMemory = await SourceSnapshot.ScanAsync(themeMemory, scope, excluded, parallelism: 4, TestContext.Current.CancellationToken);
+
+            var physicalPaths = snapPhysical.Paths.Select(x => x.FullName).OrderBy(x => x, StringComparer.Ordinal).ToList();
+            var memoryPaths = snapMemory.Paths.Select(x => x.FullName).OrderBy(x => x, StringComparer.Ordinal).ToList();
+
+            Assert.Equal(memoryPaths, physicalPaths);
+            Assert.DoesNotContain("/_data/theme_text/en.yml", physicalPaths);
+            Assert.DoesNotContain("/_content/ignored/skip.md", physicalPaths);
+            Assert.Equal("body {}", System.Text.Encoding.UTF8.GetString((await themePhysical.TryReadFileAsync("/_content/assets/theme.css"))!));
+            Assert.Null(await themePhysical.TryReadFileAsync("/_data/theme_text/en.yml"));
+        }
+        finally
+        {
+            Directory.Delete(temp, recursive: true);
+        }
     }
 }

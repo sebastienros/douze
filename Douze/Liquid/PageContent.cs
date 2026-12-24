@@ -130,19 +130,10 @@ internal sealed partial class PageContent
 
         var source = step.Build.Source;
 
-        if (!(await source.GetFileEntryAsync(path)).Exists)
+        if (await source.TryReadFileAsync(path) is not { } bytes)
         {
             step.Dependencies.RecordTemplate(path, DependencySet.Absent);
             throw new DouzeException($"'{path}' is not a file of the site: a step generated the page, and its content cannot be read from a list");
-        }
-
-        byte[] bytes;
-
-        await using (var stream = await source.OpenFileAsync(path))
-        using (var memory = new MemoryStream())
-        {
-            await stream.CopyToAsync(memory, ct);
-            bytes = memory.ToArray();
         }
 
         step.Dependencies.RecordTemplate(path, Hash128.Of(bytes));

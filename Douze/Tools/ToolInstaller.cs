@@ -553,7 +553,7 @@ internal sealed class ToolInstaller
         }
     }
 
-    private async Task<FileStream> LockAsync(string path, string name, CancellationToken ct)
+    private async Task<IDisposable> LockAsync(string path, string name, CancellationToken ct)
     {
         var deadline = DateTime.UtcNow + LockTimeout;
         var waiting = false;
@@ -562,7 +562,7 @@ internal sealed class ToolInstaller
         {
             try
             {
-                return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
+                return Douze.FileSystems.FileLock.Acquire(path, deleteOnClose: true);
             }
             catch (IOException) when (DateTime.UtcNow < deadline)
             {
