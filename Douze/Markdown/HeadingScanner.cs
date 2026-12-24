@@ -373,6 +373,7 @@ internal static class HeadingScanner
     private static int SkipElement(string html, string name, int i)
     {
         var depth = 1;
+        i = AfterRawText(html, name, i);
 
         while (depth > 0 && (i = html.IndexOf('<', i)) >= 0)
         {
@@ -402,7 +403,8 @@ internal static class HeadingScanner
 
     /// <summary>
     /// The offset after the opening tag or the comment at <paramref name="i"/>, whose text can contain tags that are not
-    /// elements (<c>title="&lt;b&gt;"</c>); after its <c>&lt;</c> for anything else.
+    /// elements (<c>title="&lt;b&gt;"</c>); after its <c>&lt;</c> for anything else. The text of a script is part of its
+    /// opening tag.
     /// </summary>
     private static int AfterTag(string html, int i, out bool selfClosing)
     {
@@ -426,7 +428,33 @@ internal static class HeadingScanner
             nameEnd++;
         }
 
-        return ReadOpenTag(html, nameEnd, "class", out _, out selfClosing) ?? i + 1;
+        if (ReadOpenTag(html, nameEnd, "class", out _, out selfClosing) is not { } afterOpen)
+        {
+            return i + 1;
+        }
+
+        return selfClosing ? afterOpen : AfterRawText(html, html[(i + 1)..nameEnd], afterOpen);
+    }
+
+    /// <summary>
+    /// The offset of the closing tag of the element <paramref name="name"/> opened before <paramref name="i"/> when its
+    /// content is text, never tags or comments (<c>script</c>); <paramref name="i"/> for another element.
+    /// </summary>
+    private static int AfterRawText(string html, string name, int i)
+    {
+        if (!HtmlSearchExtractor.RawTextElements.Contains(name))
+        {
+            return i;
+        }
+
+        var closeTag = "</" + name;
+
+        while ((i = html.IndexOf(closeTag, i, StringComparison.OrdinalIgnoreCase)) >= 0 && !IsNameEnd(html, i + closeTag.Length))
+        {
+            i++;
+        }
+
+        return i < 0 ? html.Length : i;
     }
 
     private static string? SkippedElement(string html, int i)

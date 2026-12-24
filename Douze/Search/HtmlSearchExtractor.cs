@@ -29,7 +29,7 @@ internal static class HtmlSearchExtractor
         "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr",
     };
 
-    private static readonly HashSet<string> RawTextElements = new(StringComparer.OrdinalIgnoreCase)
+    internal static readonly HashSet<string> RawTextElements = new(StringComparer.OrdinalIgnoreCase)
     {
         "script", "style", "textarea",
     };

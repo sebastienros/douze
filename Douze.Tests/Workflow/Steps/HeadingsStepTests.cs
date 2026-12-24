@@ -80,12 +80,26 @@ public class HeadingsStepTests : StepTestBase
     [InlineData("Setup <a class=badge href=/releases/>new</a>", "Setup")]
     [InlineData("<a class=badge href=/a/>new <a href=/b/>x</a></a>Setup", "Setup")]
     [InlineData("<i class=badge />Setup", "Setup")]
+    [InlineData("<b class=badge><script>x = '<!--</b>';</script>new</b>Setup", "Setup")]
+    [InlineData("<b class=badge><STYLE>/* <b> */</STYLE>new</b>Setup", "Setup")]
+    [InlineData("<script class=badge>x = '<!-- </scripts>';</script>Setup", "Setup")]
     [InlineData("Setup <span title=\"a > b\" class=\"new\nbadge\">new</span>", "Setup")]
     public async Task IgnoredClassesOnlyRemoveElementsWithTheClass(string heading, string expected)
     {
         var file = await BuildPageAsync($"<h2>{heading}</h2>\n", With(("ignore-classes", NodeValue.Create("badge"))));
 
         Assert.Equal($"[{expected}]", Tree((NodeArray)file.Metadata.Own["toc"]!));
+    }
+
+    [Theory]
+    [InlineData("<script>x = \"<!--\";</script>")]
+    [InlineData("<script>x = \"<div>\";</script>")]
+    [InlineData("<a title=\"</div>\">x</a><!-- <div> --><h2>Component</h2>")]
+    public async Task SkippedClassesEndWithTheirElement(string component)
+    {
+        var file = await BuildPageAsync($"<div class=\"badge\">{component}</div>\n\n## Setup\n", With(("skip-classes", NodeValue.Create("badge"))));
+
+        Assert.Equal("[Setup]", Tree((NodeArray)file.Metadata.Own["toc"]!));
     }
 
     [Fact]
