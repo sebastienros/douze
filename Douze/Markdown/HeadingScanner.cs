@@ -130,7 +130,7 @@ internal static class HeadingScanner
     {
         heading = default;
 
-        if (ReadOpenTag(html, start + 3, "id", out var id) is not { } openTagEnd)
+        if (ReadOpenTag(html, start + 3, "id", out var id, out _) is not { } openTagEnd)
         {
             return false;
         }
@@ -169,11 +169,14 @@ internal static class HeadingScanner
     /// <summary>
     /// Reads the attributes of an opening tag from <paramref name="i"/>, after its name, and returns the offset after
     /// its <c>&gt;</c>, or <c>null</c> when it does not end. <paramref name="value"/> is the value of
-    /// <paramref name="attribute"/>, or <c>null</c> without it.
+    /// <paramref name="attribute"/>, or <c>null</c> without it. <paramref name="selfClosing"/>: the tag ends with
+    /// <c>/&gt;</c>, and the slash is not the end of an unquoted value (<c>href=/a/</c>).
     /// </summary>
-    private static int? ReadOpenTag(string html, int i, string attribute, out string? value)
+    private static int? ReadOpenTag(string html, int i, string attribute, out string? value, out bool selfClosing)
     {
         value = null;
+        selfClosing = false;
+        var valueEnd = i;
 
         while (i < html.Length)
         {
@@ -181,6 +184,7 @@ internal static class HeadingScanner
 
             if (c == '>')
             {
+                selfClosing = i > valueEnd && html[i - 1] == '/';
                 return i + 1;
             }
 
@@ -243,6 +247,8 @@ internal static class HeadingScanner
 
                 range = valueStart..i;
             }
+
+            valueEnd = i;
 
             if (name.Equals(attribute, StringComparison.OrdinalIgnoreCase))
             {
@@ -317,7 +323,7 @@ internal static class HeadingScanner
         }
 
         // A void element has no closing tag, and no text to skip.
-        if (ReadOpenTag(html, nameEnd, "class", out var value) is not { } afterOpen || value == null || html[afterOpen - 2] == '/'
+        if (ReadOpenTag(html, nameEnd, "class", out var value, out var selfClosing) is not { } afterOpen || value == null || selfClosing
             || HtmlSearchExtractor.VoidElements.Contains(html[(i + 1)..nameEnd]))
         {
             return null;
@@ -352,7 +358,7 @@ internal static class HeadingScanner
             }
             else
             {
-                i = AfterTag(html, i);
+                i = AfterTag(html, i, out _);
             }
         }
 
@@ -378,16 +384,16 @@ internal static class HeadingScanner
             }
             else if (string.Compare(html, i + 1, name, 0, name.Length, StringComparison.OrdinalIgnoreCase) == 0 && IsNameEnd(html, i + 1 + name.Length))
             {
-                i = AfterTag(html, i);
+                i = AfterTag(html, i, out var selfClosing);
 
-                if (html[i - 2] != '/')
+                if (!selfClosing)
                 {
                     depth++;
                 }
             }
             else
             {
-                i = AfterTag(html, i);
+                i = AfterTag(html, i, out _);
             }
         }
 
@@ -398,8 +404,10 @@ internal static class HeadingScanner
     /// The offset after the opening tag or the comment at <paramref name="i"/>, whose text can contain tags that are not
     /// elements (<c>title="&lt;b&gt;"</c>); after its <c>&lt;</c> for anything else.
     /// </summary>
-    private static int AfterTag(string html, int i)
+    private static int AfterTag(string html, int i, out bool selfClosing)
     {
+        selfClosing = false;
+
         if (string.CompareOrdinal(html, i, "<!--", 0, 4) == 0)
         {
             var close = html.IndexOf("-->", i + 4, StringComparison.Ordinal);
@@ -418,7 +426,7 @@ internal static class HeadingScanner
             nameEnd++;
         }
 
-        return ReadOpenTag(html, nameEnd, "class", out _) ?? i + 1;
+        return ReadOpenTag(html, nameEnd, "class", out _, out selfClosing) ?? i + 1;
     }
 
     private static string? SkippedElement(string html, int i)
