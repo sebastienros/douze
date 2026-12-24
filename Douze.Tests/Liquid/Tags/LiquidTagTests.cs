@@ -1,18 +1,31 @@
 using Douze.FileSystems;
 using Douze.Liquid;
+using Douze.Tests.Workflow.Cache;
 using Douze.Validation;
+using Douze.Workflow.Yaml;
 using Xunit;
 
 namespace Douze.Tests.Liquid.Tags;
 
 /// <summary>
-/// <c>{% liquid %}</c>, a tag per line: Fluid's, which <see cref="LiquidOptions.CreateParser"/> turns on.
+/// <c>{% liquid %}</c>, a tag per line: Fluid's, which <c>site.liquid-tag</c> turns on.
 /// </summary>
-public class LiquidTagTests : SiteTestBase
+public class LiquidTagTests : CacheTestBase
 {
+    private const string Off = "the 'liquid' tag is off: set 'liquid-tag: true' in the 'site' section of douze.yml";
+
+    /// <summary>
+    /// The site of <see cref="SiteTestBase.Source"/> with the setting on or off. Its files are written before.
+    /// </summary>
+    private async Task UseLiquidTagAsync(bool enabled = true)
+    {
+        Site = await SiteOptions.DetectAsync(Source, Output, null, null, new SiteSettings { LiquidTag = enabled });
+    }
+
     private async Task<string> RenderAsync(string content, string path = "/_content/page.md")
     {
         await Source.WriteTextFileAsync(path, content);
+        await UseLiquidTagAsync();
         await BuildSuccessfullyAsync();
         return await Output.ReadAllTextAsync("/page/index.html");
     }
@@ -84,6 +97,7 @@ public class LiquidTagTests : SiteTestBase
     public async Task ErrorTagHasThePositionOfTheLiquidTag()
     {
         await Source.WriteTextFileAsync("/_content/page.md", "text\n\n{% liquid\n  assign a = 1\n  error \"boom\"\n%}");
+        await UseLiquidTagAsync();
 
         var result = await BuildAsync();
 
@@ -94,6 +108,7 @@ public class LiquidTagTests : SiteTestBase
     public async Task UnknownTagHasThePositionOfItsLine()
     {
         await Source.WriteTextFileAsync("/_content/page.md", "text\n\n{% liquid\n  assign a = 1\n  bogus a\n%}");
+        await UseLiquidTagAsync();
 
         var error = Assert.Single((await BuildAsync()).Errors);
 
@@ -148,11 +163,53 @@ public class LiquidTagTests : SiteTestBase
     [Fact]
     public void CheckCodeAcceptsTheTagInASample()
     {
-        var parser = LiquidOptions.CreateParser();
+        var parser = LiquidOptions.CreateParser(liquidTag: true);
 
         Assert.Empty(CodeValidators.CheckLiquid("{% liquid\n  assign k = 'v'\n  echo k\n%}", parser));
 
         var error = Assert.Single(CodeValidators.CheckLiquid("{% liquid\n  assign k = 'v'\n  bogus k\n%}", parser));
         Assert.Equal(3, error.Line);
+    }
+
+    [Theory]
+    [InlineData("{% liquid echo 'v' %}", 1)]
+    [InlineData("{%- liquid\n  assign k = 'v'\n  echo k\n-%}", 1)]
+    [InlineData("text\n\n{% if true %}{% liquid\n  echo 'v'\n%}{% endif %}", 3)]
+    public async Task OffByDefaultWithAnErrorThatNamesTheSetting(string content, int line)
+    {
+        await Source.WriteTextFileAsync("/_content/page.md", content);
+
+        var error = Assert.Single((await BuildAsync()).Errors);
+
+        Assert.EndsWith(Off, error.ToString());
+        Assert.Equal(line, error.Location?.Line);
+    }
+
+    [Fact]
+    public async Task OffLeavesRawAndFencedSamplesAlone()
+    {
+        await Source.WriteTextFileAsync("/_content/page.md", "```\n{% liquid echo k %}\n```\n\n{% raw %}`{% liquid echo k %}`{% endraw %}\n");
+        await BuildSuccessfullyAsync();
+
+        Assert.Equal("<pre><code>{% liquid echo k %}\n</code></pre>\n<p><code>{% liquid echo k %}</code></p>\n", await Output.ReadAllTextAsync("/page/index.html"));
+    }
+
+    [Fact]
+    public async Task TurningItOffDoesNotReplayWhatWasRenderedWithIt()
+    {
+        await Source.WriteTextFileAsync("/_content/page.html", "---\npermalink: \"/{% liquid echo 'v' %}/\"\n---\n{% liquid echo 'v' %}");
+
+        await UseLiquidTagAsync();
+        await BuildCachedAsync();
+        Assert.Equal("v", await Output.ReadAllTextAsync("/v/index.html"));
+
+        // Cached with the setting.
+        Assert.Empty(StepsThatRan(await BuildCachedAsync()));
+
+        await UseLiquidTagAsync(enabled: false);
+        var result = await BuildAsync(options: Options());
+
+        Assert.False(result.Succeeded);
+        Assert.Contains(result.Errors, x => x.ToString().EndsWith(Off, StringComparison.Ordinal));
     }
 }

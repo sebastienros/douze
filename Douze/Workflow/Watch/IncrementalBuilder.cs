@@ -176,9 +176,9 @@ internal sealed class IncrementalBuilder : IDisposable
             return true;
         }
 
-        if (_site == null || _templates == null || site.IncludesFolder != _site.IncludesFolder)
+        if (_site == null || _templates == null || site.IncludesFolder != _site.IncludesFolder || site.LiquidTag != _site.LiquidTag)
         {
-            _templates = new TemplateLoader(site.Source, [site.IncludesFolder], LiquidOptions.CreateParser());
+            _templates = new TemplateLoader(site.Source, [site.IncludesFolder], LiquidOptions.CreateParser(site));
         }
 
         // Another site (a folder moved): its sources are scanned again.
@@ -197,7 +197,7 @@ internal sealed class IncrementalBuilder : IDisposable
     {
         return a.SourceDirectory == b.SourceDirectory && a.OutputDirectory == b.OutputDirectory
             && a.ContentFolder == b.ContentFolder && a.DataFolder == b.DataFolder && a.IncludesFolder == b.IncludesFolder
-            && a.Url == b.Url && a.Parallelism == b.Parallelism;
+            && a.Url == b.Url && a.Parallelism == b.Parallelism && a.LiquidTag == b.LiquidTag;
     }
 
     /// <summary>

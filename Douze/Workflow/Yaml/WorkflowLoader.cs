@@ -158,6 +158,12 @@ internal static partial class WorkflowLoader
                 continue;
             }
 
+            if (key == "liquid-tag")
+            {
+                site = site with { LiquidTag = ReadBool(yaml, value!, key, errors) };
+                continue;
+            }
+
             if (YamlSource.Scalar(value!) is not { } text)
             {
                 errors.Add(new($"'{key}' must be {(key == "parallelism" ? "a positive integer" : "a string")}", yaml.Location(value!)));

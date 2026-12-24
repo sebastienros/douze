@@ -63,6 +63,7 @@ The folders of the site and the values every template sees under `site`.
 | `output` | folder | `_site` in the current folder | The output folder, relative to the source folder. `-o` wins. |
 | `url` | string | none | The site's url: `site.url` in templates, used by `absolute_url` and `relative_url`. |
 | `parallelism` | positive integer | the processor count | The maximum number of units that run at once. `-p` wins. |
+| `liquid-tag` | `true` or `false` | `false` | Whether templates can use the [`{% liquid %}` tag](liquid.md#liquid). Every template takes a little longer to parse with it. |
 | `locales` | mapping | none | The locales of the site, see [locales](#sitelocales). |
 
 Folders are relative to the source folder and must stay inside it (no `..`). The output folder, the cache folder and
@@ -81,6 +82,7 @@ site:
   output: public
   url: https://example.com
   parallelism: 8
+  liquid-tag: true
 ```
 
 ### site.locales
@@ -506,7 +508,7 @@ the shape is valid.
 | `duplicate key '<key>'`, `keys must be strings` | Any mapping. |
 | `unknown key '<key>' in 'site'; expected ...` | Also for `markdown`, `markdown.aside`, `markdown.code`, `markdown.images`, `site.locales` and its languages. |
 | `'<key>' must be a folder inside the source folder` | A `site` folder with `..`. |
-| `'parallelism' must be a positive integer` | |
+| `'parallelism' must be a positive integer`, `'liquid-tag' must be true or false` | |
 | `'site.locales' needs 'default', the locale whose pages have no url prefix` | |
 | `'default' must be a locale folder name`, `'<name>' is not a locale folder name` | Names with `/`, `\`, spaces, `.` or `..`. |
 | `'dir' must be 'ltr' or 'rtl'` | |

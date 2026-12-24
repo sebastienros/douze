@@ -285,6 +285,7 @@ site:
   output: public         # relative to the source folder; -o wins
   url: https://example.com  # site.url in templates
   parallelism: 8         # -p wins
+  liquid-tag: true       # allow {% liquid %} in templates; default: false, parsing is faster without it
 
 vars:                    # see "vars"
   og: true

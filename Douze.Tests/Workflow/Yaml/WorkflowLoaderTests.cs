@@ -385,12 +385,14 @@ public class WorkflowLoaderTests
         AssertError("""
             site:
               contnt: docs
-            """, "unknown key 'contnt' in 'site'; expected 'content', 'data', 'includes', 'shortcodes', 'output', 'url', 'parallelism' or 'locales'", 2, 3);
+            """, "unknown key 'contnt' in 'site'; expected 'content', 'data', 'includes', 'shortcodes', 'output', 'url', 'parallelism', 'liquid-tag' or 'locales'", 2, 3);
     }
 
     [Theory]
     [InlineData("parallelism: 0", "'parallelism' must be a positive integer", 16)]
     [InlineData("parallelism: many", "'parallelism' must be a positive integer", 16)]
+    [InlineData("liquid-tag: maybe", "'liquid-tag' must be true or false", 15)]
+    [InlineData("liquid-tag: [true]", "'liquid-tag' must be true or false", 15)]
     [InlineData("content: ../docs", "'content' must be a folder inside the source folder", 12)]
     [InlineData("shortcodes: ../components", "'shortcodes' must be a folder inside the source folder", 15)]
     [InlineData("shortcodes: [a]", "'shortcodes' must be a string", 15)]
@@ -610,6 +612,7 @@ public class WorkflowLoaderTests
               output: ../public
               url: https://example.com
               parallelism: 8
+              liquid-tag: true
             """).Site;
 
         Assert.Equal(new FPath("/docs/"), site.ContentFolder);
@@ -619,6 +622,7 @@ public class WorkflowLoaderTests
         Assert.Equal("../public", site.Output);
         Assert.Equal("https://example.com", site.Url);
         Assert.Equal(8, site.Parallelism);
+        Assert.True(site.LiquidTag);
     }
 
     [Fact]

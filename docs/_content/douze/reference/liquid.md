@@ -6,10 +6,9 @@ liquid: false
 
 Douze renders templates with [Fluid](https://github.com/sebastienros/fluid), a .NET implementation of
 [Liquid](https://shopify.github.io/liquid/). Every standard Liquid tag and filter works as Fluid implements it:
-`if`, `for`, `assign`, `capture`, `include`, `render`, `raw`, `liquid`, `date`, `map`, `where`, `sort`, `join`,
-`replace`, `size`, `default` and the others. See
-[Fluid's documentation](https://github.com/sebastienros/fluid#readme) for those. This page lists what Douze adds or
-changes.
+`if`, `for`, `assign`, `capture`, `include`, `render`, `raw`, `date`, `map`, `where`, `sort`, `join`, `replace`,
+`size`, `default` and the others. See [Fluid's documentation](https://github.com/sebastienros/fluid#readme) for those.
+Only the [`liquid`](#liquid) tag is off by default. This page lists what Douze adds or changes.
 
 The values templates see are on the [template data](template-data.md) page. `include` and `render` load files from
 the includes folder, with `.liquid` as the default extension.
@@ -392,7 +391,7 @@ as the argument and rendered with the page's data. The input is not read. Withou
 | [`error`](#error-and-warn) | Fails the page with a message. |
 | [`warn`](#error-and-warn) | Logs a warning. |
 | [Shortcodes](#shortcodes) | A tag per file of the shortcodes folder. |
-| [`liquid`](#liquid) | Liquid's own: several tags in one, one per line. Douze's tags and shortcodes work in it. |
+| [`liquid`](#liquid) | Liquid's own: several tags in one, one per line. Off by default. |
 
 ### image
 
@@ -547,7 +546,15 @@ suggests a shortcode: `Unknown tag 'tabss'; did you mean 'tabs'?`. See
 
 ### liquid
 
-```liquid
+Off by default: with it, every template takes a little longer to parse, whether or not it uses the tag. Turn it on in
+`douze.yml`:
+
+```yaml title="douze.yml"
+site:
+  liquid-tag: true
+```
+
+```liquid nocheck
 {% liquid
   assign latest = collections.post | last
   if latest
@@ -569,4 +576,10 @@ an `endcard` line.
   therefore in one paragraph, as if they were on the same line: write each in a tag of its own, on its own line.
 - `error`, `warn` and the errors of Douze's tags have the position of `{% liquid`, not of the line in it. A syntax error
   has the position of the line.
-- Fences that show the tag are kept as they are, like any Liquid in a fence.
+- Fences that show the tag are kept as they are, like any Liquid in a fence, whatever the setting. The
+  [`check-code` step](steps/check-code.md) accepts it in a Liquid sample only when the setting is on.
+- The setting is for the templates of the site: pages, layouts, includes, shortcodes, permalinks and the options of
+  steps. The `run`, `env` and `enabled` fields of `douze.yml` do not have the tag.
+
+Without the setting, a template that uses the tag fails:
+`the 'liquid' tag is off: set 'liquid-tag: true' in the 'site' section of douze.yml`.

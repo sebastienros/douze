@@ -26,7 +26,7 @@ internal sealed class BuildContext : IAsyncDisposable
     {
         // Watch mode reuses a template loader across rebuilds: the shortcodes are registered on its parser, and what it
         // parsed with other shortcodes is parsed again.
-        var parser = options.Templates?.Parser as DouzeParser ?? Liquid.LiquidOptions.CreateParser();
+        var parser = options.Templates?.Parser as DouzeParser ?? Liquid.LiquidOptions.CreateParser(site);
         var shortcodes = await ShortcodeRegistry.ScanAsync(site.Source, site.ShortcodesFolder, parser, ct);
         options.Templates?.UseShortcodes(shortcodes.Hash);
 

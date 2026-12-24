@@ -241,6 +241,7 @@ internal sealed class Scheduler
         // depend on beyond its definition and inputs.
         private ReplayState? _replay;
         private Hash128 _version;
+        private static readonly Hash128 LiquidTagVersion = Hash128.OfText("liquid-tag");
 
         public NodeRunner(Scheduler scheduler, GraphNode node, NodeRunner[] runners, CancellationTokenSource buildCts)
         {
@@ -399,6 +400,13 @@ internal sealed class Scheduler
                 {
                     _replay = replay;
                     _version = Node.Step.TracksDependencies ? Node.Step.CacheVersion : Hash128.Combine(Node.Step.CacheVersion, Run.Scopes.Hash);
+
+                    // Templates are anywhere (pages, permalinks, step options), and parse differently with {% liquid %}:
+                    // a result rendered with it is never reused without it, nor the other way around.
+                    if (Context.Site.LiquidTag)
+                    {
+                        _version = Hash128.Combine(_version, LiquidTagVersion);
+                    }
                 }
 
                 switch (Node.Step.EffectiveShape)

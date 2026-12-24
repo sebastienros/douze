@@ -2,6 +2,7 @@ using Douze.FileSystems;
 using Douze.Progress;
 using Douze.Workflow;
 using Douze.Workflow.Watch;
+using Douze.Workflow.Yaml;
 using Xunit;
 using static Douze.Tests.Workflow.Cache.CacheTestBase;
 using static Douze.Tests.Workflow.Watch.TestSession;
@@ -293,5 +294,22 @@ public class IncrementalBuilderTests
         Assert.NotSame(graph, session.Builder.Graph);
         Assert.False((await session.Output.GetFileEntryAsync("/posts/a/index.html")).Exists);
         Assert.Contains("/posts/a/index.html", result.Build.Deleted.Select(x => x.FullName));
+    }
+
+    [Fact]
+    public async Task TheLiquidTagSettingTakesEffect()
+    {
+        await _source.WriteTextFileAsync("/_content/index.html", "{% liquid\n  echo 'v'\n%}");
+        var enabled = false;
+
+        using var session = new TestSession(_source, settings: () => new SiteSettings { LiquidTag = enabled });
+        Assert.False((await session.BuildAsync()).Build.Succeeded);
+
+        enabled = true;
+        await session.BuildSuccessfullyAsync(Changes(("/douze.yml", ChangeKind.Modified)));
+        Assert.Equal("v", await session.Output.ReadAllTextAsync("/index.html"));
+
+        enabled = false;
+        Assert.False((await session.BuildAsync(Changes(("/douze.yml", ChangeKind.Modified)))).Build.Succeeded);
     }
 }

@@ -32,6 +32,7 @@ A unit runs again when one of these changed:
 
 - the files it received: their content and their data;
 - the step's options, and the `markdown` section for the steps that render Markdown;
+- `site.liquid-tag`: turning it on or off runs every step again once;
 - the layouts, includes, shortcodes and templates it read;
 - the data it read: folder data, site data, collections, `site` settings. Only the values it read count, so editing
   one key of `_data/site.json` renders again the pages that read that key;
