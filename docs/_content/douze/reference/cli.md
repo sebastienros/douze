@@ -90,7 +90,9 @@ error: cannot listen on http://localhost:8080/: <reason> (choose another port wi
 - a host name or an IPv4 address of the machine listens on that address, and answers requests for that name;
 - `*` (or `0.0.0.0`) listens on every address (IPv4 only on Linux and macOS) and answers to every name. Use it in a
   container, or behind a proxy that forwards the name the browser asked for. Everyone who can reach the machine can then
-  read the site. On Windows, it needs an administrator or a `netsh http add urlacl` reservation.
+  read the site.
+
+On Windows, any host but `localhost` needs an administrator or a `netsh http add urlacl` reservation.
 
 See [Develop and build](../guide/develop-and-build.md).
 

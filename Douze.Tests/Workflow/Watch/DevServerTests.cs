@@ -60,11 +60,12 @@ public sealed class DevServerTests : IAsyncDisposable
     }
 
     [Theory]
-    [InlineData(DevServer.DefaultHost, HttpStatusCode.NotFound)]
-    [InlineData("*", HttpStatusCode.OK)]
-    [InlineData("0.0.0.0", HttpStatusCode.OK)]
-    public async Task AnswersToTheNamesOfItsHost(string host, HttpStatusCode expected)
+    [InlineData(DevServer.DefaultHost, false)]
+    [InlineData("*", true)]
+    [InlineData("0.0.0.0", true)]
+    public async Task AnswersToTheNamesOfItsHost(string host, bool answers)
     {
+        SkipWithoutRights(host);
         Write("/index.html", "<p>Home</p>");
         await using var server = StartServer(_root, new LiveReload(), host: host);
 
@@ -74,14 +75,23 @@ public sealed class DevServerTests : IAsyncDisposable
         using var response = await _client.SendAsync(request, Ct);
 
         Assert.Equal($"http://localhost:{server.Port}/", server.Url);
-        Assert.Equal(expected, response.StatusCode);
+
+        // Windows rejects another name itself, with another status.
+        Assert.Equal(answers ? HttpStatusCode.OK : OperatingSystem.IsWindows() ? HttpStatusCode.BadRequest : HttpStatusCode.NotFound, response.StatusCode);
     }
+
+    /// <summary>
+    /// On Windows, only an administrator can listen on another host than localhost without a reservation.
+    /// </summary>
+    private static void SkipWithoutRights(string host) =>
+        Assert.SkipWhen(OperatingSystem.IsWindows() && !Environment.IsPrivilegedProcess && !host.Equals(DevServer.DefaultHost, StringComparison.OrdinalIgnoreCase), "needs an administrator");
 
     [Theory]
     [InlineData("127.0.0.1", "127.0.0.1")]
     [InlineData("LocalHost", "localhost")]
     public async Task ListensOnAHost(string host, string expected)
     {
+        SkipWithoutRights(host);
         Write("/index.html", "<p>Home</p>");
         await using var server = StartServer(_root, new LiveReload(), host: host);
 
