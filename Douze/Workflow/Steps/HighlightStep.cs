@@ -402,6 +402,8 @@ internal sealed partial class HighlightStep : Step, IMapStep
 
         private async ValueTask<string> RenderDocsAsync(string markdown)
         {
+            context.RecordSetting(BuildContext.MarkdownSetting);
+
             var html = (await step._docsMarkdown!.RenderAsync(markdown, null, context.Dependencies)).TrimEnd();
 
             // The fences of the documentation, highlighted as types are.

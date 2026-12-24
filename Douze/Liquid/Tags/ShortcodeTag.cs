@@ -1,5 +1,6 @@
 using System.Text.Encodings.Web;
 using Douze.Markdown;
+using Douze.Workflow;
 using Fluid;
 using Fluid.Ast;
 using Fluid.Values;
@@ -90,6 +91,7 @@ internal static class ShortcodeTag
         }
 
         TagRendering.Dependencies(context)?.RecordTemplate(shortcode.Path, shortcode.ContentHash);
+        TagRendering.Step(context)?.RecordSetting(BuildContext.ShortcodeSetting(shortcode.Name));
 
         var page = context.AmbientValues.TryGetValue(AmbientKeys.Model, out var model) ? model as FluidValue : null;
         var templateContext = new TemplateContext(new ShortcodeModel(values, page), context.Options) { CancellationToken = context.CancellationToken };

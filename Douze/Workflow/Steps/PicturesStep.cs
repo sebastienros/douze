@@ -78,6 +78,8 @@ internal sealed class PicturesStep : Step, IMapStep
                 continue;
             }
 
+            context.RecordSetting(BuildContext.MarkdownSetting);
+
             var options = new PictureOptions(
                 tag.Attribute("alt") is { } alt ? WebUtility.HtmlDecode(alt) : null,
                 tag.Attribute("sizes") is { } sizes ? WebUtility.HtmlDecode(sizes) : null,

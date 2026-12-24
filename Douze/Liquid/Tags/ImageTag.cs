@@ -239,10 +239,11 @@ internal static class ImageTag
 
     /// <summary>
     /// The request of a tag: its <c>widths</c>, <c>formats</c>, <c>quality</c> and <c>output</c>, the defaults of the
-    /// <c>markdown</c> section for those missing.
+    /// <c>markdown</c> section for those missing, which the render then depends on.
     /// </summary>
     internal static async ValueTask<ImageRequest> RequestAsync(BuildContext build, Dictionary<string, FluidValue> values, TemplateContext context)
     {
+        TagRendering.Step(context)?.RecordSetting(BuildContext.MarkdownSetting);
         var request = ImageRequest.FromDefaults(build.Site.Markdown.Images);
 
         if (values.TryGetValue("widths", out var widths) && !widths.IsNil())

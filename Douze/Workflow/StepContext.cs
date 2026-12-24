@@ -88,6 +88,12 @@ internal sealed class StepContext
     }
 
     /// <summary>
+    /// Records that the unit read a setting of the site from <see cref="Build"/> (one that
+    /// <see cref="BuildContext.SettingHash"/> knows).
+    /// </summary>
+    public void RecordSetting(string setting) => Dependencies.RecordSetting(setting, Build.SettingHash(setting));
+
+    /// <summary>
     /// A template context whose model is <paramref name="model"/>, with the ambient values every render needs: the
     /// scopes, the dependency tracker of the unit, the file being rendered, the site's locales, this context and the
     /// model (for tags that render with the page's names).

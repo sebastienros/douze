@@ -164,6 +164,46 @@ internal sealed class BuildContext : IAsyncDisposable
     public BuildCache? Cache { get; }               // the disk cache in <cache root>/cache/; null with --no-cache or when another build holds it
     public bool OwnsCache { get; }                  // opened by this build, which saves it; false for BuildOptions.Cache, which the build commits
 
+    /// <summary>
+    /// The <c>markdown</c> section, for <see cref="SettingHash"/>.
+    /// </summary>
+    public const string MarkdownSetting = "markdown";
+
+    /// <summary>
+    /// The folder of the locales (<see cref="LocaleSet.Root"/>), which templates do not see, for
+    /// <see cref="SettingHash"/>.
+    /// </summary>
+    public const string LocaleRootSetting = "site.locales.root";
+
+    private const string ShortcodeSettingPrefix = "site.shortcodes/";
+
+    /// <summary>
+    /// The file that the shortcode <paramref name="name"/> is, for <see cref="SettingHash"/>: another one when
+    /// <c>site.shortcodes</c> changes, while the previous file is still there.
+    /// </summary>
+    public static string ShortcodeSetting(string name) => ShortcodeSettingPrefix + name;
+
+    /// <summary>
+    /// The hash of a setting that units read from the build. The settings that templates see (<c>site.url</c>,
+    /// <c>site.locales</c>, <c>vars</c>) are in <see cref="BaseScopes"/>, whose reads are recorded; a unit that reads one
+    /// of these records it (<see cref="StepContext.RecordSetting"/>), unless the step has it in its
+    /// <see cref="Step.CacheVersion"/>, and is replayed only while its hash is the same.
+    /// </summary>
+    public Hash128 SettingHash(string setting)
+    {
+        if (setting.StartsWith(ShortcodeSettingPrefix, StringComparison.Ordinal))
+        {
+            return Shortcodes.Find(setting[ShortcodeSettingPrefix.Length..]) is { } shortcode ? Hash128.OfText(shortcode.Path.FullName) : DependencySet.Absent;
+        }
+
+        return setting switch
+        {
+            MarkdownSetting => Site.Markdown.Hash,
+            LocaleRootSetting => Locales.IsEnabled ? Hash128.OfText(Locales.Root.FullName) : DependencySet.Absent,
+            _ => throw new ArgumentOutOfRangeException(nameof(setting), setting, "Unknown setting"),
+        };
+    }
+
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _warned = new(StringComparer.Ordinal);
 
     /// <summary>

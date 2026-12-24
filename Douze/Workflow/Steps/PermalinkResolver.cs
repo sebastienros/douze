@@ -35,6 +35,7 @@ internal static class PermalinkResolver
     /// </remarks>
     public static async ValueTask<FPath?> ResolveAsync(VirtualFile file, Metadata metadata, StepContext context, FPath root, CancellationToken ct)
     {
+        context.RecordSetting(BuildContext.LocaleRootSetting);
         root = EffectiveRoot(file.Path, root, context.Build.Locales);
 
         if (!context.Scopes.TryResolve(metadata, Key, null, context.Dependencies, out var node, out _))

@@ -31,7 +31,8 @@ internal sealed class ReplayState
     /// <summary>
     /// Whether every dependency of a cached result is unchanged: each template has its hash, each lookup resolves to the
     /// same value in <paramref name="scopes"/> (or the same part of it, for what a template read), each written file is
-    /// in the output folder as it was written, each source file whose date was read still has that date.
+    /// in the output folder as it was written, each source file whose date was read still has that date, each setting read
+    /// from the build is the same.
     /// </summary>
     public async ValueTask<bool> IsUnchangedAsync(string step, ScopeSet scopes, DependencySet dependencies, CancellationToken ct)
     {
@@ -50,6 +51,14 @@ internal sealed class ReplayState
 
     private async Task<bool> CheckAsync(ScopeSet scopes, DependencySet dependencies)
     {
+        foreach (var (setting, hash) in dependencies.Settings)
+        {
+            if (_context.SettingHash(setting) != hash)
+            {
+                return false;
+            }
+        }
+
         foreach (var (path, date) in dependencies.Dates)
         {
             if (!SourceDates.TryGet(path, out var current) || current != date)

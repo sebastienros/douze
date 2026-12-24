@@ -112,6 +112,10 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
   (hashed by source path); reading it (`Read`, or a conversion of the node) records the date in the unit's
   `DependencySet.Dates`, through `DependencyTracker.Current`. Code that reads a node's value handles `FileDateNode`
   next to `NodeValue<DateTime>`.
+- A unit that reads a setting of `SiteOptions` from the build, not through the scopes, records it
+  (`StepContext.RecordSetting`, `BuildContext.SettingHash`), unless the step has it in its `CacheVersion`: otherwise a
+  cached build and a watch session keep the results of the previous setting. A new property of `SiteOptions` is also
+  compared in `IncrementalBuilder.SameSite`, or a watch session ignores its changes.
 - Data files are keyed by file name: `_data/colors.json` is `colors`. The nearest scope wins: own data, folder data (nearest folder first), site data, the `site:` settings of `douze.yml` (`site.url`, whose `site` object is completed rather than hidden by a `site` data object), then the front matter of layouts.
 - Collection items (`collections.all`, `collections.<tag>`) are sorted by date ascending, using front matter `date` if defined, or `page.date` (the file date) otherwise, then by path (ordinal). This matches Eleventy.
 - Collection items expose the page's data as `data`, plus the resolved `date`, `url` and `inputPath` at their root, so standard Liquid filters work on them (`sort: 'date'`). Shopify Liquid filters don't support dotted paths like `data.date`.

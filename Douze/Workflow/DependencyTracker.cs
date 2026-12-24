@@ -23,6 +23,7 @@ internal sealed class DependencyTracker
     private readonly Dictionary<(FPath Directory, string Key), LookupRecord> _lookups = new();
     private readonly Dictionary<FPath, (long Length, DateTime LastWriteTimeUtc)> _written = new();
     private readonly Dictionary<FPath, DateTime> _dates = new();
+    private readonly Dictionary<string, Hash128> _settings = new(StringComparer.Ordinal);
 
     public DependencyTracker() : this(enabled: true)
     {
@@ -82,6 +83,23 @@ internal sealed class DependencyTracker
         lock (_lock)
         {
             _templates[path] = contentHash;
+        }
+    }
+
+    /// <summary>
+    /// Records a setting of the site read from the build rather than through the scopes, and its hash
+    /// (<see cref="BuildContext.SettingHash"/>). Units call <see cref="StepContext.RecordSetting"/>.
+    /// </summary>
+    public void RecordSetting(string setting, Hash128 hash)
+    {
+        if (!_enabled)
+        {
+            return;
+        }
+
+        lock (_lock)
+        {
+            _settings[setting] = hash;
         }
     }
 
@@ -272,6 +290,11 @@ internal sealed class DependencyTracker
             {
                 _dates[path] = date;
             }
+
+            foreach (var (setting, hash) in set.Settings)
+            {
+                _settings[setting] = hash;
+            }
         }
     }
 
@@ -282,7 +305,7 @@ internal sealed class DependencyTracker
     {
         lock (_lock)
         {
-            if (_templates.Count == 0 && _lookups.Count == 0 && _written.Count == 0 && _dates.Count == 0)
+            if (_templates.Count == 0 && _lookups.Count == 0 && _written.Count == 0 && _dates.Count == 0 && _settings.Count == 0)
             {
                 return DependencySet.Empty;
             }
@@ -291,7 +314,8 @@ internal sealed class DependencyTracker
                 [.. _templates.Select(x => (x.Key, x.Value)).OrderBy(x => x.Key)],
                 [.. _lookups.Select(x => x.Value.ToLookup(x.Key.Directory, x.Key.Key)).OrderBy(x => x.Directory).ThenBy(x => x.Key, StringComparer.Ordinal)],
                 [.. _written.Select(x => (x.Key, x.Value.Length, x.Value.LastWriteTimeUtc)).OrderBy(x => x.Key)],
-                [.. _dates.Select(x => (x.Key, x.Value)).OrderBy(x => x.Key)]);
+                [.. _dates.Select(x => (x.Key, x.Value)).OrderBy(x => x.Key)],
+                [.. _settings.Select(x => (x.Key, x.Value)).OrderBy(x => x.Key, StringComparer.Ordinal)]);
         }
     }
 
@@ -347,25 +371,27 @@ internal readonly record struct Lookup(FPath Directory, string Key, Hash128 Hash
 /// <summary>
 /// What a unit read besides its inputs, sorted and deduplicated, with what each dependency was: a result is reused only
 /// when every template still has its hash, every lookup still resolves to the same value
-/// (<see cref="ScopeSet.ResolveHash"/>), every written file is still in the output folder as it was written, and every
-/// source file whose date was read still has that date.
+/// (<see cref="ScopeSet.ResolveHash"/>), every written file is still in the output folder as it was written, every
+/// source file whose date was read still has that date, and every setting still has its hash.
 /// </summary>
 /// <param name="Templates">Layouts, includes and templates, with the hash of their content, or <see cref="Absent"/> for a path looked for that did not exist.</param>
 /// <param name="Lookups">Keys resolved beyond the own metadata of a file of a directory, with the hash of what they resolved to, or <see cref="Absent"/>.</param>
 /// <param name="Written">Files written to the output folder, with their length and modification time once written.</param>
 /// <param name="Dates">Source files whose modification time was read (<c>page.date</c>), with that time.</param>
+/// <param name="Settings">Settings of the site read from the build rather than through the scopes, with their hash (<see cref="BuildContext.SettingHash"/>).</param>
 internal sealed record DependencySet(
     ImmutableArray<(FPath Path, Hash128 Hash)> Templates,
     ImmutableArray<Lookup> Lookups,
     ImmutableArray<(FPath Path, long Length, DateTime LastWriteTimeUtc)> Written,
-    ImmutableArray<(FPath Path, DateTime Date)> Dates)
+    ImmutableArray<(FPath Path, DateTime Date)> Dates,
+    ImmutableArray<(string Setting, Hash128 Hash)> Settings)
 {
     /// <summary>
     /// The hash of a dependency that does not exist: a template that is not there, a key no scope defines.
     /// </summary>
     public static readonly Hash128 Absent = default;
 
-    public static readonly DependencySet Empty = new([], [], [], []);
+    public static readonly DependencySet Empty = new([], [], [], [], []);
 
     private HashSlot _hash;
 
@@ -376,9 +402,10 @@ internal sealed record DependencySet(
         Lookups = original.Lookups;
         Written = original.Written;
         Dates = original.Dates;
+        Settings = original.Settings;
     }
 
-    public bool IsEmpty => Templates.IsEmpty && Lookups.IsEmpty && Written.IsEmpty && Dates.IsEmpty;
+    public bool IsEmpty => Templates.IsEmpty && Lookups.IsEmpty && Written.IsEmpty && Dates.IsEmpty && Settings.IsEmpty;
 
     /// <summary>
     /// A hash of every dependency, to share equal sets between units and to check a set once per step.
@@ -394,7 +421,7 @@ internal sealed record DependencySet(
 
     private Hash128 ComputeHash()
     {
-        var hashes = new List<Hash128>(Templates.Length * 2 + Lookups.Length * 4 + Written.Length * 2 + Dates.Length * 2 + 3);
+        var hashes = new List<Hash128>(Templates.Length * 2 + Lookups.Length * 4 + Written.Length * 2 + Dates.Length * 2 + Settings.Length * 2 + 4);
 
         foreach (var (path, hash) in Templates)
         {
@@ -426,6 +453,14 @@ internal sealed record DependencySet(
         {
             hashes.Add(Hash128.OfText(path.FullName));
             hashes.Add(new Hash128((ulong)date.Ticks, (ulong)date.Kind));
+        }
+
+        hashes.Add(Hash128.Empty);
+
+        foreach (var (setting, hash) in Settings)
+        {
+            hashes.Add(Hash128.OfText(setting));
+            hashes.Add(hash);
         }
 
         return Hash128.Combine([.. hashes]);

@@ -4,6 +4,7 @@ using Douze.Progress;
 using Douze.Tracing;
 using Douze.Workflow;
 using Douze.Workflow.Watch;
+using Douze.Workflow.Yaml;
 using Xunit;
 using static Douze.Tests.Workflow.Cache.CacheTestBase;
 
@@ -11,8 +12,9 @@ namespace Douze.Tests.Workflow.Watch;
 
 /// <summary>
 /// A watch session over a memory file system: an <see cref="IncrementalBuilder"/> writing to its own output, with its
-/// own disk cache in a temporary folder, deleted when disposed unless the test gave the folder. The test reports the
-/// changes it makes, as the watcher would.
+/// own disk cache in a temporary folder, deleted when disposed unless the test gave the folder. Every build loads
+/// <c>/douze.yml</c> when the source has one, like a real session. The test reports the changes it makes, as the watcher
+/// would.
 /// </summary>
 internal sealed class TestSession : IDisposable
 {
@@ -37,8 +39,9 @@ internal sealed class TestSession : IDisposable
 
         Builder = new IncrementalBuilder(async () =>
         {
-            var site = await SiteOptions.DetectAsync(Source, Output, null, null);
-            return ((workflow ?? DefaultWorkflow.Create)(site), site);
+            var file = (await Source.GetFileEntryAsync("/douze.yml")).Exists ? WorkflowLoader.Load(await Source.ReadAllTextAsync("/douze.yml"), "douze.yml") : null;
+            var site = await SiteOptions.DetectAsync(Source, Output, null, null, file?.Site, file?.Markdown, file?.Vars);
+            return (workflow?.Invoke(site) ?? file?.Workflow ?? DefaultWorkflow.Create(site), site);
         }, options, new MessageView(Messages));
     }
 

@@ -1,5 +1,6 @@
 using Douze.FileSystems;
 using Douze.Liquid;
+using Douze.Markdown;
 using Douze.Progress;
 using Douze.Workflow.Cache;
 
@@ -181,7 +182,7 @@ internal sealed class IncrementalBuilder : IDisposable
             _templates = new TemplateLoader(site.Source, [site.IncludesFolder], LiquidOptions.CreateParser());
         }
 
-        // Another site (a folder moved): its sources are scanned again.
+        // Other settings (a folder may have moved): the sources are scanned again.
         if (_site != null && !SameSite(site, _site))
         {
             _sources = null;
@@ -193,11 +194,18 @@ internal sealed class IncrementalBuilder : IDisposable
         return true;
     }
 
+    /// <summary>
+    /// Whether every setting of the site is the same: a setting that is not compared here is ignored until the session
+    /// restarts. The options are new instances on every load, so the ones that are objects are compared by their hash
+    /// (<see cref="MarkdownOptions"/> does it in its equality).
+    /// </summary>
     private static bool SameSite(SiteOptions a, SiteOptions b)
     {
         return a.SourceDirectory == b.SourceDirectory && a.OutputDirectory == b.OutputDirectory
             && a.ContentFolder == b.ContentFolder && a.DataFolder == b.DataFolder && a.IncludesFolder == b.IncludesFolder
-            && a.Url == b.Url && a.Parallelism == b.Parallelism;
+            && a.ShortcodesFolder == b.ShortcodesFolder
+            && a.Url == b.Url && a.Parallelism == b.Parallelism
+            && a.Markdown == b.Markdown && a.Locales.Hash == b.Locales.Hash && NodeHash.Of(a.Vars) == NodeHash.Of(b.Vars);
     }
 
     /// <summary>

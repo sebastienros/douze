@@ -79,6 +79,8 @@ internal static class TagRendering
         var file = File(context);
         var page = PageName(context);
 
+        step.RecordSetting(BuildContext.MarkdownSetting);
+
         var html = await step.Build.Markdown.RenderAsync(markdown, file?.Metadata.Directory, Dependencies(context) ?? step.Dependencies,
             warn: warning => step.Log(LogLevel.Warning, $"{page}: {tag}: {warning.Message}"));
 

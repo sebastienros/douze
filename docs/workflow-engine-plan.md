@@ -763,7 +763,9 @@ the key: a fresh checkout (CI) gives every file a new one, and a restored cache 
 (through `DependencyTracker.Current`, set by the scheduler around each unit: nodes are converted in places with no
 other way to the unit). A replay checks the recorded dates against the build's, so only the units that read a date run
 again when it changes. `collect` keeps the node in the item's `date`: the collections keep their hash while the order
-of the dates does not change. Early cutoff needs no comparison: a unit that
+of the dates does not change. A setting of the site that a unit reads from the build, with no scope to record it (the
+`markdown` section, `site.locales.root`, the file a shortcode name is), is in the unit's `DependencySet.Settings` with
+its hash (`StepContext.RecordSetting`, `BuildContext.SettingHash`). Early cutoff needs no comparison: a unit that
 runs again and produces the same outputs gives its dependents the same input refs, hence the same keys.
 
 ### 2.8 Templates and the Liquid bridge
