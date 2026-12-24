@@ -77,6 +77,7 @@ scripts are kept.
 
 Renders a string as Markdown to HTML with the site's pipeline (the `markdown` section of `douze.yml`). With
 `inline: true`, a single paragraph is returned without its `<p>`: `<strong>a</strong> b`. Nil is an empty string.
+Relative links and images start from the folder of the page.
 
 ### strip_markdown
 
@@ -84,7 +85,7 @@ Renders a string as Markdown to HTML with the site's pipeline (the `markdown` se
 {{ "**a** &amp; [b](c)" | strip_markdown }}
 ```
 
-`a & b`: the Markdown rendered, then its tags removed and entities decoded, trimmed.
+`a & b`: the Markdown rendered, then its tags removed and entities decoded, trimmed. Broken links are not reported.
 
 ### excerpt
 
@@ -274,7 +275,7 @@ The key of the locale whose prefix starts the url (`/ja/x/` is `ja`), the defaul
 Every page the site serves in every locale, as `{ locale, lang, url, fallback, data }` with the url normalized: each
 collection item with its locale, and with `site.locales.fallback`, for a page of the default locale under the locale
 root, one entry per locale that has no page at that url (`fallback: true`, with the default locale page's data). In the
-order of the items, each followed by its fallbacks. For sitemaps.
+order of the items, each followed by its fallbacks.
 
 ### previous_item and next_item
 
@@ -447,7 +448,8 @@ Some *Markdown* in a layout.
 ```
 
 Renders its body as Markdown to HTML with the site's pipeline, in layouts and HTML pages. In a Markdown page its output
-is a raw region that the page's Markdown pass keeps as it is.
+is a raw region that the page's Markdown pass keeps as it is. Relative links and images start from the folder of the
+page, in a layout too.
 
 ### include_markdown
 
@@ -459,7 +461,8 @@ is a raw region that the page's Markdown pass keeps as it is.
 Renders a Markdown file as a Liquid template with the page's variables. The path is relative to the content folder, or
 with `./` and `../` to the including file. The file's front matter values are variables that the page's names hide,
 and the named arguments hide both. In a Markdown page, the output is Markdown source that the page renders, every line
-indented like the tag so that it stays in its list item; elsewhere it is rendered to HTML. Its fences are not Liquid.
+indented like the tag so that it stays in its list item; elsewhere it is rendered to HTML. Its relative links and
+images start from the folder of the page, not of the included file. Its fences are not Liquid.
 Includes nest up to 16 deep, and the page renders again when the file changes. A partial that is not a page sets
 `permalink: false`.
 

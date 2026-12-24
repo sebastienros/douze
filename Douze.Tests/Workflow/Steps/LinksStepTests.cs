@@ -52,8 +52,10 @@ public class LinksStepTests : StepTestBase
 
         Assert.Equal(["1:/a,b.png", "1:/a-480.webp", "1:/a-960.webp", "1:/c.png"], LinksOf(file));
         // A url runs to whitespace: without one after the comma, it holds the comma.
-        Assert.Equal(["/a.png", "/b.png"], LinkScanner.SrcsetUrls("/a.png 1x,/b.png 2x"));
-        Assert.Equal(["/a.png,/b.png"], LinkScanner.SrcsetUrls("/a.png,/b.png"));
+        Assert.Equal(["/a.png", "/b.png"], SrcsetUrls("/a.png 1x,/b.png 2x"));
+        Assert.Equal(["/a.png,/b.png"], SrcsetUrls("/a.png,/b.png"));
+
+        static IEnumerable<string> SrcsetUrls(string srcset) => LinkScanner.SrcsetUrls(srcset).Select(x => srcset[x]);
     }
 
     [Fact]

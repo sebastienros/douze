@@ -1,3 +1,4 @@
+using Douze.Workflow.Steps;
 using Douze.Workflow.Yaml;
 
 namespace Douze.Workflow;
@@ -13,8 +14,9 @@ internal sealed class WorkflowGraph
     private readonly Dictionary<string, IReadOnlySet<string>> _ancestors = new(StringComparer.Ordinal);
     private readonly WorkflowDefinition _definition;
 
-    private WorkflowGraph(WorkflowDefinition definition, IReadOnlyList<GraphNode> nodes, IReadOnlyList<string> warnings)
+    private WorkflowGraph(WorkflowDefinition definition, IReadOnlyList<GraphNode> nodes, IReadOnlyList<string> warnings, IndexNames indexNames)
     {
+        IndexNames = indexNames;
         _definition = definition;
         Nodes = nodes;
         Warnings = warnings;
@@ -57,6 +59,12 @@ internal sealed class WorkflowGraph
     /// Validation warnings, such as a workflow without a <c>write</c> step.
     /// </summary>
     public IReadOnlyList<string> Warnings { get; }
+
+    /// <summary>
+    /// The <c>index</c> option of the <c>permalink</c> steps: one for the whole site, since a link to a source file does
+    /// not tell which step moves it.
+    /// </summary>
+    public IndexNames IndexNames { get; }
 
     public IReadOnlySet<string> Ancestors(string name) => _ancestors[name];
 
@@ -134,6 +142,23 @@ internal sealed class WorkflowGraph
             globs[step.Name] = (ParseGlobs(step, step.Inputs, errors), ParseGlobs(step, step.Match, errors));
         }
 
+        (string Step, IndexNames Names)? index = null;
+
+        foreach (var step in definitions.Values)
+        {
+            if (steps.GetValueOrDefault(step.Name) is not PermalinkStep { Index: { } indexNames })
+            {
+                continue;
+            }
+
+            index ??= (step.Name, indexNames);
+
+            if (index.Value.Names.Hash != indexNames.Hash)
+            {
+                errors.Add(new($"option 'index' of step '{step.Name}' differs from the one of step '{index.Value.Step}': links to pages follow one list of names", step.Location));
+            }
+        }
+
         if (errors.Count > 0)
         {
             throw new WorkflowValidationException(errors);
@@ -165,7 +190,7 @@ internal sealed class WorkflowGraph
             warnings.Add("no 'write' step: nothing will be written to the output folder");
         }
 
-        return new WorkflowGraph(definition, nodes, warnings);
+        return new WorkflowGraph(definition, nodes, warnings, index?.Names ?? IndexNames.Default);
     }
 
     /// <summary>

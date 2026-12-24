@@ -209,7 +209,7 @@ internal static class NodeSerializer
 
             case Tag.Object:
                 var count = reader.Read7BitEncodedInt();
-                var obj = new NodeObject();
+                var obj = new NodeObject(count);
 
                 for (var i = 0; i < count; i++)
                 {

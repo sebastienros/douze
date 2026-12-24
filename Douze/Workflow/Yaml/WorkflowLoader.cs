@@ -158,6 +158,12 @@ internal static partial class WorkflowLoader
                 continue;
             }
 
+            if (key == "sitemap")
+            {
+                site = site with { Sitemap = ReadBool(yaml, value!, key, errors) ?? true };
+                continue;
+            }
+
             if (YamlSource.Scalar(value!) is not { } text)
             {
                 errors.Add(new($"'{key}' must be {(key == "parallelism" ? "a positive integer" : "a string")}", yaml.Location(value!)));
@@ -255,6 +261,17 @@ internal static partial class WorkflowLoader
                     if (ReadBool(yaml, value, "links", errors) is { } links)
                     {
                         options = options with { RewriteLinks = links };
+                    }
+
+                    break;
+
+                case "broken-links":
+                    switch (YamlSource.Scalar(value))
+                    {
+                        case "warn": options = options with { BrokenLinks = BrokenLinks.Warn }; break;
+                        case "fail": options = options with { BrokenLinks = BrokenLinks.Fail }; break;
+                        case "ignore": options = options with { BrokenLinks = BrokenLinks.Ignore }; break;
+                        default: errors.Add(new("'broken-links' must be warn, fail or ignore", yaml.Location(value))); break;
                     }
 
                     break;

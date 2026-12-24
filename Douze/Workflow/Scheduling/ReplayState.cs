@@ -31,7 +31,8 @@ internal sealed class ReplayState
     /// <summary>
     /// Whether every dependency of a cached result is unchanged: each template has its hash, each lookup resolves to the
     /// same value in <paramref name="scopes"/> (or the same part of it, for what a template read), each written file is
-    /// in the output folder as it was written, each source file whose date was read still has that date.
+    /// in the output folder as it was written, each source file whose date was read still has that date, each file a page
+    /// links to still exists.
     /// </summary>
     /// <param name="step">The step of the result.</param>
     /// <param name="scopes">The scopes of the step.</param>
@@ -41,6 +42,21 @@ internal sealed class ReplayState
     public async ValueTask<bool> IsUnchangedAsync(string step, ScopeSet scopes, Hash128 hash, DependencySet dependencies, CancellationToken ct)
     {
         if (dependencies.IsEmpty)
+        {
+            return true;
+        }
+
+        // The links of a page: checked without a task or an entry in the memo, since most sets have only them and are
+        // those of one page.
+        foreach (var path in dependencies.Present)
+        {
+            if (!await ExistsAsync(path))
+            {
+                return false;
+            }
+        }
+
+        if (dependencies.Templates.IsEmpty && dependencies.Lookups.IsEmpty && dependencies.Written.IsEmpty && dependencies.Dates.IsEmpty)
         {
             return true;
         }
@@ -103,6 +119,15 @@ internal sealed class ReplayState
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Whether a source file exists: the source files of the build are listed already, the file system is asked for the
+    /// others only.
+    /// </summary>
+    private async ValueTask<bool> ExistsAsync(FPath path)
+    {
+        return SourceDates.TryGet(path, out _) || (await _context.Source.GetFileEntryAsync(path)).Exists;
     }
 
     /// <summary>
