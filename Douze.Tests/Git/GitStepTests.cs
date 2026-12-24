@@ -636,39 +636,23 @@ public sealed class GitStepTests : IDisposable
     [Fact]
     public async Task AClientWithoutContentsDownloadsNone()
     {
-        _git.Git("config", "uploadpack.allowFilter", "true");
         _git.CommitFile("_content/old.md", "a page\nwith lines\n", "Ada");
         _git.CommitFile("_content/old.md", "a page\nwith other lines\n", "Ada");
         _git.Git("mv", "_content/old.md", "_content/a.md");
         _git.Commit(name: "Grace");
 
+        // Served from a folder without an accent: on macOS, Git does not read the configuration of one that has it, and then
+        // sends every content.
+        var server = Path.Combine(_git.Folder, "server.git");
+        _git.Git("clone", "--quiet", "--bare", _git.Root, server);
+        _git.GitIn(server, "config", "uploadpack.allowFilter", "true");
+
         var clone = Path.Combine(_git.Folder, "clone");
-        _git.Git("clone", "--quiet", "--filter=blob:none", new Uri(_git.Root).AbsoluteUri, clone);
+        _git.Git("clone", "--quiet", "--filter=blob:none", new Uri(server).AbsoluteUri, clone);
         _git.Site = clone;
         int Missing() => _git.GitIn(clone, "rev-list", "--objects", "--all", "--missing=print").Split('\n').Count(x => x.StartsWith('?'));
         var before = Missing();
-
-        if (before == 0)
-        {
-            // TEMPORARY: which condition matters.
-            var script = """
-                export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-                src="$1"; dir="$2"; cd "$dir"
-                missing() { git -C "$1" rev-list --objects --all --missing=print | grep -c '^?'; }
-                GIT_TRACE=1 GIT_TRACE_PACKET=1 git clone --filter=blob:none "file://$src" t1 2>&1 | grep -iE 'warning|filter|run_command|unshallow' | cut -c1-260 | head -40
-                echo "== again: $(missing t1)"
-                cp -R "$src" plain; git clone -q --filter=blob:none "file://$dir/plain" t2; echo "== plain name: $(missing t2)"
-                git clone -q --bare "$src" "$dir/bare.git"; git -C bare.git config uploadpack.allowFilter true; git clone -q --filter=blob:none "file://$dir/bare.git" t3; echo "== bare: $(missing t3)"
-                git -c protocol.version=0 clone -q --filter=blob:none "file://$src" t4; echo "== protocol 0: $(missing t4)"
-                real=$(cd "$dir/plain" && pwd -P); mkdir -p /tmp/dz$$; cp -R plain /tmp/dz$$/p; git clone -q --filter=blob:none "file:///tmp/dz$$/p" /tmp/dz$$/t5; echo "== in /tmp: $(missing /tmp/dz$$/t5) ($real)"
-                git clone -q --no-checkout --filter=blob:none "file://$dir/plain" t6; echo "== no checkout: $(missing t6)"
-                git -C plain config --get uploadpack.allowFilter; git -C plain rev-list --objects --filter=blob:none --all | wc -l; git -C plain rev-list --objects --all | wc -l
-                """;
-            var info = new System.Diagnostics.ProcessStartInfo("bash", ["-c", script, "bash", _git.Root, _git.Folder]) { RedirectStandardOutput = true, RedirectStandardError = true };
-            using var process = System.Diagnostics.Process.Start(info)!;
-            var errors = process.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
-            Assert.Fail(await process.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken) + "\n--- stderr\n" + await errors);
-        }
+        Assert.True(before > 0, "the clone has every content");
 
         var page = await _git.PageAsync("/_content/a.md");
 
