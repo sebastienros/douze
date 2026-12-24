@@ -1,11 +1,11 @@
 {
-  "environment": "date: 2026-12-02T19:43:45Z\nhost: Apple M4 Pro, 14 cores, 48 GB\nhost os: macOS 15.8.3 24.6.0\ndocker: 29.9.2 Docker Desktop 7.0.14-linuxkit aarch64, 4 CPUs, 12527104000 bytes\ndouze commit: 0312be5e92cf038798f75513c0fd0bba0ff64b5e\nbenchmark commit: fbda1c16fdf9d06bc2a3d785207a05c5c7f3b148",
+  "environment": "date: 2026-12-24T17:36:01Z\nhost: Apple M4 Pro, 14 cores, 48 GB\nhost os: macOS 27.3.1 27.3.0\ndocker: 29.9.2 Alpine Linux v3.24 6.18.60-0-virt aarch64, 4 CPUs, 12526735360 bytes\ndouze commit: f070fc769f630940dcc896ffdea27ee0268ce2f2\nbenchmark commit: fbda1c16fdf9d06bc2a3d785207a05c5c7f3b148",
   "versions": {
     "douze": "douze 1.0.0-beta-0",
     "hugo": "hugo v0.168.0-e27a6760c5547237f87d353aebe0580feadb20f4+extended linux/arm64 BuildDate=2026-10-13T16:42:50Z VendorInfo=gohugoio",
     "eleventy": "node v24.22.1\neleventy 3.1.7\n+-- @11ty/eleventy-img@7.0.0\n+-- @11ty/eleventy-navigation@1.0.5\n+-- @11ty/eleventy-plugin-rss@3.0.0\n+-- @11ty/eleventy-plugin-syntaxhighlight@5.0.2\n+-- @11ty/eleventy@3.1.7\n+-- @zachleat/heading-anchors@1.0.5\n+-- cross-env@10.1.0\n+-- luxon@3.7.2\n+-- prismjs@1.30.0\n`-- zod@4.4.3",
-    "astro": "node v24.22.1\nastro    astro  v7.4.0\n+-- @astrojs/mdx@8.1.6\n+-- @astrojs/rss@4.0.19\n+-- @astrojs/sitemap@3.7.6\n+-- astro@7.4.0\n`-- sharp@0.35.5",
-    "jekyll": "ruby ruby 3.4.11 (2026-09-23 revision 592f1ffdb3) +PRISM [aarch64-linux]\njekyll 4.4.1\n  * jekyll (4.4.1)\n  * jekyll-feed (0.18.0)\n  * jekyll-sass-converter (3.1.0)\n  * jekyll-seo-tag (2.9.1)\n  * jekyll-watch (2.2.1)\n  * minima (2.5.2)\n  * sass-embedded (1.108.2)"
+    "astro": "node v24.22.1\nastro    astro  v7.4.0\n+-- @astrojs/mdx@8.2.0\n+-- @astrojs/rss@4.0.20\n+-- @astrojs/sitemap@3.7.8\n+-- astro@7.4.0\n`-- sharp@0.35.6",
+    "jekyll": "ruby ruby 3.4.11 (2026-09-23 revision 592f1ffdb3) +PRISM [aarch64-linux]\njekyll 4.4.1\n  * jekyll (4.4.1)\n  * jekyll-feed (0.18.0)\n  * jekyll-sass-converter (3.1.0)\n  * jekyll-seo-tag (2.9.1)\n  * jekyll-watch (2.2.1)\n  * minima (2.5.2)\n  * sass-embedded (1.109.0)"
   },
   "summary": [
     {
@@ -13,12 +13,12 @@
       "kind": "clean",
       "size": 250,
       "ok": true,
-      "fastest": 0.069,
-      "median": 0.069,
+      "fastest": 0.021,
+      "median": 0.022,
       "runs": [
-        0.069,
-        0.07,
-        0.069
+        0.026,
+        0.021,
+        0.022
       ],
       "html": 255,
       "posts": 250
@@ -27,43 +27,43 @@
       "generator": "douze",
       "kind": "warm",
       "size": 250,
+      "ok": true,
+      "fastest": 0.016,
+      "median": 0.016,
+      "runs": [
+        0.016,
+        0.016,
+        0.016
+      ],
+      "html": 255,
+      "posts": 250
+    },
+    {
+      "generator": "douze",
+      "kind": "clean",
+      "size": 500,
+      "ok": true,
+      "fastest": 0.028,
+      "median": 0.03,
+      "runs": [
+        0.03,
+        0.03,
+        0.028
+      ],
+      "html": 505,
+      "posts": 500
+    },
+    {
+      "generator": "douze",
+      "kind": "warm",
+      "size": 500,
       "ok": true,
       "fastest": 0.019,
       "median": 0.021,
       "runs": [
+        0.019,
         0.021,
-        0.021,
-        0.019
-      ],
-      "html": 255,
-      "posts": 250
-    },
-    {
-      "generator": "douze",
-      "kind": "clean",
-      "size": 500,
-      "ok": true,
-      "fastest": 0.074,
-      "median": 0.078,
-      "runs": [
-        0.079,
-        0.074,
-        0.078
-      ],
-      "html": 505,
-      "posts": 500
-    },
-    {
-      "generator": "douze",
-      "kind": "warm",
-      "size": 500,
-      "ok": true,
-      "fastest": 0.023,
-      "median": 0.023,
-      "runs": [
-        0.023,
-        0.025,
-        0.023
+        0.021
       ],
       "html": 505,
       "posts": 500
@@ -73,12 +73,12 @@
       "kind": "clean",
       "size": 1000,
       "ok": true,
-      "fastest": 0.149,
-      "median": 0.155,
+      "fastest": 0.045,
+      "median": 0.045,
       "runs": [
-        0.149,
-        0.155,
-        0.158
+        0.048,
+        0.045,
+        0.045
       ],
       "html": 1005,
       "posts": 1000
@@ -88,42 +88,42 @@
       "kind": "warm",
       "size": 1000,
       "ok": true,
-      "fastest": 0.041,
+      "fastest": 0.028,
+      "median": 0.028,
+      "runs": [
+        0.028,
+        0.034,
+        0.028
+      ],
+      "html": 1005,
+      "posts": 1000
+    },
+    {
+      "generator": "douze",
+      "kind": "clean",
+      "size": 2000,
+      "ok": true,
+      "fastest": 0.076,
+      "median": 0.08,
+      "runs": [
+        0.085,
+        0.076,
+        0.08
+      ],
+      "html": 2005,
+      "posts": 2000
+    },
+    {
+      "generator": "douze",
+      "kind": "warm",
+      "size": 2000,
+      "ok": true,
+      "fastest": 0.042,
       "median": 0.042,
       "runs": [
-        0.041,
-        0.046,
-        0.042
-      ],
-      "html": 1005,
-      "posts": 1000
-    },
-    {
-      "generator": "douze",
-      "kind": "clean",
-      "size": 2000,
-      "ok": true,
-      "fastest": 0.301,
-      "median": 0.302,
-      "runs": [
-        0.309,
-        0.301,
-        0.302
-      ],
-      "html": 2005,
-      "posts": 2000
-    },
-    {
-      "generator": "douze",
-      "kind": "warm",
-      "size": 2000,
-      "ok": true,
-      "fastest": 0.079,
-      "median": 0.081,
-      "runs": [
-        0.079,
-        0.086,
-        0.081
+        0.042,
+        0.042,
+        0.044
       ],
       "html": 2005,
       "posts": 2000
@@ -133,12 +133,12 @@
       "kind": "clean",
       "size": 4000,
       "ok": true,
-      "fastest": 0.577,
-      "median": 0.641,
+      "fastest": 0.14,
+      "median": 0.155,
       "runs": [
-        0.657,
-        0.577,
-        0.641
+        0.155,
+        0.213,
+        0.14
       ],
       "html": 4005,
       "posts": 4000
@@ -148,12 +148,12 @@
       "kind": "warm",
       "size": 4000,
       "ok": true,
-      "fastest": 0.12,
-      "median": 0.127,
+      "fastest": 0.08,
+      "median": 0.08,
       "runs": [
-        0.127,
-        0.133,
-        0.12
+        0.08,
+        0.08,
+        0.081
       ],
       "html": 4005,
       "posts": 4000
@@ -163,14 +163,14 @@
       "kind": "clean",
       "size": 250,
       "ok": true,
-      "fastest": 0.059,
-      "median": 0.062,
+      "fastest": 0.04,
+      "median": 0.042,
       "runs": [
-        0.068,
-        0.059,
-        0.062
+        0.044,
+        0.042,
+        0.04
       ],
-      "html": 250,
+      "html": 255,
       "posts": 250
     },
     {
@@ -178,14 +178,14 @@
       "kind": "clean",
       "size": 500,
       "ok": true,
-      "fastest": 0.101,
-      "median": 0.115,
+      "fastest": 0.057,
+      "median": 0.058,
       "runs": [
-        0.127,
-        0.115,
-        0.101
+        0.057,
+        0.058,
+        0.059
       ],
-      "html": 500,
+      "html": 505,
       "posts": 500
     },
     {
@@ -193,14 +193,14 @@
       "kind": "clean",
       "size": 1000,
       "ok": true,
-      "fastest": 0.176,
-      "median": 0.183,
+      "fastest": 0.091,
+      "median": 0.092,
       "runs": [
-        0.176,
-        0.193,
-        0.183
+        0.091,
+        0.093,
+        0.092
       ],
-      "html": 1000,
+      "html": 1005,
       "posts": 1000
     },
     {
@@ -208,14 +208,14 @@
       "kind": "clean",
       "size": 2000,
       "ok": true,
-      "fastest": 0.324,
-      "median": 0.343,
+      "fastest": 0.157,
+      "median": 0.158,
       "runs": [
-        0.348,
-        0.324,
-        0.343
+        0.157,
+        0.158,
+        0.158
       ],
-      "html": 2000,
+      "html": 2005,
       "posts": 2000
     },
     {
@@ -223,14 +223,14 @@
       "kind": "clean",
       "size": 4000,
       "ok": true,
-      "fastest": 0.677,
-      "median": 0.708,
+      "fastest": 0.291,
+      "median": 0.294,
       "runs": [
-        0.677,
-        0.708,
-        0.725
+        0.297,
+        0.291,
+        0.294
       ],
-      "html": 4000,
+      "html": 4005,
       "posts": 4000
     },
     {
@@ -238,12 +238,12 @@
       "kind": "clean",
       "size": 250,
       "ok": true,
-      "fastest": 0.678,
-      "median": 0.699,
+      "fastest": 0.608,
+      "median": 0.614,
       "runs": [
-        0.76,
-        0.678,
-        0.699
+        0.614,
+        0.614,
+        0.608
       ],
       "html": 255,
       "posts": 250
@@ -253,12 +253,12 @@
       "kind": "clean",
       "size": 500,
       "ok": true,
-      "fastest": 0.908,
-      "median": 0.921,
+      "fastest": 0.878,
+      "median": 0.879,
       "runs": [
-        0.98,
-        0.908,
-        0.921
+        0.901,
+        0.878,
+        0.879
       ],
       "html": 505,
       "posts": 500
@@ -268,12 +268,12 @@
       "kind": "clean",
       "size": 1000,
       "ok": true,
-      "fastest": 1.464,
-      "median": 1.48,
+      "fastest": 1.388,
+      "median": 1.401,
       "runs": [
-        1.481,
-        1.48,
-        1.464
+        1.433,
+        1.388,
+        1.401
       ],
       "html": 1005,
       "posts": 1000
@@ -283,12 +283,12 @@
       "kind": "clean",
       "size": 2000,
       "ok": true,
-      "fastest": 2.746,
-      "median": 2.761,
+      "fastest": 2.507,
+      "median": 2.55,
       "runs": [
-        2.761,
-        2.746,
-        2.795
+        2.577,
+        2.55,
+        2.507
       ],
       "html": 2005,
       "posts": 2000
@@ -298,12 +298,12 @@
       "kind": "clean",
       "size": 4000,
       "ok": true,
-      "fastest": 6.733,
-      "median": 6.787,
+      "fastest": 6.136,
+      "median": 6.174,
       "runs": [
-        6.893,
-        6.733,
-        6.787
+        6.174,
+        6.136,
+        6.236
       ],
       "html": 4005,
       "posts": 4000
@@ -313,12 +313,12 @@
       "kind": "clean",
       "size": 250,
       "ok": true,
-      "fastest": 1.116,
-      "median": 1.197,
+      "fastest": 1.025,
+      "median": 1.044,
       "runs": [
-        1.484,
-        1.197,
-        1.116
+        1.135,
+        1.025,
+        1.044
       ],
       "html": 253,
       "posts": 250
@@ -328,12 +328,12 @@
       "kind": "clean",
       "size": 500,
       "ok": true,
-      "fastest": 1.232,
-      "median": 1.239,
+      "fastest": 1.188,
+      "median": 1.196,
       "runs": [
-        1.277,
-        1.232,
-        1.239
+        1.188,
+        1.206,
+        1.196
       ],
       "html": 503,
       "posts": 500
@@ -343,12 +343,12 @@
       "kind": "clean",
       "size": 1000,
       "ok": true,
-      "fastest": 1.525,
-      "median": 1.604,
+      "fastest": 1.472,
+      "median": 1.478,
       "runs": [
-        1.604,
-        1.607,
-        1.525
+        1.527,
+        1.472,
+        1.478
       ],
       "html": 1003,
       "posts": 1000
@@ -358,12 +358,12 @@
       "kind": "clean",
       "size": 2000,
       "ok": true,
-      "fastest": 2.151,
-      "median": 2.158,
+      "fastest": 2.009,
+      "median": 2.011,
       "runs": [
-        2.187,
-        2.158,
-        2.151
+        2.011,
+        2.087,
+        2.009
       ],
       "html": 2003,
       "posts": 2000
@@ -373,12 +373,12 @@
       "kind": "clean",
       "size": 4000,
       "ok": true,
-      "fastest": 3.367,
-      "median": 3.371,
+      "fastest": 2.964,
+      "median": 2.978,
       "runs": [
-        3.401,
-        3.371,
-        3.367
+        3.047,
+        2.964,
+        2.978
       ],
       "html": 4003,
       "posts": 4000
@@ -388,12 +388,12 @@
       "kind": "clean",
       "size": 250,
       "ok": true,
-      "fastest": 0.326,
-      "median": 0.329,
+      "fastest": 0.336,
+      "median": 0.34,
       "runs": [
-        0.342,
-        0.326,
-        0.329
+        0.346,
+        0.336,
+        0.34
       ],
       "html": 253,
       "posts": 250
@@ -403,12 +403,12 @@
       "kind": "clean",
       "size": 500,
       "ok": true,
-      "fastest": 0.431,
+      "fastest": 0.433,
       "median": 0.434,
       "runs": [
-        0.431,
-        0.475,
-        0.434
+        0.447,
+        0.434,
+        0.433
       ],
       "html": 503,
       "posts": 500
@@ -418,12 +418,12 @@
       "kind": "clean",
       "size": 1000,
       "ok": true,
-      "fastest": 0.63,
-      "median": 0.651,
+      "fastest": 0.641,
+      "median": 0.648,
       "runs": [
-        0.63,
-        0.651,
-        0.668
+        0.648,
+        0.641,
+        0.71
       ],
       "html": 1003,
       "posts": 1000
@@ -433,12 +433,12 @@
       "kind": "clean",
       "size": 2000,
       "ok": true,
-      "fastest": 1.026,
-      "median": 1.042,
+      "fastest": 1.077,
+      "median": 1.1,
       "runs": [
-        1.236,
-        1.026,
-        1.042
+        1.077,
+        1.102,
+        1.1
       ],
       "html": 2003,
       "posts": 2000
@@ -448,12 +448,12 @@
       "kind": "clean",
       "size": 4000,
       "ok": true,
-      "fastest": 1.984,
-      "median": 2.012,
+      "fastest": 1.854,
+      "median": 1.894,
       "runs": [
-        2.012,
-        2.05,
-        1.984
+        1.906,
+        1.854,
+        1.894
       ],
       "html": 4003,
       "posts": 4000
@@ -465,10 +465,11 @@
       "kind": "clean",
       "size": 250,
       "run": 1,
-      "seconds": 0.069,
+      "seconds": 0.026,
       "exit": 0,
       "html": 255,
       "posts": 250,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -476,10 +477,11 @@
       "kind": "clean",
       "size": 250,
       "run": 2,
-      "seconds": 0.07,
+      "seconds": 0.021,
       "exit": 0,
       "html": 255,
       "posts": 250,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -487,10 +489,11 @@
       "kind": "clean",
       "size": 250,
       "run": 3,
-      "seconds": 0.069,
+      "seconds": 0.022,
       "exit": 0,
       "html": 255,
       "posts": 250,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -498,10 +501,11 @@
       "kind": "warm",
       "size": 250,
       "run": 1,
-      "seconds": 0.021,
+      "seconds": 0.016,
       "exit": 0,
       "html": 255,
       "posts": 250,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -509,10 +513,11 @@
       "kind": "warm",
       "size": 250,
       "run": 2,
-      "seconds": 0.021,
+      "seconds": 0.016,
       "exit": 0,
       "html": 255,
       "posts": 250,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -520,54 +525,59 @@
       "kind": "warm",
       "size": 250,
       "run": 3,
+      "seconds": 0.016,
+      "exit": 0,
+      "html": 255,
+      "posts": 250,
+      "pagesOk": true,
+      "ok": true
+    },
+    {
+      "generator": "douze",
+      "kind": "clean",
+      "size": 500,
+      "run": 1,
+      "seconds": 0.03,
+      "exit": 0,
+      "html": 505,
+      "posts": 500,
+      "pagesOk": true,
+      "ok": true
+    },
+    {
+      "generator": "douze",
+      "kind": "clean",
+      "size": 500,
+      "run": 2,
+      "seconds": 0.03,
+      "exit": 0,
+      "html": 505,
+      "posts": 500,
+      "pagesOk": true,
+      "ok": true
+    },
+    {
+      "generator": "douze",
+      "kind": "clean",
+      "size": 500,
+      "run": 3,
+      "seconds": 0.028,
+      "exit": 0,
+      "html": 505,
+      "posts": 500,
+      "pagesOk": true,
+      "ok": true
+    },
+    {
+      "generator": "douze",
+      "kind": "warm",
+      "size": 500,
+      "run": 1,
       "seconds": 0.019,
       "exit": 0,
-      "html": 255,
-      "posts": 250,
-      "ok": true
-    },
-    {
-      "generator": "douze",
-      "kind": "clean",
-      "size": 500,
-      "run": 1,
-      "seconds": 0.079,
-      "exit": 0,
       "html": 505,
       "posts": 500,
-      "ok": true
-    },
-    {
-      "generator": "douze",
-      "kind": "clean",
-      "size": 500,
-      "run": 2,
-      "seconds": 0.074,
-      "exit": 0,
-      "html": 505,
-      "posts": 500,
-      "ok": true
-    },
-    {
-      "generator": "douze",
-      "kind": "clean",
-      "size": 500,
-      "run": 3,
-      "seconds": 0.078,
-      "exit": 0,
-      "html": 505,
-      "posts": 500,
-      "ok": true
-    },
-    {
-      "generator": "douze",
-      "kind": "warm",
-      "size": 500,
-      "run": 1,
-      "seconds": 0.023,
-      "exit": 0,
-      "html": 505,
-      "posts": 500,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -575,10 +585,11 @@
       "kind": "warm",
       "size": 500,
       "run": 2,
-      "seconds": 0.025,
+      "seconds": 0.021,
       "exit": 0,
       "html": 505,
       "posts": 500,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -586,10 +597,11 @@
       "kind": "warm",
       "size": 500,
       "run": 3,
-      "seconds": 0.023,
+      "seconds": 0.021,
       "exit": 0,
       "html": 505,
       "posts": 500,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -597,10 +609,11 @@
       "kind": "clean",
       "size": 1000,
       "run": 1,
-      "seconds": 0.149,
+      "seconds": 0.048,
       "exit": 0,
       "html": 1005,
       "posts": 1000,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -608,10 +621,11 @@
       "kind": "clean",
       "size": 1000,
       "run": 2,
-      "seconds": 0.155,
+      "seconds": 0.045,
       "exit": 0,
       "html": 1005,
       "posts": 1000,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -619,10 +633,11 @@
       "kind": "clean",
       "size": 1000,
       "run": 3,
-      "seconds": 0.158,
+      "seconds": 0.045,
       "exit": 0,
       "html": 1005,
       "posts": 1000,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -630,10 +645,11 @@
       "kind": "warm",
       "size": 1000,
       "run": 1,
-      "seconds": 0.041,
+      "seconds": 0.028,
       "exit": 0,
       "html": 1005,
       "posts": 1000,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -641,10 +657,11 @@
       "kind": "warm",
       "size": 1000,
       "run": 2,
-      "seconds": 0.046,
+      "seconds": 0.034,
       "exit": 0,
       "html": 1005,
       "posts": 1000,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -652,142 +669,155 @@
       "kind": "warm",
       "size": 1000,
       "run": 3,
+      "seconds": 0.028,
+      "exit": 0,
+      "html": 1005,
+      "posts": 1000,
+      "pagesOk": true,
+      "ok": true
+    },
+    {
+      "generator": "douze",
+      "kind": "clean",
+      "size": 2000,
+      "run": 1,
+      "seconds": 0.085,
+      "exit": 0,
+      "html": 2005,
+      "posts": 2000,
+      "pagesOk": true,
+      "ok": true
+    },
+    {
+      "generator": "douze",
+      "kind": "clean",
+      "size": 2000,
+      "run": 2,
+      "seconds": 0.076,
+      "exit": 0,
+      "html": 2005,
+      "posts": 2000,
+      "pagesOk": true,
+      "ok": true
+    },
+    {
+      "generator": "douze",
+      "kind": "clean",
+      "size": 2000,
+      "run": 3,
+      "seconds": 0.08,
+      "exit": 0,
+      "html": 2005,
+      "posts": 2000,
+      "pagesOk": true,
+      "ok": true
+    },
+    {
+      "generator": "douze",
+      "kind": "warm",
+      "size": 2000,
+      "run": 1,
       "seconds": 0.042,
       "exit": 0,
-      "html": 1005,
-      "posts": 1000,
-      "ok": true
-    },
-    {
-      "generator": "douze",
-      "kind": "clean",
-      "size": 2000,
-      "run": 1,
-      "seconds": 0.309,
-      "exit": 0,
       "html": 2005,
       "posts": 2000,
+      "pagesOk": true,
       "ok": true
     },
     {
       "generator": "douze",
-      "kind": "clean",
+      "kind": "warm",
       "size": 2000,
       "run": 2,
-      "seconds": 0.301,
+      "seconds": 0.042,
       "exit": 0,
       "html": 2005,
       "posts": 2000,
+      "pagesOk": true,
       "ok": true
     },
     {
       "generator": "douze",
-      "kind": "clean",
+      "kind": "warm",
       "size": 2000,
       "run": 3,
-      "seconds": 0.302,
+      "seconds": 0.044,
       "exit": 0,
       "html": 2005,
       "posts": 2000,
+      "pagesOk": true,
       "ok": true
     },
     {
       "generator": "douze",
-      "kind": "warm",
-      "size": 2000,
+      "kind": "clean",
+      "size": 4000,
       "run": 1,
-      "seconds": 0.079,
+      "seconds": 0.155,
       "exit": 0,
-      "html": 2005,
-      "posts": 2000,
+      "html": 4005,
+      "posts": 4000,
+      "pagesOk": true,
       "ok": true
     },
     {
       "generator": "douze",
-      "kind": "warm",
-      "size": 2000,
+      "kind": "clean",
+      "size": 4000,
       "run": 2,
-      "seconds": 0.086,
+      "seconds": 0.213,
       "exit": 0,
-      "html": 2005,
-      "posts": 2000,
+      "html": 4005,
+      "posts": 4000,
+      "pagesOk": true,
+      "ok": true
+    },
+    {
+      "generator": "douze",
+      "kind": "clean",
+      "size": 4000,
+      "run": 3,
+      "seconds": 0.14,
+      "exit": 0,
+      "html": 4005,
+      "posts": 4000,
+      "pagesOk": true,
       "ok": true
     },
     {
       "generator": "douze",
       "kind": "warm",
-      "size": 2000,
+      "size": 4000,
+      "run": 1,
+      "seconds": 0.08,
+      "exit": 0,
+      "html": 4005,
+      "posts": 4000,
+      "pagesOk": true,
+      "ok": true
+    },
+    {
+      "generator": "douze",
+      "kind": "warm",
+      "size": 4000,
+      "run": 2,
+      "seconds": 0.08,
+      "exit": 0,
+      "html": 4005,
+      "posts": 4000,
+      "pagesOk": true,
+      "ok": true
+    },
+    {
+      "generator": "douze",
+      "kind": "warm",
+      "size": 4000,
       "run": 3,
       "seconds": 0.081,
       "exit": 0,
-      "html": 2005,
-      "posts": 2000,
-      "ok": true
-    },
-    {
-      "generator": "douze",
-      "kind": "clean",
-      "size": 4000,
-      "run": 1,
-      "seconds": 0.657,
-      "exit": 0,
       "html": 4005,
       "posts": 4000,
-      "ok": true
-    },
-    {
-      "generator": "douze",
-      "kind": "clean",
-      "size": 4000,
-      "run": 2,
-      "seconds": 0.577,
-      "exit": 0,
-      "html": 4005,
-      "posts": 4000,
-      "ok": true
-    },
-    {
-      "generator": "douze",
-      "kind": "clean",
-      "size": 4000,
-      "run": 3,
-      "seconds": 0.641,
-      "exit": 0,
-      "html": 4005,
-      "posts": 4000,
-      "ok": true
-    },
-    {
-      "generator": "douze",
-      "kind": "warm",
-      "size": 4000,
-      "run": 1,
-      "seconds": 0.127,
-      "exit": 0,
-      "html": 4005,
-      "posts": 4000,
-      "ok": true
-    },
-    {
-      "generator": "douze",
-      "kind": "warm",
-      "size": 4000,
-      "run": 2,
-      "seconds": 0.133,
-      "exit": 0,
-      "html": 4005,
-      "posts": 4000,
-      "ok": true
-    },
-    {
-      "generator": "douze",
-      "kind": "warm",
-      "size": 4000,
-      "run": 3,
-      "seconds": 0.12,
-      "exit": 0,
-      "html": 4005,
-      "posts": 4000,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -795,10 +825,11 @@
       "kind": "clean",
       "size": 250,
       "run": 1,
-      "seconds": 0.068,
+      "seconds": 0.044,
       "exit": 0,
-      "html": 250,
+      "html": 255,
       "posts": 250,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -806,252 +837,275 @@
       "kind": "clean",
       "size": 250,
       "run": 2,
+      "seconds": 0.042,
+      "exit": 0,
+      "html": 255,
+      "posts": 250,
+      "pagesOk": true,
+      "ok": true
+    },
+    {
+      "generator": "hugo",
+      "kind": "clean",
+      "size": 250,
+      "run": 3,
+      "seconds": 0.04,
+      "exit": 0,
+      "html": 255,
+      "posts": 250,
+      "pagesOk": true,
+      "ok": true
+    },
+    {
+      "generator": "hugo",
+      "kind": "clean",
+      "size": 500,
+      "run": 1,
+      "seconds": 0.057,
+      "exit": 0,
+      "html": 505,
+      "posts": 500,
+      "pagesOk": true,
+      "ok": true
+    },
+    {
+      "generator": "hugo",
+      "kind": "clean",
+      "size": 500,
+      "run": 2,
+      "seconds": 0.058,
+      "exit": 0,
+      "html": 505,
+      "posts": 500,
+      "pagesOk": true,
+      "ok": true
+    },
+    {
+      "generator": "hugo",
+      "kind": "clean",
+      "size": 500,
+      "run": 3,
       "seconds": 0.059,
       "exit": 0,
-      "html": 250,
-      "posts": 250,
-      "ok": true
-    },
-    {
-      "generator": "hugo",
-      "kind": "clean",
-      "size": 250,
-      "run": 3,
-      "seconds": 0.062,
-      "exit": 0,
-      "html": 250,
-      "posts": 250,
-      "ok": true
-    },
-    {
-      "generator": "hugo",
-      "kind": "clean",
-      "size": 500,
-      "run": 1,
-      "seconds": 0.127,
-      "exit": 0,
-      "html": 500,
-      "posts": 500,
-      "ok": true
-    },
-    {
-      "generator": "hugo",
-      "kind": "clean",
-      "size": 500,
-      "run": 2,
-      "seconds": 0.115,
-      "exit": 0,
-      "html": 500,
-      "posts": 500,
-      "ok": true
-    },
-    {
-      "generator": "hugo",
-      "kind": "clean",
-      "size": 500,
-      "run": 3,
-      "seconds": 0.101,
-      "exit": 0,
-      "html": 500,
-      "posts": 500,
-      "ok": true
-    },
-    {
-      "generator": "hugo",
-      "kind": "clean",
-      "size": 1000,
-      "run": 1,
-      "seconds": 0.176,
-      "exit": 0,
-      "html": 1000,
-      "posts": 1000,
-      "ok": true
-    },
-    {
-      "generator": "hugo",
-      "kind": "clean",
-      "size": 1000,
-      "run": 2,
-      "seconds": 0.193,
-      "exit": 0,
-      "html": 1000,
-      "posts": 1000,
-      "ok": true
-    },
-    {
-      "generator": "hugo",
-      "kind": "clean",
-      "size": 1000,
-      "run": 3,
-      "seconds": 0.183,
-      "exit": 0,
-      "html": 1000,
-      "posts": 1000,
-      "ok": true
-    },
-    {
-      "generator": "hugo",
-      "kind": "clean",
-      "size": 2000,
-      "run": 1,
-      "seconds": 0.348,
-      "exit": 0,
-      "html": 2000,
-      "posts": 2000,
-      "ok": true
-    },
-    {
-      "generator": "hugo",
-      "kind": "clean",
-      "size": 2000,
-      "run": 2,
-      "seconds": 0.324,
-      "exit": 0,
-      "html": 2000,
-      "posts": 2000,
-      "ok": true
-    },
-    {
-      "generator": "hugo",
-      "kind": "clean",
-      "size": 2000,
-      "run": 3,
-      "seconds": 0.343,
-      "exit": 0,
-      "html": 2000,
-      "posts": 2000,
-      "ok": true
-    },
-    {
-      "generator": "hugo",
-      "kind": "clean",
-      "size": 4000,
-      "run": 1,
-      "seconds": 0.677,
-      "exit": 0,
-      "html": 4000,
-      "posts": 4000,
-      "ok": true
-    },
-    {
-      "generator": "hugo",
-      "kind": "clean",
-      "size": 4000,
-      "run": 2,
-      "seconds": 0.708,
-      "exit": 0,
-      "html": 4000,
-      "posts": 4000,
-      "ok": true
-    },
-    {
-      "generator": "hugo",
-      "kind": "clean",
-      "size": 4000,
-      "run": 3,
-      "seconds": 0.725,
-      "exit": 0,
-      "html": 4000,
-      "posts": 4000,
-      "ok": true
-    },
-    {
-      "generator": "eleventy",
-      "kind": "clean",
-      "size": 250,
-      "run": 1,
-      "seconds": 0.76,
-      "exit": 0,
-      "html": 255,
-      "posts": 250,
-      "ok": true
-    },
-    {
-      "generator": "eleventy",
-      "kind": "clean",
-      "size": 250,
-      "run": 2,
-      "seconds": 0.678,
-      "exit": 0,
-      "html": 255,
-      "posts": 250,
-      "ok": true
-    },
-    {
-      "generator": "eleventy",
-      "kind": "clean",
-      "size": 250,
-      "run": 3,
-      "seconds": 0.699,
-      "exit": 0,
-      "html": 255,
-      "posts": 250,
-      "ok": true
-    },
-    {
-      "generator": "eleventy",
-      "kind": "clean",
-      "size": 500,
-      "run": 1,
-      "seconds": 0.98,
-      "exit": 0,
       "html": 505,
       "posts": 500,
+      "pagesOk": true,
       "ok": true
     },
     {
-      "generator": "eleventy",
-      "kind": "clean",
-      "size": 500,
-      "run": 2,
-      "seconds": 0.908,
-      "exit": 0,
-      "html": 505,
-      "posts": 500,
-      "ok": true
-    },
-    {
-      "generator": "eleventy",
-      "kind": "clean",
-      "size": 500,
-      "run": 3,
-      "seconds": 0.921,
-      "exit": 0,
-      "html": 505,
-      "posts": 500,
-      "ok": true
-    },
-    {
-      "generator": "eleventy",
+      "generator": "hugo",
       "kind": "clean",
       "size": 1000,
       "run": 1,
-      "seconds": 1.481,
+      "seconds": 0.091,
       "exit": 0,
       "html": 1005,
       "posts": 1000,
+      "pagesOk": true,
       "ok": true
     },
     {
-      "generator": "eleventy",
+      "generator": "hugo",
       "kind": "clean",
       "size": 1000,
       "run": 2,
-      "seconds": 1.48,
+      "seconds": 0.093,
       "exit": 0,
       "html": 1005,
       "posts": 1000,
+      "pagesOk": true,
       "ok": true
     },
     {
-      "generator": "eleventy",
+      "generator": "hugo",
       "kind": "clean",
       "size": 1000,
       "run": 3,
-      "seconds": 1.464,
+      "seconds": 0.092,
       "exit": 0,
       "html": 1005,
       "posts": 1000,
+      "pagesOk": true,
+      "ok": true
+    },
+    {
+      "generator": "hugo",
+      "kind": "clean",
+      "size": 2000,
+      "run": 1,
+      "seconds": 0.157,
+      "exit": 0,
+      "html": 2005,
+      "posts": 2000,
+      "pagesOk": true,
+      "ok": true
+    },
+    {
+      "generator": "hugo",
+      "kind": "clean",
+      "size": 2000,
+      "run": 2,
+      "seconds": 0.158,
+      "exit": 0,
+      "html": 2005,
+      "posts": 2000,
+      "pagesOk": true,
+      "ok": true
+    },
+    {
+      "generator": "hugo",
+      "kind": "clean",
+      "size": 2000,
+      "run": 3,
+      "seconds": 0.158,
+      "exit": 0,
+      "html": 2005,
+      "posts": 2000,
+      "pagesOk": true,
+      "ok": true
+    },
+    {
+      "generator": "hugo",
+      "kind": "clean",
+      "size": 4000,
+      "run": 1,
+      "seconds": 0.297,
+      "exit": 0,
+      "html": 4005,
+      "posts": 4000,
+      "pagesOk": true,
+      "ok": true
+    },
+    {
+      "generator": "hugo",
+      "kind": "clean",
+      "size": 4000,
+      "run": 2,
+      "seconds": 0.291,
+      "exit": 0,
+      "html": 4005,
+      "posts": 4000,
+      "pagesOk": true,
+      "ok": true
+    },
+    {
+      "generator": "hugo",
+      "kind": "clean",
+      "size": 4000,
+      "run": 3,
+      "seconds": 0.294,
+      "exit": 0,
+      "html": 4005,
+      "posts": 4000,
+      "pagesOk": true,
+      "ok": true
+    },
+    {
+      "generator": "eleventy",
+      "kind": "clean",
+      "size": 250,
+      "run": 1,
+      "seconds": 0.614,
+      "exit": 0,
+      "html": 255,
+      "posts": 250,
+      "pagesOk": true,
+      "ok": true
+    },
+    {
+      "generator": "eleventy",
+      "kind": "clean",
+      "size": 250,
+      "run": 2,
+      "seconds": 0.614,
+      "exit": 0,
+      "html": 255,
+      "posts": 250,
+      "pagesOk": true,
+      "ok": true
+    },
+    {
+      "generator": "eleventy",
+      "kind": "clean",
+      "size": 250,
+      "run": 3,
+      "seconds": 0.608,
+      "exit": 0,
+      "html": 255,
+      "posts": 250,
+      "pagesOk": true,
+      "ok": true
+    },
+    {
+      "generator": "eleventy",
+      "kind": "clean",
+      "size": 500,
+      "run": 1,
+      "seconds": 0.901,
+      "exit": 0,
+      "html": 505,
+      "posts": 500,
+      "pagesOk": true,
+      "ok": true
+    },
+    {
+      "generator": "eleventy",
+      "kind": "clean",
+      "size": 500,
+      "run": 2,
+      "seconds": 0.878,
+      "exit": 0,
+      "html": 505,
+      "posts": 500,
+      "pagesOk": true,
+      "ok": true
+    },
+    {
+      "generator": "eleventy",
+      "kind": "clean",
+      "size": 500,
+      "run": 3,
+      "seconds": 0.879,
+      "exit": 0,
+      "html": 505,
+      "posts": 500,
+      "pagesOk": true,
+      "ok": true
+    },
+    {
+      "generator": "eleventy",
+      "kind": "clean",
+      "size": 1000,
+      "run": 1,
+      "seconds": 1.433,
+      "exit": 0,
+      "html": 1005,
+      "posts": 1000,
+      "pagesOk": true,
+      "ok": true
+    },
+    {
+      "generator": "eleventy",
+      "kind": "clean",
+      "size": 1000,
+      "run": 2,
+      "seconds": 1.388,
+      "exit": 0,
+      "html": 1005,
+      "posts": 1000,
+      "pagesOk": true,
+      "ok": true
+    },
+    {
+      "generator": "eleventy",
+      "kind": "clean",
+      "size": 1000,
+      "run": 3,
+      "seconds": 1.401,
+      "exit": 0,
+      "html": 1005,
+      "posts": 1000,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -1059,10 +1113,11 @@
       "kind": "clean",
       "size": 2000,
       "run": 1,
-      "seconds": 2.761,
+      "seconds": 2.577,
       "exit": 0,
       "html": 2005,
       "posts": 2000,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -1070,10 +1125,11 @@
       "kind": "clean",
       "size": 2000,
       "run": 2,
-      "seconds": 2.746,
+      "seconds": 2.55,
       "exit": 0,
       "html": 2005,
       "posts": 2000,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -1081,10 +1137,11 @@
       "kind": "clean",
       "size": 2000,
       "run": 3,
-      "seconds": 2.795,
+      "seconds": 2.507,
       "exit": 0,
       "html": 2005,
       "posts": 2000,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -1092,10 +1149,11 @@
       "kind": "clean",
       "size": 4000,
       "run": 1,
-      "seconds": 6.893,
+      "seconds": 6.174,
       "exit": 0,
       "html": 4005,
       "posts": 4000,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -1103,10 +1161,11 @@
       "kind": "clean",
       "size": 4000,
       "run": 2,
-      "seconds": 6.733,
+      "seconds": 6.136,
       "exit": 0,
       "html": 4005,
       "posts": 4000,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -1114,10 +1173,11 @@
       "kind": "clean",
       "size": 4000,
       "run": 3,
-      "seconds": 6.787,
+      "seconds": 6.236,
       "exit": 0,
       "html": 4005,
       "posts": 4000,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -1125,10 +1185,11 @@
       "kind": "clean",
       "size": 250,
       "run": 1,
-      "seconds": 1.484,
+      "seconds": 1.135,
       "exit": 0,
       "html": 253,
       "posts": 250,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -1136,10 +1197,11 @@
       "kind": "clean",
       "size": 250,
       "run": 2,
-      "seconds": 1.197,
+      "seconds": 1.025,
       "exit": 0,
       "html": 253,
       "posts": 250,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -1147,10 +1209,11 @@
       "kind": "clean",
       "size": 250,
       "run": 3,
-      "seconds": 1.116,
+      "seconds": 1.044,
       "exit": 0,
       "html": 253,
       "posts": 250,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -1158,10 +1221,11 @@
       "kind": "clean",
       "size": 500,
       "run": 1,
-      "seconds": 1.277,
+      "seconds": 1.188,
       "exit": 0,
       "html": 503,
       "posts": 500,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -1169,10 +1233,11 @@
       "kind": "clean",
       "size": 500,
       "run": 2,
-      "seconds": 1.232,
+      "seconds": 1.206,
       "exit": 0,
       "html": 503,
       "posts": 500,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -1180,10 +1245,11 @@
       "kind": "clean",
       "size": 500,
       "run": 3,
-      "seconds": 1.239,
+      "seconds": 1.196,
       "exit": 0,
       "html": 503,
       "posts": 500,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -1191,10 +1257,11 @@
       "kind": "clean",
       "size": 1000,
       "run": 1,
-      "seconds": 1.604,
+      "seconds": 1.527,
       "exit": 0,
       "html": 1003,
       "posts": 1000,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -1202,10 +1269,11 @@
       "kind": "clean",
       "size": 1000,
       "run": 2,
-      "seconds": 1.607,
+      "seconds": 1.472,
       "exit": 0,
       "html": 1003,
       "posts": 1000,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -1213,10 +1281,11 @@
       "kind": "clean",
       "size": 1000,
       "run": 3,
-      "seconds": 1.525,
+      "seconds": 1.478,
       "exit": 0,
       "html": 1003,
       "posts": 1000,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -1224,10 +1293,11 @@
       "kind": "clean",
       "size": 2000,
       "run": 1,
-      "seconds": 2.187,
+      "seconds": 2.011,
       "exit": 0,
       "html": 2003,
       "posts": 2000,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -1235,10 +1305,11 @@
       "kind": "clean",
       "size": 2000,
       "run": 2,
-      "seconds": 2.158,
+      "seconds": 2.087,
       "exit": 0,
       "html": 2003,
       "posts": 2000,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -1246,10 +1317,11 @@
       "kind": "clean",
       "size": 2000,
       "run": 3,
-      "seconds": 2.151,
+      "seconds": 2.009,
       "exit": 0,
       "html": 2003,
       "posts": 2000,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -1257,10 +1329,11 @@
       "kind": "clean",
       "size": 4000,
       "run": 1,
-      "seconds": 3.401,
+      "seconds": 3.047,
       "exit": 0,
       "html": 4003,
       "posts": 4000,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -1268,10 +1341,11 @@
       "kind": "clean",
       "size": 4000,
       "run": 2,
-      "seconds": 3.371,
+      "seconds": 2.964,
       "exit": 0,
       "html": 4003,
       "posts": 4000,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -1279,10 +1353,11 @@
       "kind": "clean",
       "size": 4000,
       "run": 3,
-      "seconds": 3.367,
+      "seconds": 2.978,
       "exit": 0,
       "html": 4003,
       "posts": 4000,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -1290,10 +1365,11 @@
       "kind": "clean",
       "size": 250,
       "run": 1,
-      "seconds": 0.342,
+      "seconds": 0.346,
       "exit": 0,
       "html": 253,
       "posts": 250,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -1301,10 +1377,11 @@
       "kind": "clean",
       "size": 250,
       "run": 2,
-      "seconds": 0.326,
+      "seconds": 0.336,
       "exit": 0,
       "html": 253,
       "posts": 250,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -1312,10 +1389,11 @@
       "kind": "clean",
       "size": 250,
       "run": 3,
-      "seconds": 0.329,
+      "seconds": 0.34,
       "exit": 0,
       "html": 253,
       "posts": 250,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -1323,10 +1401,11 @@
       "kind": "clean",
       "size": 500,
       "run": 1,
-      "seconds": 0.431,
+      "seconds": 0.447,
       "exit": 0,
       "html": 503,
       "posts": 500,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -1334,21 +1413,23 @@
       "kind": "clean",
       "size": 500,
       "run": 2,
-      "seconds": 0.475,
-      "exit": 0,
-      "html": 503,
-      "posts": 500,
-      "ok": true
-    },
-    {
-      "generator": "jekyll",
-      "kind": "clean",
-      "size": 500,
-      "run": 3,
       "seconds": 0.434,
       "exit": 0,
       "html": 503,
       "posts": 500,
+      "pagesOk": true,
+      "ok": true
+    },
+    {
+      "generator": "jekyll",
+      "kind": "clean",
+      "size": 500,
+      "run": 3,
+      "seconds": 0.433,
+      "exit": 0,
+      "html": 503,
+      "posts": 500,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -1356,10 +1437,11 @@
       "kind": "clean",
       "size": 1000,
       "run": 1,
-      "seconds": 0.63,
+      "seconds": 0.648,
       "exit": 0,
       "html": 1003,
       "posts": 1000,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -1367,10 +1449,11 @@
       "kind": "clean",
       "size": 1000,
       "run": 2,
-      "seconds": 0.651,
+      "seconds": 0.641,
       "exit": 0,
       "html": 1003,
       "posts": 1000,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -1378,10 +1461,11 @@
       "kind": "clean",
       "size": 1000,
       "run": 3,
-      "seconds": 0.668,
+      "seconds": 0.71,
       "exit": 0,
       "html": 1003,
       "posts": 1000,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -1389,10 +1473,11 @@
       "kind": "clean",
       "size": 2000,
       "run": 1,
-      "seconds": 1.236,
+      "seconds": 1.077,
       "exit": 0,
       "html": 2003,
       "posts": 2000,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -1400,10 +1485,11 @@
       "kind": "clean",
       "size": 2000,
       "run": 2,
-      "seconds": 1.026,
+      "seconds": 1.102,
       "exit": 0,
       "html": 2003,
       "posts": 2000,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -1411,10 +1497,11 @@
       "kind": "clean",
       "size": 2000,
       "run": 3,
-      "seconds": 1.042,
+      "seconds": 1.1,
       "exit": 0,
       "html": 2003,
       "posts": 2000,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -1422,10 +1509,11 @@
       "kind": "clean",
       "size": 4000,
       "run": 1,
-      "seconds": 2.012,
+      "seconds": 1.906,
       "exit": 0,
       "html": 4003,
       "posts": 4000,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -1433,10 +1521,11 @@
       "kind": "clean",
       "size": 4000,
       "run": 2,
-      "seconds": 2.05,
+      "seconds": 1.854,
       "exit": 0,
       "html": 4003,
       "posts": 4000,
+      "pagesOk": true,
       "ok": true
     },
     {
@@ -1444,10 +1533,11 @@
       "kind": "clean",
       "size": 4000,
       "run": 3,
-      "seconds": 1.984,
+      "seconds": 1.894,
       "exit": 0,
       "html": 4003,
       "posts": 4000,
+      "pagesOk": true,
       "ok": true
     }
   ]

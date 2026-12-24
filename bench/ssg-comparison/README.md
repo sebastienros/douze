@@ -26,9 +26,9 @@ Each run also compares the HTML files written with the pages the generator is ex
 build fails, or that misses a page or writes another one, is reported as failed. Then `check-sites.mjs` compares the
 blogs themselves (["The check"](#the-check)), and `run.sh` stops before the report when they are not equivalent.
 
-The committed `results.json` and `results.md` are from 2026-12-02, before `scenarios/hugo` existed: Hugo built the
-benchmark repository's quickstart then, with only the post pages (4,000 HTML files for 4,000 posts) and RSS feeds of
-every post.
+The committed results of both scenarios are from 2026-12-24, with Douze at `f070fc7`, built with Markdig 1.6.0 and
+Meziantou.Framework.Mermaid 1.0.16 instead of the versions it pins (1.8.0 and 1.0.18), which the package feed of the
+machine did not have.
 
 The Markdown samples are the benchmark's (`_markdown-samples/<size>`, borrowed from Sean C Davis's SSG build performance
 repository), at the commit pinned in `versions.env`: a `title` in front matter and three paragraphs of lorem ipsum,
@@ -174,9 +174,7 @@ first pages (from the data file, the same for all), the title, the content and, 
 | Jekyll | Rouge (classes), kramdown GFM input | kramdown `auto_ids` | none (needs a plugin or a marker in each page) | `jekyll build --incremental` (experimental) |
 
 Every generator writes the N pages and the home page. In the content of a page they write the same headings, paragraphs,
-lists, table and fences; only the markup of the fences differs, and Douze adds a copy button to each. The committed
-`results-docs-heavy.json` is from before two fixes: Hugo also wrote a `/docs/` page, and Douze did not read the tables
-(its Markdown has no extension by default), which it wrote as a paragraph.
+lists, table and fences; only the markup of the fences differs, and Douze adds a copy button to each.
 
 Prism and Rouge output classes and the sites ship no theme
 stylesheet for them; Douze, Hugo and Astro put the colors in the HTML. Only Douze's layout is Liquid with a `toc` filter;
