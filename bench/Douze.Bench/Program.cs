@@ -6,6 +6,8 @@ const string Usage = """
     Commands:
       synthetic     --out <dir> [--pages 32000] [--nav limit|index|none]
                     generates a site of N Markdown pages with tags, layouts, includes, data, a paginated page and assets
+      blog          --out <dir> [--posts 10000] [--tags 1000] [--features on|off]
+                    generates a blog: a post list, tag pages, archives, related posts and feeds (off: the posts alone)
       api-reference --data <dir> --out <dir> [--mode full|data]
                     generates a site that renders the pages of a real-world API reference from its JSON data
                     (bench/fetch-api-data.sh fetches the data); --mode data writes the data and a single page
@@ -32,6 +34,9 @@ try
     {
         case "synthetic":
             SyntheticSite.Generate(options.Required("out"), options.Int("pages", 32_000), options.Get("nav") ?? "limit");
+            return 0;
+        case "blog":
+            BlogSite.Generate(options.Required("out"), options.Int("posts", 10_000), options.Int("tags", 1_000), (options.Get("features") ?? "on") != "off");
             return 0;
         case "api-reference":
             ApiReferenceSite.Generate(options.Required("data"), options.Required("out"), (options.Get("mode") ?? "full") switch

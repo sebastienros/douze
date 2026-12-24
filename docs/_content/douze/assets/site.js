@@ -1,4 +1,4 @@
-// Douze documentation: theme toggle, mobile navigation, tabs, copy buttons, outline tracking and search.
+// Douze documentation: theme toggle, mobile navigation, copy buttons, outline tracking and search.
 
 const root = document.documentElement;
 
@@ -29,62 +29,6 @@ document.addEventListener("click", (event) => {
 });
 document.querySelector(".sidebar [aria-current='page']")?.scrollIntoView({ block: "center" });
 
-// Tabs: the shortcode writes one section per tab, this turns them into a tab list. The choice is remembered by label.
-
-let tabsId = 0;
-for (const tabs of document.querySelectorAll("[data-tabs]")) {
-  const panels = [...tabs.querySelectorAll(":scope > .tab")];
-  if (panels.length === 0) continue;
-  const list = document.createElement("div");
-  list.className = "tabs__list";
-  list.setAttribute("role", "tablist");
-  const id = ++tabsId;
-  const buttons = panels.map((panel, i) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "tabs__button";
-    button.textContent = panel.dataset.tabLabel;
-    button.id = `tab-${id}-${i}`;
-    button.setAttribute("role", "tab");
-    panel.id = `tabpanel-${id}-${i}`;
-    panel.setAttribute("role", "tabpanel");
-    panel.setAttribute("aria-labelledby", button.id);
-    button.setAttribute("aria-controls", panel.id);
-    button.addEventListener("click", () => selectLabel(panel.dataset.tabLabel, true));
-    button.addEventListener("keydown", (event) => {
-      const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
-      if (!step) return;
-      const next = buttons[(i + step + buttons.length) % buttons.length];
-      next.click();
-      next.focus();
-    });
-    list.append(button);
-    return button;
-  });
-  tabs.prepend(list);
-  tabs.classList.add("is-ready");
-  tabs.select = (label) => {
-    const index = Math.max(0, panels.findIndex((p) => p.dataset.tabLabel === label));
-    panels.forEach((panel, i) => {
-      panel.hidden = i !== index;
-      buttons[i].setAttribute("aria-selected", String(i === index));
-      buttons[i].tabIndex = i === index ? 0 : -1;
-    });
-  };
-  let saved = null;
-  try { saved = localStorage.getItem("douze-tab"); } catch {}
-  tabs.select(saved);
-}
-
-function selectLabel(label, remember) {
-  for (const tabs of document.querySelectorAll("[data-tabs].is-ready")) {
-    if ([...tabs.querySelectorAll(":scope > .tab")].some((p) => p.dataset.tabLabel === label)) tabs.select(label);
-  }
-  if (remember) {
-    try { localStorage.setItem("douze-tab", label); } catch {}
-  }
-}
-
 // Copy buttons: the highlight step's buttons carry the code, the home page's copy their sibling command.
 
 async function copy(button, text) {
@@ -111,7 +55,8 @@ if (outlineLinks.length) {
   const targets = outlineLinks.map((a) => document.getElementById(decodeURIComponent(a.hash.slice(1)))).filter(Boolean);
   const update = () => {
     let active = targets[0];
-    for (const t of targets) if (t.getBoundingClientRect().top < 120) active = t;
+    // A heading in a tab that is not selected has no box.
+    for (const t of targets) if (t.getClientRects().length && t.getBoundingClientRect().top < 120) active = t;
     outlineLinks.forEach((a) => a.classList.toggle("is-active", active && a.hash === `#${active.id}`));
   };
   addEventListener("scroll", update, { passive: true });

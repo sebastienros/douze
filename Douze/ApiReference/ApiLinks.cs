@@ -1,0 +1,253 @@
+using System.Text;
+using Douze.Nodes;
+using Douze.Workflow;
+
+namespace Douze.ApiReference;
+
+/// <summary>
+/// The table of what a page can link to by name (<c>apiReference.links</c>, which the <c>api-pages</c> step writes and
+/// <c>api:</c> links read): the url and the short name of each namespace, type and member of an API reference by its
+/// documentation comment ID and by its names. A name is found by its key, which spells generic types one way:
+/// <c>Contoso.Bag&lt;T&gt;</c>, <c>Contoso.Bag{T}</c> and <c>Contoso.Bag`1</c> are the same. <c>Contoso.Bag</c> is it
+/// too, unless another type has that name.
+/// </summary>
+internal sealed class ApiLinks
+{
+    /// <summary>The site value of the <c>api-pages</c> step.</summary>
+    public const string SiteKey = "apiReference";
+
+    /// <summary>The key of the table in the site value.</summary>
+    public const string LinksKey = "links";
+
+    /// <summary>The scheme of a link to an item of the reference.</summary>
+    public const string Scheme = "api:";
+
+    private readonly NodeObject _table = new();
+
+    // Names without the arity of a generic type, which stand for it when nothing else has the name.
+    private readonly SortedDictionary<string, List<(string Name, NodeObject Target)>> _short = new(StringComparer.Ordinal);
+
+    /// <param name="id">The ID, or null.</param>
+    /// <param name="names">The names, the ones to show in an error first.</param>
+    /// <param name="url">The url.</param>
+    /// <param name="text">The text of a link without one.</param>
+    /// <param name="withoutArity">Whether a name also stands without its type parameters.</param>
+    public void Add(string? id, IEnumerable<string> names, string url, string text, bool withoutArity = true)
+    {
+        var target = new NodeObject { ["url"] = url, ["text"] = text };
+
+        if (id != null)
+        {
+            _table.TryAdd(id, target);
+        }
+
+        foreach (var name in names)
+        {
+            var key = Key(name);
+
+            if (!_table.TryAdd(key, target))
+            {
+                continue;
+            }
+
+            if (withoutArity && WithoutArity(key) is var shortKey && shortKey != key)
+            {
+                if (!_short.TryGetValue(shortKey, out var targets))
+                {
+                    _short[shortKey] = targets = [];
+                }
+
+                if (!targets.Any(x => ReferenceEquals(x.Target, target)))
+                {
+                    targets.Add((name, target));
+                }
+            }
+        }
+    }
+
+    public NodeObject Build()
+    {
+        foreach (var (key, targets) in _short)
+        {
+            if (_table.ContainsKey(key))
+            {
+                continue;
+            }
+
+            if (targets.Count == 1)
+            {
+                _table[key] = targets[0].Target;
+                continue;
+            }
+
+            var names = new NodeArray();
+
+            foreach (var target in targets)
+            {
+                names.Add(target.Name);
+            }
+
+            _table[key] = new NodeObject { ["ambiguous"] = names };
+        }
+
+        return _table;
+    }
+
+    /// <summary>
+    /// The url and the text of the item <paramref name="name"/> names. The unit depends on this entry of the table only.
+    /// </summary>
+    /// <param name="name">What follows <c>api:</c> in the link.</param>
+    /// <param name="metadata">The page.</param>
+    /// <param name="scopes">The scopes of the step that renders it.</param>
+    /// <param name="deps">The tracker of the unit.</param>
+    /// <param name="error">Why there is no item, when the result is null.</param>
+    public static (string Url, string Text)? Resolve(string name, Metadata metadata, ScopeSet scopes, DependencyTracker? deps, out string error)
+    {
+        error = "";
+
+        if (!scopes.TryResolveTracked(metadata, SiteKey, null, deps, out var node, out var recorder) || node is not NodeObject reference || reference[LinksKey] is not NodeObject table)
+        {
+            error = $"'{Scheme}{name}' needs an API reference: the step that renders the page must need an 'api-pages' step";
+            return null;
+        }
+
+        var links = recorder?.Member(LinksKey);
+        var id = Uri.UnescapeDataString(name).Trim();
+
+        foreach (var key in (string[])[id, Key(id)])
+        {
+            links?.Member(key).ReadWhole();
+
+            if (table[key] is not NodeObject target)
+            {
+                continue;
+            }
+
+            if (target["ambiguous"] is NodeArray names)
+            {
+                error = $"'{Scheme}{name}' is ambiguous: {string.Join(", ", names.Select(x => $"'{((NodeValue<string>)x!).Value}'"))}";
+                return null;
+            }
+
+            return (((NodeValue<string>)target["url"]!).Value, ((NodeValue<string>)target["text"]!).Value);
+        }
+
+        error = $"'{Scheme}{name}' is not in the API reference{Suggest(Key(id), table)}";
+        return null;
+    }
+
+    /// <summary>
+    /// A name written close to the unknown one, or with its last part: the namespace is what is most often wrong.
+    /// </summary>
+    private static string Suggest(string key, NodeObject table)
+    {
+        var names = table.Select(x => x.Key).Where(x => x.Length < 2 || x[1] != ':').ToList();
+
+        if (WorkflowValidationException.Suggest(key, names.Where(x => Math.Abs(x.Length - key.Length) <= 2)) is { Length: > 0 } close)
+        {
+            return close;
+        }
+
+        var last = "." + key[(key.LastIndexOf('.') + 1)..];
+        return names.Where(x => x.EndsWith(last, StringComparison.Ordinal)).Order(StringComparer.Ordinal).FirstOrDefault() is { } same ? $"; did you mean '{same}'?" : "";
+    }
+
+    /// <summary>
+    /// The key of a name: without white space, the type arguments of its generic types and methods written as their
+    /// number (<c>Bag`1.Map`1(Func&lt;T,TOut&gt;)</c>); its parameters stay as they are.
+    /// </summary>
+    internal static string Key(string name)
+    {
+        var builder = new StringBuilder(name.Length);
+
+        foreach (var c in name)
+        {
+            if (!char.IsWhiteSpace(c))
+            {
+                builder.Append(c switch { '{' => '<', '}' => '>', _ => c });
+            }
+        }
+
+        var text = builder.ToString();
+        var end = text.IndexOf('(');
+        var head = end < 0 ? text : text[..end];
+
+        // The symbol of an operator is not a list of type arguments.
+        if (head.IndexOf(".operator", StringComparison.Ordinal) is >= 0 and var at)
+        {
+            end = at;
+            head = text[..at];
+        }
+
+        if (head.AsSpan().IndexOfAny('<', '`') < 0)
+        {
+            return text;
+        }
+
+        builder.Clear();
+        var depth = 0;
+        var arity = 0;
+
+        foreach (var c in head)
+        {
+            switch (c)
+            {
+                case '<':
+                    arity = depth++ == 0 ? 1 : arity;
+                    break;
+                case '>':
+                    if (--depth == 0)
+                    {
+                        builder.Append('`').Append(arity);
+                    }
+
+                    break;
+                case ',' when depth == 1:
+                    arity++;
+                    break;
+                case '`' when builder.Length > 0 && builder[^1] == '`':
+                    // Bag`1.Map``1 in an ID.
+                    break;
+                default:
+                    if (depth == 0)
+                    {
+                        builder.Append(c);
+                    }
+
+                    break;
+            }
+        }
+
+        return end < 0 ? builder.ToString() : builder.Append(text, end, text.Length - end).ToString();
+    }
+
+    private static string WithoutArity(string key)
+    {
+        if (!key.Contains('`'))
+        {
+            return key;
+        }
+
+        var builder = new StringBuilder(key.Length);
+
+        // The parameters of an ID have the positions of type parameters: (`0).
+        var parameters = key.IndexOf('(');
+
+        for (var i = 0; i < key.Length; i++)
+        {
+            if (key[i] == '`' && (parameters < 0 || i < parameters))
+            {
+                while (i + 1 < key.Length && char.IsAsciiDigit(key[i + 1]))
+                {
+                    i++;
+                }
+            }
+            else
+            {
+                builder.Append(key[i]);
+            }
+        }
+
+        return builder.ToString();
+    }
+}

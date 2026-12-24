@@ -60,7 +60,7 @@ markdown:
 ```
 
 Without the section, Markdown is CommonMark with no extension. With it, `extensions` defaults to the list above. The
-section also configures asides, links between `.md` files, code fences and the defaults of the image features. See
+section also configures asides, relative links and images, code fences and the defaults of the image features. See
 [Markdown](markdown.md). `mermaid: true` and `math: true` turn on [diagrams and formulas](diagrams-and-math.md).
 
 ## `steps`
@@ -200,7 +200,7 @@ unknown `needs` and `uses`, cycles, and the options of built-in steps. Every err
 the build stops with exit code `2`:
 
 ```txt
-douze.yml(3,3): error: unknown key 'titel' in 'site'; expected 'content', 'data', 'includes', 'shortcodes', 'output', 'url', 'parallelism' or 'locales'
+douze.yml(3,3): error: unknown key 'titel' in 'site'; expected 'content', 'data', 'includes', 'shortcodes', 'output', 'url', 'parallelism', 'locales' or 'sitemap'
 douze.yml(6,43): error: unknown field 'if' on step 'render'
 ```
 

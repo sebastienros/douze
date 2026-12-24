@@ -1,12 +1,12 @@
 ---
 title: Markdown
-description: How Douze renders Markdown pages, its extensions and asides, links between .md files, and how Liquid and Markdown work together.
+description: How Douze renders Markdown pages, its extensions, asides and tabs, relative links and images, and how Liquid and Markdown work together.
 liquid: false
 ---
 
 Douze renders Markdown with [Markdig](https://github.com/xoofx/markdig). A `.md` page is a Liquid template first and
 Markdown second, as in Eleventy: tags and variables run, then Markdown renders what they produced. This page covers
-the Markdown flavor and its extensions, asides, links between pages, code fences, and the ways to mix Liquid and
+the Markdown flavor and its extensions, asides, tabs, relative links and images, code fences, and the ways to mix Liquid and
 Markdown.
 
 ## CommonMark by default
@@ -78,24 +78,237 @@ markdown:
       tip: '<svg width="16" height="16">...</svg>'
 ```
 
+## Tabs
+
+With `customcontainers`, `::::tabs` around `:::tab[Label]` blocks is a group of tabs:
+
+````md
+::::tabs[Operating system]
+:::tab[macOS and Linux]
+```bash
+curl -fsSL https://example.com/install.sh | bash
+```
+:::
+:::tab[Windows (PowerShell)] {#on-windows}
+```powershell
+irm https://example.com/install.ps1 | iex
+```
+
+- Works in Windows PowerShell and PowerShell 7
+- Needs no administrator rights
+:::
+::::
+````
+
+::::tabs[Operating system]
+
+:::tab[macOS and Linux]
+
+```bash
+curl -fsSL https://example.com/install.sh | bash
+```
+
+:::
+
+:::tab[Windows (PowerShell)] {#on-windows}
+
+```powershell
+irm https://example.com/install.ps1 | iex
+```
+
+- Works in Windows PowerShell and PowerShell 7
+- Needs no administrator rights
+
+:::
+
+::::
+
+There is nothing to install: the page loads a small script and stylesheet (3 KB compressed for both), which Douze adds
+to the site when a page has tabs. No Liquid is involved, so tabs work in pages with `liquid: false`.
+
+- **Any Markdown** goes in a tab: fences, lists, tables, asides, images, headings, other tabs.
+- **Colons nest.** A block has more colons than the blocks inside it: `::::tabs`, `:::tab`. Around an aside or a
+  fence with a `:::` line, use `:::::tabs` and `::::tab`. Tabs inside a tab need two levels more: `::::::tabs`,
+  `:::::tab`, then `::::tabs`, `:::tab`.
+- **The first tab** is the one that shows until the reader chooses.
+
+### Tabs that change together
+
+Choosing a tab selects the same label in every group of the page that has it. The browser remembers the choice for the
+other pages and the next visits. A group without that label stays as it is. The page does not move under the reader.
+
+The name in brackets after `::::tabs` is optional. Groups only follow groups of the same name, and groups without a name
+follow each other. It is also the name of the group for screen readers, so make it a readable one:
+
+```md
+::::tabs[Package manager]
+:::tab[npm]
+`npm install`
+:::
+:::tab[pnpm]
+`pnpm install`
+:::
+::::
+```
+
+Give tabs inside a tab another name than the tabs around them when they share labels.
+
+### Links, keyboard, print and search
+
+- A link to a heading or an id inside a tab opens that tab: [on Windows](markdown.md#on-windows) goes to the second tab above,
+  whose label line is `:::tab[Windows (PowerShell)] {#on-windows}`. It is not remembered as a choice.
+- <kbd>Tab</kbd> goes to the selected tab, the arrow keys, <kbd>Home</kbd> and <kbd>End</kbd> select another one.
+- Without JavaScript and on paper, every panel shows, under its label. The search index and the
+  [Markdown twins](build-with-ai.md#markdown-twins-of-pages) of pages have the text of every tab too.
+
+![The same tabs without JavaScript: two panels, one under the other, each with its label in bold](/douze/assets/tabs-no-javascript.png)
+
+### Colors
+
+The tabs take the color of the text around them. CSS variables change them:
+
+```css
+:root {
+  --douze-tabs-accent: #b8380b;
+  --douze-tabs-border: #e0d8c8;
+  --douze-tabs-radius: 4px;
+}
+```
+
+A site that keeps its pages in a folder, as GitHub Pages project sites do, puts the script and the stylesheet there
+too:
+
+```yaml title="douze.yml"
+markdown:
+  tabs:
+    output: my-repo/assets/tabs # default: assets/tabs
+```
+
+The [reference](../reference/configuration.md#tabs) lists the variables, the HTML and the errors.
+
+## Custom ids and attributes
+
+With `attributes`, braces set the id, the classes and the attributes of an element:
+
+```md title="_content/api/orders.md"
+## GET /api/orders/{id} {#get-order}
+
+Replace {id} with the number of an order, as in /api/{resource}/{id}. {.lead}
+
+[Try it](/try/){.button target="_blank"} or read about [errors](#errors).
+
+{.compact}
+- 200: the order
+- 404: no order has this {id}
+
+## Errors {#errors}
+```
+
+The heading renders as `<h2 id="get-order">GET /api/orders/{id}</h2>`: a link to `#get-order` keeps working when its text
+changes. The [headings step](../reference/steps/headings.md) gives an id to the headings that have none.
+
+Braces in prose are safe. Only `{#id}`, `{.class}`, `{key=value}` and combinations of them are attributes, so `{id}`,
+`{query name}`, `{id:int}` and `{ "a": 1 }` stay in the text:
+
+![The page of the sample: the heading and the text show {id} and {resource}, and "Try it" is a button](/douze/assets/images/attributes.png)
+
+- An attribute needs a value: `{download}` is text, `{download=""}` is the attribute. Nothing warns about it, since
+  `{download}` is as good a text as `{id}`: look for the braces in the page.
+- To show a group that would be attributes, such as `{x=1}`, escape its brace (`\{x=1}`) or write it as code.
+- Right after a link, an image, a code span or emphasis, attributes are that element's. Elsewhere in a text they are
+  the heading's or the paragraph's.
+- Alone in a paragraph, or on the line before a list, they are the next block's, a table for instance.
+
+[The reference](../reference/configuration.md#attributes) lists every place that takes attributes.
+
 ## Links to other pages
 
-A relative link to a `.md` file of the content folder becomes the url of its page, with the default permalinks:
+A relative link to a `.md` file becomes the url of the page, wherever that page is written:
 
 ```md
 See [the setup](setup.md#install) and [the guide](../guide/index.md).
 ```
 
-From `/docs/index.md`, `setup.md#install` is `/docs/setup/#install`. Links work in your editor and on GitHub, and on
-the site. A link to a file that does not exist is left as it is, and the page renders again once the file is created.
-Absolute urls, root-relative paths, `mailto:` and anchors are left alone. `links: false` in the `markdown` section
-turns the rewriting off.
+From `/docs/index.md`, `setup.md#install` is `/docs/setup/#install`. A link to `guide/README.md` is the url of the
+folder, `/docs/guide/`, like a link to `guide/index.md`. Links work in your editor and on GitHub, and on the site. When `setup.md` sets `permalink: /start/`, or its folder's data does, the same link is `/start/#install`, and
+the pages that link to it render again when the permalink changes. In a [locale](internationalization.md), a link leads
+to the translation of the page, or to its fallback copy.
+
+A link to a file that does not exist, or to a page with `permalink: false`, is left as it is and reported:
+
+```txt
+warning: markdown: /_content/docs/index.md: broken link 'instal.md': '/_content/docs/instal.md' does not exist
+```
+
+To fail the build instead, for instance on a CI server, set `broken-links`:
+
+```yaml title="douze.yml"
+markdown:
+  broken-links: fail # warn (the default), fail or ignore
+```
+
+Absolute urls, root-relative paths, `mailto:` and anchors are left alone. `links: false` in the
+`markdown` section turns the rewriting off, for images and files too. The
+[check-links step](../reference/steps/check-links.md) checks every link of the built site, anchors included.
 
 :::caution
-The rewritten link is computed from the source path. It does not follow a `permalink` that the target page sets, and
-it does not add the path of `site.url`. A site served under a path, such as a GitHub Pages project site, keeps its
-pages under a folder of that name in the content folder (`_content/my-repo/`).
+The rewritten links, to pages and to files, do not include the path of `site.url`. A site served under a path, such as a GitHub Pages project
+site, writes its pages under that path: see
+[Publish a source folder under another path](../recipes/source-folder.md).
 :::
+
+### Links to an API reference
+
+In a site with an [API reference](../recipes/dotnet-api-reference.md), `[](api:Contoso.Widgets.Widget)` links to a type
+or a member by its name, and is an error when it does not exist.
+[api-pages](../reference/steps/api-pages.md#links-from-markdown) has the details.
+
+## Images and files next to a page
+
+Keep an image or a download next to the page that shows it, and link it by its path from the source file:
+
+```txt
+_content/docs/
+├── setup.md
+├── screen.png
+└── files/guide.pdf
+```
+
+```md title="_content/docs/setup.md"
+![The setup screen](screen.png)
+
+Read [the guide](files/guide.pdf#page=2).
+
+<img src="screen.png" width="300" alt="The same, smaller">
+```
+
+`setup.md` is written to `/docs/setup/index.html`, one folder deeper than its image, so Douze rewrites the links to the
+urls of the files:
+
+```html
+<p><img src="/docs/screen.png" alt="The setup screen" /></p>
+<p>Read <a href="/docs/files/guide.pdf#page=2">the guide</a>.</p>
+<img src="/docs/screen.png" width="300" alt="The same, smaller">
+```
+
+![The setup page in a browser: the heading Setup, the image at full width, a link to the guide, and the same image at 300 pixels.](relative-images.png)
+
+The images show in your editor, on GitHub and on the site, whatever the output path of the page: a `permalink`, the
+pages of a paginated list, or the copies of a page in other locales. The same holds for reference links, and for the
+`href`, `src`, `srcset` and `poster` of raw HTML.
+
+A link to an image or a file that does not exist is left as you wrote it, without the warning of the links to pages. Add
+the [check-links step](../reference/steps/check-links.md) to fail the build on it:
+
+```txt
+error: check-links: /docs/setup/index.html (/_content/docs/setup.md): broken link 'screen.pgn' (line 4)
+```
+
+The HTML of shortcodes and includes, and the Markdown of `include_markdown`, resolve from the page that uses them, not
+from their own file. An image that a partial shows on pages of several folders needs a path from the root
+(`/images/logo.png`). The HTML of HTML pages and layouts is not rewritten: write root-relative urls there.
+
+The rules are in the [markdown step reference](../reference/steps/markdown.md#images-and-other-files).
 
 ## Code fences
 
@@ -203,7 +416,8 @@ Some **Markdown** in a layout.
 ```
 
 `markdownify: inline: true` renders a single paragraph without `<p>`. `strip_markdown` gives the plain text, and
-`excerpt` the first paragraph of rendered HTML, or what comes before `<!-- more -->`.
+`excerpt` the first paragraph of rendered HTML, or what comes before `<!-- more -->`. In a list of posts,
+`{{ post | excerpt }}` takes the post itself: see [Build a blog](blog.md#the-post-list).
 
 ## See also
 
@@ -211,4 +425,5 @@ Some **Markdown** in a layout.
 - [Configuration reference: markdown](../reference/configuration.md)
 - [Liquid filters and tags](../reference/liquid.md)
 - [Syntax highlighting](syntax-highlighting.md)
+- [Images](images.md)
 - [Includes and shortcodes](shortcodes.md)

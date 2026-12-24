@@ -36,6 +36,12 @@ internal abstract class FileContent
 
     public static FileContent FromText(string text) => new TextContent(text);
 
+    /// <summary>
+    /// Text encoded as UTF-8 already, in <paramref name="blocks"/> that are never one array: a large generated file. A
+    /// character is in one block.
+    /// </summary>
+    public static FileContent FromUtf8(ReadOnlyMemory<byte>[] blocks) => new TextContent(new Utf8Blocks(blocks));
+
     public static FileContent FromBytes(ReadOnlyMemory<byte> bytes, bool isText) => new BytesContent(bytes, isText);
 
     /// <summary>
@@ -183,6 +189,12 @@ internal abstract class FileContent
             _state = text.Length > 0 && text[0] == '\ufeff' ? text[1..] : text;
         }
 
+        public TextContent(Utf8Blocks blocks) : base(blocks.ComputeHash())
+        {
+            _state = blocks;
+            _length = blocks.Length;
+        }
+
         public override bool IsText => true;
 
         public override long? Length
@@ -208,7 +220,8 @@ internal abstract class FileContent
                 }
 
                 // Known before the string goes.
-                _length = Encoding.UTF8.GetByteCount(text);
+                var length = Encoding.UTF8.GetByteCount(text);
+                _length = length;
 
                 if (!_hashed)
                 {
@@ -216,7 +229,7 @@ internal abstract class FileContent
                     _hashed = true;
                 }
 
-                _state = Utf8Blocks.Encode(text);
+                _state = Utf8Blocks.Encode(text, length);
                 _bytes = null;
             }
         }
@@ -456,41 +469,37 @@ internal abstract class FileContent
     {
         public const int BlockSize = 64 * 1024;
 
-        private readonly byte[][] _blocks;
+        private readonly ReadOnlyMemory<byte>[] _blocks;
 
-        private Utf8Blocks(byte[][] blocks, int length)
+        public Utf8Blocks(ReadOnlyMemory<byte>[] blocks)
         {
             _blocks = blocks;
-            Length = length;
+            Length = blocks.Sum(x => x.Length);
         }
 
         public int Length { get; }
 
-        public static Utf8Blocks Encode(string text)
+        /// <param name="text">The text to encode.</param>
+        /// <param name="length">The number of UTF-8 bytes of <paramref name="text"/>: most files fit in one block of that size.</param>
+        public static Utf8Blocks Encode(string text, int length)
         {
             var encoder = Encoding.UTF8.GetEncoder();
-            var blocks = new List<byte[]>();
+            var blocks = new List<ReadOnlyMemory<byte>>(length / BlockSize + 1);
             var chars = text.AsSpan();
-            var length = 0;
-            var buffer = new byte[BlockSize];
+            var remaining = length;
 
-            while (true)
+            while (remaining > 0)
             {
-                encoder.Convert(chars, buffer, flush: true, out var used, out var written, out var completed);
+                var buffer = GC.AllocateUninitializedArray<byte>(Math.Min(remaining, BlockSize));
+                encoder.Convert(chars, buffer, flush: true, out var used, out var written, out _);
                 chars = chars[used..];
 
-                if (written > 0)
-                {
-                    blocks.Add(written == buffer.Length ? buffer : buffer[..written]);
-                    length += written;
-                    buffer = new byte[BlockSize];
-                }
-
-                if (completed)
-                {
-                    return new Utf8Blocks([.. blocks], length);
-                }
+                // A character is not split between two blocks.
+                blocks.Add(buffer.AsMemory(0, written));
+                remaining -= written;
             }
+
+            return new Utf8Blocks([.. blocks]);
         }
 
         public string Decode()
@@ -500,7 +509,7 @@ internal abstract class FileContent
 
             foreach (var block in _blocks)
             {
-                chars += decoder.GetCharCount(block, flush: false);
+                chars += decoder.GetCharCount(block.Span, flush: false);
             }
 
             chars += decoder.GetCharCount([], flush: true);
@@ -512,7 +521,7 @@ internal abstract class FileContent
 
                 for (var i = 0; i < self._blocks.Length; i++)
                 {
-                    var written = decoder.GetChars(self._blocks[i], span, flush: i == self._blocks.Length - 1);
+                    var written = decoder.GetChars(self._blocks[i].Span, span, flush: i == self._blocks.Length - 1);
                     span = span[written..];
                 }
             });
@@ -522,9 +531,21 @@ internal abstract class FileContent
         {
             foreach (var block in _blocks)
             {
-                block.CopyTo(destination);
+                block.Span.CopyTo(destination);
                 destination = destination[block.Length..];
             }
+        }
+
+        public Hash128 ComputeHash()
+        {
+            var hash = new System.IO.Hashing.XxHash128();
+
+            foreach (var block in _blocks)
+            {
+                hash.Append(block.Span);
+            }
+
+            return Hash128.FromUInt128(hash.GetCurrentHashAsUInt128());
         }
 
         public byte[] ToArray()

@@ -130,8 +130,11 @@ internal sealed class RenderedMarkup(MarkdownOptions options, MarkupCache cache,
     {
         var source = fence.Lines.ToString();
         var title = new CodeMeta(fence.Arguments ?? "").GetString("title");
-        var key = Hash128.Combine(options.Hash, Hash128.OfStrings(["diagram", title ?? "", source]));
-        var id = $"diagram-{key.ToString()[..8]}";
+        var diagram = Hash128.OfStrings(["diagram", title ?? "", source]);
+        var key = Hash128.Combine(options.Hash, diagram);
+
+        // Not from the options: the pages of a site do not change with an option that does not concern them.
+        var id = $"diagram-{diagram.ToString()[..8]}";
 
         var svg = cache.GetOrAdd(key, step, () =>
         {

@@ -204,7 +204,7 @@ opens the file system stream directly when the bytes are not loaded yet). Text d
 internal readonly record struct Hash128(ulong Low, ulong High) : IComparable<Hash128>
 {
     public static Hash128 Of(ReadOnlySpan<byte> data);
-    public static Hash128 OfText(string text);                      // UTF-8, streamed
+    public static Hash128 OfText(string text);                      // UTF-8, in a stack buffer (HashWriter), streamed when longer
     public static Hash128 Combine(params ReadOnlySpan<Hash128> hashes);   // XxHash128 over the concatenated 16-byte values, order sensitive
     public static Hash128 OfStrings(IEnumerable<string> values);    // hashes each string's UTF-8 bytes separated by a 0 byte
     public static Hash128 Parse(string hex);
@@ -1057,7 +1057,7 @@ alias. New in this step (gap B2/A13): each page's `permalink` is resolved **now*
 page resolves to the same path (no `permalink`, or one that does not depend on the page), pages get
 paged paths of that path. Each page file gets its resolved path right away. All page hrefs are stored
 in `pagination.hrefs` (array) so that templates can link pages. `pagination.pages` and
-`pagination.page.next/previous/first/last` are page summaries (`items`, `pageNumber`, `href`) shared
+`pagination.page.next/previous/first/last` are links (`pageNumber`, `href`) shared
 by every page: linking the full pagination objects as before would form cycles that `Metadata.Hash`
 cannot follow. The hrefs are only known once every page's `permalink` is resolved, so a `permalink`
 that reads `pagination.hrefs` or a page's `href` sees them empty. `pagination.data` may be a dotted
@@ -1071,7 +1071,8 @@ for `permalink`. Files without `pagination` pass through.
 `PermalinkResolver.ResolveAsync(file, metadata, context, root)`: renders the `permalink` template
 (resolved through the scopes, parsed once per distinct template string through
 `TemplateLoader.GetOrParse`), applies today's rules (no extension means a folder with `index.html`;
-without `permalink`, `index.html` stays in place and other `.html` files become `name/index.html`,
+without `permalink`, `index.html` stays in place, a page of another index name (`with.index`, default `index` and
+`README`, without case) is the `index.html` of its folder, and other `.html` files become `name/index.html`,
 and files that are not HTML keep their path), strips `with.root` (default: the content folder) from
 the front, sets Own `url` to the result (an absolute path, `/blog/post/index.html`), and returns
 `file.With(path: result)`. `permalink: false` drops the file (returns `FileList.None`, gap A17).
@@ -1081,8 +1082,9 @@ keeps the `.md` extension (`post.md` -> `/post/index.md`) and `url` is the `.htm
 `markdown`, which changes the extension, can run after `permalink` (4.6); a `permalink` that is not
 HTML (`feed.xml`) is kept as is.
 
-`PermalinkResolver` (`Douze/Workflow/Steps/PermalinkResolver.cs`) is shared by `paginate` and
-`permalink` so both produce identical paths.
+`PermalinkResolver` (`Douze/Workflow/Steps/PermalinkResolver.cs`) is shared by `paginate`, `permalink` and
+`SourceUrls` (the urls of links to source files), so all produce identical paths. The index names are one set per
+workflow (`WorkflowGraph.IndexNames`): a link does not tell which `permalink` step moves its target.
 
 **`collect`** (reduce, default match: `**/*.html`, `**/*.md`). Builds `collections.all` and `collections.<tag>`
 from the sorted input: each item is `NodeObject { ["data"] = new NodeValue<Metadata>(file.Metadata) }` plus the
@@ -2669,7 +2671,7 @@ for the synthetic site) since parsed includes are cached.
 | A12 / B1 data keyed by file name and folder | Solved: `data` step, `scope: site` | 1b |
 | A13 / B2 pagination with permalink templates | Solved: `paginate` resolves `permalink` per page | 1b |
 | A14 non-HTML templates | Solved by `match` on `liquid` and `layout`, and `.md` outputs through `with.permalink` | 2 (needs YAML to express) |
-| A17 ignore and draft rules | `permalink: false` (1b) and `inputs` exclusions (2) | 1b, 2 |
+| A17 ignore and draft rules | `permalink: false` (1b), `inputs` exclusions (2), and `draft: true` with `--drafts` (`frontmatter`) | 1b, 2 |
 | A18 site config file | `site:` section | 2 |
 | A26 dev server with watch and live reload | Phase 6 | 6 |
 | A27 build errors fail the build with file and line | Solved: `BuildError`, exit code 1, Fluid positions | 1a, 1b |
@@ -2757,7 +2759,7 @@ Each item has a recommended answer; implementers use it unless the user decides 
    temp file instead of `content`) for protocol 2 if a benchmark shows it matters.
 
 10. **Scope precedence between several reduce contributions** reaching one step (two `collect`
-    steps with different names, or a future `sitemap` step). Recommended: descending topological
+    steps with different names). Recommended: descending topological
     index, as specified; contributions never share top-level keys in the default workflow, and the
     YAML author controls names.
 

@@ -1,0 +1,4 @@
+# Short addresses, and the old addresses of the pages that moved (the redirects step).
+/douze/install/: /douze/guide/install/
+/douze/cli/: /douze/reference/cli/
+/douze/steps/*: /douze/reference/steps/*

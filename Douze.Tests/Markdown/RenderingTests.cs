@@ -20,7 +20,7 @@ public class RenderingTests
     public async Task TheRenderingDidNotChange()
     {
         var fixture = Path.Combine(AppContext.BaseDirectory, "Fixtures", "diagrams-and-math");
-        var renderer = new MarkdownRenderer(new MarkdownOptions { Math = MathOptions.Default, Mermaid = true }, new MemoryFileSystem(), new FPath("/"));
+        var renderer = new MarkdownRenderer(new MarkdownOptions { Math = MathOptions.Default, Mermaid = true }, new MemoryFileSystem(), TestUrls.Content);
         var actual = new StringBuilder();
 
         foreach (var page in new[] { "formulas", "index" })

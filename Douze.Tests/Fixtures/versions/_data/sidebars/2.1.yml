@@ -1,0 +1,7 @@
+- label: { en: Start, ja: はじめに }
+  items:
+    - /
+    - /setup/
+- label: { en: Guides, ja: ガイド }
+  items:
+    - /guide/ftp/

@@ -59,6 +59,15 @@ internal static class FormulaRenderer
     public static string Link(MathOptions options) => $"<link rel=\"stylesheet\" href=\"{WebUtility.HtmlEncode(Folder(options) + Assets.Value[0].Name)}\">";
 
     /// <summary>
+    /// A part of a rendered text with the element that loads the stylesheet, which is before the first formula of the whole
+    /// text.
+    /// </summary>
+    public static string WithLink(string html, MathOptions? options)
+    {
+        return options != null && html.Contains("<math", StringComparison.Ordinal) && !html.Contains("<link", StringComparison.Ordinal) ? Link(options) + html : html;
+    }
+
+    /// <summary>
     /// The files a page with a formula needs: the stylesheet, the font and its license.
     /// </summary>
     public static IEnumerable<VirtualFile> Files(MathOptions options) => Assets.Value.Select(x =>

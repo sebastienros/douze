@@ -60,6 +60,11 @@ internal sealed class BuildResult
     /// </summary>
     public SourceSnapshot? Sources { get; init; }
 
+    /// <summary>
+    /// What the build left out (<see cref="LeftOutPages.Summary"/>), null when it built every page.
+    /// </summary>
+    public string? LeftOut { get; init; }
+
     public TimeSpan Elapsed { get; }
 
     /// <summary>

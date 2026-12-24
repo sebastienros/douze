@@ -1,12 +1,14 @@
 using System.Globalization;
 using System.Text;
+using Douze.Markdown;
+using Douze.Workflow;
 using Fluid;
 using Fluid.Values;
 
 namespace Douze.Liquid.Filters;
 
 /// <summary>
-/// Filters of feeds, sitemaps and text exports: <c>xml_escape</c>, <c>absolute_url</c>, <c>relative_url</c>,
+/// Filters of feeds, sitemaps and text exports: <c>xml_escape</c>, <c>absolute_url</c>, <c>relative_url</c>, <c>absolute_links</c>,
 /// <c>strip_html</c>, <c>date_to_xmlschema</c> and <c>date_to_rfc822</c>.
 /// </summary>
 internal static class OutputFilters
@@ -17,6 +19,7 @@ internal static class OutputFilters
             .AddFilter("xml_escape", XmlEscape)
             .AddFilter("absolute_url", AbsoluteUrl)
             .AddFilter("relative_url", RelativeUrl)
+            .AddFilter("absolute_links", AbsoluteLinks)
             .AddFilter("strip_html", StripHtml)
             .AddFilter("date_to_xmlschema", DateToXmlSchema)
             .AddFilter("date_to_rfc822", DateToRfc822);
@@ -66,11 +69,19 @@ internal static class OutputFilters
             return StringValue.Create(url);
         }
 
-        var path = Rooted(url);
+        return StringValue.Create((await SiteUrlAsync(context))?.TrimEnd('/') + Rooted(url));
+    }
 
-        return await SiteUrlAsync(context) is { } site
-            ? StringValue.Create(site.TrimEnd('/') + path)
-            : StringValue.Create(path);
+    /// <summary>
+    /// <c>{{ content | absolute_links }}</c>: HTML whose relative links and images are absolute urls (<c>site.url</c>),
+    /// resolved from the page, or from the url of the argument (<c>absolute_links: post.url</c>).
+    /// </summary>
+    public static async ValueTask<FluidValue> AbsoluteLinks(FluidValue input, FilterArguments arguments, TemplateContext context)
+    {
+        var url = FilterHelpers.AsString(arguments.At(0), context) ?? FilterHelpers.AsString(await FilterHelpers.ResolveAsync(context, "url"), context) ?? "/";
+        var page = (await AbsoluteUrl(StringValue.Create(LocaleSet.NormalizeUrl(url)), FilterArguments.Empty, context)).ToStringValue(context);
+
+        return StringValue.Create(HtmlUrls.Resolve(input.ToStringValue(context), page), encode: false);
     }
 
     /// <summary>
@@ -95,11 +106,17 @@ internal static class OutputFilters
     /// </summary>
     public static ValueTask<FluidValue> StripHtml(FluidValue input, FilterArguments arguments, TemplateContext context)
     {
-        var html = input.ToStringValue(context);
+        return StringValue.Create(StripHtml(input.ToStringValue(context)));
+    }
 
+    /// <summary>
+    /// The text of HTML without tags, comments, scripts and styles.
+    /// </summary>
+    internal static string StripHtml(string html)
+    {
         if (html.IndexOf('<') < 0)
         {
-            return StringValue.Create(html);
+            return html;
         }
 
         var builder = new StringBuilder(html.Length);
@@ -143,7 +160,7 @@ internal static class OutputFilters
             i = tagEnd + 1;
         }
 
-        return StringValue.Create(builder.ToString());
+        return builder.ToString();
     }
 
     /// <summary>
@@ -173,7 +190,7 @@ internal static class OutputFilters
         return StringValue.Create(date.ToString("ddd, dd MMM yyyy HH:mm:ss ", CultureInfo.InvariantCulture) + zone);
     }
 
-    private static async ValueTask<string?> SiteUrlAsync(TemplateContext context)
+    internal static async ValueTask<string?> SiteUrlAsync(TemplateContext context)
     {
         var site = await FilterHelpers.ResolveAsync(context, "site");
         return site.IsNil() ? null : FilterHelpers.AsString(await site.GetValueAsync("url", context), context) is { Length: > 0 } url ? url : null;

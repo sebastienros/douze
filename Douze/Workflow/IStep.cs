@@ -31,6 +31,12 @@ internal abstract class Step : IAsyncDisposable
     /// </summary>
     public virtual GlobSet DefaultMatch => GlobSet.All;
 
+    /// <summary>
+    /// Whether the step also consumes an entering file that <see cref="DefaultMatch"/> leaves out, from more than its
+    /// path. Not asked with a <c>match</c> in the definition.
+    /// </summary>
+    public virtual bool Consumes(VirtualFile file) => false;
+
     public StepShape EffectiveShape => Definition.GroupBy is null ? NativeShape : StepShape.Group;
 
     /// <summary>
@@ -105,6 +111,18 @@ internal interface IReplayObserver
 {
     /// <exception cref="DouzeException">The replayed unit fails, as it would have when run.</exception>
     void Replayed(IReadOnlyList<VirtualFile> inputs, IReadOnlyList<VirtualFile> outputs);
+}
+
+/// <summary>
+/// A reduce step that publishes, besides its contribution, a value computed from its inputs only when a unit reads it.
+/// </summary>
+internal interface IDerivedScope
+{
+    /// <summary>
+    /// Called in every build, whether the unit of the step ran or was replayed: the scope is not stored in the cache.
+    /// It has the lowest precedence (<see cref="ScopeSet.Default"/>).
+    /// </summary>
+    SiteScope? Derive(IReadOnlyList<VirtualFile> files, ScopeSet scopes, BuildContext build);
 }
 
 internal interface IReduceStep

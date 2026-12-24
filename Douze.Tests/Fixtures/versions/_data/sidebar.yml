@@ -1,0 +1,8 @@
+# The sidebar of every version without its own. Links start at the version folder.
+- label: { en: Start, ja: はじめに }
+  items:
+    - /
+    - /install/
+- label: { en: Guides, ja: ガイド }
+  items:
+    - /guide/deploy/

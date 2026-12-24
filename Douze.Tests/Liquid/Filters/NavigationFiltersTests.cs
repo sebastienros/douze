@@ -105,6 +105,25 @@ public class NavigationFiltersTests : FilterTests
     }
 
     [Fact]
+    public async Task AGivenPrefixIsRemovedFromTheUrlAndUsedForTheTitles()
+    {
+        var urls = new NodeObject { ["/3.0/a/"] = Item("A of 3.0"), ["/2.0/a/"] = Item("A of 2.0"), ["/ja/2.0/a/"] = Item("A ja") };
+        var scopes = Data(Yaml("[/a/, /b/]")!, Site, urls);
+        const string Template = "{% assign nav = sidebar | nav_active: url, prefix: prefix %}{% for i in nav %}{{ i.label }} {{ i.link }} {{ i.active }},{% endfor %}{% assign pn = sidebar | nav_prev_next: url, prefix: prefix %}{{ pn.next.link }}";
+
+        Task<string> Render(string url, string prefix) => RenderAsync(Template, scopes, Site, page: Page("/", ("url", NodeValue.Create(url)), ("prefix", NodeValue.Create(prefix))));
+
+        Assert.Equal("A of 2.0 /a/ true,/b/ /b/ ,/b/", await Render("/2.0/a/index.html", "/2.0"));
+        Assert.Equal("A ja /a/ true,/b/ /b/ ,/b/", await Render("/ja/2.0/a/index.html", "/ja/2.0"));
+
+        // Without a url too.
+        Assert.Equal("A of 2.0 /b/ ", await RenderAsync("{% assign list = sidebar | nav_flatten: prefix: '/2.0' %}{% for l in list %}{{ l.label }} {% endfor %}", scopes, Site));
+
+        // A fallback copy: the title of the page it is a copy of.
+        Assert.Equal("A of 3.0 /a/ true,/b/ /b/ ,/b/", await Render("/ja/3.0/a/index.html", "/ja/3.0"));
+    }
+
+    [Fact]
     public async Task Breadcrumbs()
     {
         var text = await RenderAsync("{% assign list = sidebar | nav_breadcrumbs: '/get-started/install/' %}{% for c in list %}{{ c | nav_label }} > {% endfor %}", Data(Sidebar()));

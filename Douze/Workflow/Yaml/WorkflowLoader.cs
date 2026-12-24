@@ -158,6 +158,12 @@ internal static partial class WorkflowLoader
                 continue;
             }
 
+            if (key == "sitemap")
+            {
+                site = site with { Sitemap = ReadBool(yaml, value!, key, errors) ?? true };
+                continue;
+            }
+
             if (YamlSource.Scalar(value!) is not { } text)
             {
                 errors.Add(new($"'{key}' must be {(key == "parallelism" ? "a positive integer" : "a string")}", yaml.Location(value!)));
@@ -259,6 +265,17 @@ internal static partial class WorkflowLoader
 
                     break;
 
+                case "broken-links":
+                    switch (YamlSource.Scalar(value))
+                    {
+                        case "warn": options = options with { BrokenLinks = BrokenLinks.Warn }; break;
+                        case "fail": options = options with { BrokenLinks = BrokenLinks.Fail }; break;
+                        case "ignore": options = options with { BrokenLinks = BrokenLinks.Ignore }; break;
+                        default: errors.Add(new("'broken-links' must be warn, fail or ignore", yaml.Location(value))); break;
+                    }
+
+                    break;
+
                 case "code":
                     foreach (var (codeKey, _, codeValue) in Section(yaml, value, "markdown.code", WorkflowSchema.CodeKeys, errors))
                     {
@@ -287,6 +304,32 @@ internal static partial class WorkflowLoader
 
                 case "mermaid":
                     options = options with { Mermaid = ReadBool(yaml, value, "mermaid", errors) ?? false };
+                    break;
+
+                case "tabs":
+                    foreach (var (tabsKey, _, tabsValue) in Section(yaml, value, "markdown.tabs", WorkflowSchema.TabsKeys, errors))
+                    {
+                        if (ReadString(yaml, tabsValue, tabsKey, errors) is not { } folder)
+                        {
+                            continue;
+                        }
+
+                        if (tabsKey == "url")
+                        {
+                            options = options with { TabsUrl = folder.TrimEnd('/') + "/" };
+                        }
+                        else
+                        {
+                            if (folder.Split('/', '\\').Contains(".."))
+                            {
+                                errors.Add(new("'output' must be a folder inside the output folder", yaml.Location(tabsValue)));
+                                continue;
+                            }
+
+                            options = options with { TabsFolder = StepPaths.Directory(folder).FullName };
+                        }
+                    }
+
                     break;
             }
         }

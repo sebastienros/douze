@@ -11,7 +11,7 @@ namespace Douze.Tests.Markdown;
 public class DiagramTests
 {
     private static Task<string> RenderAsync(string markdown, List<MarkdownWarning>? warnings = null) =>
-        new MarkdownRenderer(new MarkdownOptions { Mermaid = true }, new MemoryFileSystem(), new FPath("/_content/")).RenderAsync(markdown, null, null, warn: warnings == null ? null : warnings.Add).AsTask();
+        new MarkdownRenderer(new MarkdownOptions { Mermaid = true }, new MemoryFileSystem(), TestUrls.Content).RenderAsync(markdown, null, null, warn: warnings == null ? null : warnings.Add).AsTask();
 
     private static string Fence(string source, string meta = "") => $"```mermaid{meta}\n{source}\n```\n";
 
@@ -127,7 +127,7 @@ public class DiagramTests
     [Fact]
     public async Task TheSettingIsOffByDefault()
     {
-        var html = await new MarkdownRenderer(new MarkdownOptions(), new MemoryFileSystem(), new FPath("/")).RenderAsync(Fence("nonsense"), null, null);
+        var html = await new MarkdownRenderer(new MarkdownOptions(), new MemoryFileSystem(), TestUrls.Content).RenderAsync(Fence("nonsense"), null, null);
 
         Assert.Equal("<pre class=\"mermaid\">nonsense\n</pre>\n", html);
     }
@@ -205,7 +205,7 @@ public class DiagramTests
     [Fact]
     public async Task SearchAndTextReadTheSourceOfADiagramAndAFormulaOnce()
     {
-        var html = await new MarkdownRenderer(new MarkdownOptions { Mermaid = true, Math = MathOptions.Default }, new MemoryFileSystem(), new FPath("/"))
+        var html = await new MarkdownRenderer(new MarkdownOptions { Mermaid = true, Math = MathOptions.Default }, new MemoryFileSystem(), TestUrls.Content)
             .RenderAsync("Energy $E=mc^2$.\n\n" + Fence("flowchart LR\n A[Commit]-->B"), null, null);
         var section = Assert.Single(HtmlSearchExtractor.Extract(html, [2], indexCode: true, new HashSet<string>()).Sections);
 

@@ -1,0 +1,44 @@
+{%- assign v = page_versions[url] -%}
+{%- assign menu = sidebars[v.version.name] | default: sidebar -%}
+{%- assign nav = menu | nav_active: url, prefix: v.prefix -%}
+<!doctype html>
+<html lang="{{ lang }}" dir="{{ dir }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title }}{% if v %} ({{ v.version.label }}){% endif %}</title>
+  {%- include 'version-head' %}
+  <link rel="stylesheet" href="/assets/site.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">Fixture</a>
+    {%- include 'version-picker' %}
+    <nav class="languages">{% for alt in alternates %}<a href="{{ alt.url }}" lang="{{ alt.lang }}">{{ alt.lang }}</a>{% endfor %}</nav>
+    <div id="search" class="search"></div>
+  </header>
+  <div class="columns">
+    {%- if v %}
+    <nav class="sidebar">
+    {%- for group in nav %}
+      <p>{{ group | nav_label }}</p>
+      <ul>
+      {%- for item in group.items %}
+        <li><a href="{{ v.prefix }}{{ item.link }}"{% if item.active %} aria-current="page"{% endif %}>{{ item | nav_label }}</a></li>
+      {%- endfor %}
+      </ul>
+    {%- endfor %}
+    </nav>
+    {%- endif %}
+    <main>
+      {%- include 'version-banner' %}
+      <h1>{{ title }}</h1>
+      {{ content }}
+    </main>
+  </div>
+  {%- assign search = v.prefix | default: "/site" | append: "/search/" %}
+  <link rel="stylesheet" href="{{ search }}search.css">
+  <script src="{{ search }}search.js"></script>
+  <script>new DouzeSearchUI({ element: "#search", base: "{{ search }}", placeholder: "Search {{ v.version.label }}" });</script>
+</body>
+</html>

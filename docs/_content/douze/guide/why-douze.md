@@ -48,6 +48,9 @@ Documents are processed in parallel, but the output does not depend on the order
 collected across documents (collections, sidebars, image maps) is sorted before templates see it. The same sources
 build the same site, byte for byte.
 
+The date is the one exception: pages dated in the future are left out until then, and a template can write `now`.
+`douze --date <date>` sets it, for the same site whenever the build runs.
+
 ### A workflow you can see and change
 
 The build is a graph of steps that files flow through. `douze --print-workflow` prints it as YAML, and `douze.yml`

@@ -18,6 +18,11 @@ internal sealed class ApiAssembly
     public List<ApiType> Types { get; } = [];
 
     /// <summary>
+    /// Why the symbols given for the assembly are not used, or null.
+    /// </summary>
+    public string? SymbolsWarning { get; set; }
+
+    /// <summary>
     /// The documentation comment IDs of every type the assembly defines, public or not: a reference to one of them that
     /// has no page is not to a type of another library.
     /// </summary>
@@ -59,7 +64,13 @@ internal sealed class ApiType
 
     public required string Accessibility { get; init; }
     public required List<string> Modifiers { get; init; }
-    public string Signature { get; set; } = "";
+    public ApiSignature Signature { get; set; } = new();
+
+    /// <summary>
+    /// The url of the source file the type is declared in, when the symbols have Source Link data.
+    /// </summary>
+    public string? SourceUrl { get; init; }
+
     public ApiTypeRef? BaseType { get; init; }
     public List<ApiTypeRef> Interfaces { get; } = [];
 
@@ -130,7 +141,13 @@ internal sealed class ApiMember
     public required string Accessibility { get; init; }
 
     public required List<string> Modifiers { get; init; }
-    public required string Signature { get; init; }
+    public required ApiSignature Signature { get; init; }
+
+    /// <summary>
+    /// The url of the lines of the source file, when the symbols have Source Link data and the member has code.
+    /// </summary>
+    public string? SourceUrl { get; init; }
+
     public List<ApiGenericParameter> TypeParameters { get; init; } = [];
     public List<ApiParameter> Parameters { get; init; } = [];
 
@@ -186,4 +203,9 @@ internal sealed record ApiParameter(string Name, ApiTypeRef Type, string? Modifi
 /// A type parameter: <paramref name="Variance"/> is <c>in</c>, <c>out</c> or null, <paramref name="Constraints"/> the
 /// constraints as C# writes them (<c>class</c>, <c>IComparable&lt;T&gt;</c>, <c>new()</c>).
 /// </summary>
-internal sealed record ApiGenericParameter(string Name, string? Variance, IReadOnlyList<string> Constraints);
+internal sealed record ApiGenericParameter(string Name, string? Variance, IReadOnlyList<ApiConstraint> Constraints);
+
+/// <summary>
+/// A constraint as C# writes it, with its type unless it is a keyword (<c>class</c>, <c>new()</c>).
+/// </summary>
+internal sealed record ApiConstraint(string Text, ApiTypeRef? Type);

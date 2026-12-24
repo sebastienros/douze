@@ -402,7 +402,7 @@ internal sealed partial class HighlightStep : Step, IMapStep
 
         private async ValueTask<string> RenderDocsAsync(string markdown)
         {
-            var html = (await step._docsMarkdown!.RenderAsync(markdown, null, context.Dependencies)).TrimEnd();
+            var html = (await step._docsMarkdown!.RenderAsync(markdown, null)).TrimEnd();
 
             // The fences of the documentation, highlighted as types are.
             var fences = step.FindFences(html);

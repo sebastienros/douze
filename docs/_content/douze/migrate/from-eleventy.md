@@ -28,7 +28,7 @@ rewritten.
 | `layout: layouts/post.njk` | `layout: layouts/post.liquid`, or `layouts/post` (tries `.liquid`, then `.html`) |
 | `addLayoutAlias` | none: name the file |
 | `{{ content \| safe }}` (Nunjucks) | `{{ content }}` |
-| `{% include "x.liquid" %}`, `{% render "x.liquid", a: 1 %}` | the same, from the includes folder |
+| `{% include "x.liquid" %}`, `{% render "x.liquid", a: 1 %}` | the same, from the includes folder; a list with the name of the file does not repeat it either |
 | `addShortcode`, `addPairedShortcode` | a Liquid file in `_includes/shortcodes/` ([Includes and shortcodes](../guide/shortcodes.md)) |
 | `addFilter` | none: a shortcode, a computation in Liquid, or a [command step](../guide/command-steps.md) |
 | Global data `_data/site.json` | the same, `site.title` |
@@ -46,15 +46,18 @@ rewritten.
 | `page.date` (front matter `date`, else the file's creation time) | `date` is the front matter value; `page.date` is always the file's modification time |
 | `page.fileSlug`, `page.inputPath`, `page.outputPath` | none |
 | `permalink: /about/`, `permalink: false` | the same |
+| `inputPathToUrl` | built in for Markdown links: `[About](about.md)` leads to the page, `permalink` included ([Markdown](../guide/markdown.md)) |
 | `pagination` (`data`, `size`, `alias`, `resolve: values`) | the same ([Pagination](../guide/pagination.md)) |
 | `pagination.href.next`, `pagination.href.previous` | `pagination.page.next.href`, `pagination.page.previous.href` |
 | `pagination.filter`, `reverse`, `before`, `addAllPagesToCollections` | none |
 | `getNextCollectionItem`, `getPreviousCollectionItem` | a loop that compares `p.url` with `url` (below) |
 | Mermaid and KaTeX plugins | `mermaid: true` and `math: true` in `markdown` ([Diagrams and math](../guide/diagrams-and-math.md)) |
 | Syntax highlighting plugin | the [`highlight` step](../guide/syntax-highlighting.md) |
+| Relative images and files in Markdown (`![](pic.png)` next to `post.md`) | the same path: it is rewritten to the url of the file ([Markdown](../guide/markdown.md#images-and-files-next-to-a-page)) |
 | Image plugin | the `image` tag and the image steps ([Images](../guide/images.md)) |
+| Redirect pages (a template paginated over a data file) | the [`redirects` step](../recipes/redirects.md) |
 | RSS plugin | a `feed.xml.liquid` template ([Add an RSS feed](../recipes/rss.md)) |
-| Navigation plugin (`eleventyNavigation`) | a sidebar data file and the `nav_*` filters ([Navigation](../guide/navigation.md)) |
+| Navigation plugin (`eleventyNavigation`) | `sidebar`, generated from the folders, with `nav.label` and `nav.order` in front matter (the parent is the folder, there is no `parent` key), or a sidebar data file, and the `nav_*` filters ([Navigation](../guide/navigation.md)) |
 | i18n plugin | `site.locales` and the `localize` step ([Internationalization](../guide/internationalization.md)) |
 | `--serve`, `--watch`, `--incremental` | `douze serve`, `douze watch`; every build is incremental ([Cache](../guide/cache.md)) |
 
@@ -69,7 +72,9 @@ rewritten.
   `push`, `array_to_sentence_string`, `number_of_words`, `date_to_string` do not exist and return their input
   unchanged. See [From Jekyll](from-jekyll.md#filters) for the full list.
 - **Markdown.** Eleventy's markdown-it renders tables and strikethrough by default; Douze renders CommonMark until a
-  `markdown` section enables extensions.
+  `markdown` section enables extensions. `{#id .class}`, a plugin of markdown-it, is the
+  [`attributes` extension](../guide/markdown.md#custom-ids-and-attributes); a name without a value (`{download}`) is
+  text, write `{download=""}`. [Tabs](../guide/markdown.md#tabs) are built in, without a plugin or a shortcode.
 - **What is published.** Eleventy processes its template formats and copies only what `addPassthroughCopy` names.
   Douze copies every file of the content folder that no step claims, and treats `.json`, `.yml` and `.xml` files there
   as folder data.
@@ -181,7 +186,7 @@ args: [id]
 ```
 
 Pages call it the same way, `{% youtube "dQw4w9WgXcQ" %}`. Replace the syntax highlighting plugin with the `highlight`
-step, the image plugin with the `image` tag, and the RSS plugin with a feed template.
+step, the image plugin with the `image` tag, and the RSS plugin with the [`feed` filter](../recipes/rss.md).
 
 ### 6. Compare the output
 
@@ -195,28 +200,26 @@ diff -r old _site
 
 ### Tag pages
 
-Eleventy generates one page per tag with `pagination: { data: collections, size: 1, alias: tag, filter: [all] }`.
-Douze's pagination has no `filter`, and `collections` also has `all` and `urls`, so paginating it writes
-`/tags/all/` and `/tags/urls/` too. List the tags in a data file and paginate that instead:
-
-```yaml title="src/_data/tagList.yml"
-- posts
-- notes
-```
+Eleventy generates one page per tag with `pagination: { data: collections, size: 1, alias: tag, filter: [all] }`. In
+Douze, `pagination.by` groups the pages of a collection by tag, without a list of tags to filter:
 
 ```liquid title="src/tags.html"
 ---
+title: "{{ pagination.group.label }}"
 pagination:
-  data: tagList
-  size: 1
-  alias: tag
-permalink: "/tags/{{ tag | slug }}/"
+  data: collections.all
+  by: tags
+  reverse: true
+permalink: "/tags/{{ pagination.group.slug }}/"
 ---
-<h1>{{ tag }}</h1>
-{%- for post in collections[tag] %}
-<a href="{{ post.data.url | replace: 'index.html', '' }}">{{ post.data.title }}</a>
+<h1>{{ title }}</h1>
+{%- for post in pagination.items %}
+<a href="{{ post.url | replace: 'index.html', '' }}">{{ post.data.title }}</a>
 {%- endfor %}
 ```
+
+A tag that only names a collection (`tags: posts` in a folder's data file) would get a page too: write
+`collection: posts` instead. See [Build a blog](../guide/blog.md).
 
 ## See also
 

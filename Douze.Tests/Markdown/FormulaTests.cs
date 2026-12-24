@@ -11,7 +11,7 @@ public class FormulaTests
     private static readonly MarkdownOptions Options = new() { Math = MathOptions.Default };
 
     private static Task<string> RenderAsync(string markdown, MarkdownOptions? options = null) =>
-        new MarkdownRenderer(options ?? Options, new MemoryFileSystem(), new FPath("/_content/")).RenderAsync(markdown, null, null).AsTask();
+        new MarkdownRenderer(options ?? Options, new MemoryFileSystem(), TestUrls.Content).RenderAsync(markdown, null, null).AsTask();
 
     [Theory]
     [InlineData(@"E=mc^2", "<msup><mi>c</mi><mn>2</mn></msup>")]

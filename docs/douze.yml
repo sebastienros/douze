@@ -14,6 +14,8 @@ markdown:
   extensions: [pipetables, footnotes, tasklists, definitionlists, attributes, autolinks, alerts, customcontainers]
   aside:
     kinds: [note, tip, caution, danger]
+  tabs:
+    output: douze/assets/tabs
   mermaid: true
   math:
     output: douze/assets/math
@@ -73,8 +75,15 @@ steps:
   links:
     needs: layout
     uses: links
+  # The short addresses of _data/redirects.yml.
+  redirects:
+    needs: [layout, search]
+    uses: redirects
+    with:
+      data: _data/redirects.yml
+      manifest: douze/redirects.json
   check-links:
-    needs: links
+    needs: [links, redirects]
     uses: check-links
   search:
     needs: links
@@ -82,6 +91,13 @@ steps:
     with:
       output: douze/search
       skip: ["douze/index.html", "douze/404.html"]
+  # Only /douze/ is deployed, which has no robots.txt: crawlers read the one at the root of the host.
+  sitemap:
+    needs: links
+    uses: sitemap
+    with:
+      output: douze/sitemap.xml
+      robots: false
   write:
-    needs: [links, search]
+    needs: [links, search, sitemap, redirects]
     uses: write

@@ -72,6 +72,7 @@ internal sealed class AssemblyReader
     private readonly SignatureProvider _provider;
     private readonly bool _includeProtected;
     private readonly ApiAssembly _assembly;
+    private readonly SourceLinks _sources;
 
     // The nullable context of the type whose members are read (NullableContextAttribute): the nullability of the types
     // its members name without a NullableAttribute of their own.
@@ -80,8 +81,9 @@ internal sealed class AssemblyReader
     // The members of the enums of the assembly by value, to write an enum default value with its name.
     private Dictionary<string, Dictionary<string, string>>? _enumMembers;
 
-    private AssemblyReader(MetadataReader reader, bool includeProtected, ApiAssembly assembly)
+    private AssemblyReader(MetadataReader reader, bool includeProtected, ApiAssembly assembly, SourceLinks sources)
     {
+        _sources = sources;
         _reader = reader;
         _provider = new SignatureProvider(reader);
         _includeProtected = includeProtected;
@@ -89,10 +91,11 @@ internal sealed class AssemblyReader
     }
 
     /// <summary>
-    /// Reads the assembly in <paramref name="bytes"/>; <paramref name="path"/> names it in errors.
+    /// Reads the assembly in <paramref name="bytes"/>; <paramref name="path"/> names it in errors, and
+    /// <paramref name="symbols"/> is its portable PDB file when it does not embed it.
     /// </summary>
     /// <exception cref="DouzeException">The file is not a .NET assembly.</exception>
-    public static ApiAssembly Read(byte[] bytes, string path, bool includeProtected)
+    public static ApiAssembly Read(byte[] bytes, string path, bool includeProtected, byte[]? symbols = null)
     {
         try
         {
@@ -139,7 +142,9 @@ internal sealed class AssemblyReader
                 Path = path,
             };
 
-            var assemblyReader = new AssemblyReader(reader, includeProtected, assembly);
+            using var sources = SourceLinks.Open(pe, symbols);
+            assembly.SymbolsWarning = sources.Warning;
+            var assemblyReader = new AssemblyReader(reader, includeProtected, assembly, sources);
 
             foreach (var handle in reader.TypeDefinitions)
             {
@@ -256,6 +261,7 @@ internal sealed class AssemblyReader
             BaseType = kind is "class" or "record" && baseNamed?.Is("System", "Object") != true ? baseType : null,
             Obsolete = Obsolete(custom),
             IsSealed = isSealed,
+            SourceUrl = _sources.TypeUrl(handle, methods, NamedTypeRef.SplitArity(metadataName).Name),
         };
 
         var genericParameters = definition.GetGenericParameters();
@@ -383,21 +389,21 @@ internal sealed class AssemblyReader
     {
         var parameter = _reader.GetGenericParameter(handle);
         var attributes = parameter.Attributes;
-        var constraints = new List<string>();
+        var constraints = new List<ApiConstraint>();
         var unmanaged = Has(parameter.GetCustomAttributes(), CompilerServices, "IsUnmanagedAttribute");
         var isStruct = (attributes & GenericParameterAttributes.NotNullableValueTypeConstraint) != 0;
 
         if (unmanaged)
         {
-            constraints.Add("unmanaged");
+            constraints.Add(new ApiConstraint("unmanaged", null));
         }
         else if (isStruct)
         {
-            constraints.Add("struct");
+            constraints.Add(new ApiConstraint("struct", null));
         }
         else if ((attributes & GenericParameterAttributes.ReferenceTypeConstraint) != 0)
         {
-            constraints.Add("class");
+            constraints.Add(new ApiConstraint("class", null));
         }
 
         foreach (var constraintHandle in parameter.GetConstraints())
@@ -410,18 +416,18 @@ internal sealed class AssemblyReader
                 continue;
             }
 
-            constraints.Add(CSharpWriter.Plain(type));
+            constraints.Add(new ApiConstraint(CSharpWriter.Plain(type), type));
         }
 
         if ((attributes & GenericParameterAttributes.DefaultConstructorConstraint) != 0 && !isStruct)
         {
-            constraints.Add("new()");
+            constraints.Add(new ApiConstraint("new()", null));
         }
 
         if (((int)attributes & 0x20) != 0)
         {
             // GenericParameterAttributes.AllowByRefLike.
-            constraints.Add("allows ref struct");
+            constraints.Add(new ApiConstraint("allows ref struct", null));
         }
 
         var variance = (attributes & GenericParameterAttributes.VarianceMask) switch
@@ -647,35 +653,38 @@ internal sealed class AssemblyReader
 
         var display = name + TypeParameterList(methodParameters) + "(" + string.Join(", ", parameters.Select(ParameterTypeText)) + ")";
 
-        var declaration = new StringBuilder();
+        var declaration = new ApiSignature();
         AppendPrefix(declaration, accessibility, modifiers);
 
         if (kind == "constructor")
         {
-            declaration.Append(typeName);
+            declaration.Name(typeName);
         }
         else if (IsConversion(operatorName))
         {
             // implicit operator long(...), explicit operator checked long(...), or explicit IConvertible<int>.operator
             // long(...) for an explicit implementation.
-            var conversion = name[(name.LastIndexOf("operator ", StringComparison.Ordinal) + 9)..];
-            declaration.Append(operatorName == "op_Implicit" ? "implicit " : "explicit ");
+            declaration.Code(operatorName == "op_Implicit" ? "implicit " : "explicit ");
 
             if (implemented is { } impl)
             {
-                declaration.Append(CSharpWriter.Plain(impl.Interface)).Append('.');
+                declaration.Type(impl.Interface).Code(".");
             }
 
-            declaration.Append("operator ").Append(conversion);
+            declaration.Code(operatorName == "op_CheckedExplicit" ? "operator checked " : "operator ");
+            AppendType(declaration, returnType);
         }
         else
         {
             if (returnModifier != null)
             {
-                declaration.Append(returnModifier).Append(' ');
+                declaration.Code(returnModifier + " ");
             }
 
-            declaration.Append(returnType == null ? "void" : CSharpWriter.Plain(returnType)).Append(' ').Append(name).Append(TypeParameterList(methodParameters, typeParameters));
+            AppendType(declaration, returnType);
+            declaration.Code(" ");
+            AppendName(declaration, name, implemented?.Interface);
+            AppendTypeParameters(declaration, typeParameters);
         }
 
         AppendParameterList(declaration, parameters, '(', ')');
@@ -691,7 +700,8 @@ internal sealed class AssemblyReader
             DeclaringType = type,
             Accessibility = accessibility ?? "",
             Modifiers = modifiers,
-            Signature = declaration.ToString(),
+            Signature = declaration,
+            SourceUrl = _sources.MethodUrl(handle),
             TypeParameters = typeParameters,
             Parameters = parameters,
             Type = returnType,
@@ -760,22 +770,23 @@ internal sealed class AssemblyReader
         var parametersId = ParametersId(signature.ParameterTypes);
         var display = indexer ? name[..^1] + string.Join(", ", parameters.Select(ParameterTypeText)) + "]" : name;
 
-        var declaration = new StringBuilder();
+        var declaration = new ApiSignature();
         AppendPrefix(declaration, accessibility, modifiers);
 
         if (propertyType.Modifier != null)
         {
-            declaration.Append(propertyType.Modifier).Append(' ');
+            declaration.Code(propertyType.Modifier + " ");
         }
 
-        declaration.Append(CSharpWriter.Plain(propertyType.Type)).Append(' ').Append(indexer ? name[..^2] : name);
+        declaration.Type(propertyType.Type).Code(" ");
+        AppendName(declaration, indexer ? name[..^2] : name, implemented?.Interface);
 
         if (indexer)
         {
             AppendParameterList(declaration, parameters, '[', ']');
         }
 
-        declaration.Append(" { ");
+        declaration.Code(" { ");
 
         if (getter != null && (getterAccess != null || implemented != null))
         {
@@ -788,7 +799,7 @@ internal sealed class AssemblyReader
             AppendAccessor(declaration, setterAccess, accessibility, init ? "init" : "set");
         }
 
-        declaration.Append('}');
+        declaration.Code("}");
 
         return new ApiMember
         {
@@ -800,7 +811,8 @@ internal sealed class AssemblyReader
             DeclaringType = type,
             Accessibility = accessibility ?? "",
             Modifiers = modifiers,
-            Signature = declaration.ToString(),
+            Signature = declaration,
+            SourceUrl = _sources.MethodUrl(mainHandle) ?? _sources.MethodUrl(methods.Setter),
             Parameters = parameters,
             Type = propertyType.Type,
             ReturnModifier = propertyType.Modifier,
@@ -813,14 +825,14 @@ internal sealed class AssemblyReader
         };
     }
 
-    private static void AppendAccessor(StringBuilder builder, string? access, string? propertyAccess, string keyword)
+    private static void AppendAccessor(ApiSignature builder, string? access, string? propertyAccess, string keyword)
     {
         if (access != null && access != propertyAccess)
         {
-            builder.Append(access).Append(' ');
+            builder.Code(access + " ");
         }
 
-        builder.Append(keyword).Append("; ");
+        builder.Code(keyword + "; ");
     }
 
     private ApiMember? ReadEvent(EventDefinition @event, EventAccessors methods, ApiType type, GenericContext context, Dictionary<MethodDefinitionHandle, EntityHandle> implementations, bool sealedType, bool isInterface)
@@ -845,9 +857,10 @@ internal sealed class AssemblyReader
         var explicitName = implemented is { } impl && impl.Name.StartsWith("add_", StringComparison.Ordinal) ? impl.Name[4..] : null;
         var name = implemented is { } explicitImpl ? CSharpWriter.Plain(explicitImpl.Interface) + "." + explicitName : metadataName;
 
-        var declaration = new StringBuilder();
+        var declaration = new ApiSignature();
         AppendPrefix(declaration, accessibility, modifiers);
-        declaration.Append("event ").Append(CSharpWriter.Plain(eventType)).Append(' ').Append(name);
+        declaration.Code("event ").Type(eventType).Code(" ");
+        AppendName(declaration, name, implemented?.Interface);
 
         return new ApiMember
         {
@@ -859,7 +872,8 @@ internal sealed class AssemblyReader
             DeclaringType = type,
             Accessibility = accessibility ?? "",
             Modifiers = modifiers,
-            Signature = declaration.ToString(),
+            Signature = declaration,
+            SourceUrl = _sources.MethodUrl(methods.Adder),
             Type = eventType,
             Obsolete = Obsolete(@event.GetCustomAttributes()),
             ExplicitInterface = implemented?.Interface,
@@ -900,15 +914,15 @@ internal sealed class AssemblyReader
         // The constant of an enum member is written as a number, not as a value of the enum.
         var value = literal ? Constant(field.GetDefaultValue(), type.Kind == "enum" ? NamedTypeRef.Create("System", "Int32") : fieldType.Type) : null;
         var modifiers = new List<string>();
-        var declaration = new StringBuilder();
+        var declaration = new ApiSignature();
 
         if (type.Kind == "enum")
         {
-            declaration.Append(metadataName);
+            declaration.Name(metadataName);
 
             if (value != null)
             {
-                declaration.Append(" = ").Append(value);
+                declaration.Code(" = " + value);
             }
         }
         else
@@ -939,14 +953,14 @@ internal sealed class AssemblyReader
 
             if (fieldType.Modifier != null)
             {
-                declaration.Append(fieldType.Modifier).Append(' ');
+                declaration.Code(fieldType.Modifier + " ");
             }
 
-            declaration.Append(CSharpWriter.Plain(fieldType.Type)).Append(' ').Append(metadataName);
+            declaration.Type(fieldType.Type).Code(" ").Name(metadataName);
 
             if (value != null)
             {
-                declaration.Append(" = ").Append(value);
+                declaration.Code(" = " + value);
             }
         }
 
@@ -960,7 +974,7 @@ internal sealed class AssemblyReader
             DeclaringType = type,
             Accessibility = accessibility,
             Modifiers = modifiers,
-            Signature = declaration.ToString(),
+            Signature = declaration,
             Type = fieldType.Type,
             ReturnModifier = fieldType.Modifier,
             Value = value,
@@ -1077,6 +1091,12 @@ internal sealed class AssemblyReader
                 if ((parameter.Attributes & ParameterAttributes.HasDefault) != 0)
                 {
                     defaultValue = Constant(parameter.GetDefaultValue(), type) ?? "default";
+
+                    // The metadata of the default of a struct is null: CancellationToken token = default.
+                    if (defaultValue == "null" && type is NamedTypeRef { IsValueType: true } named && !(named.Namespace == "System" && named.Names is ["Nullable`1"]))
+                    {
+                        defaultValue = "default";
+                    }
                 }
                 else if ((parameter.Attributes & ParameterAttributes.Optional) != 0)
                 {
@@ -1372,32 +1392,79 @@ internal sealed class AssemblyReader
         return names.IsEmpty ? "" : "<" + string.Join(", ", names) + ">";
     }
 
-    private static string TypeParameterList(ImmutableArray<string> names, List<ApiGenericParameter> parameters)
+    /// <summary>
+    /// The type parameters with their variance: <c>&lt;in T, out TResult&gt;</c>.
+    /// </summary>
+    private static void AppendTypeParameters(ApiSignature signature, List<ApiGenericParameter> parameters)
     {
-        if (names.IsEmpty)
+        for (var i = 0; i < parameters.Count; i++)
         {
-            return "";
+            signature.Code(i == 0 ? "<" : ", ");
+
+            if (parameters[i].Variance is { } variance)
+            {
+                signature.Code(variance + " ");
+            }
+
+            signature.Identifier(parameters[i].Name);
         }
 
-        return "<" + string.Join(", ", parameters.Select(x => x.Variance == null ? x.Name : x.Variance + " " + x.Name)) + ">";
+        if (parameters.Count > 0)
+        {
+            signature.Code(">");
+        }
     }
 
-    private static void AppendPrefix(StringBuilder builder, string? accessibility, List<string> modifiers)
+    private static void AppendType(ApiSignature signature, ApiTypeRef? type)
+    {
+        if (type == null)
+        {
+            signature.Code("void");
+        }
+        else
+        {
+            signature.Type(type);
+        }
+    }
+
+    /// <summary>
+    /// The name of a member, after its interface for an explicit implementation; <c>operator</c> and <c>this</c> are
+    /// keywords.
+    /// </summary>
+    private static void AppendName(ApiSignature signature, string name, NamedTypeRef? explicitInterface)
+    {
+        if (explicitInterface != null)
+        {
+            signature.Type(explicitInterface).Code(".");
+            name = name[(CSharpWriter.Plain(explicitInterface).Length + 1)..];
+        }
+
+        if (name == "this" || name.StartsWith("operator ", StringComparison.Ordinal))
+        {
+            signature.Code(name);
+        }
+        else
+        {
+            signature.Name(name);
+        }
+    }
+
+    private static void AppendPrefix(ApiSignature signature, string? accessibility, List<string> modifiers)
     {
         if (!string.IsNullOrEmpty(accessibility))
         {
-            builder.Append(accessibility).Append(' ');
+            signature.Code(accessibility + " ");
         }
 
         foreach (var modifier in modifiers)
         {
-            builder.Append(modifier).Append(' ');
+            signature.Code(modifier + " ");
         }
     }
 
-    private static void AppendParameterList(StringBuilder builder, List<ApiParameter> parameters, char open, char close)
+    private static void AppendParameterList(ApiSignature signature, List<ApiParameter> parameters, char open, char close)
     {
-        builder.Append(open);
+        signature.Code(open.ToString());
 
         for (var i = 0; i < parameters.Count; i++)
         {
@@ -1405,80 +1472,97 @@ internal sealed class AssemblyReader
 
             if (i > 0)
             {
-                builder.Append(", ");
+                signature.Code(",");
             }
+
+            signature.Break(i == 0 ? "" : " ");
 
             if (parameter.Modifier != null)
             {
-                builder.Append(parameter.Modifier).Append(' ');
+                signature.Code(parameter.Modifier + " ");
             }
 
-            builder.Append(CSharpWriter.Plain(parameter.Type)).Append(' ').Append(parameter.Name);
+            signature.Type(parameter.Type).Code(" ").Identifier(parameter.Name);
 
             if (parameter.DefaultValue != null)
             {
-                builder.Append(" = ").Append(parameter.DefaultValue);
+                signature.Code(" = " + parameter.DefaultValue);
             }
         }
 
-        builder.Append(close);
+        signature.Code(close.ToString());
     }
 
-    private static void AppendConstraints(StringBuilder builder, IEnumerable<ApiGenericParameter> parameters)
+    private static void AppendConstraints(ApiSignature signature, IEnumerable<ApiGenericParameter> parameters)
     {
         foreach (var parameter in parameters)
         {
-            if (parameter.Constraints.Count > 0)
+            for (var i = 0; i < parameter.Constraints.Count; i++)
             {
-                builder.Append(" where ").Append(parameter.Name).Append(" : ").AppendJoin(", ", parameter.Constraints);
+                if (i == 0)
+                {
+                    signature.Break(" ").Code("where ").Identifier(parameter.Name).Code(" : ");
+                }
+                else
+                {
+                    signature.Code(", ");
+                }
+
+                var constraint = parameter.Constraints[i];
+
+                if (constraint.Type != null)
+                {
+                    signature.Type(constraint.Type);
+                }
+                else
+                {
+                    signature.Code(constraint.Text);
+                }
             }
         }
     }
 
-    private static string TypeSignature(ApiType type)
+    private static ApiSignature TypeSignature(ApiType type)
     {
-        var builder = new StringBuilder();
-        AppendPrefix(builder, type.Accessibility, type.Modifiers);
-        var name = type.Name;
-        var parameters = type.TypeParameters;
-
-        if (parameters.Count > 0)
-        {
-            // The name with the variance of the type parameters: interface IEnumerable<out T>.
-            name = name[..name.IndexOf('<')] + "<" + string.Join(", ", parameters.Select(x => x.Variance == null ? x.Name : x.Variance + " " + x.Name)) + ">";
-        }
+        var signature = new ApiSignature();
+        AppendPrefix(signature, type.Accessibility, type.Modifiers);
+        var name = NamedTypeRef.SplitArity(type.Ref.Names[^1]).Name;
 
         if (type.Kind == "delegate")
         {
-            builder.Append("delegate ").Append(type.ReturnType == null ? "void" : CSharpWriter.Plain(type.ReturnType)).Append(' ').Append(name);
-            AppendParameterList(builder, type.Parameters, '(', ')');
-            AppendConstraints(builder, parameters);
-            return builder.ToString();
+            signature.Code("delegate ");
+            AppendType(signature, type.ReturnType);
+            signature.Code(" ").Name(name);
+            AppendTypeParameters(signature, type.TypeParameters);
+            AppendParameterList(signature, type.Parameters, '(', ')');
+            AppendConstraints(signature, type.TypeParameters);
+            return signature;
         }
 
-        builder.Append(type.Kind).Append(' ').Append(name);
+        signature.Code(type.Kind + " ").Name(name);
+        AppendTypeParameters(signature, type.TypeParameters);
 
-        var bases = new List<string>();
+        var bases = new List<ApiTypeRef>();
 
         if (type.BaseType != null)
         {
-            bases.Add(CSharpWriter.Plain(type.BaseType));
+            bases.Add(type.BaseType);
         }
 
         if (type.UnderlyingType != null)
         {
-            bases.Add(CSharpWriter.Plain(type.UnderlyingType));
+            bases.Add(type.UnderlyingType);
         }
 
-        bases.AddRange(type.Interfaces.Select(x => CSharpWriter.Plain(x)));
+        bases.AddRange(type.Interfaces);
 
-        if (bases.Count > 0)
+        for (var i = 0; i < bases.Count; i++)
         {
-            builder.Append(" : ").AppendJoin(", ", bases);
+            signature.Code(i == 0 ? " :" : ",").Break(" ").Type(bases[i]);
         }
 
-        AppendConstraints(builder, parameters);
-        return builder.ToString();
+        AppendConstraints(signature, type.TypeParameters);
+        return signature;
     }
 
     private bool Has(CustomAttributeHandleCollection attributes, string ns, string name)
@@ -1502,7 +1586,10 @@ internal sealed class AssemblyReader
 
             if (_provider.DeclaringType(attribute.Constructor) is { } type && type.Is("System", "ObsoleteAttribute"))
             {
-                return FirstString(attribute, _provider) ?? "";
+                var message = FirstString(attribute, _provider) ?? "";
+
+                // The compiler's own, for the compilers that do not know ref structs or required members.
+                return message.EndsWith(" are not supported in this version of your compiler.", StringComparison.Ordinal) ? null : message;
             }
         }
 

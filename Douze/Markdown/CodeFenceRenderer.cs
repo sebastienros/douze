@@ -16,12 +16,14 @@ namespace Douze.Markdown;
 /// </summary>
 internal sealed class CodeFenceRenderer : HtmlObjectRenderer<CodeBlock>
 {
+    private readonly string _classPrefix;
     private readonly FrozenSet<string> _passthrough;
     private readonly bool _math;
     private readonly bool _mermaid;
 
     public CodeFenceRenderer(MarkdownOptions options)
     {
+        _classPrefix = options.CodeClassPrefix;
         _passthrough = options.PassthroughLanguages.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
         _math = options.Math != null;
         _mermaid = options.Mermaid;
@@ -49,7 +51,8 @@ internal sealed class CodeFenceRenderer : HtmlObjectRenderer<CodeBlock>
 
         if (!string.IsNullOrEmpty(language) && _passthrough.Contains(language))
         {
-            renderer.Write("<pre class=\"").WriteEscape(language.ToLowerInvariant()).Write("\">");
+            // The language is its class, without the prefix.
+            renderer.Write("<pre").WriteAttributes(obj.TryGetAttributes(), x => x == _classPrefix + language ? language.ToLowerInvariant() : x).Write('>');
             renderer.WriteLeafRawLines(obj, writeEndOfLines: true, escape: true);
             renderer.WriteLine("</pre>");
             return;
