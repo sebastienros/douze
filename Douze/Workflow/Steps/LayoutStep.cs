@@ -1,4 +1,5 @@
-using System.Text.Encodings.Web;
+using System.Collections.Concurrent;
+using System.Collections.Immutable;
 using Douze.FileSystems;
 using Douze.Liquid;
 using Douze.Nodes;
@@ -20,6 +21,7 @@ internal sealed class LayoutStep : Step, IMapStep
     private static readonly GlobSet HtmlFiles = GlobSet.Parse(["**/*.html"]);
 
     private readonly FPath? _includes;
+    private readonly ConcurrentDictionary<string, Lazy<Task<ResolvedChain>>> _chains = new(StringComparer.Ordinal);
     private TemplateLoader? _loader;
 
     public LayoutStep(StepDefinition definition) : base(definition)
@@ -44,6 +46,7 @@ internal sealed class LayoutStep : Step, IMapStep
     public override ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
     {
         _renderOptions = context.MarkdownVersion(Name);
+        _chains.Clear();
 
         // The shared loader reads the site's includes folder; another folder gets its own loader.
         _loader = _includes is not { } includes || includes == context.Site.IncludesFolder
@@ -60,43 +63,83 @@ internal sealed class LayoutStep : Step, IMapStep
             return FileList.Of(file);
         }
 
+        var resolved = await GetChainAsync(layout, ct);
+
+        if (resolved.CycleError != null)
+        {
+            throw new DouzeException(resolved.CycleError);
+        }
+
+        if (resolved.MissingLayout != null)
+        {
+            throw new DouzeException($"layout '{resolved.MissingLayout}' not found in '{_includes ?? context.Build.Site.IncludesFolder}'{(file.SourcePath is { } source ? $" (used by '{source}')" : "")}");
+        }
+
+        if (context.Dependencies.TrackDependencies)
+        {
+            context.Dependencies.Add(resolved.Dependencies);
+        }
+
         var content = await file.Content.ReadTextAsync(ct);
+
+        foreach (var entry in resolved.Entries)
+        {
+            var templateContext = context.CreateTemplateContext(new MetadataValue(file.Metadata, entry.Fallback), file, ct);
+            templateContext.SetValue("content", StringValue.Create(content, false));
+            templateContext.AmbientValues[AmbientKeys.TemplatePath] = entry.Template.Path.FullName;
+
+            content = await entry.Template.Template.Template.RenderAsync(templateContext, OutputEncoders.Html);
+        }
+
+        return FileList.Of(file.With(Name, content: FileContent.FromText(content)));
+    }
+
+    private ValueTask<ResolvedChain> GetChainAsync(string layout, CancellationToken ct)
+    {
+        var task = _chains.GetOrAdd(layout, static (name, step) => new Lazy<Task<ResolvedChain>>(
+            () => step.ResolveChainAsync(name), LazyThreadSafetyMode.ExecutionAndPublication), this).Value;
+
+        return task.IsCompletedSuccessfully ? new(task.Result) : WaitAsync(task, ct);
+
+        static async ValueTask<ResolvedChain> WaitAsync(Task<ResolvedChain> pending, CancellationToken ct) => await pending.WaitAsync(ct);
+    }
+
+    private async Task<ResolvedChain> ResolveChainAsync(string initialLayout)
+    {
+        var deps = new DependencyTracker();
+        var entries = ImmutableArray.CreateBuilder<ChainEntry>();
+        var names = new List<string>();
         NodeObject? fallback = null;
-        var chain = new List<string>();
+        var layout = initialLayout;
 
         while (true)
         {
-            chain.Add(layout);
+            names.Add(layout);
 
-            if (chain.Count > MaxDepth)
+            if (names.Count > MaxDepth)
             {
-                throw new DouzeException($"layout chain is longer than {MaxDepth}: {string.Join(" -> ", chain)}");
+                return new ResolvedChain([], DependencySet.Empty, null, $"layout chain is longer than {MaxDepth}: {string.Join(" -> ", names)}");
             }
 
             // A name without an extension is tried as is, then as .liquid, then as .html, like an include.
-            var loaded = await _loader!.LoadAsync(new FPath(layout), context.Dependencies, ct);
+            var loaded = await _loader!.LoadAsync(new FPath(layout), deps, CancellationToken.None);
 
             if (loaded == null && string.IsNullOrEmpty(Path.GetExtension(layout)))
             {
-                loaded = await _loader.LoadAsync(new FPath(layout + ".liquid"), context.Dependencies, ct)
-                    ?? await _loader.LoadAsync(new FPath(layout + ".html"), context.Dependencies, ct);
+                loaded = await _loader.LoadAsync(new FPath(layout + ".liquid"), deps, CancellationToken.None)
+                    ?? await _loader.LoadAsync(new FPath(layout + ".html"), deps, CancellationToken.None);
             }
 
-            loaded ??= _loader.LoadDefault(new FPath(layout), context.Dependencies);
+            loaded ??= _loader.LoadDefault(new FPath(layout), deps);
 
             if (loaded == null)
             {
-                throw new DouzeException($"layout '{layout}' not found in '{_includes ?? context.Build.Site.IncludesFolder}'{(file.SourcePath is { } source ? $" (used by '{source}')" : "")}");
+                return new ResolvedChain([], DependencySet.Empty, layout, null);
             }
 
             // The front matter of an inner layout wins over the one of its own layout.
             fallback = Layer(loaded.FrontMatter, fallback);
-
-            var templateContext = context.CreateTemplateContext(new MetadataValue(file.Metadata, fallback), file, ct);
-            templateContext.SetValue("content", StringValue.Create(content, false));
-            templateContext.AmbientValues[AmbientKeys.TemplatePath] = loaded.Path.FullName;
-
-            content = await loaded.Template.Template.RenderAsync(templateContext, OutputEncoders.Html);
+            entries.Add(new ChainEntry(loaded, fallback));
 
             if (LayoutName(loaded.FrontMatter["layout"]) is not { } next)
             {
@@ -106,8 +149,12 @@ internal sealed class LayoutStep : Step, IMapStep
             layout = next;
         }
 
-        return FileList.Of(file.With(Name, content: FileContent.FromText(content)));
+        return new ResolvedChain(entries.ToImmutable(), deps.ToSet(), null, null);
     }
+
+    private readonly record struct ChainEntry(LoadedTemplate Template, NodeObject Fallback);
+
+    private sealed record ResolvedChain(ImmutableArray<ChainEntry> Entries, DependencySet Dependencies, string? MissingLayout, string? CycleError);
 
     private static string? LayoutName(Node? node)
     {

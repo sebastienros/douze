@@ -31,11 +31,12 @@ internal static class DataFilters
     public static async ValueTask<FluidValue> WhereExp(FluidValue input, FilterArguments arguments, TemplateContext context)
     {
         var (variable, expression) = ExpressionArguments("where_exp", arguments, context);
+        var template = FilterHelpers.ParseExpression(context, expression, condition: true);
         var result = new List<FluidValue>();
 
         await foreach (var item in input.EnumerateAsync(context))
         {
-            if (await FilterHelpers.EvaluateAsync(context, variable, item, expression, condition: true) == "1")
+            if (await FilterHelpers.EvaluateAsync(context, variable, item, template) == "1")
             {
                 result.Add(item);
             }
@@ -51,12 +52,13 @@ internal static class DataFilters
     public static async ValueTask<FluidValue> GroupByExp(FluidValue input, FilterArguments arguments, TemplateContext context)
     {
         var (variable, expression) = ExpressionArguments("group_by_exp", arguments, context);
+        var template = FilterHelpers.ParseExpression(context, expression, condition: false);
         var groups = new List<(string Name, List<FluidValue> Items)>();
         var byName = new Dictionary<string, List<FluidValue>>(StringComparer.Ordinal);
 
         await foreach (var item in input.EnumerateAsync(context))
         {
-            var name = await FilterHelpers.EvaluateAsync(context, variable, item, expression, condition: false);
+            var name = await FilterHelpers.EvaluateAsync(context, variable, item, template);
 
             if (!byName.TryGetValue(name, out var items))
             {
@@ -82,12 +84,13 @@ internal static class DataFilters
     public static async ValueTask<FluidValue> SortBy(FluidValue input, FilterArguments arguments, TemplateContext context)
     {
         var path = FilterHelpers.AsString(arguments.At(0), context) ?? throw new DouzeException("sort_by needs the path of the value to sort by");
+        var segments = path.Length == 0 ? [] : path.Split('.');
         var descending = FilterHelpers.AsString(arguments.At(1), context) is "desc" or "descending";
         var keyed = new List<(FluidValue Key, FluidValue Item)>();
 
         await foreach (var item in input.EnumerateAsync(context))
         {
-            keyed.Add((await FilterHelpers.GetPathAsync(item, path, context), item));
+            keyed.Add((await FilterHelpers.GetPathAsync(item, segments, context), item));
         }
 
         var comparer = Comparer<FluidValue>.Create((a, b) => Compare(a, b, context));
@@ -104,11 +107,12 @@ internal static class DataFilters
     public static async ValueTask<FluidValue> IndexBy(FluidValue input, FilterArguments arguments, TemplateContext context)
     {
         var path = FilterHelpers.AsString(arguments.At(0), context) ?? throw new DouzeException("index_by needs the path of the key");
+        var segments = path.Length == 0 ? [] : path.Split('.');
         var result = new Dictionary<string, FluidValue>(StringComparer.Ordinal);
 
         await foreach (var item in input.EnumerateAsync(context))
         {
-            if (FilterHelpers.AsString(await FilterHelpers.GetPathAsync(item, path, context), context) is { } key)
+            if (FilterHelpers.AsString(await FilterHelpers.GetPathAsync(item, segments, context), context) is { } key)
             {
                 result.TryAdd(key, item);
             }

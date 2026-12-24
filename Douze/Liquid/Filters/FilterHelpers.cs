@@ -30,21 +30,29 @@ internal static class FilterHelpers
     /// <summary>
     /// Reads a dotted path (<c>data.title</c>) from <paramref name="value"/>, member by member.
     /// </summary>
-    public static async ValueTask<FluidValue> GetPathAsync(FluidValue value, string path, TemplateContext context)
+    public static ValueTask<FluidValue> GetPathAsync(FluidValue value, string path, TemplateContext context)
     {
         if (path.Length == 0)
         {
-            return value;
+            return new(value);
         }
 
-        foreach (var segment in path.Split('.'))
+        return GetPathAsync(value, path.Split('.'), context);
+    }
+
+    /// <summary>
+    /// Reads pre-split dotted path segments from <paramref name="value"/>, member by member.
+    /// </summary>
+    public static async ValueTask<FluidValue> GetPathAsync(FluidValue value, string[] segments, TemplateContext context)
+    {
+        for (var i = 0; i < segments.Length; i++)
         {
             if (value.IsNil())
             {
                 return NilValue.Instance;
             }
 
-            value = await value.GetValueAsync(segment, context);
+            value = await value.GetValueAsync(segments[i], context);
         }
 
         return value;
@@ -102,19 +110,33 @@ internal static class FilterHelpers
     }
 
     /// <summary>
-    /// Evaluates a Liquid expression with <paramref name="variable"/> set to <paramref name="item"/>: as a condition
-    /// (<c>{% if %}</c>), or as a value written as text.
+    /// Parses a Liquid expression once (for reuse across all items of a collection filter).
     /// </summary>
-    public static async ValueTask<string> EvaluateAsync(TemplateContext context, string variable, FluidValue item, string expression, bool condition)
+    public static IFluidTemplate ParseExpression(TemplateContext context, string expression, bool condition)
     {
         var text = condition ? "{% if " + expression + " %}1{% endif %}" : "{{ " + expression + " }}";
-        var template = Parse(context, text);
+        return Parse(context, text);
+    }
 
+    /// <summary>
+    /// Evaluates a pre-parsed Liquid expression with <paramref name="variable"/> set to <paramref name="item"/>.
+    /// </summary>
+    public static async ValueTask<string> EvaluateAsync(TemplateContext context, string variable, FluidValue item, IFluidTemplate template)
+    {
         using (context.EnterScope(ScopeBehavior.Local))
         {
             context.SetValue(variable, item);
             return await template.RenderAsync(context, NullEncoder.Default, isolateContext: false);
         }
+    }
+
+    /// <summary>
+    /// Evaluates a Liquid expression with <paramref name="variable"/> set to <paramref name="item"/>: as a condition
+    /// (<c>{% if %}</c>), or as a value written as text.
+    /// </summary>
+    public static ValueTask<string> EvaluateAsync(TemplateContext context, string variable, FluidValue item, string expression, bool condition)
+    {
+        return EvaluateAsync(context, variable, item, ParseExpression(context, expression, condition));
     }
 
     private static IFluidTemplate Parse(TemplateContext context, string text)
