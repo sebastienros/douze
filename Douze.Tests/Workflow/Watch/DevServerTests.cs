@@ -30,7 +30,7 @@ public sealed class DevServerTests : IAsyncDisposable
     /// <summary>
     /// Starts a server on a free port: another process may take the port between the probe and the start.
     /// </summary>
-    internal static DevServer StartServer(string root, LiveReload reload, string basePath = "")
+    internal static DevServer StartServer(string root, LiveReload reload, string basePath = "", string host = DevServer.DefaultHost)
     {
         for (var attempt = 0; ; attempt++)
         {
@@ -39,7 +39,7 @@ public sealed class DevServerTests : IAsyncDisposable
             var port = ((IPEndPoint)probe.LocalEndpoint).Port;
             probe.Stop();
 
-            var server = new DevServer(() => root, port, reload, () => basePath);
+            var server = new DevServer(() => root, host, port, reload, () => basePath);
 
             try
             {
@@ -57,6 +57,46 @@ public sealed class DevServerTests : IAsyncDisposable
         var fullPath = Path.Combine(_root, path.TrimStart('/'));
         Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
         File.WriteAllText(fullPath, content);
+    }
+
+    [Theory]
+    [InlineData(DevServer.DefaultHost, false)]
+    [InlineData("*", true)]
+    [InlineData("0.0.0.0", true)]
+    public async Task AnswersToTheNamesOfItsHost(string host, bool answers)
+    {
+        SkipWithoutRights(host);
+        Write("/index.html", "<p>Home</p>");
+        await using var server = StartServer(_root, new LiveReload(), host: host);
+
+        // What a proxy in front of the server sends: the name that the browser asked for.
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"http://localhost:{server.Port}/");
+        request.Headers.Host = "docs.example.com";
+        using var response = await _client.SendAsync(request, Ct);
+
+        Assert.Equal($"http://localhost:{server.Port}/", server.Url);
+
+        // Windows rejects another name itself, with another status.
+        Assert.Equal(answers ? HttpStatusCode.OK : OperatingSystem.IsWindows() ? HttpStatusCode.BadRequest : HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    /// <summary>
+    /// On Windows, only an administrator can listen on another host than localhost without a reservation.
+    /// </summary>
+    private static void SkipWithoutRights(string host) =>
+        Assert.SkipWhen(OperatingSystem.IsWindows() && !Environment.IsPrivilegedProcess && !host.Equals(DevServer.DefaultHost, StringComparison.OrdinalIgnoreCase), "needs an administrator");
+
+    [Theory]
+    [InlineData("127.0.0.1", "127.0.0.1")]
+    [InlineData("LocalHost", "localhost")]
+    public async Task ListensOnAHost(string host, string expected)
+    {
+        SkipWithoutRights(host);
+        Write("/index.html", "<p>Home</p>");
+        await using var server = StartServer(_root, new LiveReload(), host: host);
+
+        Assert.Equal($"http://{expected}:{server.Port}/", server.Url);
+        Assert.StartsWith("<p>Home</p>", await _client.GetStringAsync(server.Url, Ct));
     }
 
     [Fact]

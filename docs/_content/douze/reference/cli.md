@@ -82,8 +82,17 @@ The script connects a WebSocket to `/__douze/socket`, so a proxy in front of the
 When the port is taken, `serve` exits with code 2:
 
 ```text
-error: cannot listen on http://localhost:8080/: <reason> (choose another port with --port)
+error: cannot listen on http://localhost:8080/: <reason> (choose another port with --port, or another host with --host)
 ```
+
+`serve` only answers requests for `localhost`, from this machine. `--host` changes that:
+
+- a host name or an IPv4 address of the machine listens on that address, and answers requests for that name;
+- `*` (or `0.0.0.0`) listens on every address (IPv4 only on Linux and macOS) and answers to every name. Use it in a
+  container, or behind a proxy that forwards the name the browser asked for. Everyone who can reach the machine can then
+  read the site.
+
+On Windows, any host but `localhost` needs an administrator or a `netsh http add urlacl` reservation.
 
 See [Develop and build](../guide/develop-and-build.md).
 
@@ -211,6 +220,7 @@ Writes the helper to stdout. It reads no site and ignores the options.
 | `--no-cache` | | | `build`, `watch`, `serve` | Neither reads nor writes the disk cache. |
 | `--cache-dir` | folder | `<source>/.douze` | all but `new`, `theme` and `worker-helper` | The cache folder. |
 | `--port` | positive integer | `8080` | `serve` | The port of the dev server. |
+| `--host` | host name, IPv4 address or `*` | `localhost` | `serve` | The host of the dev server. |
 | `--from` | version name | the first of `versions.yml` | `versions add` | The version to copy. |
 | `-h`, `--help` | | | | Prints the usage and exits. |
 | `--version` | | | | Prints the version and exits. |
@@ -381,6 +391,7 @@ Usage errors print the message and `Run 'douze --help' for usage.`, and exit wit
 | `unknown option '<option>'` | An option that does not exist. |
 | `option '<option>' needs a value` | The option is last, or followed by another option. A value can't start with `-` (except `-` alone). |
 | `option '<option>' needs a positive number, not '<value>'` | `-p` or `--port` with something else than an integer of 1 or more. |
+| `option '--host' needs a host name, an IPv4 address or '*', not '<value>'` | `--host` with a url, a port, an IPv6 address or something else. |
 | `option '--var' needs <name>=<value>, not '<value>'` | `--var` without `=`, or without a name. |
 | `option '--env' needs <name>=<environment variable>, not '<value>'` | `--env` without a name or a variable. |
 | `'--keep-going' and '--fail-fast' cannot be used together` | |
