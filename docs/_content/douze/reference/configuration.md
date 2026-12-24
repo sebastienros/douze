@@ -180,6 +180,7 @@ markdown:
     titles:
       note: Note
   links: true
+  broken-links: warn
   code:
     class-prefix: language-
     passthrough: [mermaid]
@@ -195,7 +196,8 @@ markdown:
 |---|---|---|---|
 | `extensions` | string or list | `[pipetables, footnotes, tasklists, definitionlists, attributes, autolinks, alerts, customcontainers]` | Markdig extensions, applied in order but `attributes` last. |
 | `aside` | mapping | see below | How `:::note` containers and `> [!NOTE]` alerts render. |
-| `links` | `true` or `false` | `true` | Relative links to `.md` files of the content folder become the urls of their pages. |
+| `links` | `true` or `false` | `true` | Relative links to `.md` files become the urls of their pages, and relative images and links to other files lead to the file next to the page's source: see [Links](steps/markdown.md#links). |
+| `broken-links` | `warn`, `fail` or `ignore` | `warn` | What a link to a `.md` file that does not exist, or is not published (`permalink: false`), does: log a warning in every build (unless a [`check-links`](steps/check-links.md) step reports it), fail the build, or nothing. |
 | `code.class-prefix` | string | `language-` | The prefix of the language class of a fence's `code` element. |
 | `code.passthrough` | string or list | `[mermaid]` | Fence languages rendered as `<pre class="mermaid">` without `code`, for a client script. |
 | `images` | mapping | see below | The defaults of the image features. |
@@ -207,7 +209,7 @@ The names are Markdig's: `common`, `advanced`, `alerts`, `pipetables`, `gfm-pipe
 `emojis`, `definitionlists`, `customcontainers`, `figures`, `mathematics`, `bootstrap`, `medialinks`, `smartypants`,
 `tasklists`, `diagrams`, `nofollowlinks`, `noopenerlinks`, `noreferrerlinks`, `nohtml`, `yaml`, `nonascii-noescape`,
 `autolinks`, `globalization`, `cjk-friendly-emphasis`, plus `none`, and `strikethrough`, Douze's `emphasisextras`
-without subscript, superscript, inserted and marked text. `advanced` is Markdig's set without `autoidentifiers`:
+without subscript, superscript, inserted and marked text. [`attributes`](#attributes) is Douze's own. `advanced` is Markdig's set without `autoidentifiers`:
 heading ids are the [headings step](steps/headings.md)'s.
 
 | Error | Cause |
@@ -216,6 +218,52 @@ heading ids are the [headings step](steps/headings.md)'s.
 | `use the headings step for heading ids` | `autoidentifiers`. |
 
 The `extensions` option of a `markdown` step replaces the extensions for that step and keeps the other settings.
+
+### attributes
+
+The `attributes` extension reads `{...}` groups that hold only attributes, separated by spaces. Any other group is text
+and stays in the page in full, with the groups inside it. So are attributes that no element can have. The
+[Markdown guide](../guide/markdown.md#custom-ids-and-attributes) has an example.
+
+| In the braces | Sets |
+|---|---|
+| `#id` | The id |
+| `.class` | A class; several add up |
+| `key=value` | An attribute, without spaces around `=` |
+| `key="a b"`, `key='a b'` | An attribute whose value has any character |
+
+An id, a class or a value without quotes cannot contain spaces, quotes, backticks, braces, `<`, `>`, `=`, `,`, `;`,
+`|` or `\`: write `id="..."`, `class="..."` or `key="..."` for those. An id has no `#`, and a class does not start
+with `.` or `#`.
+
+| Where | Sets the attributes of |
+|---|---|
+| Right after a link, an image, a code span or emphasis: `[Docs](/docs/){.button}` | that element, in a heading too |
+| Elsewhere in a heading: `## Title {#id}` | the heading |
+| Elsewhere in the text of a paragraph: `Text {.lead}` | the paragraph, or the `<li>` or `<dd>` that shows it without a `<p>` |
+| Elsewhere in a cell of a table | the table |
+| Alone in a paragraph, or on the line before a list | the next block: a heading, a paragraph, a list, a table, a quote, a fence, an aside |
+| After the language of a fence, or at the end of its line: `js {.wide} title="a.js"` | the `<code>` element, or the `<pre>` of a `passthrough` language |
+| After the kind of an aside, or at the end of its line: `:::tip{#first}` | the aside |
+
+The spaces between the text and the group are removed with it. Classes add up. Of two ids, or two values of an
+attribute, the first one wins, and those of the element win over those of a paragraph before it.
+
+These are text:
+
+| Text | Why |
+|---|---|
+| `{name}`, `{id:int}`, `{0}`, `{}`, `{#id name}` | A part of the group is not an attribute. |
+| `{download}`, `{hidden}` | A name needs a value: write `{hidden=""}`. |
+| `{ X = 1 }`, `{a=1,b=2}` | Spaces around `=`, or a comma. |
+| `{ "a": {.b} }` | The group that holds `{.b}` is text. |
+| `/{controller=Home}/{action=Index}`, `${x=1}`, `@{Name='x'}`, `x_{i=1}` | In text, a group next to `/`, or right after `$`, `@`, `=`, `_`, `^` or `{`, is not attributes. |
+| `{.wide}` alone before raw HTML, or after the last block | No element has them. |
+| `\{#id}`, and any group in code | Escaped, or code. |
+
+A `key=value` group elsewhere in a sentence (`set {x=1} first`) is attributes: write it as code or escape it.
+
+The ranges of a fence (`{2-5}`, `{1,3}`) and its options (`title="x"`, `ins={2}`) stay in `data-meta`.
 
 ### aside
 

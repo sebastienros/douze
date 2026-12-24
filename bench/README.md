@@ -890,7 +890,42 @@ time.
    130 ms before the first page renders, on macOS especially; the scan could read them with fewer threads too, which
    was not measured.
 
-18. *Fixed: `BuildCache.InputIndex`, `Scheduler.CheckContents`.* **A unit with many inputs and many outputs compared each
+18. *Fixed: `PicturesStep`.* **`pictures` was quadratic in the images of a page**: each `<img>` searched the page
+   backwards for a `<picture`. The scan of the tags now tells the images in a `<picture>`. Two pages of 5,000 images on
+   4 cores of a cloud VM: 3.46 to 0.08 s; 2,000 pages of 50 images: 0.67 to 0.59 s.
+
+19. **Relative links and images cost about 1.7 us of CPU each** in the `markdown` step (4,000 pages of 50 each: 0.86 to
+   0.98 s of wall time at `-p 4`, 2.35 to 2.87 s at `-p 1`), half of it to resolve and rewrite the url, half to record
+   and hash that the page depends on the file. A page is one unit and its links are rewritten serially: 20,000 links in
+   one page take 0.02 s, less than parsing it. A site without relative links does not change (medians of 15 clean
+   builds of 4,000 pages: 1.05 and 1.07 s). A dependency set read from the cache keeps the hash stored with it instead
+   of computing it again, which was 9% of a warm build of that site.
+
+20. *Fixed: `HashWriter`, `DependencySet.Restore`.* **A warm build allocated a hasher object per hash.** An
+   `XxHash128` is a few hundred bytes, and a replay hashes every path, key and dependency of every unit: 776 MB of the
+   1,866 MB that a warm build of 32,000 pages with three `.md` links each allocated. Small inputs are now hashed in a
+   stack buffer (the same hashes), a dependency set read from the index keeps the hash it is stored under, and objects
+   read from the cache are created at their size: 940 MB. 4 cores, Linux, medians of 5 alternating runs, synthetic
+   32,000: warm 1.88 to 1.65 s, clean 10.98 to 8.90 s. The peak RSS of a clean build went from 1.9 to 2.2 GB with
+   Satori, which collects less often when less is allocated; with the standard GC it is the same (1.1 GB).
+
+21. *Fixed: `Scheduler.ReadAllInputsAsync`, `ResultKey`, `Utf8Blocks.Encode`.* **A barrier over a site of cached files
+   worked for nothing.** Before a reduce step replayed, the scheduler "loaded" 32,000 files whose hashes were known
+   (28 ms of `Parallel.ForEachAsync`), and the result key sorted inputs that were in order. `collect` paid it on every
+   site. A text waiting at a barrier was also encoded through 64 KB buffers, whatever its size. Synthetic sites, 4 cores,
+   Linux, native binary, runs of main (with 20) and of the change alternated (medians):
+
+   | Build | Runs | Wall (s) | CPU (s) | Peak RSS (MB) |
+   |---|---:|---:|---:|---:|
+   | 32,000 pages, edit | 11 | 1.32 to 1.23 | 2.69 to 2.32 | 771 to 863 |
+   | 32,000 pages, warm | 11 | 0.95 to 0.89 | 2.17 to 1.95 | 627 to 700 |
+   | 32,000 pages, clean | 9 | 5.33 to 4.97 | 15.52 to 14.49 | 2298 to 2431 |
+   | 4,000 pages, clean | 11 | 0.66 to 0.60 | 1.88 to 1.75 | 384 to 306 |
+
+   The peak memory of a large site is higher with Satori, as in 20. Nothing more is kept: with the standard GC the peak
+   goes down (5 runs, not native: warm 743 to 638 MB, edit 856 to 747 MB).
+
+22. *Fixed: `BuildCache.InputIndex`, `Scheduler.CheckContents`.* **A unit with many inputs and many outputs compared each
    output with every input**, twice: to store it, and to check that a step that reads no content passes none through. The
    `redirects` step showed it, with 10,000 redirects on the synthetic site of 4,000 pages (Linux, 4 cores, 2026-12-23):
    2.11 to 1.48 s for a clean build, against 1.12 s without the step. The step now also checks its entries and makes its

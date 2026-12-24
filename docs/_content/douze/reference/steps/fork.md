@@ -98,6 +98,11 @@ steps:
 
 `docs/guide/b.md` is written to `guide/b/index.html` and `guide/b/page.md`; a page with `draft: true` gets no twin.
 
+## Caching
+
+The result of a file depends on the data its templates read, and on the `markdown` section and the
+[index names](permalink.md#index-pages), since `content` can render Markdown.
+
 ## Related
 
 - [redirects](redirects.md), which leads from an old address to a page instead of copying it

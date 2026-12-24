@@ -93,7 +93,7 @@ internal sealed class RedirectsStep : Step, IReduceStep
 
     public override ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
     {
-        _renderOptions = context.Site.Markdown.Hash;
+        _renderOptions = context.MarkdownVersion(Name);
         return default;
     }
 

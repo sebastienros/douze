@@ -83,8 +83,11 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
 - `Douze/Markdown/`: Markdown rendering. `MarkdownOptions` is the `markdown:` section of `douze.yml`;
   `MarkdownPipelineFactory` builds the one Markdig pipeline of a build, which `MarkdownRenderer` (`BuildContext.Markdown`)
   renders with pooled renderers: anything that renders Markdown uses it, never a second configuration. Douze's own
-  markup: raw regions (`RawRegionExtension`), asides (`AsideExtension`), code fences (`CodeFenceRenderer`), `.md`
-  links (`LinkRewriter`). `HeadingScanner` and `Slugger` give the `headings` step the headings of rendered HTML.
+  markup: raw regions (`RawRegionExtension`), asides (`AsideExtension`), code fences (`CodeFenceRenderer`), relative
+  links and images (`LinkRewriter`), `{#id .class key=value}` (`AttributesExtension`, in place of Markdig's generic
+  attributes: anything else in braces stays text). `Workflow/SourceUrls` is the one place that turns a source file into
+  its url; a unit that only looks whether a file exists records it with `DependencyTracker.RecordExistence`.
+  `HeadingScanner` and `Slugger` give the `headings` step the headings of rendered HTML.
 - `Douze/Liquid/`: the Fluid bridge. `TemplateLoader` parses templates once per content hash and serves includes; `MetadataValue` is the model of every render.
 - `Douze/Liquid/Filters/`: Douze's filters (`DataFilters`, `OutputFilters`, `LocaleFilters`, `NavigationFilters`), each with a static `Register` called by `LiquidOptions.Create`; `FilterHelpers` resolves names like a template does.
   `DouzeParser` (the parser of a build, from `LiquidOptions.CreateParser`) exposes Fluid's protected argument and
@@ -122,6 +125,11 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
 - Collection items (`collections.all`, `collections.<tag>`) are sorted by date ascending, using front matter `date` if defined, or `page.date` (the file date) otherwise, then by path (ordinal). This matches Eleventy.
 - Collection items expose the page's data as `data`, plus the resolved `date`, `url` and `inputPath` at their root, so standard Liquid filters work on them (`sort: 'date'`). Shopify Liquid filters don't support dotted paths like `data.date`.
 - `collections.urls` keys pages by normalized url (`LocaleSet.NormalizeUrl`: no trailing `index.html`); the navigation and locale filters compare urls the same way.
+- `collect` also contributes `collections:sources` (`CollectStep.Sources`), the url of every `.md` source file, which
+  `LinkRewriter` reads to resolve links between pages. A step that changes the url of pages runs before `collect`, or
+  the links do not follow it (`paginate` runs after it: `collect` computes the url of the first page). A broken link is
+  reported once: by `check-links` when it runs after the step that renders, else by that step (`WarnsOfBrokenLinks`).
+- Hash small inputs with `HashWriter` over a `stackalloc` buffer, not a new `XxHash128`: replays compute millions of them.
 - Filters read page and site data through the model (`FilterHelpers.ResolveAsync`, member by member), never from the scopes directly, so that a render depends on what it read; a filter that uses a whole value reads it whole (`NodeArrayValue.ReadAll`), and one that uses the locales reads `site.locales` (`FilterHelpers.GetLocalesAsync`). A step that looks values up from C# records its member reads on the `AccessRecorder` that `ScopeSet.TryResolveTracked` returns (`LocalizeStep`).
 - A page and its locale fallback copies are variants (`VirtualFile.Variant`, set by `localize`): a map step that
   declares `RecordsOwnReads` has its units record every own metadata key they read (`ScopeSet.TryResolve` does it;
@@ -129,6 +137,10 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
   paths keeping its folders calls `RecordPath`), and the scheduler gives a copy the result of its page when the unit
   read none of the keys they differ by (`Scheduling/VariantSharing`). A step that cannot record what it reads (a
   command) keeps the default, and runs every copy.
+- The url of a source file is computed by `PermalinkResolver` only, through `BuildContext.Urls` (`SourceUrls.Of`) for links
+  to files: the roots and prefixes of the `permalink` steps, the locale root and the `IndexNames` (the pages named `index`
+  or `README` are the index of their folder). A link to a `.md` file asks `collections:sources` first. A step that renders
+  Markdown or templates that can has `BuildContext.MarkdownVersion` in its `CacheVersion`.
 - `permalink` removes the locale root (`site.locales.root`) from the paths under it, so that locale folders are url prefixes (`/ja/x/`).
 - Pagination pages (`pagination.pages`, `page.next`, ...) only link pages generated from the same template.
 - Tags reach the build through the ambient values of the render (`AmbientKeys`: the step context, the page's model,
