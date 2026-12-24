@@ -15,9 +15,9 @@ internal sealed class GitLogParser(GitHistory history)
     // takes a few seconds, once.
     private const int RenameLimit = 3000;
 
-    // The mark, the side ('<' for a commit that is no longer reachable) and the hash; the tree; the author date, name and email;
+    // The mark, the side ('<' for a commit that is no longer reachable) and the hash; the author date, name and email;
     // the values of the Co-authored-by trailers.
-    private const string Format = "%x01%m%H%x00%T%x00%at%x00%an%x00%ae%x00%(trailers:key=Co-authored-by,valueonly,unfold,separator=%x02)%x00";
+    private const string Format = "%x01%m%H%x00%at%x00%an%x00%ae%x00%(trailers:key=Co-authored-by,valueonly,unfold,separator=%x02)%x00";
 
     /// <summary>
     /// The arguments of <c>git log</c>, but for the revisions. A merge lists the files that differ from all its parents
@@ -30,7 +30,7 @@ internal sealed class GitLogParser(GitHistory history)
         $"--format=tformat:{Format}", "--raw", "-z", "-c", exactRenames ? "-M100%" : "-M", $"-l{RenameLimit}", "--no-abbrev",
     ];
 
-    private enum State { Record, Tree, Date, Name, Email, CoAuthors, From, Path }
+    private enum State { Record, Date, Name, Email, CoAuthors, From, Path }
 
     private readonly List<GitChange> _changes = [];
     private readonly List<int> _people = [];
@@ -41,7 +41,6 @@ internal sealed class GitLogParser(GitHistory history)
     private long _date;
     private string _name = "";
     private GitChangeKind _kind;
-    private ulong _blob;
     private bool _skip;
     private int _from;
 
@@ -55,62 +54,10 @@ internal sealed class GitLogParser(GitHistory history)
     /// </summary>
     public HashSet<string> Removed { get; } = new(StringComparer.Ordinal);
 
-    /// <summary>
-    /// The first reachable commit listed, with changes or not: the commit the log starts from.
-    /// </summary>
-    public string? First { get; private set; }
-
-    /// <summary>
-    /// The tree of <see cref="First"/>.
-    /// </summary>
-    public string FirstTree { get; private set; } = "";
-
-    public bool IsEmpty => First == null && Removed.Count == 0;
-
     public async Task ReadAsync(Stream stream, CancellationToken ct)
     {
-        var buffer = new byte[128 * 1024];
-        var length = 0;
-
-        while (true)
-        {
-            var read = await stream.ReadAsync(buffer.AsMemory(length), ct);
-
-            if (read == 0)
-            {
-                break;
-            }
-
-            length += read;
-            var consumed = Parse(buffer.AsSpan(0, length));
-
-            if (consumed == 0 && length == buffer.Length)
-            {
-                Array.Resize(ref buffer, buffer.Length * 2);
-                continue;
-            }
-
-            buffer.AsSpan(consumed, length - consumed).CopyTo(buffer);
-            length -= consumed;
-        }
-
+        await GitFields.ReadAsync(stream, Field, ct);
         EndCommit();
-    }
-
-    /// <summary>
-    /// Parses the complete fields of <paramref name="data"/>, and returns their length.
-    /// </summary>
-    private int Parse(ReadOnlySpan<byte> data)
-    {
-        var position = 0;
-
-        while (data[position..].IndexOf((byte)0) is var end and >= 0)
-        {
-            Field(data.Slice(position, end));
-            position += end + 1;
-        }
-
-        return position;
     }
 
     private void Field(ReadOnlySpan<byte> field)
@@ -125,7 +72,7 @@ internal sealed class GitLogParser(GitHistory history)
                     EndCommit();
                     _isRemoved = field[1] == '<';
                     _id = Encoding.ASCII.GetString(field[2..]);
-                    _state = State.Tree;
+                    _state = State.Date;
                 }
                 else if (field.Length > 0 && field[0] == ':')
                 {
@@ -136,15 +83,6 @@ internal sealed class GitLogParser(GitHistory history)
                     throw new InvalidDataException($"unexpected output of git log: '{Encoding.UTF8.GetString(field)}'");
                 }
 
-                break;
-
-            case State.Tree:
-                if (First == null && !_isRemoved)
-                {
-                    FirstTree = Encoding.ASCII.GetString(field);
-                }
-
-                _state = State.Date;
                 break;
 
             case State.Date:
@@ -179,7 +117,7 @@ internal sealed class GitLogParser(GitHistory history)
             case State.Path:
                 if (!_skip)
                 {
-                    _changes.Add(new GitChange(_kind, PathIndex(field), _from, _blob));
+                    _changes.Add(new GitChange(_kind, PathIndex(field), _from));
                 }
 
                 _state = State.Record;
@@ -189,7 +127,7 @@ internal sealed class GitLogParser(GitHistory history)
 
     /// <summary>
     /// <c>:&lt;old mode&gt; &lt;new mode&gt; &lt;old id&gt; &lt;new id&gt; &lt;status&gt;</c>, or for a merge one colon, one mode, one id
-    /// and one status letter more per parent: the last mode and id are those of the commit.
+    /// and one status letter more per parent: the last mode is the one of the commit.
     /// </summary>
     private void Record(ReadOnlySpan<byte> record)
     {
@@ -214,13 +152,11 @@ internal sealed class GitLogParser(GitHistory history)
         }
 
         var mode = record[parts[parents]];
-        var id = record[parts[^2]];
         var status = record[parts[^1]];
 
         _kind = mode.SequenceEqual("000000"u8) ? GitChangeKind.Deleted
             : parents > 1 ? GitChangeKind.Merged
             : status[0] switch { (byte)'A' => GitChangeKind.Added, (byte)'R' => GitChangeKind.Renamed, _ => GitChangeKind.Modified };
-        _blob = System.Buffers.Text.Utf8Parser.TryParse(id[..16], out ulong blob, out _, 'x') ? blob : 0;
 
         // The commit of a submodule is not a file.
         _skip = mode.SequenceEqual("160000"u8);
@@ -262,8 +198,6 @@ internal sealed class GitLogParser(GitHistory history)
             }
             else
             {
-                First ??= id;
-
                 if (_changes.Count > 0)
                 {
                     Commits.Add(new GitCommit(id, _date, [.. _people], [.. _changes]));

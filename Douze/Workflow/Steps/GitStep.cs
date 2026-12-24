@@ -20,7 +20,7 @@ namespace Douze.Workflow.Steps;
 /// (<see cref="FileDateNode"/>).
 /// </summary>
 /// <remarks>
-/// The commits come from one <c>git log</c> per repository (<see cref="GitRepository"/>): the repository of the source
+/// The commits come from <c>git</c>, a few commands per repository (<see cref="GitRepository"/>): the repository of the source
 /// folder, and those of the submodules that have pages. The commits read are kept in the cache as a memo, and the unit
 /// of a page has its commits as its version (<see cref="IVersionedMapStep"/>): a new commit runs the units of the pages
 /// it changed.
@@ -239,15 +239,12 @@ internal sealed class GitStep : Step, IVersionedMapStep
     /// </summary>
     private Task<PageHistory> GetHistoryAsync(VirtualFile file)
     {
-        if (file.SourcePath is not { } source || file.LastWriteTimeUtc is not { } modified)
-        {
-            return Task.FromResult(PageHistory.None);
-        }
-
-        return _pages.GetOrAdd(source, static (source, state) => new(() => state.Step.FindHistoryAsync(source, state.Modified)), (Step: this, Modified: modified)).Value;
+        return file.SourcePath is { } source
+            ? _pages.GetOrAdd(source, static (source, step) => new(() => step.FindHistoryAsync(source)), this).Value
+            : Task.FromResult(PageHistory.None);
     }
 
-    private async Task<PageHistory> FindHistoryAsync(FPath source, DateTime modified)
+    private async Task<PageHistory> FindHistoryAsync(FPath source)
     {
         if (_build!.Site.SourceDirectory is not { } root)
         {
@@ -256,7 +253,8 @@ internal sealed class GitStep : Step, IVersionedMapStep
         }
 
         // In a watch session, most pages have neither changed nor new commits.
-        if (_known.TryGetValue(source, out var known) && known.Modified == modified && await FindRepositoryAsync(known.Repository.Root) == known.Repository && known.Version == known.Repository.Version)
+        if (_known.TryGetValue(source, out var known) && await FindRepositoryAsync(known.Repository.Root) == known.Repository && known.Version == known.Repository.Version
+            && known.Repository.IsCommitted(known.Path) == known.History.IsCommitted)
         {
             return known.History;
         }
@@ -281,14 +279,14 @@ internal sealed class GitStep : Step, IVersionedMapStep
                 continue;
             }
 
-            var (file, isCommitted) = await repository.GetFileAsync(relative, modified, _cancellation);
-            var history = new PageHistory(file, isCommitted);
-            _known[source] = new KnownPage(modified, repository, repository.Version, history);
+            var file = repository.GetFile(relative);
+            var history = new PageHistory(file, file != null && repository.IsCommitted(relative));
+            _known[source] = new KnownPage(repository, relative, repository.Version, history);
             return history;
         }
     }
 
-    private sealed record KnownPage(DateTime Modified, GitRepository Repository, int Version, PageHistory History);
+    private sealed record KnownPage(GitRepository Repository, string Path, int Version, PageHistory History);
 
     /// <summary>
     /// <paramref name="directory"/> without symbolic links: Git knows the files of a linked folder by their own path.

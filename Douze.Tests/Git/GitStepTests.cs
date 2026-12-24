@@ -139,21 +139,76 @@ public sealed class GitStepTests : IDisposable
         var page = await _git.PageAsync("/_content/a.md");
 
         Assert.Equal(("Ada 1, Grace 1", false), (Authors(page), page["uncommitted"]!.GetValue<bool>()));
+
+        // Whatever is staged elsewhere.
+        _git.Write("_content/b.md", "new");
+        _git.Git("add", "_content/b.md");
+        var pages = Pages(await _git.BuildAsync());
+
+        Assert.Equal(("Ada 1, Grace 1", false), (Authors(pages["/_content/a.md"]), pages["/_content/a.md"]["uncommitted"]!.GetValue<bool>()));
+        Assert.True(pages["/_content/b.md"]["uncommitted"]!.GetValue<bool>());
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task AnOlderContentIsNotCommitted(bool index)
+    /// <summary>
+    /// A filter (LFS is one) gives the repository another content than the one of the file.
+    /// </summary>
+    [Fact]
+    public async Task AFilteredFileIsCommitted()
+    {
+        _git.Git("config", "filter.upper.clean", "tr a-z A-Z");
+        _git.Git("config", "filter.upper.smudge", "tr A-Z a-z");
+        _git.Write(".gitattributes", "*.md filter=upper\n");
+        _git.CommitFile(A, "text\n", "Ada");
+        Assert.Equal("TEXT", _git.Git("show", $"HEAD:{A}"));
+
+        // Git does not know this date: it compares the contents.
+        File.SetLastWriteTimeUtc(_git.FullPath(A), new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        Assert.False((await _git.PageAsync("/_content/a.md"))["uncommitted"]!.GetValue<bool>());
+
+        _git.Write(A, "other\n");
+        Assert.True((await _git.PageAsync("/_content/a.md"))["uncommitted"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public async Task AFileInConflictIsNotCommitted()
+    {
+        _git.CommitFile("_content/été 1.md", "1", "Ada");
+        _git.CommitFile("_content/b.md", "1", "Ada");
+        _git.Git("checkout", "--quiet", "-b", "side");
+        _git.CommitFile("_content/été 1.md", "2", "Grace");
+        _git.Git("checkout", "--quiet", "main");
+        _git.CommitFile("_content/été 1.md", "3", "Linus");
+        _git.TryGit("merge", "--quiet", "side");
+
+        var pages = Pages(await _git.BuildAsync());
+
+        Assert.True(pages["/_content/été 1.md"]["uncommitted"]!.GetValue<bool>());
+        Assert.False(pages["/_content/b.md"]["uncommitted"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public async Task ABuildDoesNotLockTheRepository()
+    {
+        _git.CommitFile(A, "1", "Ada");
+        File.SetLastWriteTimeUtc(_git.FullPath(A), new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        var index = File.ReadAllBytes(_git.FullPath(".git/index"));
+
+        // A command of the user holds the lock.
+        File.WriteAllText(_git.FullPath(".git/index.lock"), "");
+        Assert.False((await _git.PageAsync("/_content/a.md"))["uncommitted"]!.GetValue<bool>());
+
+        // Without it, the index is not written either.
+        File.Delete(_git.FullPath(".git/index.lock"));
+        await _git.BuildAsync();
+        Assert.Equal(index, File.ReadAllBytes(_git.FullPath(".git/index")));
+    }
+
+    [Fact]
+    public async Task AnOlderContentIsNotCommitted()
     {
         _git.CommitFile(A, "1", "Ada");
         _git.CommitFile(A, "2", "Ada");
         _git.Git("checkout", "HEAD~1", "--", A);
-
-        if (!index)
-        {
-            File.Delete(_git.FullPath(".git/index"));
-        }
 
         Assert.True((await _git.PageAsync("/_content/a.md"))["uncommitted"]!.GetValue<bool>());
     }
@@ -175,25 +230,6 @@ public sealed class GitStepTests : IDisposable
         _git.Git("config", "log.showRoot", "false");
 
         Assert.Equal("Ada 1", Authors(await _git.PageAsync("/_content/a.md")));
-    }
-
-    [Fact]
-    public async Task AnEditWithTheTimeOfTheCommitIsSeen()
-    {
-        // Git marks the entry of a file that changed within the resolution of its time with a size of 0, unless the other
-        // time it compares changed too.
-        _git.Git("config", "core.trustctime", "false");
-        var date = DateTime.UtcNow.AddHours(1);
-        _git.Write(A, "1");
-        File.SetLastWriteTimeUtc(_git.FullPath(A), date);
-        _git.Commit();
-        _git.Write(A, "2");
-        File.SetLastWriteTimeUtc(_git.FullPath(A), date);
-        _git.Write("_content/b.md", "1");
-        _git.Git("add", "_content/b.md");
-        File.SetLastWriteTimeUtc(_git.FullPath(".git/index"), date.AddHours(1));
-
-        Assert.True((await _git.PageAsync("/_content/a.md"))["uncommitted"]!.GetValue<bool>());
     }
 
     [Fact]
@@ -308,7 +344,7 @@ public sealed class GitStepTests : IDisposable
         var page = await _git.PageAsync("/_content/a.md");
 
         Assert.Equal("Ada Lovelace 3, Grace 1", Authors(page));
-        Assert.Equal(0, _git.Processes);
+        Assert.Equal(["status"], _git.Commands);
     }
 
     [Fact]
@@ -380,11 +416,11 @@ public sealed class GitStepTests : IDisposable
         _git.Write(".git-blame-ignore-revs", $"{format}\n{first}\n");
         page = await _git.PageAsync("/_content/a.md");
         Assert.Equal((Date(2), "Ada 1, Formatter 1"), (Value(page, "updated"), Authors(page)));
-        Assert.Equal(0, _git.Processes);
+        Assert.Equal(["status"], _git.Commands);
     }
 
     [Fact]
-    public async Task OneProcessWhateverTheNumberOfPages()
+    public async Task TheNumberOfPagesDoesNotChangeTheCommands()
     {
         for (var i = 0; i < 200; i++)
         {
@@ -394,17 +430,17 @@ public sealed class GitStepTests : IDisposable
         _git.Commit();
 
         var clean = await _git.BuildAsync();
-        Assert.Equal(1, _git.Processes);
+        Assert.Equal(["log", "ls-tree", "rev-list", "status"], _git.Commands);
         Assert.Equal(200, Executed(clean, "git").Length);
 
-        // Without a new commit, none.
+        // Without a new commit, only what changed since.
         var warm = await _git.BuildAsync();
-        Assert.Equal(0, _git.Processes);
+        Assert.Equal(["status"], _git.Commands);
         Assert.Equal(0, warm.UnitsExecuted);
 
         _git.CommitFile("_content/page 7.md", "seven", "Grace");
         var edited = await _git.BuildAsync();
-        Assert.Equal(1, _git.Processes);
+        Assert.Equal(["log", "ls-tree", "status"], _git.Commands);
         Assert.Equal(["/_content/page 7.md"], Executed(edited, "git"));
     }
 
@@ -418,7 +454,7 @@ public sealed class GitStepTests : IDisposable
         _git.CommitFile("src/code.cs", "code", "Ada");
         var result = await _git.BuildAsync();
 
-        Assert.Equal(1, _git.Processes);
+        Assert.Equal(["log", "ls-tree", "status"], _git.Commands);
         Assert.Equal(0, result.UnitsExecuted);
     }
 
@@ -463,7 +499,10 @@ public sealed class GitStepTests : IDisposable
     {
         _git.CommitFile(A, "one\ntwo\n", "Ada");
         _git.Git("config", "core.autocrlf", "true");
-        _git.Write(A, "one\r\ntwo\r\n");
+        File.Delete(_git.FullPath(A));
+        _git.Git("checkout", "--", A);
+        Assert.Equal("one\r\ntwo\r\n", File.ReadAllText(_git.FullPath(A)));
+        File.SetLastWriteTimeUtc(_git.FullPath(A), new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc));
 
         Assert.False((await _git.PageAsync("/_content/a.md"))["uncommitted"]!.GetValue<bool>());
     }
@@ -521,7 +560,7 @@ public sealed class GitStepTests : IDisposable
 
         var page = await _git.PageAsync("/_content/a.md");
 
-        Assert.Contains("git log failed with exit code 128", Assert.Single(_git.Messages), StringComparison.Ordinal);
+        Assert.Contains("git status failed with exit code 128", Assert.Single(_git.Messages), StringComparison.Ordinal);
         Assert.True(page["uncommitted"]!.GetValue<bool>());
 
         _git.With = "required: true";
@@ -662,8 +701,8 @@ public sealed class GitStepTests : IDisposable
         Assert.Equal((Date(1), "Grace 1"), (Value(pages["/_content/library/guide.md"], "updated"), Authors(pages["/_content/library/guide.md"])));
         Assert.Equal((Date(2), "Ada 1"), (Value(pages["/_content/a.md"], "updated"), Authors(pages["/_content/a.md"])));
 
-        // One process per repository.
-        Assert.Equal(2, _git.Processes);
+        // Once per repository.
+        Assert.Equal(["log", "log", "ls-tree", "ls-tree", "rev-list", "rev-list", "status", "status"], _git.Commands);
     }
 
     [Fact]
@@ -704,43 +743,7 @@ public sealed class GitStepTests : IDisposable
         Assert.Equal(["/index.md", "/ja/index.md", "/ja/other/index.md"], pages.Keys);
         Assert.Equal(Date(1), Value(pages["/index.md"], "updated"));
         Assert.Equal(Date(1), Value(pages["/ja/index.md"], "updated"));
-        Assert.Equal(1, _git.Processes);
-    }
-
-    [Theory]
-    [InlineData("2")]
-    [InlineData("3")]
-    [InlineData("4")]
-    [InlineData("split")]
-    [InlineData("none")]
-    public async Task EveryFormOfIndexIsUnderstood(string format)
-    {
-        foreach (var name in new[] { "a", "ab", "abc/é", "abc/éé", "b", new string('x', 100) })
-        {
-            _git.Write($"_content/{name}.md", name);
-        }
-
-        _git.Commit();
-
-        switch (format)
-        {
-            case "split":
-                _git.Git("update-index", "--split-index");
-                break;
-            case "none":
-                File.Delete(_git.FullPath(".git/index"));
-                break;
-            default:
-                _git.Git("update-index", "--index-version", format);
-                break;
-        }
-
-        _git.Write("_content/ab.md", "changed");
-
-        var pages = Pages(await _git.BuildAsync());
-
-        Assert.Equal(6, pages.Count);
-        Assert.All(pages, x => Assert.Equal(x.Key == "/_content/ab.md", x.Value["uncommitted"]!.GetValue<bool>()));
+        Assert.Equal(["log", "ls-tree", "rev-list", "status"], _git.Commands);
     }
 
     [Fact]
@@ -763,7 +766,7 @@ public sealed class GitStepTests : IDisposable
 
         Assert.True((await _git.PageAsync("/_content/a.md"))["uncommitted"]!.GetValue<bool>());
         Assert.Empty(_git.Messages);
-        Assert.Equal(0, _git.Processes);
+        Assert.Equal(["status"], _git.Commands);
 
         _git.Commit();
         Assert.False((await _git.PageAsync("/_content/a.md"))["uncommitted"]!.GetValue<bool>());

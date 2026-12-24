@@ -23,14 +23,6 @@ internal sealed class GitLineage
     public List<int> Merges { get; } = [];
 
     /// <summary>
-    /// The content its newest change gave it (<see cref="GitChange.Blob"/>).
-    /// </summary>
-    public ulong Blob { get; private set; }
-
-    // The commit of that change; -1 before the first one.
-    private int _newest = -1;
-
-    /// <summary>
     /// Whether changes of two paths were joined: a commit may then be there twice.
     /// </summary>
     public bool IsJoined { get; private set; }
@@ -51,19 +43,16 @@ internal sealed class GitLineage
     }
 
     /// <summary>
-    /// The lineage of every path, and whether its newest change left a file there: walks the commits from the newest to
-    /// the oldest, following each file to its previous path at the commit that renamed it. A path deleted then added
-    /// again is the same file.
+    /// The lineage of every path: walks the commits from the newest to the oldest, following each file to its previous path
+    /// at the commit that renamed it. A path deleted then added again is the same file. Which paths still exist is known
+    /// from the last commit (<see cref="GitHistory.HeadFiles"/>): commits of parallel branches are listed by date, so the
+    /// newest change of a path may be one that a merge did not keep.
     /// </summary>
-    /// <remarks>
-    /// Commits of parallel branches are listed by date, so the newest change of a path may be one that a merge did not
-    /// keep, and the log does not say so: the index knows better, when nothing is staged (<see cref="GitIndex.Tree"/>).
-    /// </remarks>
-    public static Dictionary<int, (GitLineage Lineage, bool Exists)> Build(GitHistory history)
+    public static Dictionary<int, GitLineage> Build(GitHistory history)
     {
         // The lineage of each path at the current point of the walk, and at its start.
         var open = new Dictionary<int, GitLineage>(history.Paths.Count);
-        var files = new Dictionary<int, (GitLineage Lineage, bool Exists)>(history.Paths.Count);
+        var files = new Dictionary<int, GitLineage>(history.Paths.Count);
         var renamedInto = new HashSet<int>();
 
         for (var i = 0; i < history.Commits.Count; i++)
@@ -72,7 +61,7 @@ internal sealed class GitLineage
             {
                 if (change.Kind == GitChangeKind.Deleted)
                 {
-                    files.TryAdd(change.Path, (Get(change.Path), false));
+                    files.TryAdd(change.Path, Get(change.Path));
 
                     // Before a rename to this path, another file was there.
                     if (renamedInto.Remove(change.Path))
@@ -84,12 +73,7 @@ internal sealed class GitLineage
                 }
 
                 var lineage = Get(change.Path);
-                files.TryAdd(change.Path, (lineage, true));
-
-                if (lineage._newest < 0)
-                {
-                    (lineage._newest, lineage.Blob) = (i, change.Blob);
-                }
+                files.TryAdd(change.Path, lineage);
 
                 if (change.Kind == GitChangeKind.Merged)
                 {
@@ -110,27 +94,21 @@ internal sealed class GitLineage
                     {
                         lineage.Commits.AddRange(other.Commits);
                         lineage.Merges.AddRange(other.Merges);
-
-                        if (other._newest >= 0 && other._newest < lineage._newest)
-                        {
-                            (lineage._newest, lineage.Blob) = (other._newest, other.Blob);
-                        }
-
                         lineage.IsJoined = true;
                         other._into = lineage;
-                        files[change.From] = (lineage, false);
+                        files[change.From] = lineage;
                     }
 
-                    files.TryAdd(change.From, (lineage, false));
+                    files.TryAdd(change.From, lineage);
                     open[change.From] = lineage;
                     renamedInto.Add(change.Path);
                 }
             }
         }
 
-        foreach (var (path, (lineage, exists)) in files)
+        foreach (var (path, lineage) in files)
         {
-            files[path] = (lineage.Resolve(), exists);
+            files[path] = lineage.Resolve();
         }
 
         return files;

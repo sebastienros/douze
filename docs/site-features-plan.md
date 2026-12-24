@@ -1174,19 +1174,15 @@ It sets Own `page.updated`, `page.created`, `page.commit`, `page.authors` (`{ na
 `page.uncommitted`. The reference is `docs/_content/douze/reference/steps/git.md`; the engine is `Douze/Git/`:
 
 - `GitRepository` finds the repository of each folder, links resolved, by its `.git` (a folder, or the file of a linked
-  worktree or submodule), reads `HEAD`, `shallow` and the index itself, and runs one
-  `git log <last commit read>...<HEAD> --left-right --raw -z -c -M` per repository, no process at all when `HEAD` did
-  not move. The first read of a repository of more than 20,000 objects lists the commits (`git rev-list`), then runs a
-  `git log --no-walk --stdin` per core on ranges of them, joined in order: the same history, byte for byte, in 1.4 s
-  instead of 4.2 for 20,000 commits. `<` commits are no longer reachable (another branch, an amend) and leave the history, so switching branches
-  needs no second process. Only a cached commit that Git deleted reads the history again.
+  worktree or submodule). Each build runs `git --no-optional-locks status --porcelain=v2 --branch`, which gives the last
+  commit and the tracked files that differ from it. When that commit is new, `git ls-tree -r` gives its files, and
+  `git log <last commit read>...<HEAD> --left-right --raw -z -c -M` the commits since: `<` commits are no longer
+  reachable (another branch, an amend) and leave the history. The first read lists the commits (`git rev-list`), then
+  runs a `git log --no-walk --stdin` per core on ranges of them, joined in order: the same history, byte for byte, in
+  1.4 s instead of 4.2 for 20,000 commits.
 - `GitLogParser` parses the bytes as they come. `GitHistory` holds the commits as Git gives them, before `.mailmap`,
-  the ignored commits and the options, and is kept in the cache as a memo of the step. `GitLineage` follows renames
-  from the newest commit to the oldest.
-- `GitIndex` tells the files that did not change since their last commit. The tree Git caches in the index is the one of
-  the last commit while nothing is staged: the index then is that commit, exactly. Once something is staged, a content
-  is compared with the one of the newest change of the file. A file with the time the index recorded is not read;
-  otherwise it is hashed as a blob.
+  the ignored commits and the options, and the files of the last one; it is kept in the cache as a memo of the step.
+  `GitLineage` follows renames from the newest commit to the oldest.
 - The version of a unit is what Git says of its file (`IVersionedMapStep`), so a new commit runs only the units of the
   pages it changed. It is awaited without a work slot, so the steps before `git` go on while the history is read. An
   uncommitted file has a `FileDateNode`: saving it again runs only what reads the date.
@@ -1194,24 +1190,24 @@ It sets Own `page.updated`, `page.created`, `page.commit`, `page.authors` (`{ na
 
 **Deviations from the first design.** Author dates, not commit dates (a rebase keeps them); all the authors, not one
 `page.author`; `uncommitted` rather than `dirty`; fixed names under `page` (no option to rename them); no `root` (the
-repository is found) and no `ignore` (`match` does it); no `git status` nor `git rev-parse` process; no
+repository is found) and no `ignore` (`match` does it); no
 `CacheVersion` on `HEAD`, which would run every unit after each commit. The log covers the whole repository, not the
 content folder: it is as fast, and follows files moved from elsewhere.
 
-**Tried and not kept.** Limiting the log to the content folder (slower, 4.1 against 2.9 s, and loses renames from
+**Tried and not kept.** Reading the index of Git, `HEAD` and the refs instead of `git status` and `git ls-tree` (no
+process when nothing is new, but as slow, and wrong with a filter or while something is staged). Limiting the log to the content folder (slower, 4.1 against 2.9 s, and loses renames from
 elsewhere), `--no-renames` (5 to 10% faster, no renames), a bound on the pages that wait for the history (0.2 GB less
 at 32,000 pages, 1.1 s more), and values that templates resolve when they read them, like `page.date`: layouts would
 wait instead, holding the work slots; putting the step right before `layout` gives the same without new engine code.
 
 **Limits.** A commit that moves and edits more than 3,000 files is not followed (a warning; unlimited, Git compares
-4,000 files in 12 s). A Git filter other than line endings (LFS, `ident`) makes a page whose modification time is not the one
-of the index look uncommitted. A clone without contents (`--filter=blob:none`) follows exact renames only, instead of
+4,000 files in 12 s). A clone without contents (`--filter=blob:none`) follows exact renames only, instead of
 downloading contents.
 
 **Tests** (`Douze.Tests/Git/`, repositories created with `git init` in a temporary folder).
 
-**Where it lives and why.** Built-in step calling `git` once: the only alternative is a git library (libgit2 is
-native; a managed reader of pack files is a project of its own), and one process per build is nothing.
+**Where it lives and why.** Built-in step calling `git` a few times, whatever the number of pages: the only alternative is a git library (libgit2 is
+native; a managed reader of pack files is a project of its own), and a few short processes per build are nothing.
 
 ### 3.11 Link validation
 

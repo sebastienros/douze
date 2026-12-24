@@ -56,14 +56,17 @@ internal sealed class GitSandbox : IDisposable
 
     public List<string> Messages { get; private set; } = [];
 
-    /// <summary>The number of <c>git</c> processes of the last build.</summary>
-    public int Processes { get; private set; }
+    /// <summary>The <c>git</c> commands of the last build, sorted: a build runs them at once.</summary>
+    public string[] Commands { get; private set; } = [];
 
     public string Git(params string[] arguments) => GitIn(Root, arguments);
 
     public string GitIn(string folder, params string[] arguments) => Run(folder, "Ada", "ada@example.org", arguments);
 
-    private string Run(string folder, string name, string email, string[] arguments)
+    /// <summary>Runs a command that may fail, such as a merge with a conflict.</summary>
+    public void TryGit(params string[] arguments) => Run(Root, "Ada", "ada@example.org", arguments, check: false);
+
+    private string Run(string folder, string name, string email, string[] arguments, bool check = true)
     {
         var info = new ProcessStartInfo("git", ["-c", "protocol.file.allow=always", "-c", "commit.gpgsign=false", .. arguments])
         {
@@ -101,7 +104,7 @@ internal sealed class GitSandbox : IDisposable
             var errors = process.StandardError.ReadToEndAsync();
             var output = process.StandardOutput.ReadToEnd();
             process.WaitForExit();
-            Assert.True(process.ExitCode == 0, $"git {string.Join(' ', arguments)}: {errors.Result}{output}");
+            Assert.True(!check || process.ExitCode == 0, $"git {string.Join(' ', arguments)}: {errors.Result}{output}");
             return output.Trim();
         }
     }
@@ -162,7 +165,7 @@ internal sealed class GitSandbox : IDisposable
         });
 
         Messages = [.. messages.Where(x => x.Level >= LogLevel.Warning).Select(x => x.Message)];
-        Processes = result.Trace.Events.Count(x => x.Category == "command");
+        Commands = [.. result.Trace.Events.Where(x => x.Category == "command").Select(x => x.Args!.First(a => a.Key == "command").Value[4..]).Order(StringComparer.Ordinal)];
         return result;
     }
 

@@ -90,7 +90,8 @@ site:
 
 ## Give the last change
 
-`<lastmod>` comes from `lastmod`, `updated`, or `date` in the front matter, in this order. A page without any of them
+`<lastmod>` comes from `lastmod` or `updated` in the front matter, else from the last commit of the page with the
+[`git` step](../reference/steps/git.md), else from `date`. A page without any of them
 has no `<lastmod>`: the time of the file is not used, since on a build server it is the time of the checkout.
 
 ```md title="_content/pricing.md"

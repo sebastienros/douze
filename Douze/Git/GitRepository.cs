@@ -1,7 +1,5 @@
 using System.Buffers;
-using System.Collections.Concurrent;
 using System.Diagnostics;
-using System.Security.Cryptography;
 using System.Text;
 using Douze.Tracing;
 using Douze.Workflow;
@@ -27,9 +25,9 @@ internal sealed record GitFile(DateTime Updated, DateTime Created, string Commit
 internal readonly record struct GitAuthor(string Name, int Commits, string Email);
 
 /// <summary>
-/// A repository whose files are pages: a working tree, a linked worktree or a submodule. Everything but the history is
-/// read from its files (<c>HEAD</c>, <c>index</c>, <c>shallow</c>), so that a build starts one <c>git log</c> when there
-/// are new commits, and no process otherwise. The first read of a long history is shared by several, one per core.
+/// A repository whose files are pages: a working tree, a linked worktree or a submodule. Each build asks
+/// <c>git status</c> for the last commit and the files that differ from it. When that commit is new, <c>git log</c> lists
+/// the commits that the history in the cache does not have, and <c>git ls-tree</c> the files of the last one.
 /// </summary>
 internal sealed class GitRepository
 {
@@ -42,14 +40,8 @@ internal sealed class GitRepository
     // Kept between the builds of a watch session.
     private string? _stamp;
     private GitHistory? _history;
-    private Dictionary<int, (GitLineage Lineage, bool Exists)> _files = [];
-    private GitHistory? _filesOf;
-    private string _filesHead = "";
-    private readonly ConcurrentDictionary<string, (long Modified, ulong Blob, ulong Normalized)> _hashed = new(StringComparer.Ordinal);
-
-    // Read again when their files change.
-    private GitIndex? _index;
-    private (long Length, DateTime Written) _indexStat;
+    private Dictionary<int, GitLineage> _lineages = [];
+    private (GitHistory History, string Head)? _lineagesOf;
     private (string Mailmap, string IgnoredCommits)? _settings;
     private (string Name, string Email)[] _people = [];
 
@@ -57,12 +49,15 @@ internal sealed class GitRepository
     private int[][] _namesakes = [];
     private HashSet<int> _ignored = [];
 
+    // The files that differ from the last commit, in the index or in the working tree.
+    private IReadOnlySet<string> _changed = new HashSet<string>();
+
     private GitRepository(string root, string gitDirectory)
     {
         Root = root;
         _gitDirectory = gitDirectory;
 
-        // The folder of the refs and objects, which linked worktrees share.
+        // The folder of the objects, which linked worktrees share.
         _commonDirectory = ReadLine(Path.Combine(gitDirectory, "commondir")) is { } common ? Path.GetFullPath(Path.Combine(gitDirectory, common)) : gitDirectory;
     }
 
@@ -82,8 +77,8 @@ internal sealed class GitRepository
     public bool IsShallow { get; private set; }
 
     /// <summary>
-    /// Changes when a build finds another history, index, <c>.mailmap</c> or list of ignored commits than the previous one:
-    /// until then, a file with the same modification time has the same result.
+    /// Changes when a build finds another history, <c>.mailmap</c> or list of ignored commits than the previous one: until
+    /// then, <see cref="GetFile"/> gives the same result for a path.
     /// </summary>
     public int Version { get; private set; }
 
@@ -122,6 +117,12 @@ internal sealed class GitRepository
     /// <exception cref="DouzeException"><c>git</c> cannot run, or failed.</exception>
     public async Task LoadAsync(Func<byte[]?> cached, Action<byte[]> store, GitOptions options, GitCommands commands, CancellationToken ct)
     {
+        Warning = null;
+
+        var status = new GitStatusParser();
+        Check(await RunAsync(commands, GitStatusParser.Arguments, null, status.ReadAsync, ct));
+        _changed = status.Changed;
+
         var shallow = ReadText(Path.Combine(_commonDirectory, "shallow"));
         IsShallow = !string.IsNullOrWhiteSpace(shallow);
 
@@ -129,11 +130,8 @@ internal sealed class GitRepository
         var packs = Path.Combine(_commonDirectory, "objects", "pack");
         var isPartial = Directory.Exists(packs) && Directory.EnumerateFiles(packs, "*.promisor").Any();
 
-        Warning = null;
-
         // What the commits read from Git depend on besides the last one.
         var stamp = Hash128.OfText($"{isPartial} {shallow}").ToString();
-        var head = ReadHead();
 
         if (_stamp != stamp)
         {
@@ -146,44 +144,23 @@ internal sealed class GitRepository
             _history = ReadCached(bytes, stamp);
         }
 
-        if (head is { Length: 0 })
+        if (_history == null || _history.Head != status.Head)
         {
-            // No commit yet.
-            _history = new GitHistory();
-        }
-        else if (_history == null || head == null || _history.Head != head)
-        {
-            var history = _history ?? new GitHistory();
-            var previousHead = history.Head;
+            _history = await ReadCommitsAsync(_history, status.Head, isPartial, commands, ct);
 
-            if (previousHead.Length == 0 || !await ReadNewCommitsAsync(history, head, isPartial, commands, ct))
-            {
-                history = new GitHistory();
-                previousHead = "";
-                await ReadAllCommitsAsync(history, head, isPartial, commands, ct);
-            }
-
-            if (history.Head != previousHead)
-            {
-                using var memory = new MemoryStream();
-                using var writer = new BinaryWriter(memory, Encoding.UTF8);
-                writer.Write(stamp);
-                history.Write(writer);
-                store(memory.ToArray());
-            }
-
-            _history = history;
+            using var memory = new MemoryStream();
+            using var writer = new BinaryWriter(memory, Encoding.UTF8);
+            writer.Write(stamp);
+            _history.Write(writer);
+            store(memory.ToArray());
         }
 
-        if (_history != _filesOf || _history!.Head != _filesHead)
+        if (_lineagesOf != (_history, _history.Head))
         {
-            _files = GitLineage.Build(_history!);
-            (_filesOf, _filesHead) = (_history, _history!.Head);
+            _lineages = GitLineage.Build(_history);
+            _lineagesOf = (_history, _history.Head);
             _settings = null;
-            Version++;
         }
-
-        ReadIndex();
 
         var settings = (ReadText(Path.Combine(Root, ".mailmap")) ?? "", ReadText(Path.Combine(Root, ".git-blame-ignore-revs")) ?? "");
 
@@ -195,7 +172,7 @@ internal sealed class GitRepository
         _settings = settings;
         Version++;
         var mailmap = Mailmap.Parse(settings.Item1);
-        _people = [.. _history!.People.Select(x => mailmap.Map(x.Name, x.Email)).Select(x => (DisplayName(x.Name, x.Email), x.Email))];
+        _people = [.. _history.People.Select(x => mailmap.Map(x.Name, x.Email)).Select(x => (DisplayName(x.Name, x.Email), x.Email))];
         _namesakes = new int[_people.Length][];
 
         foreach (var group in Enumerable.Range(0, _people.Length).GroupBy(x => _people[x].Name, StringComparer.Ordinal))
@@ -209,49 +186,6 @@ internal sealed class GitRepository
         }
 
         _ignored = FindIgnored(options.IgnoreCommits, settings.Item2);
-    }
-
-    /// <summary>
-    /// The hash of the commit checked out: empty before the first commit, null when only <c>git</c> can tell (refs in
-    /// the reftable format).
-    /// </summary>
-    private string? ReadHead()
-    {
-        const string Prefix = "ref:";
-
-        if (ReadLine(Path.Combine(_gitDirectory, "HEAD")) is not { } head)
-        {
-            return null;
-        }
-
-        if (!head.StartsWith(Prefix, StringComparison.Ordinal))
-        {
-            return head;
-        }
-
-        if (Directory.Exists(Path.Combine(_commonDirectory, "reftable")))
-        {
-            return null;
-        }
-
-        var name = head[Prefix.Length..].Trim();
-
-        if ((ReadLine(Path.Combine(_gitDirectory, name)) ?? ReadLine(Path.Combine(_commonDirectory, name))) is { } id)
-        {
-            return id.StartsWith(Prefix, StringComparison.Ordinal) ? null : id;
-        }
-
-        foreach (var line in (ReadText(Path.Combine(_commonDirectory, "packed-refs")) ?? "").Split('\n'))
-        {
-            var space = line.IndexOf(' ');
-
-            if (space > 0 && line[0] != '#' && line.AsSpan(space + 1).TrimEnd().SequenceEqual(name))
-            {
-                return line[..space];
-            }
-        }
-
-        return "";
     }
 
     private static GitHistory? ReadCached(byte[] bytes, string stamp)
@@ -270,33 +204,41 @@ internal sealed class GitRepository
     }
 
     /// <summary>
-    /// Adds to <paramref name="history"/> the commits it does not have, and removes those that are no longer reachable,
-    /// with one <c>git log</c>. Returns false when the history must be read again: Git does not know its last commit
-    /// anymore, or cannot tell which one is the last now.
+    /// The history up to <paramref name="head"/>: <paramref name="known"/> with the commits it does not have and without
+    /// those that are no longer reachable, or all of them.
     /// </summary>
-    private async Task<bool> ReadNewCommitsAsync(GitHistory history, string? head, bool isPartial, GitCommands commands, CancellationToken ct)
+    private async Task<GitHistory> ReadCommitsAsync(GitHistory? known, string head, bool isPartial, GitCommands commands, CancellationToken ct)
     {
-        var parser = new GitLogParser(history);
-
-        if (await RunAsync(commands, [.. GitLogParser.Arguments(isPartial), $"{history.Head}...{head ?? "HEAD"}", "--"], null, parser.ReadAsync, ct) is not null)
+        if (head.Length == 0)
         {
-            // The next command tells whether the repository can be read at all.
-            return false;
+            // No commit yet.
+            return new GitHistory();
         }
 
-        if (parser.IsEmpty)
+        var tree = new GitTreeParser();
+        var reading = RunAsync(commands, [.. GitTreeParser.Arguments, head], null, tree.ReadAsync, ct);
+        var history = known is { Head.Length: > 0 } ? known : null;
+
+        if (history != null)
         {
-            return head == null;
+            var parser = new GitLogParser(history);
+
+            if (await RunAsync(commands, [.. GitLogParser.Arguments(isPartial), $"{history.Head}...{head}", "--"], null, parser.ReadAsync, ct) == null)
+            {
+                history.Update(parser.Commits, parser.Removed);
+            }
+            else
+            {
+                // Git does not know the last commit of the cache anymore: the next command tells whether the repository can
+                // be read at all.
+                history = null;
+            }
         }
 
-        if (head == null && parser.First == null)
-        {
-            return false;
-        }
-
-        // The first commit listed is the last one of the branch, unless the history only lost commits.
-        history.Update(head ?? parser.First!, parser.First == null || (head != null && parser.First != head) ? "" : parser.FirstTree, parser.Commits, parser.Removed);
-        return true;
+        history ??= await ReadAllCommitsAsync(head, isPartial, commands, ct);
+        Check(await reading);
+        history.SetHead(head, tree.Files, tree.Links);
+        return history;
     }
 
     /// <summary>
@@ -304,16 +246,15 @@ internal sealed class GitRepository
     /// it arrives, all at once: comparing the trees of the commits is what takes time, and Git does it on one core. The
     /// ranges are put back in order, so the history is the one a single log gives.
     /// </summary>
-    private async Task ReadAllCommitsAsync(GitHistory history, string? head, bool isPartial, GitCommands commands, CancellationToken ct)
+    private async Task<GitHistory> ReadAllCommitsAsync(string head, bool isPartial, GitCommands commands, CancellationToken ct)
     {
         var arguments = GitLogParser.Arguments(isPartial);
-        var revision = head ?? "HEAD";
         var ranges = new List<ReadOnlyMemory<byte>?> { null };
 
-        if (commands.MaxProcesses > 1 && CountObjects() >= commands.MinimumObjects)
+        if (commands.MaxProcesses > 1)
         {
             using var ids = new MemoryStream();
-            Check(await RunAsync(commands, ["rev-list", revision, "--"], null, (stream, token) => stream.CopyToAsync(ids, token), ct));
+            Check(await RunAsync(commands, ["rev-list", head, "--"], null, (stream, token) => stream.CopyToAsync(ids, token), ct));
             ranges = [.. Split(ids.GetBuffer().AsMemory(0, (int)ids.Length), commands).Select(x => (ReadOnlyMemory<byte>?)x)];
         }
 
@@ -321,27 +262,26 @@ internal sealed class GitRepository
         {
             var part = new GitHistory();
             var parser = new GitLogParser(part);
-            string[] revisions = range == null ? [revision, "--"] : ["--no-walk=unsorted", "--stdin"];
+            string[] revisions = range == null ? [head, "--"] : ["--no-walk=unsorted", "--stdin"];
             Check(await RunAsync(commands, [.. arguments, .. revisions], range, parser.ReadAsync, ct));
-            return (History: part, Parser: parser);
+            return (History: part, parser.Commits);
         }));
 
-        foreach (var (part, parser) in parts)
+        var history = new GitHistory();
+
+        foreach (var (part, commits) in parts)
         {
-            history.Append(part, parser.Commits);
+            history.Append(part, commits);
         }
 
-        if (parts.Length > 0 && parts[0].Parser.First is { } first)
-        {
-            history.Update(head ?? first, parts[0].Parser.FirstTree, [], new HashSet<string>());
-        }
+        return history;
+    }
 
-        static void Check(string? error)
+    private static void Check(string? error)
+    {
+        if (error != null)
         {
-            if (error != null)
-            {
-                throw new DouzeException(error);
-            }
+            throw new DouzeException(error);
         }
     }
 
@@ -363,32 +303,14 @@ internal sealed class GitRepository
     }
 
     /// <summary>
-    /// The number of objects in the packs of the repository, from the last entry of the table each index starts with: how
-    /// long the history is, about, without a process.
-    /// </summary>
-    private long CountObjects()
-    {
-        var packs = Path.Combine(_commonDirectory, "objects", "pack");
-        var count = 0L;
-        Span<byte> last = stackalloc byte[4];
-
-        foreach (var file in Directory.Exists(packs) ? Directory.EnumerateFiles(packs, "*.idx") : [])
-        {
-            using var stream = File.OpenRead(file);
-            stream.Position = 8 + (255 * 4);
-            count += stream.ReadAtLeast(last, 4, throwOnEndOfStream: false) == 4 ? System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(last) : 0;
-        }
-
-        return count;
-    }
-
-    /// <summary>
     /// Runs <c>git</c> in the repository, with <paramref name="input"/> on its standard input, while
     /// <paramref name="read"/> reads its output. Returns the error when it failed.
     /// </summary>
     /// <exception cref="DouzeException"><c>git</c> cannot start.</exception>
     private async Task<string?> RunAsync(GitCommands commands, string[] arguments, ReadOnlyMemory<byte>? input, Func<Stream, CancellationToken, Task> read, CancellationToken ct)
     {
+        // The first argument that is neither an option nor the value of '-c'.
+        var command = arguments.First(x => x[0] != '-' && !x.Contains('=', StringComparison.Ordinal));
         await commands.Slots.WaitAsync(ct);
 
         try
@@ -411,7 +333,7 @@ internal sealed class GitRepository
             info.Environment["GIT_OPTIONAL_LOCKS"] = "0";
 
             using var span = commands.Trace.Begin(commands.Step, "command");
-            span.AddArg("command", "git " + arguments.First(x => x is "log" or "rev-list"));
+            span.AddArg("command", "git " + command);
 
             using var process = ProcessRunner.Start(info, "");
             using var kill = ct.Register(static state => ProcessRunner.KillTree((Process)state!), process);
@@ -439,7 +361,7 @@ internal sealed class GitRepository
                 Warning = "a commit moved and changed too many files at once for Git to follow them: their dates and authors start at that commit";
             }
 
-            return process.ExitCode == 0 ? null : $"git {arguments.First(x => x is "log" or "rev-list")} failed with exit code {process.ExitCode}: {ProcessRunner.Tail(text, 3)}";
+            return process.ExitCode == 0 ? null : $"git {command} failed with exit code {process.ExitCode}: {ProcessRunner.Tail(text, 3)}";
         }
         finally
         {
@@ -472,42 +394,6 @@ internal sealed class GitRepository
 
         return at > 0 && !text.Contains(' ', StringComparison.Ordinal) ? text[..at] : text;
     }
-
-    private void ReadIndex()
-    {
-        var file = new FileInfo(Path.Combine(_gitDirectory, "index"));
-
-        if (!file.Exists)
-        {
-            Version += _index == null ? 0 : 1;
-            _index = null;
-            _indexStat = default;
-            return;
-        }
-
-        var stat = (file.Length, file.LastWriteTimeUtc);
-
-        if (stat == _indexStat)
-        {
-            return;
-        }
-
-        Version++;
-
-        try
-        {
-            _index = GitIndex.Read(File.ReadAllBytes(file.FullName), IdLength, stat.LastWriteTimeUtc);
-            _indexStat = stat;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or IndexOutOfRangeException)
-        {
-            // Being replaced by Git, or not understood: the files are compared by content.
-            _index = null;
-            _indexStat = default;
-        }
-    }
-
-    private int IdLength => _history is { Head.Length: 64 } ? 32 : 20;
 
     /// <summary>
     /// The commits to leave out: those of <paramref name="ids"/> (full or abbreviated hashes) and of
@@ -547,49 +433,26 @@ internal sealed class GitRepository
     }
 
     /// <summary>
-    /// Whether <paramref name="path"/> (relative to <see cref="Root"/>, with <c>/</c>) is a symbolic link of the
-    /// repository: its commits are those of the link, not of what it shows.
+    /// Whether <paramref name="path"/> (relative to <see cref="Root"/>, with <c>/</c>) is a symbolic link of the last
+    /// commit: its commits are those of the link, not of what it shows.
     /// </summary>
-    public bool IsLink(string path) => _index is { } index && index.Entries.TryGetValue(path, out var entry) && entry.IsLink;
+    public bool IsLink(string path) => _history!.TryGetPath(path, out var index) && _history.HeadLinks.Contains(index);
+
+    /// <summary>
+    /// Whether the content of <paramref name="path"/> is the one of the last commit.
+    /// </summary>
+    public bool IsCommitted(string path) => _history!.TryGetPath(path, out var index) && _history.HeadFiles.Contains(index) && !_changed.Contains(path);
 
     /// <summary>
     /// The commits and the authors of the file at <paramref name="path"/> (relative to <see cref="Root"/>, with
-    /// <c>/</c>), and whether its content is the one of its last commit. The file is null when the last commit does not
-    /// have it.
+    /// <c>/</c>), or null when the last commit does not have it.
     /// </summary>
-    public async ValueTask<(GitFile? File, bool IsCommitted)> GetFileAsync(string path, DateTime modified, CancellationToken ct)
+    public GitFile? GetFile(string path)
     {
-        if (!_history!.TryGetPath(path, out var pathIndex) || !_files.TryGetValue(pathIndex, out var file))
-        {
-            return (null, false);
-        }
-
-        GitIndex.Entry entry = default;
-        var isTracked = _index?.Entries.TryGetValue(path, out entry);
-
-        // Nothing is staged: the index is the last commit. Otherwise its files are known from their newest change.
-        var isHead = _index?.Tree is { } tree && tree == _history.HeadTree;
-
-        if (!(isHead ? isTracked == true : file.Exists))
-        {
-            return (null, false);
-        }
-
-        var isCommitted = isTracked switch
-        {
-            null => await HasContentAsync(path, modified, file.Lineage.Blob, ct),
-            true when isHead || entry.Blob == file.Lineage.Blob => (entry.Modified != 0 && entry.Modified == modified.Ticks) || await HasContentAsync(path, modified, entry.Blob, ct),
-            _ => false,
-        };
-
-        // A path without a change is one Git did not list (a submodule).
-        return file.Lineage.Commits.Count + file.Lineage.Merges.Count == 0 ? (null, false) : (Describe(file.Lineage), isCommitted);
-    }
-
-    private async ValueTask<bool> HasContentAsync(string path, DateTime modified, ulong blob, CancellationToken ct)
-    {
-        var (current, normalized) = await HashAsync(path, modified, ct);
-        return current == blob || normalized == blob;
+        return _history!.TryGetPath(path, out var index) && _history.HeadFiles.Contains(index)
+            && _lineages.TryGetValue(index, out var lineage) && lineage.Commits.Count + lineage.Merges.Count > 0
+                ? Describe(lineage)
+                : null;
     }
 
     private GitFile Describe(GitLineage lineage)
@@ -673,48 +536,6 @@ internal sealed class GitRepository
         static DateTime ToDate(long seconds) => DateTimeOffset.FromUnixTimeSeconds(seconds).UtcDateTime;
     }
 
-    /// <summary>
-    /// The start of the id Git gives to the current content of a file, as it is and with its line endings converted
-    /// (<c>core.autocrlf</c>).
-    /// </summary>
-    private async ValueTask<(ulong Blob, ulong Normalized)> HashAsync(string path, DateTime modified, CancellationToken ct)
-    {
-        if (_hashed.TryGetValue(path, out var known) && known.Modified == modified.Ticks)
-        {
-            return (known.Blob, known.Normalized);
-        }
-
-        var content = await File.ReadAllBytesAsync(Path.Combine(Root, path), ct);
-        var blob = Hash(content);
-        var normalized = blob;
-
-        if (content.AsSpan().IndexOf("\r\n"u8) >= 0)
-        {
-            var length = 0;
-
-            for (var i = 0; i < content.Length; i++)
-            {
-                if (content[i] != '\r' || i + 1 == content.Length || content[i + 1] != '\n')
-                {
-                    content[length++] = content[i];
-                }
-            }
-
-            normalized = Hash(content.AsSpan(0, length));
-        }
-
-        _hashed[path] = (modified.Ticks, blob, normalized);
-        return (blob, normalized);
-    }
-
-    private ulong Hash(ReadOnlySpan<byte> content)
-    {
-        using var hash = IncrementalHash.CreateHash(IdLength == 32 ? HashAlgorithmName.SHA256 : HashAlgorithmName.SHA1);
-        hash.AppendData(Encoding.ASCII.GetBytes($"blob {content.Length}\0"));
-        hash.AppendData(content);
-        return System.Buffers.Binary.BinaryPrimitives.ReadUInt64BigEndian(hash.GetHashAndReset());
-    }
-
     private static string? ReadLine(string path) => ReadText(path)?.Split('\n')[0].Trim();
 
     private static string? ReadText(string path)
@@ -741,7 +562,5 @@ internal sealed record GitOptions(IReadOnlyList<string> IgnoreCommits);
 /// <param name="Slots">The process slots of the build.</param>
 /// <param name="Trace">Where the commands are recorded.</param>
 /// <param name="Step">The name of the step.</param>
-/// <param name="MinimumObjects">The size of a repository, in packed objects, from which its history is split: one process
-/// lists a smaller one in a fraction of a second.</param>
 /// <param name="MinimumRange">The fewest commits worth a process.</param>
-internal sealed record GitCommands(int MaxProcesses, SemaphoreSlim Slots, ITraceRecorder Trace, string Step, int MinimumObjects = 20_000, int MinimumRange = 500);
+internal sealed record GitCommands(int MaxProcesses, SemaphoreSlim Slots, ITraceRecorder Trace, string Step, int MinimumRange = 500);

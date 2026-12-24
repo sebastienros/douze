@@ -93,7 +93,7 @@ public sealed class GitHistoryTests : IDisposable
             }
 
             var incremental = Describe(await _git.BuildAsync());
-            Assert.True(_git.Processes <= 1);
+            Assert.True(step == 0 || !_git.Commands.Contains("rev-list"), "the history was read again");
             var clean = Describe(await _git.BuildAsync(cache: false));
             Assert.Equal(clean, incremental);
 
@@ -114,7 +114,7 @@ public sealed class GitHistoryTests : IDisposable
         var page = await _git.PageAsync("/_content/a.md");
 
         Assert.Equal((Date(1), "Ada 1"), (Value(page, "updated"), Authors(page)));
-        Assert.Equal(1, _git.Processes);
+        Assert.Equal(["log", "ls-tree", "status"], _git.Commands);
     }
 
     [Fact]
@@ -131,31 +131,6 @@ public sealed class GitHistoryTests : IDisposable
         _git.Git("gc", "--quiet", "--prune=now");
 
         Assert.Equal("Ada 1", Authors(await _git.PageAsync("/_content/a.md")));
-    }
-
-    /// <summary>
-    /// With refs that only Git can read (the reftable format), the last commit is not known before the log.
-    /// </summary>
-    [Fact]
-    public async Task ARepositoryWhoseRefsAreNotFilesFollowsItsCommits()
-    {
-        Directory.CreateDirectory(_git.FullPath(".git/reftable"));
-        _git.CommitFile("_content/a.md", "1", "Ada");
-        _git.CommitFile("_content/a.md", "2", "Grace");
-        Assert.Equal("Ada 1, Grace 1", Authors(await _git.PageAsync("/_content/a.md")));
-        Assert.Equal("Ada 1, Grace 1", Authors(await _git.PageAsync("/_content/a.md")));
-
-        _git.Git("reset", "--quiet", "--hard", "HEAD~1");
-        Assert.Equal("Ada 1", Authors(await _git.PageAsync("/_content/a.md")));
-        Assert.Equal("Ada 1", Authors(await _git.PageAsync("/_content/a.md")));
-
-        // The commit of the cache does not exist anymore.
-        _git.Write("_content/a.md", "3");
-        _git.Git("commit", "--quiet", "--amend", "--all", "-m", "amended");
-        _git.Git("reflog", "expire", "--expire=now", "--all");
-        _git.Git("gc", "--quiet", "--prune=now");
-        var page = await _git.PageAsync("/_content/a.md");
-        Assert.Equal((_git.Git("rev-parse", "HEAD"), "Ada 1", false), (page["commit"]!.GetValue<string>(), Authors(page), page["uncommitted"]!.GetValue<bool>()));
     }
 
     [Fact]
@@ -240,8 +215,9 @@ public sealed class GitHistoryTests : IDisposable
             byte[]? stored = null;
             using var slots = new SemaphoreSlim(processes);
             var trace = new TraceRecorder();
-            await GitRepository.Open(_git.Root)!.LoadAsync(() => null, x => stored = x, new GitOptions([]), new GitCommands(processes, slots, trace, "git", MinimumObjects: 0, MinimumRange: 2), TestContext.Current.CancellationToken);
-            Assert.Equal(processes == 1 ? 1 : processes + 1, trace.Session.Events.Count);
+            await GitRepository.Open(_git.Root)!.LoadAsync(() => null, x => stored = x, new GitOptions([]), new GitCommands(processes, slots, trace, "git", MinimumRange: 2), TestContext.Current.CancellationToken);
+            // git status, git ls-tree, the ranges, and the list they are made from.
+            Assert.Equal(processes == 1 ? 3 : processes + 3, trace.Session.Events.Count);
             return stored!;
         }
 
@@ -255,11 +231,11 @@ public sealed class GitHistoryTests : IDisposable
     {
         const string Id = "1111111111111111111111111111111111111111";
         const string Other = "abcdef0123456789abcdef0123456789abcdef01";
-        var log = $"\u0001>{Id}\0tree\0100\0Zoë\0zoe@example.org\0Bob <bob@x>\u0002<only@x>\u0002Zoë <zoe@example.org>\0\0"
+        var log = $"\u0001>{Id}\0100\0Zoë\0zoe@example.org\0Bob <bob@x>\u0002<only@x>\u0002Zoë <zoe@example.org>\0\0"
             + $"\n:100644 100644 {Other} {Id} R090\0old: name.md\0new\n名.md\0:000000 100644 {Other} {Id} A\0b.md\0:000000 160000 {Other} {Id} A\0module\0"
-            + $"\u0001<{Other}\0tree2\0100\0A\0a@x\0\0"
-            + $"\u0001>{Other}\0tree2\0100\0A\0a@x\0\0"
-            + $"\u0001>{Id}\0tree3\050\0A\0a@x\0\0\0\n::100644 100644 100644 {Id} {Id} {Other} MM\0b.md\0::100644 100644 000000 {Id} {Id} {Other} DD\0c.md\0";
+            + $"\u0001<{Other}\0100\0A\0a@x\0\0"
+            + $"\u0001>{Other}\0100\0A\0a@x\0\0"
+            + $"\u0001>{Id}\050\0A\0a@x\0\0\0\n::100644 100644 100644 {Id} {Id} {Other} MM\0b.md\0::100644 100644 000000 {Id} {Id} {Other} DD\0c.md\0";
         var bytes = System.Text.Encoding.UTF8.GetBytes(log);
 
         foreach (var size in new[] { 1, 7, 100_000 })
@@ -268,13 +244,11 @@ public sealed class GitHistoryTests : IDisposable
             var parser = new GitLogParser(history);
             await parser.ReadAsync(new ChunkStream(bytes, size), TestContext.Current.CancellationToken);
 
-            Assert.Equal(Id, parser.First);
             Assert.Equal([Other], parser.Removed);
             Assert.Equal(2, parser.Commits.Count);
-            Assert.Equal("tree", parser.FirstTree);
             Assert.Equal([("Zoë", "zoe@example.org"), ("Bob", "bob@x"), ("", "only@x")], parser.Commits[0].People.Select(x => history.People[x]));
             Assert.Equal(["R old: name.md>new\n名.md", "A b.md"], parser.Commits[0].Changes.Select(x => $"{x.Kind.ToString()[0]} {(x.From >= 0 ? history.Paths[x.From] + ">" : "")}{history.Paths[x.Path]}"));
-            Assert.Equal([(GitChangeKind.Merged, 0xabcdef0123456789), (GitChangeKind.Deleted, 0xabcdef0123456789)], parser.Commits[1].Changes.Select(x => (x.Kind, x.Blob)));
+            Assert.Equal([GitChangeKind.Merged, GitChangeKind.Deleted], parser.Commits[1].Changes.Select(x => x.Kind));
         }
     }
 
@@ -282,15 +256,18 @@ public sealed class GitHistoryTests : IDisposable
     public void AHistoryIsReadAsItWasWritten()
     {
         var history = new GitHistory();
-        var change = new GitChange(GitChangeKind.Renamed, history.PathIndex("é.md"), history.PathIndex("b.md"), 42);
-        history.Update("abcd", "ef01", [new GitCommit("00ff", -5, [history.PersonIndex("Ada", "a@x")], [change])], new HashSet<string>());
+        var change = new GitChange(GitChangeKind.Renamed, history.PathIndex("é.md"), history.PathIndex("b.md"));
+        history.Update([new GitCommit("00ff", -5, [history.PersonIndex("Ada", "a@x")], [change])], new HashSet<string>());
+        history.SetHead("abcd", ["é.md", "link"], ["link"]);
 
         using var memory = new MemoryStream();
         history.Write(new BinaryWriter(memory));
         memory.Position = 0;
         var read = GitHistory.Read(new BinaryReader(memory))!;
 
-        Assert.Equal(("abcd", "ef01", "é.md", ("Ada", "a@x")), (read.Head, read.HeadTree, read.Paths[0], read.People[0]));
+        Assert.Equal(("abcd", "é.md", ("Ada", "a@x")), (read.Head, read.Paths[0], read.People[0]));
+        Assert.Equal(["link", "é.md"], read.HeadFiles.Select(x => read.Paths[x]).Order(StringComparer.Ordinal));
+        Assert.Equal(["link"], read.HeadLinks.Select(x => read.Paths[x]));
         var commit = Assert.Single(read.Commits);
         Assert.Equal(("00ff", -5L, change), (commit.Id, commit.Date, Assert.Single(commit.Changes)));
     }

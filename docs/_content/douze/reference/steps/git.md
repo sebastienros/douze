@@ -64,6 +64,7 @@ steps:
 
 - Dates are author dates: the ones `git log` shows. A rebase does not change them.
 - A file that is a symbolic link, or in a linked folder, has the commits of what the link shows.
+- What is committed is what `git status` says: a staged file is not, and a filter such as LFS does not matter.
 - A file with `page.uncommitted` has its modification time as `page.updated`, which changes each time it is saved. A
   file that no commit has also has it as `page.created`, and has no `page.commit`. A file that was only touched, or
   whose line endings Git converts, is not a change.
@@ -161,8 +162,8 @@ cores:
 
 | | Without the step | With the step |
 |---|---:|---:|
-| Build, without a cache | 1.2 s | 2.6 s |
-| Build, with the [cache restored](../../recipes/github-pages.md#reuse-the-cache-between-builds) | 0.6 s | 0.7 s |
+| Build, without a cache | 0.7 s | 1.7 s |
+| Build, with the [cache restored](../../recipes/github-pages.md#reuse-the-cache-between-builds) | 0.4 s | 0.5 s |
 
 The longer part is often the checkout, which downloads every version of every file. `filter: blob:none`, next to
 `fetch-depth`, downloads the commits without the old contents. A file renamed and changed in the same commit then starts
@@ -182,16 +183,16 @@ it is an error.
 
 ## Performance
 
-The step starts at the beginning of the build and reads the history while the first steps work. It runs `git log` once.
-When the repository is large, it reads the first time with several, one per core at most (`-p`), each on a range of the
-commits. The number of pages does not change it. For 20,000 commits:
+The step starts at the beginning of the build and works while the first steps do. Each build runs `git status`, which
+takes a few hundredths of a second for 32,000 files and never takes a lock: it does not disturb your own `git` commands.
+When the last commit changed, the step also runs `git ls-tree` and `git log`. The first time, a long history is shared
+by several `git log`, one per core at most (`-p`). The number of pages does not change the number of commands. For 20,000 commits:
 
 | | `-p 1` | `-p 2` | `-p 4` |
 |---|---:|---:|---:|
 | Time to read the history | 4.2 s | 2.5 s | 1.4 s |
 
-The commits are kept in the [cache](../../guide/cache.md), a few megabytes: the next build reads the new ones only, and
-does not start `git` when there is none.
+The commits are kept in the [cache](../../guide/cache.md), a few megabytes: the next build reads the new ones only.
 
 The pages wait for the history at this step, and the collections wait for the pages. When only layouts show the values,
 put the step right before `layout`: Liquid and Markdown run while Git works. The collections, and what they feed
@@ -210,11 +211,6 @@ them at once.
 
 - A commit that moves and changes more than 3,000 files at once is too long to compare: Git does not follow them, the
   step prints a warning, and their history starts at that commit.
-- While something is staged and not committed, a page that a merge took from the older of two branches can be shown as
-  uncommitted.
-- A file edited without changing its modification time is taken for the committed one.
-- With a Git filter that changes contents (LFS, `ident`), a page whose modification time is not the one Git recorded is
-  shown as uncommitted.
 - An environment that sets `GIT_DIR`, such as a Git hook, does not change which repository is read.
 
 ## Messages

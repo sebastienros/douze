@@ -1145,34 +1145,30 @@ time.
    CPU time, spread over the template: its largest part, the strings of the pages, is 0.9% of the build.
 
 26. **The `git` step costs the time Git takes to list the history, once.** The synthetic sites as repositories of 20,000
-   commits (`--commits`), Linux container with 4 cores, native AOT, alternating runs, medians of 7 (4,000 pages) and 5
-   (32,000), wall seconds and peak memory of `douze`:
+   commits (`--commits`), Linux container with 4 cores, native AOT, the same commit id in every binary, alternating runs,
+   medians of 5 to 9, wall seconds. *Files* is the step when it read the index and the refs of Git itself, *commands* the
+   step now, which runs `git status` in each build:
 
-   | Pages | Build | Without the step | With the step | Before `layout` |
+   | Pages | Build | Without the step | Files | Commands |
    |---:|---|---:|---:|---:|
-   | 4,000 | clean | 1.36, 324 MB | 2.91, 355 MB | 2.61, 327 MB |
-   | 4,000 | warm | 0.26 | 0.35 | |
-   | 4,000 | edit | 0.34 | 0.41 | |
-   | 4,000 | new commit | 0.33 | 0.51 | |
-   | 32,000 | clean | 10.84, 1,814 MB | 12.84, 2,577 MB | 12.43, 1,835 MB |
-   | 32,000 | warm | 1.84 | 2.14 | |
-   | 32,000 | edit | 2.31 | 2.69 | |
-   | 32,000 | new commit | 2.28 | 2.91 | |
+   | 4,000 | clean | 0.78 | 1.85 | 1.92 |
+   | 4,000 | warm | 0.14 | 0.17 | 0.18 |
+   | 4,000 | edit | 0.18 | 0.21 | 0.22 |
+   | 4,000 | new commit | 0.18 | 0.28 | 0.29 |
+   | 4,000 | `serve`, edit | 0.07 | 0.10 | 0.10 |
+   | 32,000 | clean | 6.09 | 7.73 | 8.25 |
+   | 32,000 | warm | 1.06 | 1.18 | 1.19 |
+   | 32,000 | edit | 1.45 | 1.80 | 1.76 |
+   | 32,000 | new commit | 1.54 | 2.45 | 2.36 |
+   | 32,000 | `serve`, edit (6 sessions of 7) | 0.70 (1 session) | 0.96 | 1.03 |
+   | 32,000 | `serve`, new commit (6 sessions of 7) | | 1.06 | 1.12 |
 
-   | Clean build | `-p 1` | `-p 2` | `-p 4` |
-   |---|---:|---:|---:|
-   | 4,000 pages, without and with the step | 4.23, 8.33 | 2.25, 4.63 | 1.36, 2.91 |
-   | 32,000 pages, without and with the step (2 runs for `-p 1` and `-p 2`) | 32.19, 35.31 | 17.74, 19.88 | 10.84, 12.84 |
-
+   - `git status` takes 5 ms for 4,000 files and 16 ms for 32,000, beside the first steps of the build. Reading the files
+     of Git was not faster, and was wrong in two cases: with a filter, and while something is staged. Asking only for the
+     paths that changed would save about 20 ms of a rebuild and miss what is staged elsewhere.
    - `git log` runs on one core and takes 3.5 to 4.2 s on these repositories, even when it only lists names. The commits
      are listed first (`git rev-list`, 0.15 s), then split into one `git log` per core: 2.5 s with 2, 1.4 s with 4, the
      same output. The list of commits, joining the ranges and following the renames stay serial (0.2 s).
-   - The history takes 37 MB. The authors of the pages took more: counting in one
-     shared array brought the garbage of 32,000 pages from 150 to 9 MB and the time from 305 to 56 ms, and pages with the
-     same authors share their nodes, which took 50 MB, and their hashes, 211 MB of garbage. The pages that wait for the
-     history take 0.2 GB more than with a bounded queue, which costs 1.1 s. A GC that conserves memory shows that the
-     step keeps 90 MB: the rest is heap the GC did not need to collect. Right before `layout`, the step adds nothing.
-   - The next builds read the commits from the cache (3 MB, 32 ms) and start no process. In `douze serve`, a page
-     without a change keeps its result: a rebuild at 32,000 pages takes 1.33 s, against 1.24 s with a step that does
-     nothing in its place, and 1.16 s without.
+   - The pages that wait for the history take 0.2 GB more at 32,000 pages than with a bounded queue, which costs 1.1 s.
+     Right before `layout`, the step takes no more memory than a site without it, but the collections have no dates.
    - `--no-renames` saves 5 to 10%. Limiting the log to the content folder is slower (4.1 against 2.9 s).

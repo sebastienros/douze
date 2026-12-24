@@ -13,8 +13,7 @@ internal enum GitChangeKind : byte { Modified, Added, Deleted, Renamed, Merged }
 /// <param name="Kind">What the commit did.</param>
 /// <param name="Path">The path after the commit.</param>
 /// <param name="From">The previous path of a rename, -1 otherwise.</param>
-/// <param name="Blob">The first 8 bytes of the id of the content the commit gave it.</param>
-internal readonly record struct GitChange(GitChangeKind Kind, int Path, int From, ulong Blob);
+internal readonly record struct GitChange(GitChangeKind Kind, int Path, int From);
 
 /// <summary>
 /// A commit that changed files.
@@ -33,7 +32,7 @@ internal sealed record GitCommit(string Id, long Date, int[] People, GitChange[]
 /// </summary>
 internal sealed class GitHistory
 {
-    private const byte FormatVersion = 2;
+    private const byte FormatVersion = 3;
 
     private readonly Dictionary<string, int> _pathIndexes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int>.AlternateLookup<ReadOnlySpan<char>> _pathLookup;
@@ -47,9 +46,14 @@ internal sealed class GitHistory
     public string Head { get; private set; } = "";
 
     /// <summary>
-    /// The tree of <see cref="Head"/>, or empty when the log did not list that commit (after a reset).
+    /// The files of <see cref="Head"/>, by index in <see cref="Paths"/>.
     /// </summary>
-    public string HeadTree { get; private set; } = "";
+    public HashSet<int> HeadFiles { get; } = [];
+
+    /// <summary>
+    /// Those of <see cref="HeadFiles"/> that are symbolic links.
+    /// </summary>
+    public HashSet<int> HeadLinks { get; } = [];
 
     public List<string> Paths { get; } = [];
 
@@ -85,14 +89,23 @@ internal sealed class GitHistory
     }
 
     /// <summary>
-    /// Moves the history to <paramref name="head"/>: adds the commits it did not have, newest first, and removes those
-    /// that are no longer reachable (another branch, an amended commit).
+    /// Adds commits, newest first, and removes those that are no longer reachable (another branch, an amended commit).
     /// </summary>
-    public void Update(string head, string headTree, IReadOnlyList<GitCommit> added, IReadOnlySet<string> removed)
+    public void Update(IReadOnlyList<GitCommit> added, IReadOnlySet<string> removed)
     {
         Commits = [.. added, .. removed.Count == 0 ? Commits : Commits.Where(x => !removed.Contains(x.Id))];
+    }
+
+    /// <summary>
+    /// Sets the last commit, and its files.
+    /// </summary>
+    public void SetHead(string head, IEnumerable<string> files, IEnumerable<string> links)
+    {
         Head = head;
-        HeadTree = headTree;
+        HeadFiles.Clear();
+        HeadLinks.Clear();
+        HeadFiles.UnionWith(files.Select(x => PathIndex(x)));
+        HeadLinks.UnionWith(links.Select(x => PathIndex(x)));
     }
 
     /// <summary>
@@ -125,7 +138,6 @@ internal sealed class GitHistory
     {
         writer.Write(FormatVersion);
         writer.Write(Head);
-        writer.Write(HeadTree);
         writer.Write7BitEncodedInt(Paths.Count);
 
         foreach (var path in Paths)
@@ -133,6 +145,8 @@ internal sealed class GitHistory
             writer.Write(path);
         }
 
+        WriteIndexes(writer, HeadFiles);
+        WriteIndexes(writer, HeadLinks);
         writer.Write7BitEncodedInt(People.Count);
 
         foreach (var (name, email) in People)
@@ -168,7 +182,6 @@ internal sealed class GitHistory
                     writer.Write7BitEncodedInt(change.From);
                 }
 
-                writer.Write(change.Blob);
             }
         }
     }
@@ -183,7 +196,7 @@ internal sealed class GitHistory
             return null;
         }
 
-        var history = new GitHistory { Head = reader.ReadString(), HeadTree = reader.ReadString() };
+        var history = new GitHistory { Head = reader.ReadString() };
         var count = reader.Read7BitEncodedInt();
         history._pathIndexes.EnsureCapacity(count);
 
@@ -192,6 +205,8 @@ internal sealed class GitHistory
             history.PathIndex(reader.ReadString());
         }
 
+        ReadIndexes(reader, history.HeadFiles);
+        ReadIndexes(reader, history.HeadLinks);
         count = reader.Read7BitEncodedInt();
 
         for (var i = 0; i < count; i++)
@@ -220,12 +235,33 @@ internal sealed class GitHistory
             for (var c = 0; c < changes.Length; c++)
             {
                 var kind = (GitChangeKind)reader.ReadByte();
-                changes[c] = new GitChange(kind, reader.Read7BitEncodedInt(), kind == GitChangeKind.Renamed ? reader.Read7BitEncodedInt() : -1, reader.ReadUInt64());
+                changes[c] = new GitChange(kind, reader.Read7BitEncodedInt(), kind == GitChangeKind.Renamed ? reader.Read7BitEncodedInt() : -1);
             }
 
             history.Commits.Add(new GitCommit(Convert.ToHexStringLower(id), date, people, changes));
         }
 
         return history;
+    }
+
+    private static void WriteIndexes(BinaryWriter writer, HashSet<int> indexes)
+    {
+        writer.Write7BitEncodedInt(indexes.Count);
+
+        foreach (var index in indexes)
+        {
+            writer.Write7BitEncodedInt(index);
+        }
+    }
+
+    private static void ReadIndexes(BinaryReader reader, HashSet<int> indexes)
+    {
+        var count = reader.Read7BitEncodedInt();
+        indexes.EnsureCapacity(count);
+
+        for (var i = 0; i < count; i++)
+        {
+            indexes.Add(reader.Read7BitEncodedInt());
+        }
     }
 }
