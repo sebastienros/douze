@@ -157,6 +157,9 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
   to the tutorial or the install page is checked with `docs/tests/docker/`.
 - Docs, comments and names don't name the external projects Douze is evaluated against: describe them generically (the target site, a real-world API reference data set).
 - Builds must be deterministic: files are processed in parallel, so anything collected across files must be sorted before it is exposed (reduce and group inputs, collections, results).
+- A failed build with `--keep-going` is deterministic too: a map step finishes the files it receives, a barrier runs only on
+  its complete input, and a step that reads scopes starts only when every reduce step upstream published its contribution
+  (`NodeRunner`, `KeepGoingTests`). Never cancel a step because of when its need failed.
 - `VirtualFile` is immutable: a step returns new files (`With`, `Derived`) or the same instance. Metadata nodes are shared between files and never mutated once published: shallow clone (`Metadata.With`) and replace.
 - A reduce step that does not read contents declares it (`ReadsContent`): it then receives files without their bytes, and
   the site does not stay in memory behind the barrier.
