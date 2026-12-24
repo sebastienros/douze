@@ -17,6 +17,29 @@ public class CommandLineTests
     }
 
     [Theory]
+    [InlineData("localhost")]
+    [InlineData("docs.example.com")]
+    [InlineData("192.168.1.20")]
+    [InlineData("*")]
+    public void Host(string host)
+    {
+        Assert.Equal(host, CommandLine.Parse(["serve", "--host", host]).Host);
+    }
+
+    [Theory]
+    [InlineData("http://localhost")]
+    [InlineData("localhost:3000")]
+    [InlineData("a b")]
+    [InlineData("::1")]
+    [InlineData("[::1]")]
+    public void InvalidHost(string host)
+    {
+        var error = Assert.Throws<CommandLineException>(() => CommandLine.Parse(["serve", "--host", host]));
+
+        Assert.Equal($"option '--host' needs a host name, an IPv4 address or '*', not '{host}'", error.Message);
+    }
+
+    [Theory]
     [InlineData("--var", "og", "option '--var' needs <name>=<value>, not 'og'")]
     [InlineData("--var", "=1", "option '--var' needs <name>=<value>, not '=1'")]
     [InlineData("--env", "token=", "option '--env' needs <name>=<environment variable>, not 'token='")]

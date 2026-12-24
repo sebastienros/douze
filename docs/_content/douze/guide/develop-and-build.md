@@ -25,7 +25,9 @@ _content/blog/first.md changed: 1 file written in 0.01 s, 10 units executed, 27 
 - It shows [drafts](pages.md#drafts) and the pages dated in the future, which `douze` leaves out. `--no-drafts` hides
   them. They are written to the output folder: run `douze` before you publish it, which deletes them.
 - `--port` picks another port. When the port is taken, `douze serve` stops with
-  `cannot listen on http://localhost:8080/: ... (choose another port with --port)`.
+  `cannot listen on http://localhost:8080/: ... (choose another port with --port, or another host with --host)`.
+- `--host` opens the site from another device, a container or behind a proxy: `douze serve --host '*'` answers on every
+  address of the machine. See [watch and serve](../reference/cli.md#watch-and-serve).
 - The server serves `index.html` for folder URLs (`/blog/a/`), redirects `/blog/a` to `/blog/a/`, and serves the
   site's `404.html`, when it has one, for missing files. Responses are sent with `Cache-Control: no-cache`.
 - Ctrl+C stops the session.

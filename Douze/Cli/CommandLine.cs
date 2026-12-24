@@ -1,5 +1,6 @@
 using System.Globalization;
 using Douze.Workflow;
+using Douze.Workflow.Watch;
 using Douze.Workflow.Yaml;
 
 namespace Douze.Cli;
@@ -50,6 +51,7 @@ internal sealed class CommandLine
               --no-cache                 ignore and do not write the disk cache
               --cache-dir <dir>          cache location (default: <source>/.douze)
               --port <n>                 dev server port (serve, default 8080)
+              --host <name>              host name or address of the dev server, * for all (serve, default localhost)
               --from <name>              version to copy (versions add, default: the first of versions.yml)
           -h, --help                     show this help
               --version                  show the version
@@ -74,6 +76,7 @@ internal sealed class CommandLine
     public bool NoCache { get; private set; }
     public string? CacheDirectory { get; private set; }
     public int Port { get; private set; } = 8080;
+    public string Host { get; private set; } = DevServer.DefaultHost;
     public string? VersionName { get; private set; }   // versions add
     public string? VersionFrom { get; private set; }   // null: the first version of the list
     public List<VarOverride> Vars { get; } = [];       // --var and --env, in order: the last one of a name wins
@@ -174,6 +177,7 @@ internal sealed class CommandLine
                 case "--no-cache": result.NoCache = true; break;
                 case "--cache-dir": result.CacheDirectory = Value(); break;
                 case "--port": result.Port = Positive(); break;
+                case "--host": result.Host = HostName(); break;
                 case "--from" when result.Command == Command.VersionsAdd: result.VersionFrom = Value(); break;
                 case "-h" or "--help": result.Command = Command.Help; break;
                 case "--version": result.Command = Command.Version; break;
@@ -222,6 +226,20 @@ internal sealed class CommandLine
             }
 
             return create(value[..equals], value[(equals + 1)..]);
+        }
+
+        string HostName()
+        {
+            var name = args[i];
+            var value = Value();
+
+            // HttpListener has no IPv6 prefix on Linux and macOS.
+            if (value != DevServer.AllHosts && Uri.CheckHostName(value) is not (UriHostNameType.Dns or UriHostNameType.IPv4))
+            {
+                throw new CommandLineException($"option '{name}' needs a host name, an IPv4 address or '*', not '{value}'");
+            }
+
+            return value;
         }
 
         // Like the dates of pages: a date without a time zone is UTC.
