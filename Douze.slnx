@@ -18,6 +18,7 @@
     <File Path="bench/image-bench.sh" />
     <Project Path="bench/Douze.Bench/Douze.Bench.csproj" />
     <Project Path="bench/Douze.ImageBench/Douze.ImageBench.csproj" />
+    <Project Path="bench/Douze.MarkdownBench/Douze.MarkdownBench.csproj" />
   </Folder>
   <Project Path="Douze.Tests.ApiSample/Douze.Tests.ApiSample.csproj" />
   <Project Path="Douze.Tests.FakeTool/Douze.Tests.FakeTool.csproj" />

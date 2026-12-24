@@ -46,6 +46,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Douze.Tests" />
+    <InternalsVisibleTo Include="Douze.MarkdownBench" />
   </ItemGroup>
 
   <ItemGroup>

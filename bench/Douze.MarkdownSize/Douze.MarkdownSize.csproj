@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- What a Markdown library adds to a native AOT binary: publish with each Engine (docs/markdown-engines.md). Not in
+       Douze.slnx: it is only published. -->
+  <PropertyGroup>
+    <Engine Condition="'$(Engine)' == ''">None</Engine>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <AssemblyName>markdown-size</AssemblyName>
+    <PublishAot>true</PublishAot>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <DefineConstants>$(DefineConstants);$(Engine.ToUpperInvariant())</DefineConstants>
+    <DefineConstants Condition="'$(Engine)' == 'Both'">$(DefineConstants);MARKDIG;MEZIANTOU</DefineConstants>
+    <IntermediateOutputPath>obj/$(Engine)/</IntermediateOutputPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Markdig" />
+    <PackageReference Include="Meziantou.Framework.Markdown" />
+  </ItemGroup>
+
+</Project>

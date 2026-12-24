@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Compares Markdig and Meziantou.Framework.Markdown (docs/markdown-engines.md). BenchmarkDotNet is left out of a
+       native AOT publish: there, the 'time' and 'throughput' commands measure. The GC of a native AOT publish is the one of
+       the douze binary, Satori, like in Douze.csproj; -p:UseSatoriGC=false uses the standard one. -->
+  <PropertyGroup>
+    <UseSatoriGC Condition="'$(UseSatoriGC)' == '' and '$(PublishAot)' == 'true'">true</UseSatoriGC>
+  </PropertyGroup>
+  <Import Project="Sdk.props" Sdk="PublishWithSatoriGC" Condition="'$(UseSatoriGC)' == 'true'" />
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Douze.MarkdownBench</RootNamespace>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <ValidateExecutableReferencesMatchSelfContained>false</ValidateExecutableReferencesMatchSelfContained>
+    <!-- The same as douze. -->
+    <NoWarn>$(NoWarn);IL2026;IL2067;IL2070;IL2075;IL3050;IL2104;IL3053</NoWarn>
+    <DefaultItemExcludes>$(DefaultItemExcludes);data/**;out/**</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(PublishAot)' == 'true'">
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">$(NETCoreSdkRuntimeIdentifier)</RuntimeIdentifier>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Markdig" />
+    <PackageReference Include="Meziantou.Framework.Markdown" />
+    <PackageReference Include="BenchmarkDotNet" Condition="'$(PublishAot)' != 'true'" />
+    <ProjectReference Include="../../Douze/Douze.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup Condition="'$(PublishAot)' != 'true'">
+    <DefineConstants>$(DefineConstants);BENCHMARKS</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(PublishAot)' == 'true'">
+    <Compile Remove="Benchmarks.cs" />
+  </ItemGroup>
+
+  <Import Project="Sdk.targets" Sdk="PublishWithSatoriGC" Condition="'$(UseSatoriGC)' == 'true'" />
+</Project>
