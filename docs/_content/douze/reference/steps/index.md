@@ -28,6 +28,7 @@ steps:
 |---|---|---|---|---|
 | [data](data.md) | reduce | `**/*.{yml,yaml,json,xml}` | `site-data`, `folder-data` | Reads data files as site data or folder data. |
 | [frontmatter](frontmatter.md) | map | `**/*.{md,html,liquid}` | `pages` | Moves the front matter into the file's data and sets `page.date`. |
+| [git](git.md) | map | `**/*.{md,html,liquid}` | | Sets `page.updated`, `page.created` and `page.authors` from the Git history. |
 | [parse](parse.md) | map | `**/*.{json,yml,yaml,xml}` | | Parses a data file into the file's data, under a name. |
 | [dotnet-api](dotnet-api.md) | reduce | `**/*.{dll,xml,pdb}` | | Reads .NET assemblies and their XML documentation into `api`, for API reference pages. |
 | [api-pages](api-pages.md) | reduce | none | | Makes the pages of an API reference from `api`. |

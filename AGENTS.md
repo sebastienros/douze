@@ -58,6 +58,10 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
 - `Douze/Workflow/`: the engine. `WorkflowGraph` validates a `WorkflowDefinition` and instantiates its steps; `SiteBuilder` runs it with the `Scheduling/Scheduler`, which streams files between steps by shape (`map`, `group`, `reduce`), from a `SourceSnapshot` of the source folder. `DefaultWorkflow` is the workflow of a site without a workflow file. Steps declare what they need outside Douze (`Step.Requirements`: libvips, a downloaded tool, the executable of a command; `Requirement.cs`): `SiteBuilder` checks them before any unit runs and fails the build when one is missing, `douze doctor` prints them. A check runs nothing and downloads nothing. Once a build succeeded, `StaleOutputs` deletes what the previous builds wrote and it did not.
 - `Douze/Workflow/Steps/`: the built-in steps (`uses:` ids `data`, `frontmatter`, `parse`, `markdown`, `paginate`, `permalink`, `collect`, `liquid`, `layout`, `write`, `hover-typescript`, `hover-csharp`, `hover-go`...).
 - `Douze/CodeHover/`: what the steps that check code fences with a language server share (`LspConnection`, `LspClient`, the twoslash result format); `CodeFenceStep` holds their memo and error reporting, `CodeFenceScanner` the fence scan they share with `check-code`.
+- `Douze/Git/`: the `git` step's engine (`Workflow/Steps/GitStep.cs`; `docs/site-features-plan.md` 3.10). Each build runs `git status`, and
+  `git ls-tree` and `git log` when the last commit is new (the first read of a long history is split into one `git log`
+  per core): what Git can tell is asked to it, never read from the files of the repository. `GitHistory` (a cache memo) holds commits before any option applies: a change of its format or of
+  `GitLogParser.Arguments` needs a new `GitHistory.FormatVersion`.
 - `Douze/Validation/`: the validators of the `check-code` step (`Workflow/Steps/CheckCodeStep.cs`, `docs/site-features-plan.md` 3.20): in-process parsers by language (`CodeValidators`: Styml, System.Text.Json, `XmlReader`, the build's Fluid parser) and `WorkflowSnippet`, which checks a `douze.yml` sample with `WorkflowLoader` and `StepFactory`. `Douze/Twoslash/` is the TypeScript engine, `Douze/CodeHover/CSharp/` the C# one (Roslyn language server, generated projects, snippet wrapping). `Douze/Tools/` installs their servers. `docs/code-hover-steps.md` is the design.
 - `Douze/Workflow/Cache/`: the disk cache (`<source>/.douze/cache/`, `--no-cache`, `--cache-dir`). `BuildCache` stores the
   result of every unit by `ResultKey` (step, configuration, input refs) with its dependency set, in pack files
@@ -160,6 +164,8 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
   to the tutorial or the install page is checked with `docs/tests/docker/`.
 - Docs, comments and names don't name the external projects Douze is evaluated against: describe them generically (the target site, a real-world API reference data set).
 - Builds must be deterministic: files are processed in parallel, so anything collected across files must be sorted before it is exposed (reduce and group inputs, collections, results).
+- A map step whose units depend on something outside their input and the scopes (the commits of a file) implements
+  `IVersionedMapStep`: only the units whose version changed run again. `CacheVersion` is for what all of them depend on.
 - A failed build with `--keep-going` is deterministic too: a map step finishes the files it receives, a barrier runs only on
   its complete input, and a step that reads scopes starts only when every reduce step upstream published its contribution
   (`NodeRunner`, `KeepGoingTests`). Never cancel a step because of when its need failed.

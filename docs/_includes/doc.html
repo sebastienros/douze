@@ -49,7 +49,15 @@ layout: base.html
         {%- if pn.next %}<a class="pager__link pager__link--next" href="{{ pn.next.link }}"><span>Next</span>{{ pn.next.label }}</a>{% endif %}
       </nav>
       {%- endif %}
-      <p class="doc__meta"><a href="{{ meta.edit }}_content/{{ source }}">Edit this page on GitHub</a><span>Built with Douze</span></p>
+      <p class="doc__meta"><a href="{{ meta.edit }}_content/{{ source }}">Edit this page on GitHub</a>
+        <span>{% if page.uncommitted %}Not committed{% else %}Last updated on <time datetime="{{ page.updated | date_to_xmlschema | raw }}">{{ page.updated | date: "%B %-d, %Y" }}</time>{% endif %}</span></p>
+      {%- if page.authors.size > 0 %}
+      <p class="doc__authors">{% if page.authors.size == 1 %}Contributor{% else %}Contributors{% endif %}:
+        {%- for author in page.authors %}
+        {%- assign person = people[author.name] %} {% if person.url %}<a href="{{ person.url }}">{{ author.name }}</a>{% else %}{{ author.name }}{% endif %}{% unless forloop.last %},{% endunless %}
+        {%- endfor %}
+      </p>
+      {%- endif %}
     </footer>
   </main>
   <aside class="outline" aria-label="On this page">

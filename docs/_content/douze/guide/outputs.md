@@ -58,7 +58,8 @@ write:
   uses: write
 ```
 
-A page with `sitemap: false` or `noindex: true` in its front matter is left out, and `lastmod`, `updated` or `date`
+A page with `sitemap: false` or `noindex: true` in its front matter is left out, and `lastmod`, `updated`, the
+date of the last commit with the [`git` step](../reference/steps/git.md), or `date`
 give its last change. See [Add a sitemap](../recipes/sitemap.md).
 
 A site that has its own `robots.txt` or `sitemap.xml.liquid` keeps it:

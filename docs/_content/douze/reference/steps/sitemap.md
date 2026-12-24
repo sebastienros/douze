@@ -116,7 +116,7 @@ result from the cache does not repeat it.
 
 1. `lastmod` in the `sitemap` key of the page;
 2. `lastmod`, then `updated`, in its front matter or the data of its folder;
-3. `page.updated`, when a step sets it;
+3. `page.updated`, the date of the last commit, with the [`git` step](git.md);
 4. `date`.
 
 Without any of them, the page has no `<lastmod>`. The date of the file (`page.date`) is not used: on a build server it

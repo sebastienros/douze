@@ -60,7 +60,7 @@ A rebuild runs only what the change affects, like a build from the cache:
   are printed and the session waits for the next change.
 
 Changes are collected until none came for 150 ms, so saving several files, or switching branches, is one rebuild. The
-output folder, the `.douze` folder and `.git` are not watched. A build that fails prints its errors, and the session
+output folder, the `.douze` folder and `.git` are not watched, but with the [`git` step](../reference/steps/git.md) a new commit is a change. A build that fails prints its errors, and the session
 goes on. When the system loses change events, or reports a path the watcher cannot map to the source folder, the
 next rebuild checks every source file instead of failing.
 

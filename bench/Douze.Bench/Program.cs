@@ -4,8 +4,10 @@ const string Usage = """
     usage: dotnet run -c Release --project bench/Douze.Bench -- <command> [options]
 
     Commands:
-      synthetic     --out <dir> [--pages 32000] [--nav limit|index|none]
-                    generates a site of N Markdown pages with tags, layouts, includes, data, a paginated page and assets
+      synthetic     --out <dir> [--pages 32000] [--nav limit|index|none] [--commits <n>]
+                    generates a site of N Markdown pages with tags, layouts, includes, data, a paginated page and assets;
+                    --commits makes it a Git repository with that many commits, and writes douze-git.yml: the default
+                    workflow with the git step (run it with '-- --workflow <dir>/douze-git.yml')
       theme         --out <dir> [--pages 4000] [--items 500]
                     generates a site of N of these pages with the documentation theme and a sidebar of that many items
       blog          --out <dir> [--posts 10000] [--tags 1000] [--features on|off]
@@ -36,7 +38,7 @@ try
     switch (args[0])
     {
         case "synthetic":
-            SyntheticSite.Generate(options.Required("out"), options.Int("pages", 32_000), options.Get("nav") ?? "limit");
+            SyntheticSite.Generate(options.Required("out"), options.Int("pages", 32_000), options.Get("nav") ?? "limit", options.Get("commits") == null ? 0 : options.Int("commits", 0));
             return 0;
         case "theme":
             SyntheticSite.GenerateTheme(options.Required("out"), options.Int("pages", 4_000), options.Int("items", 500));

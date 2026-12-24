@@ -1157,42 +1157,57 @@ changed stylesheet re-renders only the pages that referenced it; an unchanged on
 **Where it lives and why.** Built-in reduce step and filters: a few hundred lines, no tool needed, and the map
 must exist before pages render, which the engine's scopes express.
 
-### 3.10 Dates from git
+### 3.10 Dates and authors from git
 
-**What the site needs.** "Last updated" on every page and the edit link, from the last commit that touched the file,
-not the checkout's modification time, which is meaningless on CI; and the first commit date as a publication date
-when the front matter has none.
+**What the site needs.** "Last updated" and the contributors on every page, from the commits of the file, not the
+checkout's modification time, which is meaningless on CI; and the first commit date as a publication date when the
+front matter has none.
 
-**Design.** `uses: git` (map, default match `**/*.md`, `**/*.html`):
+**Design (as built).** `uses: git` (map, default match `**/*.{md,html,liquid}` like `frontmatter`), after
+`frontmatter` and before `collect`:
 
 ```yaml
-dates: { needs: pages, uses: git, with: { root: ".", updated: page.updated, created: page.created, ignore: ["**/CHANGELOG.md"] } }
+git: { needs: pages, uses: git, with: { date: created, ignore-commits: ["8f1c1a2b"], ignore-authors: ["*[bot]"], email-hash: false, required: false } }
 ```
 
-`InitializeAsync` runs `git -C <root> log --format=%H%x00%ct%x00%an%x00%ae --name-status -z` once (through
-`ProcessRunner`, 5 to 15 seconds on a repository with tens of thousands of commits; `--since` is not used because
-first commit dates need the whole history, and CI checkouts need `fetch-depth: 0`, which the README says), parses it
-into a `Dictionary<string path, (DateTimeOffset Updated, DateTimeOffset Created, string Author)>` following renames
-(`R` entries map the old name to the new), and sets `CacheVersion` to the hash of the current `HEAD` and of the
-index's dirty state for the files of the content folder (`git status --porcelain -z`, so an uncommitted edit uses the
-file's modification time with `dirty: true`). `ProcessAsync` sets Own `page.updated`, `page.created`,
-`page.author` (keys configurable in `with`), as `DateTimeOffset` values; a file git does not know (untracked) gets its
-modification time and `dirty: true`. The git root is `with.root` relative to the source folder (default: found by
-`git rev-parse --show-toplevel` from the source folder); without git, or outside a repository, the step warns once
-and passes files through unchanged (`with.required: true` makes it an error).
+It sets Own `page.updated`, `page.created`, `page.commit`, `page.authors` (`{ name, commits }`) and
+`page.uncommitted`. The reference is `docs/_content/douze/reference/steps/git.md`; the engine is `Douze/Git/`:
 
-A `CacheVersion` keyed on `HEAD` means every page's `git` unit re-runs after a commit (a few microseconds each: a
-dictionary lookup), and the pages whose dates did not change replay downstream by early cutoff (same output refs).
+- `GitRepository` finds the repository of each folder, links resolved, by its `.git` (a folder, or the file of a linked
+  worktree or submodule). Each build runs `git --no-optional-locks status --porcelain=v2 --branch`, which gives the last
+  commit and the tracked files that differ from it. When that commit is new, `git ls-tree -r` gives its files, and
+  `git log <last commit read>...<HEAD> --left-right --raw -z -c -M` the commits since: `<` commits are no longer
+  reachable (another branch, an amend) and leave the history. The first read lists the commits (`git rev-list`), then
+  runs a `git log --no-walk --stdin` per core on ranges of them, joined in order: the same history, byte for byte, in
+  1.4 s instead of 4.2 for 20,000 commits.
+- `GitLogParser` parses the bytes as they come. `GitHistory` holds the commits as Git gives them, before `.mailmap`,
+  the ignored commits and the options, and the files of the last one; it is kept in the cache as a memo of the step.
+  `GitLineage` follows renames from the newest commit to the oldest.
+- The version of a unit is what Git says of its file (`IVersionedMapStep`), so a new commit runs only the units of the
+  pages it changed. It is awaited without a work slot, so the steps before `git` go on while the history is read. An
+  uncommitted file has a `FileDateNode`: saving it again runs only what reads the date.
+- `Step.WatchedFiles` gives the watch session the reflog of `HEAD`, which every commit and checkout appends to.
 
-**Tests** (`Steps/GitStepTests.cs`, which create a repository with `git init` in a temp folder, `Assert.Skip` without
-git): updated and created dates, author, rename followed, untracked file dirty with modification time, ignore
-globs, outside a repository, `CacheVersion` changes with a commit and with a dirty file, downstream replay when dates
-are unchanged.
+**Deviations from the first design.** Author dates, not commit dates (a rebase keeps them); all the authors, not one
+`page.author`; `uncommitted` rather than `dirty`; fixed names under `page` (no option to rename them); no `root` (the
+repository is found) and no `ignore` (`match` does it); no
+`CacheVersion` on `HEAD`, which would run every unit after each commit. The log covers the whole repository, not the
+content folder: it is as fast, and follows files moved from elsewhere.
 
-**Acceptance.** Shared criteria; the Sample's docs layout prints `page.updated`.
+**Tried and not kept.** Reading the index of Git, `HEAD` and the refs instead of `git status` and `git ls-tree` (no
+process when nothing is new, but as slow, and wrong with a filter or while something is staged). Limiting the log to the content folder (slower, 4.1 against 2.9 s, and loses renames from
+elsewhere), `--no-renames` (5 to 10% faster, no renames), a bound on the pages that wait for the history (0.2 GB less
+at 32,000 pages, 1.1 s more), and values that templates resolve when they read them, like `page.date`: layouts would
+wait instead, holding the work slots; putting the step right before `layout` gives the same without new engine code.
 
-**Where it lives and why.** Built-in step calling `git` once: the only alternative is a git library (libgit2 is
-native; a managed reader of pack files is a project of its own), and one process per build is nothing.
+**Limits.** A commit that moves and edits more than 3,000 files is not followed (a warning; unlimited, Git compares
+4,000 files in 12 s). A clone without contents (`--filter=blob:none`) follows exact renames only, instead of
+downloading contents.
+
+**Tests** (`Douze.Tests/Git/`, repositories created with `git init` in a temporary folder).
+
+**Where it lives and why.** Built-in step calling `git` a few times, whatever the number of pages: the only alternative is a git library (libgit2 is
+native; a managed reader of pack files is a project of its own), and a few short processes per build are nothing.
 
 ### 3.11 Link validation
 
@@ -1554,7 +1569,7 @@ The steps follow the engine's `Step` pattern (constructor validates `with` throu
 // Douze/Workflow/Steps/ImageMapStep.cs       uses: image-map   reduce  ReadsContent false, emits nothing, contributes images
 // Douze/Workflow/Steps/PicturesStep.cs       uses: pictures    map     options: none
 // Douze/Workflow/Steps/SocialImageStep.cs    uses: social-image map    with.template, with.width, with.height, with.output, with.skip, with.text
-// Douze/Workflow/Steps/GitStep.cs            uses: git         map     with.root, with.updated, with.created, with.author, with.ignore, with.required; CacheVersion = HEAD + dirty set
+// Douze/Workflow/Steps/GitStep.cs            uses: git         map     with.date, with.ignore-commits, with.ignore-authors, with.email-hash, with.required
 // Douze/Workflow/Steps/LinksStep.cs          uses: links       map     options: none
 // Douze/Workflow/Steps/CheckLinksStep.cs     uses: check-links reduce  ReadsContent false, emits nothing; with.ignore, with.skip, with.external, with.anchors, with.errors, with.extensionless
 // Douze/Workflow/Steps/RedirectsStep.cs      uses: redirects   reduce  with.data, with.template, with.manifest
@@ -2084,7 +2099,7 @@ Each item has a recommended answer; implementers use it unless the user decides 
 
 10. **`git log` on a large repository** with `--name-status` for every commit is seconds; a shallow CI clone gives
     wrong dates. Recommended: the README documents `fetch-depth: 0`; the step warns when the repository is shallow
-    (`git rev-parse --is-shallow-repository`).
+    (the `shallow` file of the repository).
 
 11. **Rebuild of every template when a shortcode changes** (3.16): acceptable for a first version; a parser that
     re-registers one tag is a Fluid feature (`FluidParser` registration is append-only today). Recommended: accept;

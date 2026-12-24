@@ -55,7 +55,7 @@ Some keys have a meaning for Douze:
 | `layout` | The layout to apply, from the includes folder. See [Layouts](layouts.md). |
 | `permalink` | The output path, a Liquid template, or `false`. See [Routing and permalinks](routing.md). |
 | `tags` | The collections the page is in (`collections.post`). See [Collections](collections.md). |
-| `date` | The date collections sort by; `page.date` is the file's modification time. |
+| `date` | The date collections sort by; `page.date` is the file's modification time, and the [`git` step](../reference/steps/git.md) sets `page.updated` and `page.created` from its commits. |
 | `pagination` | Makes the page one page per slice of a list. See [Pagination](pagination.md). |
 | `liquid` | `false` leaves the page's Liquid as text. |
 | `aliases` | The old addresses of the page, with the [`redirects` step](../recipes/redirects.md). |

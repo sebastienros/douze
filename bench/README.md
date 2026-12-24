@@ -23,6 +23,11 @@ dotnet build bench/Douze.Bench -c Release -o bench/out/bin
 # (size 20) and 200 assets. --nav index loops over collections.all[0..49] instead of 'limit: 50', --nav none drops it.
 bench/out/bin/Douze.Bench synthetic --pages 32000 --out bench/synthetic/data/32000
 
+# The same site as a Git repository of 20,000 commits (60 authors, merges, co-authors, renames), and the default workflow
+# with the git step in douze-git.yml.
+bench/out/bin/Douze.Bench synthetic --pages 32000 --commits 20000 --out bench/synthetic/data/git-32000
+bench/out/bin/Douze.Bench run --site bench/synthetic/data/git-32000 --out bench/out/site -- --workflow $PWD/bench/synthetic/data/git-32000/douze-git.yml
+
 # The same pages with the documentation theme (site.theme: docs) and a sidebar of 500 items.
 bench/out/bin/Douze.Bench theme --pages 4000 --items 500 --out bench/synthetic/data/theme
 
@@ -1138,3 +1143,32 @@ time.
    page), with a peak of 0.9 GB instead of 1.8. Four slots are 3.2 times as fast as one. What stays serial: listing the
    sources, sorting the collections, the text of the search index and the index of the cache (0.11 s). `layout` is 10% of the
    CPU time, spread over the template: its largest part, the strings of the pages, is 0.9% of the build.
+
+26. **The `git` step costs the time Git takes to list the history, once.** The synthetic sites as repositories of 20,000
+   commits (`--commits`), Linux container with 4 cores, native AOT, the same commit id in every binary, alternating runs,
+   medians of 5 to 9, wall seconds. *Files* is the step when it read the index and the refs of Git itself, *commands* the
+   step now, which runs `git status` in each build:
+
+   | Pages | Build | Without the step | Files | Commands |
+   |---:|---|---:|---:|---:|
+   | 4,000 | clean | 0.78 | 1.85 | 1.92 |
+   | 4,000 | warm | 0.14 | 0.17 | 0.18 |
+   | 4,000 | edit | 0.18 | 0.21 | 0.22 |
+   | 4,000 | new commit | 0.18 | 0.28 | 0.29 |
+   | 4,000 | `serve`, edit | 0.07 | 0.10 | 0.10 |
+   | 32,000 | clean | 6.09 | 7.73 | 8.25 |
+   | 32,000 | warm | 1.06 | 1.18 | 1.19 |
+   | 32,000 | edit | 1.45 | 1.80 | 1.76 |
+   | 32,000 | new commit | 1.54 | 2.45 | 2.36 |
+   | 32,000 | `serve`, edit (6 sessions of 7) | 0.70 (1 session) | 0.96 | 1.03 |
+   | 32,000 | `serve`, new commit (6 sessions of 7) | | 1.06 | 1.12 |
+
+   - `git status` takes 5 ms for 4,000 files and 16 ms for 32,000, beside the first steps of the build. Reading the files
+     of Git was not faster, and was wrong in two cases: with a filter, and while something is staged. Asking only for the
+     paths that changed would save about 20 ms of a rebuild and miss what is staged elsewhere.
+   - `git log` runs on one core and takes 3.5 to 4.2 s on these repositories, even when it only lists names. The commits
+     are listed first (`git rev-list`, 0.15 s), then split into one `git log` per core: 2.5 s with 2, 1.4 s with 4, the
+     same output. The list of commits, joining the ranges and following the renames stay serial (0.2 s).
+   - The pages that wait for the history take 0.2 GB more at 32,000 pages than with a bounded queue, which costs 1.1 s.
+     Right before `layout`, the step takes no more memory than a site without it, but the collections have no dates.
+   - `--no-renames` saves 5 to 10%. Limiting the log to the content folder is slower (4.1 against 2.9 s).

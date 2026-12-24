@@ -28,7 +28,7 @@ internal static class SyntheticSite
     /// <c>limit</c> (<c>for p in collections.all limit: 50</c>, the plan's site), <c>index</c>
     /// (<c>collections.all[i]</c> for i in 0..49) or <c>none</c> (no nav).
     /// </summary>
-    public static void Generate(string outDir, int pageCount, string nav)
+    public static void Generate(string outDir, int pageCount, string nav, int commits)
     {
         if (nav is not ("limit" or "index" or "none"))
         {
@@ -47,7 +47,37 @@ internal static class SyntheticSite
         WriteContent(root, pageCount);
         WriteAssets(root);
 
+        if (commits > 0)
+        {
+            WriteGitWorkflow(root);
+            GitHistory.Create(root, commits);
+        }
+
         Console.WriteLine($"synthetic site with {pageCount} pages (nav: {nav}) written to {root}");
+    }
+
+    /// <summary>
+    /// The default workflow with the <c>git</c> step after the front matter, and a footer that shows what it sets. The
+    /// footer prints nothing in a build without the step.
+    /// </summary>
+    private static void WriteGitWorkflow(string root)
+    {
+        File.AppendAllText(Path.Combine(root, "_includes/footer.liquid"), "\n{% if page.updated %}<p>{{ page.updated | date: '%Y-%m-%d' }}{% for a in page.authors %} {{ a.name }} ({{ a.commits }}){% endfor %}</p>{% endif %}\n");
+        Write(root, ".gitignore", "/_site/\n/.douze/\n");
+        Write(root, "douze-git.yml", """
+            steps:
+              site-data: { inputs: "_data/**/*.{yml,yaml,json,xml}", uses: data, with: { scope: site } }
+              folder-data: { inputs: "_content/**/*.{yml,yaml,json,xml}", uses: data, with: { scope: folder, root: _content } }
+              pages: { inputs: ["_content/**", "!_content/**/*.{yml,yaml,json,xml}"], needs: [site-data, folder-data], uses: frontmatter }
+              git: { needs: pages, uses: git }
+              permalink: { needs: git, uses: permalink, with: { root: _content } }
+              collections: { needs: permalink, uses: collect }
+              paginate: { needs: [permalink, collections], uses: paginate }
+              render: { needs: paginate, uses: liquid }
+              markdown: { needs: render, uses: markdown }
+              layout: { needs: markdown, uses: layout }
+              write: { needs: layout, uses: write }
+            """);
     }
 
     /// <summary>

@@ -82,13 +82,16 @@ modification time. Pages with the same date are sorted by source path. The order
 the parallelism, and matches Eleventy's.
 
 `page.date` changes when a file is checked out or copied, so a page without a `date` can move in a list from one
-machine to another. Give dated content a `date`.
+machine to another. Give dated content a `date`, or use the [`git` step](../reference/steps/git.md) with
+`date: created`, which makes `page.date` the date of the first commit.
 
 To list the newest first, sort in the template:
 
 ```liquid
 {% assign posts = collections.post | sort_by: "data.date", "desc" %}
 ```
+
+With the `git` step, `sort_by: "data.page.updated", "desc"` lists the pages updated last first.
 
 ## Filters
 

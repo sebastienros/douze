@@ -46,6 +46,7 @@ rewritten.
 | `post.content`, `post.templateContent` | `post.content` with a `collect` step that sets `content: true` |
 | `page.url` | `url`, which ends with `index.html` |
 | `page.date` (front matter `date`, else the file's creation time) | `date` is the front matter value; `page.date` is always the file's modification time |
+| `date: git Last Modified`, `date: git Created` | the [`git` step](../reference/steps/git.md): `page.updated`, `page.created`; `with: { date: created }` sorts the collections by it |
 | `page.fileSlug`, `page.inputPath`, `page.outputPath` | none |
 | `permalink: /about/`, `permalink: false` | the same |
 | `inputPathToUrl` | built in for Markdown links: `[About](about.md)` leads to the page, `permalink` included ([Markdown](../guide/markdown.md)) |

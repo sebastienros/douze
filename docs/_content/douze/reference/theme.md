@@ -95,7 +95,7 @@ the large ones.
 |---|---|
 | `title` | The title of the page. A page whose text has its own `# Title` keeps that one. |
 | `description` | A sentence under the title, and for search engines. |
-| `updated` | The date of the last update, shown at the end of the page: `2026-03-04`. Without it, `page.updated`, when a step sets it. |
+| `updated` | The date of the last update, shown at the end of the page: `2026-03-04`. Without it, `page.updated`, the date of the last commit, with the [`git` step](steps/git.md). |
 | `layout` | `theme/doc.html` by default. `theme/home.html` is the [home page](#home-page). `false` for none. |
 | `sidebar` | The name of [another sidebar](#sidebar), a list of items, or `false` for none. |
 | `outline`, `breadcrumbs`, `prev`, `next`, `edit` | `false` removes that part of the page. |
@@ -234,6 +234,14 @@ and these ones. `douze --print-workflow` prints them all.
 
 To add a step, put the output of `douze --print-workflow` in `douze.yml` and change it. The site then has its own steps,
 which a new version of Douze does not change.
+
+For the date of the last commit at the end of each page, add the [`git` step](steps/git.md) between `pages` and
+`permalink`, and leave the other steps as they are:
+
+```yaml
+  git:         { needs: pages, uses: git }
+  permalink:   { needs: git, uses: permalink, with: { root: _content } }
+```
 
 ## Limits
 
