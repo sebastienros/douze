@@ -24,12 +24,12 @@ internal readonly record struct ExtractedPage(string? Title, List<ExtractedSecti
 /// </summary>
 internal static class HtmlSearchExtractor
 {
-    private static readonly HashSet<string> VoidElements = new(StringComparer.OrdinalIgnoreCase)
+    internal static readonly HashSet<string> VoidElements = new(StringComparer.OrdinalIgnoreCase)
     {
         "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr",
     };
 
-    private static readonly HashSet<string> RawTextElements = new(StringComparer.OrdinalIgnoreCase)
+    internal static readonly HashSet<string> RawTextElements = new(StringComparer.OrdinalIgnoreCase)
     {
         "script", "style", "textarea",
     };

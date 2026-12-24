@@ -1,5 +1,6 @@
 using System.Net;
 using Cysharp.Text;
+using Douze.Search;
 
 namespace Douze.Markdown;
 
@@ -24,7 +25,10 @@ internal static class HeadingScanner
 {
     private static readonly string[] SkippedElements = ["pre", "code", "script", "style", "template", "textarea"];
 
-    public static List<Heading> Scan(string html, IReadOnlyCollection<string>? skipClasses = null)
+    /// <param name="html">The HTML to scan.</param>
+    /// <param name="skipClasses">The headings inside an element with one of these classes are left out.</param>
+    /// <param name="ignoreClasses">The elements of a heading with one of these classes are left out of its text.</param>
+    public static List<Heading> Scan(string html, IReadOnlyCollection<string>? skipClasses = null, IReadOnlyCollection<string>? ignoreClasses = null)
     {
         var headings = new List<Heading>();
         var i = 0;
@@ -40,9 +44,9 @@ internal static class HeadingScanner
 
             // An element with one of the skipped classes (a component whose headings are not the page's) is skipped
             // whole, nested elements of the same name included.
-            if (skipClasses is { Count: > 0 } && SkippedByClass(html, i, skipClasses) is var (skippedName, afterOpen))
+            if (skipClasses is { Count: > 0 } && SkippedByClass(html, i, skipClasses) is { } afterElement)
             {
-                i = SkipElement(html, skippedName, afterOpen);
+                i = afterElement;
                 continue;
             }
 
@@ -57,7 +61,7 @@ internal static class HeadingScanner
             {
                 var depth = html[i + 2] - '0';
 
-                if (TryReadHeading(html, i, depth, out var heading))
+                if (TryReadHeading(html, i, depth, ignoreClasses, out var heading))
                 {
                     headings.Add(heading);
                     i = heading.End;
@@ -122,11 +126,11 @@ internal static class HeadingScanner
         return builder.ToString();
     }
 
-    private static bool TryReadHeading(string html, int start, int depth, out Heading heading)
+    private static bool TryReadHeading(string html, int start, int depth, IReadOnlyCollection<string>? ignoreClasses, out Heading heading)
     {
         heading = default;
 
-        if (ReadOpenTag(html, start + 3, out var id) is not { } openTagEnd)
+        if (ReadOpenTag(html, start + 3, "id", out var id, out _) is not { } openTagEnd)
         {
             return false;
         }
@@ -154,17 +158,25 @@ internal static class HeadingScanner
         var end = html.IndexOf('>', closeStart);
         end = end < 0 ? html.Length : end + 1;
 
-        heading = new Heading(depth, TextOf(html.AsSpan(openTagEnd, closeStart - openTagEnd)), id, start, openTagEnd, closeStart, end);
+        var text = ignoreClasses is { Count: > 0 }
+            ? TextOf(WithoutClasses(html[openTagEnd..closeStart], ignoreClasses))
+            : TextOf(html.AsSpan(openTagEnd, closeStart - openTagEnd));
+
+        heading = new Heading(depth, text, id, start, openTagEnd, closeStart, end);
         return true;
     }
 
     /// <summary>
     /// Reads the attributes of an opening tag from <paramref name="i"/>, after its name, and returns the offset after
-    /// its <c>&gt;</c>, or <c>null</c> when it does not end.
+    /// its <c>&gt;</c>, or <c>null</c> when it does not end. <paramref name="value"/> is the value of
+    /// <paramref name="attribute"/>, or <c>null</c> without it. <paramref name="selfClosing"/>: the tag ends with
+    /// <c>/&gt;</c>, and the slash is not the end of an unquoted value (<c>href=/a/</c>).
     /// </summary>
-    private static int? ReadOpenTag(string html, int i, out string? id)
+    private static int? ReadOpenTag(string html, int i, string attribute, out string? value, out bool selfClosing)
     {
-        id = null;
+        value = null;
+        selfClosing = false;
+        var valueEnd = i;
 
         while (i < html.Length)
         {
@@ -172,6 +184,7 @@ internal static class HeadingScanner
 
             if (c == '>')
             {
+                selfClosing = i > valueEnd && html[i - 1] == '/';
                 return i + 1;
             }
 
@@ -208,7 +221,7 @@ internal static class HeadingScanner
                 i++;
             }
 
-            string value;
+            Range range;
 
             if (i < html.Length && html[i] is '"' or '\'')
             {
@@ -220,7 +233,7 @@ internal static class HeadingScanner
                     return null;
                 }
 
-                value = html[(i + 1)..close];
+                range = (i + 1)..close;
                 i = close + 1;
             }
             else
@@ -232,12 +245,14 @@ internal static class HeadingScanner
                     i++;
                 }
 
-                value = html[valueStart..i];
+                range = valueStart..i;
             }
 
-            if (name.Equals("id", StringComparison.OrdinalIgnoreCase))
+            valueEnd = i;
+
+            if (name.Equals(attribute, StringComparison.OrdinalIgnoreCase))
             {
-                id = WebUtility.HtmlDecode(value);
+                value = WebUtility.HtmlDecode(html[range]);
             }
         }
 
@@ -291,9 +306,9 @@ internal static class HeadingScanner
 
     /// <summary>
     /// When the tag at <paramref name="i"/> opens an element whose <c>class</c> attribute has one of
-    /// <paramref name="classes"/>: its name and the offset after its <c>&gt;</c>.
+    /// <paramref name="classes"/>: the offset after that element.
     /// </summary>
-    private static (string Name, int AfterOpen)? SkippedByClass(string html, int i, IReadOnlyCollection<string> classes)
+    private static int? SkippedByClass(string html, int i, IReadOnlyCollection<string> classes)
     {
         if (i + 1 >= html.Length || !char.IsLetter(html[i + 1]))
         {
@@ -307,56 +322,49 @@ internal static class HeadingScanner
             nameEnd++;
         }
 
-        var close = html.IndexOf('>', nameEnd);
-
-        if (close < 0 || html[close - 1] == '/')
+        if (ReadOpenTag(html, nameEnd, "class", out var value, out var selfClosing) is not { } afterOpen || value == null)
         {
             return null;
         }
 
-        var attributes = html.AsSpan(nameEnd, close - nameEnd);
-        var classAttribute = attributes.IndexOf("class=", StringComparison.OrdinalIgnoreCase);
-
-        if (classAttribute < 0)
+        foreach (var name in value.Split(AsciiWhitespace, StringSplitOptions.RemoveEmptyEntries))
         {
-            return null;
-        }
-
-        var valueStart = classAttribute + 6;
-
-        if (valueStart >= attributes.Length)
-        {
-            return null;
-        }
-
-        var quote = attributes[valueStart];
-        ReadOnlySpan<char> value;
-
-        if (quote is '"' or '\'')
-        {
-            var valueEnd = attributes[(valueStart + 1)..].IndexOf(quote);
-            value = valueEnd < 0 ? attributes[(valueStart + 1)..] : attributes.Slice(valueStart + 1, valueEnd);
-        }
-        else
-        {
-            var valueEnd = attributes[valueStart..].IndexOfAny(" \t\n\r");
-            value = valueEnd < 0 ? attributes[valueStart..] : attributes.Slice(valueStart, valueEnd);
-        }
-
-        foreach (var range in value.Split(' '))
-        {
-            var name = value[range];
-
-            foreach (var skipped in classes)
+            if (classes.Contains(name))
             {
-                if (name.Equals(skipped, StringComparison.Ordinal))
-                {
-                    return (html.Substring(i + 1, nameEnd - i - 1), close + 1);
-                }
+                var element = html[(i + 1)..nameEnd];
+
+                // A void element (img) has no closing tag.
+                return selfClosing || HtmlSearchExtractor.VoidElements.Contains(element) ? afterOpen : SkipElement(html, element, afterOpen);
             }
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// <paramref name="html"/> without the elements that have one of <paramref name="classes"/>.
+    /// </summary>
+    private static string WithoutClasses(string html, IReadOnlyCollection<string> classes)
+    {
+        using var builder = ZString.CreateStringBuilder();
+        var start = 0;
+        var i = 0;
+
+        while ((i = html.IndexOf('<', i)) >= 0)
+        {
+            if (SkippedByClass(html, i, classes) is { } afterElement)
+            {
+                builder.Append(html.AsSpan(start, i - start));
+                start = i = afterElement;
+            }
+            else
+            {
+                i = AfterTag(html, i, out _);
+            }
+        }
+
+        builder.Append(html.AsSpan(start));
+        return builder.ToString();
     }
 
     /// <summary>
@@ -366,6 +374,7 @@ internal static class HeadingScanner
     internal static int SkipElement(string html, string name, int i)
     {
         var depth = 1;
+        i = AfterRawText(html, name, i);
 
         while (depth > 0 && (i = html.IndexOf('<', i)) >= 0)
         {
@@ -377,24 +386,73 @@ internal static class HeadingScanner
             }
             else if (string.Compare(html, i + 1, name, 0, name.Length, StringComparison.OrdinalIgnoreCase) == 0 && IsNameEnd(html, i + 1 + name.Length))
             {
-                var close = html.IndexOf('>', i);
+                i = AfterTag(html, i, out var selfClosing);
 
-                if (close < 0)
-                {
-                    return html.Length;
-                }
-
-                if (html[close - 1] != '/')
+                if (!selfClosing)
                 {
                     depth++;
                 }
-
-                i = close + 1;
             }
             else
             {
-                i++;
+                i = AfterTag(html, i, out _);
             }
+        }
+
+        return i < 0 ? html.Length : i;
+    }
+
+    /// <summary>
+    /// The offset after the opening tag or the comment at <paramref name="i"/>, whose text can contain tags that are not
+    /// elements (<c>title="&lt;b&gt;"</c>); after its <c>&lt;</c> for anything else. The text of a script is part of its
+    /// opening tag.
+    /// </summary>
+    private static int AfterTag(string html, int i, out bool selfClosing)
+    {
+        selfClosing = false;
+
+        if (string.CompareOrdinal(html, i, "<!--", 0, 4) == 0)
+        {
+            var close = html.IndexOf("-->", i + 4, StringComparison.Ordinal);
+            return close < 0 ? html.Length : close + 3;
+        }
+
+        var nameEnd = i + 1;
+
+        if (nameEnd >= html.Length || !char.IsLetter(html[nameEnd]))
+        {
+            return nameEnd;
+        }
+
+        while (nameEnd < html.Length && !IsNameEnd(html, nameEnd))
+        {
+            nameEnd++;
+        }
+
+        if (ReadOpenTag(html, nameEnd, "class", out _, out selfClosing) is not { } afterOpen)
+        {
+            return i + 1;
+        }
+
+        return selfClosing ? afterOpen : AfterRawText(html, html[(i + 1)..nameEnd], afterOpen);
+    }
+
+    /// <summary>
+    /// The offset of the closing tag of the element <paramref name="name"/> opened before <paramref name="i"/> when its
+    /// content is text, never tags or comments (<c>script</c>); <paramref name="i"/> for another element.
+    /// </summary>
+    private static int AfterRawText(string html, string name, int i)
+    {
+        if (!HtmlSearchExtractor.RawTextElements.Contains(name))
+        {
+            return i;
+        }
+
+        var closeTag = "</" + name;
+
+        while ((i = html.IndexOf(closeTag, i, StringComparison.OrdinalIgnoreCase)) >= 0 && !IsNameEnd(html, i + closeTag.Length))
+        {
+            i++;
         }
 
         return i < 0 ? html.Length : i;

@@ -52,6 +52,59 @@ public class HeadingsStepTests : StepTestBase
     }
 
     [Fact]
+    public async Task IgnoredClassesAreLeftOutOfTheText()
+    {
+        var file = await BuildPageAsync(
+            "# Title <span class=\"badge new\">beta <b>2</b></span>\n\n## Setup <span class=\"badge\">new</span>\n\n## Setup <span class=\"note\">kept</span>\n",
+            With(("ignore-classes", NodeValue.Create("badge")), ("anchors", NodeValue.Create(true)), ("anchor-label", NodeValue.Create("Link to {text}"))));
+
+        var headings = (NodeArray)file.Metadata.Own["headings"]!;
+        Assert.Equal(["Title:title", "Setup:setup", "Setup kept:setup-kept"], headings.Cast<NodeObject>().Select(x => $"{x["text"]!.GetValue<string>()}:{x["id"]!.GetValue<string>()}"));
+        Assert.Equal("[Setup, Setup kept]", Tree((NodeArray)file.Metadata.Own["toc"]!));
+        Assert.Equal("Title", ((NodeObject)file.Metadata.Own["page"]!)["heading"]!.GetValue<string>());
+
+        // The elements stay in the page.
+        var html = await TextAsync(file);
+        Assert.Contains("<h2 id=\"setup\">Setup <span class=\"badge\">new</span><a ", html);
+        Assert.Contains("<span class=\"sr-only\">Link to Setup</span>", html);
+    }
+
+    [Theory]
+    [InlineData("<img class=\"badge\" src=\"/x.png\">Setup", "Setup")]
+    [InlineData("<wbr class=badge>Setup <span class='badge'>new</span>", "Setup")]
+    [InlineData("<span data-class=\"badge\">Setup</span>", "Setup")]
+    [InlineData("<span title=\"a class=badge\">Setup</span>", "Setup")]
+    [InlineData("<span title=\"<b class='badge'\">Setup</span>", "Setup")]
+    [InlineData("<!-- <b class='badge' -->Setup", "Setup")]
+    [InlineData("<b class=\"badge\">new <i title=\"</b>\">x</i> <b title=\"<b>\">y</b><!-- </b> --></b>Setup", "Setup")]
+    [InlineData("Setup <a class=badge href=/releases/>new</a>", "Setup")]
+    [InlineData("<a class=badge href=/a/>new <a href=/b/>x</a></a>Setup", "Setup")]
+    [InlineData("<img class=badge src=x title=\"a > b\">Setup", "Setup")]
+    [InlineData("<i class=badge title=\"a > b\" />Setup", "Setup")]
+    [InlineData("<i class=badge />Setup", "Setup")]
+    [InlineData("<b class=badge><script>x = '<!--</b>';</script>new</b>Setup", "Setup")]
+    [InlineData("<b class=badge><STYLE>/* <b> */</STYLE>new</b>Setup", "Setup")]
+    [InlineData("<script class=badge>x = '<!-- </scripts>';</script>Setup", "Setup")]
+    [InlineData("Setup <span title=\"a > b\" class=\"new\nbadge\">new</span>", "Setup")]
+    public async Task IgnoredClassesOnlyRemoveElementsWithTheClass(string heading, string expected)
+    {
+        var file = await BuildPageAsync($"<h2>{heading}</h2>\n", With(("ignore-classes", NodeValue.Create("badge"))));
+
+        Assert.Equal($"[{expected}]", Tree((NodeArray)file.Metadata.Own["toc"]!));
+    }
+
+    [Theory]
+    [InlineData("<script>x = \"<!--\";</script>")]
+    [InlineData("<script>x = \"<div>\";</script>")]
+    [InlineData("<a title=\"</div>\">x</a><!-- <div> --><h2>Component</h2>")]
+    public async Task SkippedClassesEndWithTheirElement(string component)
+    {
+        var file = await BuildPageAsync($"<div class=\"badge\">{component}</div>\n\n## Setup\n", With(("skip-classes", NodeValue.Create("badge"))));
+
+        Assert.Equal("[Setup]", Tree((NodeArray)file.Metadata.Own["toc"]!));
+    }
+
+    [Fact]
     public async Task InvalidLevels()
     {
         var error = Assert.Throws<WorkflowValidationException>(() => WorkflowGraph.Build(Headings(With(("levels", NodeValue.Create(7))))));

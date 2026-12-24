@@ -14,6 +14,7 @@ namespace Douze.Workflow.Steps;
 /// <c>with.anchor-label</c>, the screen reader text, where <c>{text}</c> is the heading's; <c>with.anchor-html</c>: the
 /// visible content); with <c>with.wrapper-class</c> the heading
 /// and its anchor are wrapped in <c>&lt;div class="&lt;wrapper&gt; level-hN"&gt;</c> instead, the anchor after the heading.
+/// The text of a heading, and so its slug, leaves out the elements with a class of <c>with.ignore-classes</c>.
 /// </summary>
 internal sealed class HeadingsStep : Step, IMapStep
 {
@@ -25,11 +26,12 @@ internal sealed class HeadingsStep : Step, IMapStep
     private readonly string _anchorHtml;
     private readonly string? _wrapperClass;
     private readonly IReadOnlyList<string> _skipClasses;   // elements with these classes are not the page's content (components)
+    private readonly IReadOnlyList<string> _ignoreClasses; // elements with these classes are not part of a heading's text (badges)
     private readonly ImmutableArray<int> _levels;
 
     public HeadingsStep(StepDefinition definition) : base(definition)
     {
-        var options = new WithOptions(definition, "anchors", "anchor-class", "anchor-label", "anchor-html", "wrapper-class", "levels", "skip-classes");
+        var options = new WithOptions(definition, "anchors", "anchor-class", "anchor-label", "anchor-html", "wrapper-class", "levels", "skip-classes", "ignore-classes");
 
         _anchors = options.GetBool("anchors");
         _anchorClass = options.GetString("anchor-class", "heading-anchor")!;
@@ -37,6 +39,7 @@ internal sealed class HeadingsStep : Step, IMapStep
         _anchorHtml = options.GetString("anchor-html", "#")!;
         _wrapperClass = options.GetString("wrapper-class");
         _skipClasses = options.GetStrings("skip-classes");
+        _ignoreClasses = options.GetStrings("ignore-classes");
         _levels = ReadLevels(definition);
     }
 
@@ -50,7 +53,7 @@ internal sealed class HeadingsStep : Step, IMapStep
     public async ValueTask<FileList> ProcessAsync(VirtualFile file, StepContext context, CancellationToken ct)
     {
         var html = await file.Content.ReadTextAsync(ct);
-        var headings = HeadingScanner.Scan(html, _skipClasses);
+        var headings = HeadingScanner.Scan(html, _skipClasses, _ignoreClasses);
 
         if (headings.Count == 0)
         {

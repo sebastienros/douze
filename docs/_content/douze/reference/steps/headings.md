@@ -51,6 +51,7 @@ A page without headings passes through unchanged. A layout renders `toc` with th
 | `wrapper-class` | string | none | Wraps each heading and its anchor in `<div class="<wrapper-class> level-hN">` |
 | `levels` | integer or list of integers | `[2, 3]` | The heading levels of `toc`, from 1 to 6 |
 | `skip-classes` | string or list of strings | none | Headings inside an element with one of these classes (a component) are left alone |
+| `ignore-classes` | string or list of strings | none | Elements of a heading with one of these classes (a badge) stay in the page, but not in the heading's text: its generated id, `headings`, `toc`, `page.heading` and `{text}` leave them out |
 
 ## Errors
 
