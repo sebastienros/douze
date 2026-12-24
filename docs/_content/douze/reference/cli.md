@@ -315,6 +315,8 @@ A failed build with `--keep-going` still writes files, the same ones each time:
   `group-by`) does not run when some are missing: its files, such as the sitemap or the search index, are not written.
 - A step that reads the data of such a step does not run either. When a page fails before `collect`, the pages that
   could show collections are not written, rather than written with incomplete lists.
+- When different files have the same output path, one of them is written, always the same one. See
+  [`write`](steps/write.md#errors).
 
 A failed build deletes nothing from the output folder: the page that failed stays as an earlier build wrote it.
 

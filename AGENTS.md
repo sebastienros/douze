@@ -167,8 +167,9 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
 - A map step whose units depend on something outside their input and the scopes (the commits of a file) implements
   `IVersionedMapStep`: only the units whose version changed run again. `CacheVersion` is for what all of them depend on.
 - A failed build with `--keep-going` is deterministic too: a map step finishes the files it receives, a barrier runs only on
-  its complete input, and a step that reads scopes starts only when every reduce step upstream published its contribution
-  (`NodeRunner`, `KeepGoingTests`). Never cancel a step because of when its need failed.
+  its complete input, and of two different files with one path, `write` keeps the one that sorts first, not the first to
+  arrive (`NodeRunner`, `WriteStep`, `KeepGoingTests`). Never cancel a step because of when its need failed. With every
+  policy, a step that reads scopes starts only when every reduce step upstream published its contribution.
 - `VirtualFile` is immutable: a step returns new files (`With`, `Derived`) or the same instance. Metadata nodes are shared between files and never mutated once published: shallow clone (`Metadata.With`) and replace.
 - A reduce step that does not read contents declares it (`ReadsContent`): it then receives files without their bytes, and
   the site does not stay in memory behind the barrier.

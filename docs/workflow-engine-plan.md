@@ -676,10 +676,21 @@ fails), but:
 - a reduce or group node reads every need to the end too, and passes through the files it does not
   match, but does not run when files are missing from its input: a need did not succeed, or a file has an
   error (it cannot be read, two needs give its path, its group key fails);
-- a node that reads scopes does not start when a reduce node among its ancestors did not publish its
-  contribution (`ContributionReady` is false): `layout` would otherwise render pages without their
-  collections. A node that reads none (`Step.ReadsScopes`, such as `write`) has nothing to miss;
-- a file whose content cannot be read is an error of that file, not of the step.
+- a file whose content cannot be read is an error of that file, not of the step;
+- when two needs give different files for one path, both enter a map node, and the error is reported once
+  every file arrived: processing the first to arrive would depend on timing. `write` puts in the output
+  folder the file that sorts first (by what the error calls it, then by its hashes), replacing another one
+  written before it, and passes on both, with their contents in memory rather than read from the output
+  folder. It reports its errors when it is done (`ICompletionObserver`). Holding every file of a node until
+  its other needs are done would avoid the replacement, at the cost of streaming.
+
+**Missing contributions.** With every policy, a node that reads scopes does not start when a reduce node
+among its ancestors did not publish its contribution (`ContributionReady` is false): `layout` would otherwise
+render pages without their collections, and report errors that are not real. A node that reads none
+(`Step.ReadsScopes`, such as `write`) has nothing to miss.
+
+**Order of equal paths.** The input of a barrier is sorted by path, then by source path and hashes: two pages
+with one path reach `collect` before `write` finds the error.
 
 The alternative is to write nothing after a failure. `write` would then hold every file until all its
 ancestors are done, in every build with the option, failed or not, which gives up streaming and keeps the

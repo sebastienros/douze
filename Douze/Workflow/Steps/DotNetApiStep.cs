@@ -165,7 +165,7 @@ internal sealed class DotNetApiStep : Step, IReduceStep, IReplayObserver
     /// <summary>
     /// Logs the warnings of a replayed step again: an assembly without documentation is still without it.
     /// </summary>
-    public void Replayed(IReadOnlyList<VirtualFile> inputs, IReadOnlyList<VirtualFile> outputs)
+    public bool Replayed(IReadOnlyList<VirtualFile> inputs, IReadOnlyList<VirtualFile> outputs)
     {
         if (_build?.Cache is { } cache && cache.TryGetMemo(Name, WarningsKey(inputs), out var memo))
         {
@@ -174,6 +174,8 @@ internal sealed class DotNetApiStep : Step, IReduceStep, IReplayObserver
                 _build.View.Message(LogLevel.Warning, Name, warning);
             }
         }
+
+        return true;
     }
 
     private Hash128 WarningsKey(IReadOnlyList<VirtualFile> files)

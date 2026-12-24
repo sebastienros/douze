@@ -172,7 +172,7 @@ internal sealed class CheckLinksStep : Step, IReduceStep, IReplayObserver
     /// <summary>
     /// Logs the warnings of a replayed check again.
     /// </summary>
-    public void Replayed(IReadOnlyList<VirtualFile> inputs, IReadOnlyList<VirtualFile> outputs)
+    public bool Replayed(IReadOnlyList<VirtualFile> inputs, IReadOnlyList<VirtualFile> outputs)
     {
         if (_build?.Cache is { } cache && cache.TryGetMemo(Name, WarningsKey(inputs), out var memo))
         {
@@ -181,6 +181,8 @@ internal sealed class CheckLinksStep : Step, IReduceStep, IReplayObserver
                 _build.View.Message(LogLevel.Warning, Name, warning);
             }
         }
+
+        return true;
     }
 
     /// <summary>
