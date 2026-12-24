@@ -1,6 +1,7 @@
 using System.Collections.Frozen;
 using System.Collections.Immutable;
 using Douze.FileSystems;
+using Douze.Workflow;
 
 namespace Douze.Theme;
 
@@ -30,11 +31,50 @@ internal sealed class ThemeFileSystem : IFileSystem
         _twins = _files.Values.SelectMany(x => x.Twins).ToFrozenSet();
     }
 
+    internal IFileSystem Site => _site;
+
     /// <summary>
     /// Whether adding or deleting <paramref name="path"/> in the site changes another path: it is the twin of a file of
     /// the theme, which it hides.
     /// </summary>
     public bool IsTwin(FPath path) => _twins.Contains(path);
+
+    /// <summary>
+    /// Adds the theme files within <paramref name="scope"/> and outside <paramref name="excluded"/> that are not hidden
+    /// by a file already scanned in <paramref name="siteFiles"/> (or a twin on disk outside <paramref name="scope"/>).
+    /// </summary>
+    internal async ValueTask OverlayThemeFilesAsync(Dictionary<FPath, (long Length, DateTime LastWriteTimeUtc)> siteFiles, SourceScope scope, IReadOnlyList<FPath> excluded)
+    {
+        foreach (var (path, file) in _files)
+        {
+            if (siteFiles.ContainsKey(path) || !scope.Contains(path) || SourceSnapshot.IsExcluded(path, excluded))
+            {
+                continue;
+            }
+
+            var hidden = false;
+
+            foreach (var twin in file.Twins)
+            {
+                if (siteFiles.ContainsKey(twin))
+                {
+                    hidden = true;
+                    break;
+                }
+
+                if (!scope.Contains(twin) && (await _site.GetFileEntryAsync(twin)).Exists)
+                {
+                    hidden = true;
+                    break;
+                }
+            }
+
+            if (!hidden)
+            {
+                siteFiles[path] = (file.Content.Length, Date);
+            }
+        }
+    }
 
     public async ValueTask<Stream> OpenFileAsync(FPath path)
     {
@@ -44,6 +84,29 @@ internal sealed class ThemeFileSystem : IFileSystem
     public async ValueTask<byte[]> ReadFileAsync(FPath path)
     {
         return await FindAsync(path) is { } file ? file.Content : await _site.ReadFileAsync(path);
+    }
+
+    public async ValueTask<byte[]?> TryReadFileAsync(FPath path)
+    {
+        if (!_files.TryGetValue(path.ToAbsolute(), out var file))
+        {
+            return await _site.TryReadFileAsync(path);
+        }
+
+        if (await _site.TryReadFileAsync(path) is { } siteBytes)
+        {
+            return siteBytes;
+        }
+
+        foreach (var twin in file.Twins)
+        {
+            if ((await _site.GetFileEntryAsync(twin)).Exists)
+            {
+                return null;
+            }
+        }
+
+        return file.Content;
     }
 
     public async ValueTask<FileEntry> GetFileEntryAsync(FPath path)
@@ -76,10 +139,19 @@ internal sealed class ThemeFileSystem : IFileSystem
 
     public async ValueTask<FileMetadata> GetFileMetadataAsync(FPath path)
     {
-        return await FindAsync(path) is { } file ? new FileMetadata(file.Content.Length, Date, Date, Date) : await _site.GetFileMetadataAsync(path);
+        return await FindAsync(path) is { } file ? new FileMetadata(file.Content.Length, Date) : await _site.GetFileMetadataAsync(path);
+    }
+
+    public async ValueTask<FileMetadata?> TryGetFileMetadataAsync(FPath path)
+    {
+        return await FindAsync(path) is { } file ? new FileMetadata(file.Content.Length, Date) : await _site.TryGetFileMetadataAsync(path);
     }
 
     public ValueTask<Stream> CreateFileAsync(FPath path) => _site.CreateFileAsync(path);
+
+    public ValueTask WriteFileAsync(FPath path, ReadOnlyMemory<byte> content) => _site.WriteFileAsync(path, content);
+
+    public ValueTask<FileMetadata> WriteFileAndStatAsync(FPath path, ReadOnlyMemory<byte> content) => _site.WriteFileAndStatAsync(path, content);
 
     public ValueTask CreateDirectoryAsync(FPath path) => _site.CreateDirectoryAsync(path);
 

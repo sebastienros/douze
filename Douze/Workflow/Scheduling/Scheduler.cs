@@ -823,7 +823,8 @@ internal sealed class Scheduler
                 }
             }, token);
 
-            var options = new ParallelOptions { MaxDegreeOfParallelism = Context.MaxDegreeOfParallelism, CancellationToken = token };
+            var mapParallelism = Node.Step.MaxConcurrency is { } cap ? Math.Min(Context.MaxDegreeOfParallelism, cap) : Context.MaxDegreeOfParallelism;
+            var options = new ParallelOptions { MaxDegreeOfParallelism = mapParallelism, CancellationToken = token };
             var variants = Node.Step.RecordsOwnReads ? new VariantSharing() : null;
             var recordResults = _scheduler._recordResults;
 

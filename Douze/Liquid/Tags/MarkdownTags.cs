@@ -92,19 +92,10 @@ internal static class MarkdownTags
         var (path, folder) = Resolve(argument, chain, context, step);
         var deps = TagRendering.Dependencies(context) ?? step.Dependencies;
 
-        if (!(await step.Build.Source.GetFileEntryAsync(path)).Exists)
+        if (await step.Build.Source.TryReadFileAsync(path) is not { } bytes)
         {
             deps.RecordTemplate(path, DependencySet.Absent);
             throw new DouzeException($"include_markdown: '{argument}' not found in '{folder}'");
-        }
-
-        byte[] bytes;
-
-        await using (var stream = await step.Build.Source.OpenFileAsync(path))
-        using (var memory = new MemoryStream())
-        {
-            await stream.CopyToAsync(memory, context.CancellationToken);
-            bytes = memory.ToArray();
         }
 
         deps.RecordTemplate(path, Hash128.Of(bytes));

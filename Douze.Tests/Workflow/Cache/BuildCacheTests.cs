@@ -415,6 +415,59 @@ public sealed class BuildCacheTests : IDisposable
         Assert.Contains(_messages, x => x.Level == LogLevel.Warning && x.Message.Contains("is used by another build"));
     }
 
+    [Fact]
+    public void PackFileReadsUnflushedLargeAndPooledStreams()
+    {
+        Directory.CreateDirectory(_directory);
+        var packPath = Path.Combine(_directory, "test.pack");
+        var small = "small-blob"u8.ToArray();
+        var large = new byte[1_500_000];
+        Random.Shared.NextBytes(large);
+        var tail = "tail-unflushed-blob"u8.ToArray();
+
+        long smallOffset, emptyOffset, largeOffset, tailOffset;
+
+        using (var pack = PackFile.Create(packPath))
+        {
+            smallOffset = pack.Append(small);
+            emptyOffset = pack.Append([]);
+            // Read back directly from unflushed write buffer before Flush().
+            Assert.Equal(small, pack.Read(smallOffset, small.Length));
+            Assert.Equal(small, pack.ReadStream(smallOffset, small.Length, 0, static (s, len, _) =>
+            {
+                var buf = new byte[len];
+                s.ReadExactly(buf);
+                return buf;
+            }));
+
+            // Large blob forces buffer flush and writes directly.
+            largeOffset = pack.Append(large);
+            tailOffset = pack.Append(tail);
+
+            // Both flushed and unflushed regions stay readable on the open writer.
+            Assert.Equal(small, pack.Read(smallOffset, small.Length));
+            Assert.Equal(large, pack.Read(largeOffset, large.Length));
+            Assert.Equal(tail, pack.Read(tailOffset, tail.Length));
+            pack.Flush();
+        }
+
+        using (var reader = PackFile.OpenRead(packPath))
+        {
+            Assert.Equal(small.Length + large.Length + tail.Length, reader.Length);
+            Assert.Empty(reader.Read(emptyOffset, 0));
+            Assert.Equal(0, reader.ReadStream(emptyOffset, 0, 0, static (s, len, _) => (int)s.Length + len));
+            Assert.Equal(small, reader.Read(smallOffset, small.Length));
+            Assert.Equal(large, reader.Read(largeOffset, large.Length));
+            Assert.Equal(tail, reader.ReadStream(tailOffset, tail.Length, 0, static (s, len, _) =>
+            {
+                var buf = new byte[len];
+                s.ReadExactly(buf);
+                return buf;
+            }));
+            Assert.Throws<InvalidDataException>(() => reader.Read(reader.Length - 1, 5));
+        }
+    }
+
     public void Dispose()
     {
         try

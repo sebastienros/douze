@@ -1,4 +1,4 @@
-﻿namespace Douze.FileSystems;
+namespace Douze.FileSystems;
 
 /// <summary>
 /// Represent an absolute or relative path.
@@ -258,7 +258,7 @@ public readonly struct FPath : IEquatable<FPath>, IComparable<FPath>
             return FPath.Root;
         }
 
-        return new FPath(FullName[..index] + DirectorySeparator, false);
+        return new FPath(FullName[..(index + 1)], false);
     }
 
 
@@ -280,7 +280,7 @@ public readonly struct FPath : IEquatable<FPath>, IComparable<FPath>
             return FPath.Root;
         }
 
-        return new FPath(FullName[..index] + DirectorySeparator, false);
+        return new FPath(FullName[..(index + 1)], false);
     }
 
     /// <summary>
@@ -313,7 +313,7 @@ public readonly struct FPath : IEquatable<FPath>, IComparable<FPath>
 
     public bool IsInDirectory(FPath path)
     {
-        return FullName.StartsWith(path.GetDirectory().FullName);
+        return FullName.StartsWith(path.GetDirectory().FullName, StringComparison.Ordinal);
     }
 
     public string GetExtensionWithDot()

@@ -113,14 +113,25 @@ internal sealed class BatchCommandStep : CommandStep, IReduceStep, IGroupStep
     private async ValueTask WriteInputsAsync(IReadOnlyList<VirtualFile> files, string unit, string folder, CancellationToken ct)
     {
         Directory.CreateDirectory(folder);
+        var directories = new HashSet<string>(StringComparer.Ordinal) { folder };
 
         foreach (var file in files)
         {
             var path = ToDiskPath(folder, file.Path);
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var directory = Path.GetDirectoryName(path)!;
 
-            await using var stream = File.Create(path);
-            await file.Content.CopyToAsync(stream, ct);
+            if (directories.Add(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+
+            using var bytes = await file.Content.RentBytesAsync(ct);
+            using var handle = File.OpenHandle(path, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+
+            if (!bytes.Memory.IsEmpty)
+            {
+                RandomAccess.Write(handle, bytes.Memory.Span, 0);
+            }
         }
 
         await using var manifest = File.Create(Path.Combine(folder, InputsManifest));

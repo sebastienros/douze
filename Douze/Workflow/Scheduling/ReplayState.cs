@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Collections.Immutable;
 using Douze.FileSystems;
 using Douze.Workflow.Cache;
 
@@ -78,6 +79,12 @@ internal sealed class ReplayState
     {
         if (!dependencies.Written.IsEmpty)
         {
+            // Write units only depend on their own written file: check synchronously without Task/WaitAsync allocation.
+            if (dependencies.Dates.IsEmpty && dependencies.Lookups.IsEmpty && dependencies.Templates.IsEmpty)
+            {
+                return CheckWrittenAsync(dependencies.Written);
+            }
+
             return new(CheckAsync(scopes, dependencies).WaitAsync(ct));
         }
 
@@ -90,6 +97,54 @@ internal sealed class ReplayState
 
         var task = _checked.GetOrAdd(key, static (_, state) => state.This.CheckAsync(state.Scopes, state.Dependencies), (This: this, Scopes: scopes, Dependencies: dependencies));
         return task.IsCompletedSuccessfully ? new(task.Result) : new(task.WaitAsync(ct));
+    }
+
+    private ValueTask<bool> CheckWrittenAsync(ImmutableArray<(FPath Path, long Length, DateTime LastWriteTimeUtc)> written)
+    {
+        var output = _context.Output;
+
+        for (var i = 0; i < written.Length; i++)
+        {
+            var (path, length, lastWriteTimeUtc) = written[i];
+            var task = output.TryGetFileMetadataAsync(path);
+
+            if (!task.IsCompletedSuccessfully)
+            {
+                return CheckWrittenSlowAsync(written, i, task);
+            }
+
+            if (task.Result is not { } info || info.Length != length || info.LastWriteTimeUtc != lastWriteTimeUtc)
+            {
+                return new(false);
+            }
+        }
+
+        return new(true);
+    }
+
+    private async ValueTask<bool> CheckWrittenSlowAsync(ImmutableArray<(FPath Path, long Length, DateTime LastWriteTimeUtc)> written, int index, ValueTask<FileMetadata?> pending)
+    {
+        var first = await pending;
+        var (_, firstLength, firstDate) = written[index];
+
+        if (first is not { } firstInfo || firstInfo.Length != firstLength || firstInfo.LastWriteTimeUtc != firstDate)
+        {
+            return false;
+        }
+
+        var output = _context.Output;
+
+        for (var i = index + 1; i < written.Length; i++)
+        {
+            var (path, length, lastWriteTimeUtc) = written[i];
+
+            if (await output.TryGetFileMetadataAsync(path) is not { } info || info.Length != length || info.LastWriteTimeUtc != lastWriteTimeUtc)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private async Task<bool> CheckAsync(ScopeSet scopes, DependencySet dependencies)
@@ -122,20 +177,8 @@ internal sealed class ReplayState
 
         foreach (var (path, length, lastWriteTimeUtc) in dependencies.Written)
         {
-            // One query per written file, not an existence check first: on Windows each is a file system call of its
-            // own, and a large site has tens of thousands of written files.
-            FileMetadata info;
-
-            try
-            {
-                info = await _context.Output.GetFileMetadataAsync(path);
-            }
-            catch (FileNotFoundException)
-            {
-                return false;
-            }
-
-            if (info.Length != length || info.LastWriteTimeUtc != lastWriteTimeUtc)
+            // One query per written file, without an existence check first or exception on missing files.
+            if (await _context.Output.TryGetFileMetadataAsync(path) is not { } info || info.Length != length || info.LastWriteTimeUtc != lastWriteTimeUtc)
             {
                 return false;
             }
@@ -173,15 +216,7 @@ internal sealed class ReplayState
                 return known;
             }
 
-            if (!(await context.Source.GetFileEntryAsync(path)).Exists)
-            {
-                return DependencySet.Absent;
-            }
-
-            await using var stream = await context.Source.OpenFileAsync(path);
-            using var memory = new MemoryStream();
-            await stream.CopyToAsync(memory);
-            return Hash128.Of(memory.GetBuffer().AsSpan(0, (int)memory.Length));
+            return await context.Source.TryReadFileAsync(path) is { } bytes ? Hash128.Of(bytes) : DependencySet.Absent;
         }, LazyThreadSafetyMode.ExecutionAndPublication), _context).Value;
     }
 }

@@ -77,6 +77,13 @@ internal abstract class Step : IAsyncDisposable
     public virtual bool RecordsOwnReads => false;
 
     /// <summary>
+    /// Optional cap on concurrent units of a map step: <c>write</c> caps itself at
+    /// <see cref="Douze.FileSystems.PhysicalFileSystem.MaxConcurrentWrites"/> so extra write units do not hold CPU work
+    /// slots while waiting for the file system semaphore.
+    /// </summary>
+    public virtual int? MaxConcurrency => null;
+
+    /// <summary>
     /// What the step needs outside Douze (a native library, a tool, an executable), checked by <c>douze doctor</c> and
     /// before every build: a build whose step misses one fails before any unit runs. Called before
     /// <see cref="InitializeAsync"/>.

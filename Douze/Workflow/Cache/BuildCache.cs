@@ -33,7 +33,7 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
     private static readonly TimeSpan RacyWindow = TimeSpan.FromSeconds(2);
 
     private readonly string _directory;
-    private readonly FileStream _lock;
+    private readonly IDisposable _lock;
     private readonly IProgressView _view;
     private readonly Lock _writerLock = new();
 
@@ -70,7 +70,7 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
     [ThreadStatic]
     private static MemoryStream? t_serializeBuffer;
 
-    private BuildCache(string directory, FileStream lockFile, IProgressView view, CacheIndex previous, TimeProvider time)
+    private BuildCache(string directory, IDisposable lockFile, IProgressView view, CacheIndex previous, TimeProvider time)
     {
         _time = time;
         _started = time.GetUtcNow().UtcDateTime;
@@ -118,11 +118,11 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
     {
         System.IO.Directory.CreateDirectory(Path.Combine(directory, PacksFolder));
 
-        FileStream lockFile;
+        IDisposable lockFile;
 
         try
         {
-            lockFile = new FileStream(Path.Combine(directory, LockFile), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            lockFile = FileLock.Acquire(Path.Combine(directory, LockFile));
         }
         catch (IOException)
         {
@@ -140,14 +140,40 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
     {
         var path = Path.Combine(directory, IndexFile);
 
-        if (!File.Exists(path))
-        {
-            return new CacheIndex();
-        }
-
         try
         {
-            var raw = File.ReadAllBytes(path);
+            byte[] raw;
+
+            try
+            {
+                using var handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read, FileOptions.SequentialScan);
+                var length = RandomAccess.GetLength(handle);
+
+                if (length > Array.MaxLength)
+                {
+                    throw new InvalidDataException("Cache index is too large");
+                }
+
+                raw = GC.AllocateUninitializedArray<byte>((int)length);
+                var read = 0;
+
+                while (read < raw.Length)
+                {
+                    var count = RandomAccess.Read(handle, raw.AsSpan(read), read);
+
+                    if (count == 0)
+                    {
+                        throw new InvalidDataException("Unexpected end of cache index");
+                    }
+
+                    read += count;
+                }
+            }
+            catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+            {
+                return new CacheIndex();
+            }
+
             using var stream = new MemoryStream(raw, writable: false);
             var index = CacheIndex.Read(stream, StepDefinition.DouzeVersion);
 
@@ -163,14 +189,14 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
 
             for (var i = 0; i < lengths.Length; i++)
             {
-                var pack = new FileInfo(Path.Combine(directory, PacksFolder, index.Packs[i]));
+                var packPath = Path.Combine(directory, PacksFolder, index.Packs[i]);
 
-                if (!pack.Exists)
+                if (!NativeFile.TryStatFile(packPath, out var meta))
                 {
                     throw new InvalidDataException($"the pack '{index.Packs[i]}' is missing");
                 }
 
-                lengths[i] = pack.Length;
+                lengths[i] = meta.Length;
             }
 
             foreach (var entry in index.Blobs.Values)
@@ -677,29 +703,30 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
     public Metadata GetMetadata(Hash128 hash)
     {
         return _metadata.GetOrAdd(hash, static (hash, cache) => Metadata.FromLoader(hash, () =>
-        {
-            using var reader = new BinaryReader(new MemoryStream(cache.ReadBlob(new BlobId(BlobKind.Metadata, hash))), Encoding.UTF8);
-            return NodeSerializer.ReadMetadata(reader, cache);
-        }), this);
+            cache.ReadBlobStream(new BlobId(BlobKind.Metadata, hash), cache, static (stream, _, source) =>
+            {
+                using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
+                return NodeSerializer.ReadMetadata(reader, source);
+            })), this);
     }
 
     public Node GetNode(Hash128 hash)
     {
         return _nodes.GetOrAdd(hash, static (hash, cache) => new Lazy<Node>(() =>
-        {
-            var bytes = cache.ReadBlob(new BlobId(BlobKind.Node, hash));
-            using var reader = new BinaryReader(new MemoryStream(bytes), Encoding.UTF8);
-            var node = NodeSerializer.Read(reader, cache) ?? throw new InvalidDataException("A node blob is empty");
-
-            // The hash is known: it is the blob's. The size is an estimate, only used to store the node apart again.
-            switch (node)
+            cache.ReadBlobStream(new BlobId(BlobKind.Node, hash), (cache, hash), static (stream, length, state) =>
             {
-                case NodeObject obj: obj.HashCache.Set(hash, Math.Max(bytes.Length, NodeSerializer.SeparateSize + 1)); break;
-                case NodeArray array: array.HashCache.Set(hash, Math.Max(bytes.Length, NodeSerializer.SeparateSize + 1)); break;
-            }
+                using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
+                var node = NodeSerializer.Read(reader, state.cache) ?? throw new InvalidDataException("A node blob is empty");
 
-            return node;
-        }, LazyThreadSafetyMode.ExecutionAndPublication), this).Value;
+                // The hash is known: it is the blob's. The size is an estimate, only used to store the node apart again.
+                switch (node)
+                {
+                    case NodeObject obj: obj.HashCache.Set(state.hash, Math.Max(length, NodeSerializer.SeparateSize + 1)); break;
+                    case NodeArray array: array.HashCache.Set(state.hash, Math.Max(length, NodeSerializer.SeparateSize + 1)); break;
+                }
+
+                return node;
+            }), LazyThreadSafetyMode.ExecutionAndPublication), this).Value;
     }
 
     public void PutNode(Node node, Hash128 hash)
@@ -959,6 +986,51 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
         }
 
         return pack.Read(location.Offset, location.Length);
+    }
+
+    private T ReadBlobStream<TState, T>(BlobId id, TState state, Func<Stream, int, TState, T> read)
+    {
+        try
+        {
+            if (_previous.Blobs.TryGetValue(id, out var entry))
+            {
+                return ReadPackStream(entry.Location, state, read);
+            }
+
+            if (_written.TryGetValue(id, out entry))
+            {
+                return _writer!.ReadStream(entry.Location.Offset, entry.Location.Length, state, read);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            throw new DouzeException($"cannot read the cache '{_directory}' ({e.Message}): build with --no-cache, or delete it");
+        }
+
+        throw new DouzeException($"the cache '{_directory}' has no {id.Kind.ToString().ToLowerInvariant()} {id.Hash}: build with --no-cache, or delete it");
+    }
+
+    private T ReadPackStream<TState, T>(BlobLocation location, TState state, Func<Stream, int, TState, T> read)
+    {
+        if (Volatile.Read(ref _packs[location.Pack]) is not { } pack)
+        {
+            lock (_packsLock)
+            {
+                if (_disposed)
+                {
+                    using var closed = PackFile.OpenRead(Path.Combine(_directory, PacksFolder, _previous.Packs[location.Pack]));
+                    return closed.ReadStream(location.Offset, location.Length, state, read);
+                }
+
+                if ((pack = _packs[location.Pack]) == null)
+                {
+                    pack = PackFile.OpenRead(Path.Combine(_directory, PacksFolder, _previous.Packs[location.Pack]));
+                    Volatile.Write(ref _packs[location.Pack], pack);
+                }
+            }
+        }
+
+        return pack.ReadStream(location.Offset, location.Length, state, read);
     }
 
     /// <summary>
@@ -1258,7 +1330,18 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
             if (packUsed[p])
             {
                 keptPackCount++;
-                total += new FileInfo(Path.Combine(_directory, PacksFolder, previous.Packs[p])).Length;
+
+                if (Volatile.Read(ref _packs[p]) is { } open)
+                {
+                    total += open.Length;
+                }
+                else
+                {
+                    var packPath = Path.Combine(_directory, PacksFolder, previous.Packs[p]);
+                    total += NativeFile.TryStatFile(packPath, out var meta)
+                        ? meta.Length
+                        : throw new FileNotFoundException($"The cache pack '{packPath}' is missing.", packPath);
+                }
             }
         }
 
@@ -1310,7 +1393,7 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
 
         var temporary = Path.Combine(_directory, IndexFile + ".tmp");
 
-        using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None, bufferSize: 1 << 16))
+        using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete, bufferSize: 1 << 18))
         {
             index.Write(stream, StepDefinition.DouzeVersion);
         }

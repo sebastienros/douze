@@ -394,19 +394,10 @@ internal sealed class TemplateLoader : ITemplateFileProvider, ITemplateCache
         {
             var path = FPath.Combine(folder, relativePath);
 
-            if (!(await _source.GetFileEntryAsync(path)).Exists)
+            if (await _source.TryReadFileAsync(path) is not { } bytes)
             {
                 missing.Add(path);
                 continue;
-            }
-
-            byte[] bytes;
-
-            await using (var stream = await _source.OpenFileAsync(path))
-            using (var memory = new MemoryStream())
-            {
-                await stream.CopyToAsync(memory);
-                bytes = memory.ToArray();
             }
 
             return new Resolution(new IncludeFile(this, path, bytes, Hash128.Of(bytes)), missing.ToImmutable());

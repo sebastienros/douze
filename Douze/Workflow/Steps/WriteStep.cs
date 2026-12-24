@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.ExceptionServices;
 using Douze.FileSystems;
 
 namespace Douze.Workflow.Steps;
@@ -32,8 +33,85 @@ internal sealed class WriteStep : Step, IMapStep, IReplayObserver, ICompletionOb
     private bool _keepGoing;
     private bool _records;
 
-    // Written completes once the file is written, with its length and time as written, null when they are not known.
-    private sealed record Registration(string Producer, FPath? Source, FileRef Ref, Task<FileMetadata?> Written);
+    // Tracks a written path's completion without allocating a TaskCompletionSource unless a duplicate path waits on it.
+    private sealed class Registration
+    {
+        private readonly Lock _lock = new();
+        private bool _completed;
+        private FileMetadata? _written;
+        private ExceptionDispatchInfo? _error;
+        private TaskCompletionSource<FileMetadata?>? _waiter;
+
+        public Registration(string producer, FPath? source, FileRef @ref, bool completed = false, FileMetadata? written = null)
+        {
+            Producer = producer;
+            Source = source;
+            Ref = @ref;
+            _completed = completed;
+            _written = written;
+        }
+
+        public string Producer { get; }
+        public FPath? Source { get; }
+        public FileRef Ref { get; }
+
+        public void Complete(FileMetadata? written)
+        {
+            TaskCompletionSource<FileMetadata?>? waiter;
+
+            lock (_lock)
+            {
+                if (_completed)
+                {
+                    return;
+                }
+
+                _completed = true;
+                _written = written;
+                waiter = _waiter;
+            }
+
+            waiter?.TrySetResult(written);
+        }
+
+        public void Fail(Exception error)
+        {
+            TaskCompletionSource<FileMetadata?>? waiter;
+
+            lock (_lock)
+            {
+                if (_completed)
+                {
+                    return;
+                }
+
+                _completed = true;
+                _error = ExceptionDispatchInfo.Capture(error);
+                waiter = _waiter;
+            }
+
+            waiter?.TrySetException(error);
+        }
+
+        public ValueTask<FileMetadata?> WaitAsync(CancellationToken ct)
+        {
+            Task<FileMetadata?> task;
+
+            lock (_lock)
+            {
+                if (_completed)
+                {
+                    _error?.Throw();
+                    return new(_written);
+                }
+
+                _waiter ??= new(TaskCreationOptions.RunContinuationsAsynchronously);
+                task = _waiter.Task;
+            }
+
+            return new(task.WaitAsync(ct));
+        }
+    }
 
     private enum Turn
     {
@@ -59,6 +137,8 @@ internal sealed class WriteStep : Step, IMapStep, IReplayObserver, ICompletionOb
 
     public override bool ReadsScopes => false;
 
+    public override int? MaxConcurrency => _output is PhysicalFileSystem ? PhysicalFileSystem.MaxConcurrentWrites : null;
+
     public override ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
     {
         _written.Clear();
@@ -75,11 +155,10 @@ internal sealed class WriteStep : Step, IMapStep, IReplayObserver, ICompletionOb
 
     public async ValueTask<FileList> ProcessAsync(VirtualFile file, StepContext context, CancellationToken ct)
     {
-        var writing = new TaskCompletionSource<FileMetadata?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var output = context.Build.Output;
         var isReadFrom = file.Content.IsReadFrom(output, file.Path);
         long? length = null;
-        FileMetadata? written;
+        FileMetadata? written = null;
 
         // Encode once and hash the rented UTF-8/raw bytes before Register (which reads file.Ref), avoiding a second encode when writing.
         var hasPreRented = !file.Content.IsHashKnown && !isReadFrom;
@@ -90,7 +169,8 @@ internal sealed class WriteStep : Step, IMapStep, IReplayObserver, ICompletionOb
             file.Content.SetHashIfUnknown(Hash128.Of(preRented.Memory.Span));
         }
 
-        var (turn, existing) = Register(file, writing.Task);
+        var registration = new Registration(Describe(file), file.SourcePath, file.Ref);
+        var (turn, existing) = Register(file.Path, registration);
 
         if (turn == Turn.LeftOut)
         {
@@ -102,7 +182,7 @@ internal sealed class WriteStep : Step, IMapStep, IReplayObserver, ICompletionOb
         if (turn == Turn.Same)
         {
             // The same file, written by another unit.
-            written = await existing!.Written.WaitAsync(ct);
+            written = await existing!.WaitAsync(ct);
         }
         else
         {
@@ -116,39 +196,24 @@ internal sealed class WriteStep : Step, IMapStep, IReplayObserver, ICompletionOb
                 {
                     if (hasPreRented)
                     {
-                        await output.WriteFileAsync(file.Path, preRented.Memory);
-                        length = preRented.Memory.Length;
-
-                        // A file is known by its length and time: the one it replaces must not be taken for it.
-                        while (replaced != null && await output.GetFileMetadataAsync(file.Path) is var now && now.Length == replaced.Length && now.LastWriteTimeUtc == replaced.LastWriteTimeUtc)
-                        {
-                            await Task.Delay(1, ct);
-                            await output.WriteFileAsync(file.Path, preRented.Memory);
-                        }
+                        (length, written) = await WriteBytesAsync(output, file.Path, preRented.Memory, replaced, ct);
                     }
                     else
                     {
-                        // Creates the directory too.
                         using var bytes = await file.Content.RentBytesAsync(ct);
-                        await output.WriteFileAsync(file.Path, bytes.Memory);
-                        length = bytes.Memory.Length;
-
-                        // A file is known by its length and time: the one it replaces must not be taken for it.
-                        while (replaced != null && await output.GetFileMetadataAsync(file.Path) is var now && now.Length == replaced.Length && now.LastWriteTimeUtc == replaced.LastWriteTimeUtc)
-                        {
-                            await Task.Delay(1, ct);
-                            await output.WriteFileAsync(file.Path, bytes.Memory);
-                        }
+                        (length, written) = await WriteBytesAsync(output, file.Path, bytes.Memory, replaced, ct);
                     }
                 }
+                else if (_records)
+                {
+                    written = await output.GetFileMetadataAsync(file.Path);
+                }
 
-                // Read before another file can replace this one.
-                written = _records ? await output.GetFileMetadataAsync(file.Path) : null;
-                writing.SetResult(written);
+                registration.Complete(written);
             }
             catch (Exception e)
             {
-                writing.TrySetException(e);
+                registration.Fail(e);
                 throw;
             }
         }
@@ -156,7 +221,7 @@ internal sealed class WriteStep : Step, IMapStep, IReplayObserver, ICompletionOb
         if (_records)
         {
             written ??= await output.GetFileMetadataAsync(file.Path);
-            context.Dependencies.RecordWritten(file.Path, written.Length, written.LastWriteTimeUtc);
+            context.Dependencies.RecordWritten(file.Path, written.Value.Length, written.Value.LastWriteTimeUtc);
         }
 
         if (isReadFrom)
@@ -169,19 +234,39 @@ internal sealed class WriteStep : Step, IMapStep, IReplayObserver, ICompletionOb
             return FileList.Of(file.With(Name));
         }
 
-        length ??= file.Content.Length ?? (await output.GetFileMetadataAsync(file.Path)).Length;
+        length ??= file.Content.Length ?? written?.Length ?? (await output.GetFileMetadataAsync(file.Path)).Length;
         return FileList.Of(file.With(Name, content: FileContent.FromWritten(output, file.Path, length.Value, file.Content)));
+    }
+
+    private async ValueTask<(long Length, FileMetadata? Written)> WriteBytesAsync(IFileSystem output, FPath path, ReadOnlyMemory<byte> memory, FileMetadata? replaced, CancellationToken ct)
+    {
+        if (!_records && replaced == null)
+        {
+            await output.WriteFileAsync(path, memory);
+            return (memory.Length, null);
+        }
+
+        var now = await output.WriteFileAndStatAsync(path, memory);
+
+        // A file is known by its length and time: the one it replaces must not be taken for it.
+        while (replaced is { } prev && now.Length == prev.Length && now.LastWriteTimeUtc == prev.LastWriteTimeUtc)
+        {
+            await Task.Delay(1, ct);
+            now = await output.WriteFileAndStatAsync(path, memory);
+        }
+
+        return (memory.Length, _records ? now : null);
     }
 
     /// <summary>
     /// Waits until a file that is replaced is written, so that its replacement is written after it. Null when it could not
     /// be written: its own unit reports why.
     /// </summary>
-    private static async Task<FileMetadata?> WaitForAsync(Registration replaced, CancellationToken ct)
+    private static async ValueTask<FileMetadata?> WaitForAsync(Registration replaced, CancellationToken ct)
     {
         try
         {
-            return await replaced.Written.WaitAsync(ct);
+            return await replaced.WaitAsync(ct);
         }
         catch (Exception) when (!ct.IsCancellationRequested)
         {
@@ -200,7 +285,7 @@ internal sealed class WriteStep : Step, IMapStep, IReplayObserver, ICompletionOb
         {
             if (!_keepGoing)
             {
-                Register(file, AsWritten);
+                Register(file.Path, new Registration(Describe(file), file.SourcePath, file.Ref, completed: true));
                 continue;
             }
 
@@ -208,7 +293,8 @@ internal sealed class WriteStep : Step, IMapStep, IReplayObserver, ICompletionOb
             {
                 if (!_written.TryGetValue(file.Path, out var existing))
                 {
-                    Register(file, _output!.GetFileMetadataAsync(file.Path).AsTask()!);
+                    var stat = _output!.TryGetFileMetadataAsync(file.Path).AsTask().GetAwaiter().GetResult();
+                    Register(file.Path, new Registration(Describe(file), file.SourcePath, file.Ref, completed: true, written: stat));
                 }
                 else if (existing.Ref != file.Ref)
                 {
@@ -220,33 +306,29 @@ internal sealed class WriteStep : Step, IMapStep, IReplayObserver, ICompletionOb
         return true;
     }
 
-    private static readonly Task<FileMetadata?> AsWritten = Task.FromResult<FileMetadata?>(null);
-
     /// <summary>
-    /// Registers the output path of <paramref name="file"/>, written once <paramref name="written"/> completes. Returns
-    /// what its unit does, with the registration that had the path first.
+    /// Registers the output path of <paramref name="path"/>. Returns what its unit does, with the registration that had
+    /// the path first.
     /// </summary>
     /// <exception cref="DouzeException">Another file has the path, and the policy is not to keep going.</exception>
-    private (Turn Turn, Registration? Existing) Register(VirtualFile file, Task<FileMetadata?> written)
+    private (Turn Turn, Registration? Existing) Register(FPath path, Registration registration)
     {
-        var registration = new Registration(Describe(file), file.SourcePath, file.Ref, written);
-
         if (_keepGoing)
         {
             lock (_duplicates)
             {
-                return RegisterEveryVersion(file.Path, registration);
+                return RegisterEveryVersion(path, registration);
             }
         }
 
-        var existing = _written.GetOrAdd(file.Path, registration);
+        var existing = _written.GetOrAdd(path, registration);
 
         if (ReferenceEquals(existing, registration))
         {
             return (Turn.First, null);
         }
 
-        return existing.Ref == registration.Ref ? (Turn.Same, existing) : throw new DouzeException(DuplicateMessage(file.Path, existing, registration));
+        return existing.Ref == registration.Ref ? (Turn.Same, existing) : throw new DouzeException(DuplicateMessage(path, existing, registration));
     }
 
     private (Turn Turn, Registration? Existing) RegisterEveryVersion(FPath path, Registration registration)

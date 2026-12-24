@@ -301,14 +301,7 @@ internal sealed class HighlightStep : Step, IMapStep
     {
         try
         {
-            await using var stream = await context.Source.OpenFileAsync(FPath.Combine(FPath.Root, path));
-            using var memory = new MemoryStream();
-            await stream.CopyToAsync(memory);
-            return memory.ToArray();
-        }
-        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
-        {
-            return null;
+            return await context.Source.TryReadFileAsync(FPath.Combine(FPath.Root, path));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

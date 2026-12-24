@@ -32,12 +32,10 @@ internal static class StaleOutputs
 
         foreach (var file in stale)
         {
-            if (!(await output.GetFileEntryAsync(file.Key)).Exists)
+            if (await output.TryGetFileMetadataAsync(file.Key) is not { } info)
             {
                 continue;
             }
-
-            var info = await output.GetFileMetadataAsync(file.Key);
 
             if (!file.Any(x => x.Length == info.Length && x.LastWriteTimeUtc == info.LastWriteTimeUtc))
             {
