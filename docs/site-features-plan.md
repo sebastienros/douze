@@ -1333,6 +1333,20 @@ template misses the pages of a pagination (`collections.all` has the template on
 replaces it, in the default workflow when `site.url` is set; a `sitemap.xml.liquid` of the site still wins. Fallback
 copies are left out rather than listed: `locale_pages` is not needed for it.
 
+**Blog: tag pages, feeds, excerpts, drafts (done).** Written after the plan, for blogs. No step was added: what
+groups or lists pages is an option of `paginate` or a filter, and what renders inside a page is a filter.
+
+- `pagination.by` (a key, or a date with `format`) and the `group_by` filter make the same groups (`Taxonomy`), with the
+  labels and slugs of the `taxonomies` data. Two terms with one slug are an error. `pagination.reverse`. `title` and
+  `description` are rendered per page. `pagination.pages` are links without items.
+- `collection` joins a collection next to `tags`.
+- `excerpt`, `page_content`, `reading_time` and `feed` read the source of a collection item when a template shows it
+  (`PageContent`), rather than a `collect` step with `content: true`, which holds every body in memory. The unit depends
+  on the files it read. Rejected: reading the content after `markdown`, which orders every list after every page.
+- `feed` writes RSS, Atom and JSON Feed (`Feeds/FeedWriter.cs`): escaping, dates, ids and absolute urls are easy to get
+  wrong in a template, which stays possible.
+- `frontmatter` drops drafts and pages dated after the date of the build (`--drafts`, `--date`, `future: true`).
+
 ### 3.13 Redirects
 
 **What the site needs.** About 180 old urls redirected to new ones, 14 of them in a locale, one of them to a target

@@ -414,7 +414,8 @@ Some **Markdown** in a layout.
 ```
 
 `markdownify: inline: true` renders a single paragraph without `<p>`. `strip_markdown` gives the plain text, and
-`excerpt` the first paragraph of rendered HTML, or what comes before `<!-- more -->`.
+`excerpt` the first paragraph of rendered HTML, or what comes before `<!-- more -->`. In a list of posts,
+`{{ post | excerpt }}` takes the post itself: see [Build a blog](blog.md#the-post-list).
 
 ## See also
 

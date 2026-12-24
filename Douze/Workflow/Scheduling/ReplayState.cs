@@ -144,6 +144,12 @@ internal sealed class ReplayState
                 return known;
             }
 
+            // A page whose content a list shows: a source file of the build, which is not read to be hashed again.
+            if (context.Cache is { } cache && cache.TryGetCurrentSourceHash(path, out known))
+            {
+                return known;
+            }
+
             if (!(await context.Source.GetFileEntryAsync(path)).Exists)
             {
                 return DependencySet.Absent;

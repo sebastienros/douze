@@ -1,14 +1,14 @@
 ---
 title: "Unit 5: Data and collections"
-description: Use data files for site settings and navigation, list posts with collections, generate tag pages with pagination, an RSS feed and a sitemap.
+description: Use data files for site settings and navigation, list posts with a collection, generate a page per tag, an RSS feed and a sitemap.
 ---
 
 In this unit you will:
 
 - move the site's settings and its navigation to data files,
 - list the posts with `collections.post`, newest first, on a blog page and on the home page,
-- generate a page per topic with pagination,
-- generate an RSS feed and a sitemap from templates.
+- generate a page per tag with pagination,
+- generate an RSS feed and a sitemap.
 
 ## Step 1: add the site's settings
 
@@ -104,8 +104,16 @@ Douze escapes what `{{ }}` outputs for HTML: the `'` of "Ada's blog" is written 
 
 ## Step 3: list the posts on a blog page
 
-Remember the `tags` of the posts? Douze groups the pages by tag in **collections**: `collections.post` is the list of
-every page tagged `post`, sorted by `date`, oldest first. Create `_content/blog.md`:
+Douze groups pages in **collections**. Name the one of the posts in their folder data, `_content/posts/posts.yml`:
+
+```yaml title="_content/posts/posts.yml" ins={3}
+layout: post.html
+author: Ada
+collection: post
+```
+
+`collections.post` is now the list of every page of the folder, sorted by `date`, oldest first. Create
+`_content/blog.md`:
 
 ```md title="_content/blog.md"
 ---
@@ -119,28 +127,29 @@ All my posts, newest first.
 <ul class="post-list">
 {%- for post in posts %}
   <li>
-    <a href="{{ post.data.url | replace: "index.html", "" }}">{{ post.data.title }}</a>
-    <time datetime="{{ post.data.date | date: "%Y-%m-%d" }}">{{ post.data.date | date: "%B %-d, %Y" }}</time>
+    <a href="{{ post.url | replace: "index.html", "" }}">{{ post.data.title }}</a>
+    <time datetime="{{ post.date | date: "%Y-%m-%d" }}">{{ post.date | date: "%B %-d, %Y" }}</time>
   </li>
 {%- endfor %}
 </ul>
 
-## Topics
+## Tags
 
-{% for topic in topics %}
-- [{{ topic.name }}](/tags/{{ topic.name }}/): {{ topic.description }}
+{% assign tags = collections.post | group_by: "tags" %}
+{% for tag in tags %}
+- [{{ tag.label }}](/tags/{{ tag.slug }}/) ({{ tag.size }}): {{ tag.description }}
 {%- endfor %}
 ```
 
 {% raw %}
-Each item of a collection has the page's variables in `data`: `post.data.title`, `post.data.date`, `post.data.url`.
-The `reverse` filter puts the newest post first.
+Each item of a collection has the page's variables in `data`, such as `post.data.title`, and its `url` and `date` at
+its root. The `reverse` filter puts the newest post first. `group_by: "tags"` gives a group per tag of the posts, with
+its `label`, its `slug` for urls and its `size`, the number of posts.
 {% endraw %}
 
 Open `http://localhost:8080/blog/`: the three posts are listed, the newest first. Add a fourth post to
-`_content/posts/` and it shows up in the list as soon as you save it.
-
-The Topics section reads `topics`, a data file that you create in step 5.
+`_content/posts/` and it shows up in the list as soon as you save it. The links of the tags lead nowhere yet: step 5
+creates their pages.
 
 ## Step 4: list the latest posts on the home page
 
@@ -158,44 +167,33 @@ title: Home
 
 {% assign posts = collections.post | reverse %}
 {% for post in posts limit: 2 %}
-- [{{ post.data.title }}]({{ post.data.url | replace: "index.html", "" }}): {{ post.data.description }}
+- [{{ post.data.title }}]({{ post.url | replace: "index.html", "" }}): {{ post.data.description }}
 {%- endfor %}
 
 [All posts](/blog/)
 ```
 
-## Step 5: generate a page per topic
+## Step 5: generate a page per tag
 
-The posts have topic tags besides `post`: `douze` and `liquid`. A page per topic lists its posts. Rather than writing
-one page per topic, write one page that Douze **paginates** over a list of topics.
-
-Create the list, `_data/topics.yml`:
-
-```yaml title="_data/topics.yml"
-- name: douze
-  description: Posts about Douze itself.
-- name: liquid
-  description: Posts about the Liquid template language.
-```
-
-Then create `_content/tags.md`:
+A page per tag lists its posts. Rather than writing one page per tag, write one page that Douze **paginates** by tag.
+Create `_content/tags.md`:
 
 ```md title="_content/tags.md"
 ---
-title: Topic
+title: "Posts about {{ pagination.group.label }}"
 pagination:
-  data: topics
-  size: 1
-  alias: topic
-permalink: /tags/{{ topic.name }}/
+  data: collections.post
+  by: tags
+  reverse: true
+permalink: /tags/{{ pagination.group.slug }}/
 ---
-# Posts about {{ topic.name }}
+# {{ title }}
 
-{{ topic.description }}
+{{ pagination.group.description }}
 
 <ul class="post-list">
-{%- for post in collections[topic.name] %}
-  <li><a href="{{ post.data.url | replace: "index.html", "" }}">{{ post.data.title }}</a></li>
+{%- for post in pagination.items %}
+  <li><a href="{{ post.url | replace: "index.html", "" }}">{{ post.data.title }}</a></li>
 {%- endfor %}
 </ul>
 
@@ -203,22 +201,33 @@ permalink: /tags/{{ topic.name }}/
 ```
 
 {% raw %}
-`pagination` splits the `topics` list into pages of `size` items: one topic per page here. `alias: topic` names the
-item of each page, and the permalink uses it to write each page to its own path, `/tags/douze/` and `/tags/liquid/`.
-`collections[topic.name]` is the collection of that tag.
+`by: tags` groups the posts by their tags and writes a page per group: `pagination.group` is the tag and
+`pagination.items` its posts, newest first with `reverse: true`. The title and the permalink are rendered for each page,
+so the pages are written to `/tags/douze/` and `/tags/liquid/`. A new tag in a post gets its page without any other
+change.
 {% endraw %}
+
+Tags can have a label and a description. They are optional, and live in `_data/taxonomies.yml`:
+
+```yaml title="_data/taxonomies.yml"
+tags:
+  douze:
+    description: Posts about Douze itself.
+  liquid:
+    label: Liquid
+    description: Posts about the Liquid template language.
+```
 
 Open `http://localhost:8080/tags/douze/`: it lists the first two posts.
 
-:::tip[Pages of several items]
-With `size: 10` and a collection as `data`, such as `data: collections.post`, the same front matter paginates a long
-list of posts into pages of ten: `pagination.items` holds the posts of each page, and `pagination.page.next` and
-`pagination.page.previous` link the pages. See [Pagination](../guide/pagination.md).
+:::tip[Pages of ten posts]
+With `size: 10`, a tag with many posts gets several pages, and so does the blog page with `data: collections.post`:
+`pagination.page.next` and `pagination.page.previous` link them. See [Pagination](../guide/pagination.md).
 :::
 
-Link the topics from the posts. Replace `_includes/post.html`:
+Link the tags from the posts. Replace `_includes/post.html`:
 
-```html title="_includes/post.html" ins={7-12}
+```html title="_includes/post.html" ins={7-11}
 ---
 layout: base.html
 ---
@@ -227,53 +236,31 @@ layout: base.html
   <p class="meta">Published on <time datetime="{{ date | date: "%Y-%m-%d" }}">{{ date | date: "%B %-d, %Y" }}</time> by {{ author }}</p>
   <p class="tags">
     {%- for tag in tags %}
-    {%- unless tag == "post" %}
-    <a href="/tags/{{ tag }}/">#{{ tag }}</a>
-    {%- endunless %}
+    <a href="/tags/{{ tag | slug }}/">#{{ tag }}</a>
     {%- endfor %}
   </p>
   {{ content }}
 </article>
 ```
 
-:::caution[Tags are not merged]
-A page's `tags` replace those of its folder data: they are not added together. That is why each post lists `post`
-itself, rather than `_content/posts/posts.yml` setting it for every post.
-:::
-
 ## Step 6: generate an RSS feed
 
-A feed is a template too. A file named `feed.xml.liquid` is rendered with Liquid, like a page, and written as
-`feed.xml`. Create `_content/feed.xml.liquid`:
+A feed lets readers follow the blog in a feed reader. A file named `feed.xml.liquid` is rendered with Liquid, like a
+page, and written as `feed.xml`. Create `_content/feed.xml.liquid`, with a single line:
 
 ```liquid title="_content/feed.xml.liquid"
-<?xml version="1.0" encoding="utf-8"?>
-<rss version="2.0">
-  <channel>
-    <title>{{ site.title }}</title>
-    <link>{{ "/" | absolute_url }}</link>
-    <description>{{ site.description }}</description>
-    {%- assign posts = collections.post | reverse %}
-    {%- for post in posts %}
-    <item>
-      <title>{{ post.data.title }}</title>
-      <link>{{ post.data.url | replace: "index.html", "" | absolute_url }}</link>
-      <guid>{{ post.data.url | replace: "index.html", "" | absolute_url }}</guid>
-      <pubDate>{{ post.data.date | date_to_rfc822 }}</pubDate>
-      <description>{{ post.data.description }}</description>
-    </item>
-    {%- endfor %}
-  </channel>
-</rss>
+{{ collections.post | feed: "rss" }}
 ```
 
 {% raw %}
-`absolute_url` writes `site.url` before a path, and `date_to_rfc822` writes a date as RSS wants it. Values are escaped
-as in HTML pages, which is valid XML too. Layouts apply to HTML pages only, so the feed has none.
+The `feed` filter writes the whole feed: the 20 newest posts with their absolute links (from `site.url`), their dates
+and their excerpt, which is the `description` of these posts. The base layout already links the feed, so that readers
+find it from any page.
 {% endraw %}
 
-Open `http://localhost:8080/feed.xml`: the feed lists the three posts with their absolute links, such as
-`https://example.com/posts/third-post/`.
+Open `http://localhost:8080/feed.xml`: the feed lists the three posts, such as
+`https://example.com/posts/third-post/`. The [feeds recipe](../recipes/rss.md) has the full content of the posts, Atom
+and JSON feeds, and a feed per tag.
 
 ## Step 7: generate a sitemap
 
@@ -291,8 +278,8 @@ A sitemap lists every page of the site for search engines. `collections.all` has
 </urlset>
 ```
 
-Open `http://localhost:8080/sitemap.xml`. Two pages are left out: the 404 page, and `tags.md`, the template of the topic
-pages, which `collections.all` holds once with the path of the template rather than one entry per topic. The feed and
+Open `http://localhost:8080/sitemap.xml`. Two pages are left out: the 404 page, and `tags.md`, the template of the tag
+pages, which `collections.all` holds once with the path of the template rather than one entry per tag. The feed and
 the sitemap are not in the collections either, because templates such as `feed.xml.liquid` are not pages.
 
 :::tip[The built-in sitemap]
@@ -300,8 +287,9 @@ This template shows how to list the pages of a site. Douze also writes a complet
 when `douze.yml` has the `url` of the site: see [Add a sitemap](../recipes/sitemap.md).
 :::
 
-See [Feeds, sitemaps and other outputs](../guide/outputs.md), and the [RSS feed](../recipes/rss.md) and
-[sitemap](../recipes/sitemap.md) recipes, for more.
+See [Feeds, sitemaps and other outputs](../guide/outputs.md), and the
+[sitemap](../recipes/sitemap.md) recipe. The [blog guide](../guide/blog.md) goes further than this tutorial: excerpts,
+authors, archives, reading time, related posts and drafts.
 
 :::tip[Check your understanding]
 
@@ -316,8 +304,7 @@ See [Feeds, sitemaps and other outputs](../guide/outputs.md), and the [RSS feed]
 
 1. `site.title`: the file `site.yml` is the variable `site`.
 2. By date, oldest first. The `reverse` filter reverses it.
-3. One per topic of `_data/topics.yml`, so two, written to the path of the permalink: `/tags/douze/` and
-   `/tags/liquid/`.
+3. One per tag of the posts, so two, written to the path of the permalink: `/tags/douze/` and `/tags/liquid/`.
 
 </details>
 

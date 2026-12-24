@@ -1,6 +1,6 @@
 ---
 title: Collections
-description: Group pages with tags, list them with collections.all and collections.<tag>, find them by url, and sort, filter and group them.
+description: Group pages with a collection name and tags, list them with collections.all and collections.<tag>, find them by url, and sort, filter and group them.
 liquid: false
 ---
 
@@ -29,12 +29,24 @@ tags: post
 
 A page's own `tags` replace the folder's: `second.md` above is in `post` and `news` because it lists both.
 
+## collection
+
+`collection` puts a page in a collection too, next to its `tags`. Set it in the data file of a folder for the kind of
+its pages, and keep `tags` for their topics: a page that sets its own tags stays in the collection of its folder.
+
+```yaml title="_content/blog/blog.yml"
+collection: post
+```
+
+With this file, `second.md` only needs `tags: [news]`, and a [page per tag](blog.md#a-page-per-tag) does not get a
+page for `post`.
+
 ## The collections
 
 | Name | Holds |
 |---|---|
 | `collections.all` | every page (`.md` and `.html`) that reaches the `collect` step |
-| `collections.<tag>` | the pages that have the tag |
+| `collections.<name>` | the pages that have the name in their `collection` or their `tags` |
 | `collections.urls` | the same pages by url, without `index.html`: `collections.urls["/blog/first/"]` |
 
 Each item is `{ data, date, url, inputPath }`, where `data` is the page's data (`post.data.title`,
@@ -42,7 +54,8 @@ Each item is `{ data, date, url, inputPath }`, where `data` is the page's data (
 the page's url (with `index.html`) and `inputPath` its source path (`/posts/first.md`). Liquid filters take a member
 name, not a path like `data.date`, so filter and sort on these: `collections.post | sort: 'date' | reverse`,
 `collections.all | where: 'url', url`.
-Items do not hold the page's content (see [Content in collections](#content-in-collections)).
+Items do not hold the page's content, but `excerpt`, `page_content` and `reading_time` read it from the page's source
+file: `{{ post | excerpt }}` (see [Content in collections](#content-in-collections)).
 
 ```liquid title="_content/index.html"
 <ul>
@@ -85,7 +98,8 @@ expression, for lists of pages:
 
 | Filter | Result |
 |---|---|
-| `where_exp: "item", "item.data.draft != true"` | the items for which the expression is true |
+| `group_by: "tags"`, `group_by: "date", "%Y"` | a group per tag or per date, with a `label`, a `slug`, its `items` and its `size` |
+| `where_exp: "item", "item.data.rating > 3"` | the items for which the expression is true |
 | `sort_by: "data.title"`, `sort_by: "data.date", "desc"` | the items sorted by the value at a path, missing values last |
 | `group_by_exp: "item", "item.data.date \| date: '%Y'"` | `{ name, items, size }` per value, in order of appearance |
 | `index_by: "data.url"` | an object of the items by the value at a path |
@@ -93,12 +107,12 @@ expression, for lists of pages:
 Filters are applied in an `assign`, then the result is looped over: a `for` tag takes a variable, not a filter chain.
 
 ```liquid title="_content/index.html"
-{%- assign posts = collections.post | where_exp: "item", "item.data.draft != true" | sort_by: "data.date", "desc" %}
+{%- assign posts = collections.post | where_exp: "item", "item.data.rating > 3" | sort_by: "date", "desc" %}
 {%- for post in posts %}
   <a href="{{ post.data.url | replace: 'index.html', '' }}">{{ post.data.title }}</a> {{ post.data.date | date: "%Y-%m-%d" }}
 {%- endfor %}
 
-{%- assign years = collections.post | group_by_exp: "item", "item.data.date | date: '%Y'" %}
+{%- assign years = collections.post | group_by: "date", "%Y" %}
 {%- for year in years %}
   <h2>{{ year.name }}</h2> {{ year.size }} posts
 {%- endfor %}
@@ -124,9 +138,16 @@ Its `match` is `**/*.html` and `**/*.md` by default. Its options:
 
 ### Content in collections
 
-By default, editing the body of a page does not build the collections again, and so does not render the pages that
-list it, only the page itself. A page's title, tags or date do. A feed that shows the content of each post needs
-`content: true` on a second step, placed after `markdown` so that `content` is HTML:
+Editing the body of a page does not build the collections again, and so does not render the pages that list it, only
+the page itself. A page's title, tags or date do. A list that shows the text of a page with `excerpt` or `page_content`
+is rendered again when that page changes:
+
+```liquid
+{% for post in collections.post %}{{ post | page_content }}{% endfor %}
+```
+
+These filters render the source file with Liquid and Markdown. To get what later steps make of a page, such as
+highlighted code, add a second step after them with `content: true`:
 
 ```yaml title="douze.yml"
 posts:
@@ -156,5 +177,6 @@ them only when the order changed. See [Cache and incremental builds](cache.md).
 - [collect step reference](../reference/steps/collect.md)
 - [Liquid filters and tags](../reference/liquid.md)
 - [Template data](../reference/template-data.md)
+- [Build a blog](blog.md): tag pages, archives, feeds
 - [Pagination](pagination.md)
 - [Data files](data.md)

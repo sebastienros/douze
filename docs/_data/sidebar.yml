@@ -54,6 +54,7 @@
         - /douze/guide/data/
         - /douze/guide/collections/
         - /douze/guide/pagination/
+        - /douze/guide/blog/
         - /douze/guide/images/
         - /douze/guide/social-images/
     - label: Build performance

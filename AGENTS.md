@@ -44,6 +44,9 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
   (`FileContent.FromUtf8`). A unit that runs work in parallel takes the slots nobody uses
   (`BuildContext.TakeFreeSlots`), so that the build stays within `-p`. No PLINQ: a single parallel `OrderBy` makes the
   native binary nearly three times larger.
+- `Douze/Workflow/Taxonomy.cs`: the terms pages are grouped by (tags, authors, dates), with the labels and slugs of the
+  `taxonomies` data; shared by `pagination.by` and the `group_by`, `term`, `terms` and `feed` filters (`Liquid/Filters/TaxonomyFilters.cs`, `FeedFilters.cs`). `Douze/Feeds/FeedWriter.cs` writes RSS, Atom and JSON Feed.
+- `Douze/Liquid/PageContent.cs`: the content of a collection item (`excerpt`, `page_content`, `reading_time`, `feed`), rendered from its source file when a template shows it. Collections never hold contents for it, and the unit depends on the source files it read. `PageContentCache` renders an excerpt or a word count once per build; whole contents are never kept.
 - `Douze/Workflow/LocaleSet.cs`: `site.locales` (`BuildContext.Locales`, `LocaleSet.None` without the section), also exposed to templates as `site.locales` in the settings scope.
 - `versions` (`Workflow/Steps/VersionsStep.cs`) is a metadata-only reduce that publishes `page_versions`, by url;
   `version-aliases` serves the other addresses of a version; `douze versions add` (`Cli/VersionsCommand.cs`) copies a
@@ -147,7 +150,10 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
   `DependencySet.Dates`, through `DependencyTracker.Current`. Code that reads a node's value handles `FileDateNode`
   next to `NodeValue<DateTime>`.
 - Data files are keyed by file name: `_data/colors.json` is `colors`. The nearest scope wins: own data, folder data (nearest folder first), site data, the `site:` settings of `douze.yml` (`site.url`, whose `site` object is completed rather than hidden by a `site` data object), then the front matter of layouts.
-- Collection items (`collections.all`, `collections.<tag>`) are sorted by date ascending, using front matter `date` if defined, or `page.date` (the file date) otherwise, then by path (ordinal). This matches Eleventy.
+- Builds are deterministic for a date: `BuildContext.Date` (`--date`, or the start of the build) is the only clock a step reads. `frontmatter` drops drafts and pages dated after it, counted in `BuildContext.LeftOut` for the end of the build. Their units set `StepContext.SkipCache`: a result that depends on the date is never stored.
+- A unit that works on many items (`paginate`) runs them with `BuildContext.ForEachAsync`, on its slot and the free ones, never over `-p`, and stores the results by index.
+- Dates of metadata are read with `NodeDates` (a date without a time zone is UTC), so that the output does not depend on the machine.
+- Collection items (`collections.all`, `collections.<name>`) are sorted by date ascending, using front matter `date` if defined, or `page.date` (the file date) otherwise, then by path (ordinal). This matches Eleventy.
 - Collection items expose the page's data as `data`, plus the resolved `date`, `url` and `inputPath` at their root, so standard Liquid filters work on them (`sort: 'date'`). Shopify Liquid filters don't support dotted paths like `data.date`.
 - `collections.urls` keys pages by normalized url (`LocaleSet.NormalizeUrl`: no trailing `index.html`); the navigation and locale filters compare urls the same way.
 - `collect` also contributes `collections:sources` (`CollectStep.Sources`), the url of every `.md` source file, which

@@ -46,8 +46,8 @@ steps:
 
 ## Leave pages out
 
-The 404 page is left out. For another page, set `sitemap: false` in its front matter. `noindex: true` does it too, and
-a layout can write the tag for search engines from it:
+The 404 page is left out, and drafts are not in the site. For another page, set `sitemap: false` in its front matter.
+`noindex: true` does it too, and a layout can write the tag for search engines from it:
 
 ```md title="_content/thanks.md"
 ---
@@ -62,7 +62,7 @@ noindex: true
 
 For a folder, set the key in a data file of the folder:
 
-```yaml title="_content/drafts/drafts.yml"
+```yaml title="_content/internal/internal.yml"
 sitemap: false
 ```
 
@@ -149,6 +149,6 @@ A template at the path of the sitemap replaces the built-in one, for a format th
 
 - [sitemap step](../reference/steps/sitemap.md)
 - [Feeds, sitemaps and other outputs](../guide/outputs.md)
-- [Add an RSS feed](rss.md)
+- [Add feeds](rss.md)
 - [Add last modified time](modified-time.md)
 - [Internationalization](../guide/internationalization.md)

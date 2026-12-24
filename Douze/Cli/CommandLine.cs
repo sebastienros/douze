@@ -33,6 +33,9 @@ internal sealed class CommandLine
               --var <name>=<value>       set a variable of the workflow file's 'vars' section
               --env <name>=<variable>    set a variable from an environment variable, when it is set
           -p, --parallelism <n>          max parallel units (default: processor count)
+              --drafts               build drafts and pages dated in the future too (the default of serve)
+              --no-drafts            leave them out of serve
+              --date <date>          the date of the build, which decides what is in the future (default: now)
               --keep-going               report every error instead of stopping the failing step
               --fail-fast                stop everything on the first error
               --trace <file>             write a Chrome trace event file
@@ -55,6 +58,7 @@ internal sealed class CommandLine
     public string? Output { get; private set; }        // null: WorkflowSource.DefaultOutput (the workflow file's site.output in phase 2)
     public string? Workflow { get; private set; }
     public int? Parallelism { get; private set; }
+    public bool Drafts => _drafts ?? Command == Command.Serve;   // --drafts, --no-drafts; serve shows drafts unless told not to
     public FailurePolicy Failure { get; private set; } = FailurePolicy.Default;
     public string? TracePath { get; private set; }
     public string? TimelinePath { get; private set; }
@@ -69,6 +73,10 @@ internal sealed class CommandLine
     public string? VersionName { get; private set; }   // versions add
     public string? VersionFrom { get; private set; }   // null: the first version of the list
     public List<VarOverride> Vars { get; } = [];       // --var and --env, in order: the last one of a name wins
+
+    public DateTimeOffset? Date { get; private set; }   // --date; null: when the build starts
+
+    private bool? _drafts;
 
     /// <exception cref="CommandLineException">The arguments are invalid.</exception>
     public static CommandLine Parse(IReadOnlyList<string> args)
@@ -126,6 +134,9 @@ internal sealed class CommandLine
                 case "--var": result.Vars.Add(Assignment((name, value) => VarOverride.FromValue(name, value))); break;
                 case "--env": result.Vars.Add(Assignment((name, variable) => VarOverride.FromVariable(name, variable))); break;
                 case "-p" or "--parallelism": result.Parallelism = Positive(); break;
+                case "--drafts": result._drafts = true; break;
+                case "--no-drafts": result._drafts = false; break;
+                case "--date": result.Date = DateValue(); break;
                 case "--keep-going": result.Failure = FailurePolicy.KeepGoing; break;
                 case "--fail-fast": result.Failure = FailurePolicy.FailFast; break;
                 case "--trace": result.TracePath = Value(); break;
@@ -148,6 +159,11 @@ internal sealed class CommandLine
         if (args.Contains("--keep-going") && args.Contains("--fail-fast"))
         {
             throw new CommandLineException("'--keep-going' and '--fail-fast' cannot be used together");
+        }
+
+        if (args.Contains("--drafts") && args.Contains("--no-drafts"))
+        {
+            throw new CommandLineException("'--drafts' and '--no-drafts' cannot be used together");
         }
 
         if (result.Quiet && result.Verbose)
@@ -181,6 +197,17 @@ internal sealed class CommandLine
             }
 
             return create(value[..equals], value[(equals + 1)..]);
+        }
+
+        // Like the dates of pages: a date without a time zone is UTC.
+        DateTimeOffset DateValue()
+        {
+            var name = args[i];
+            var value = Value();
+
+            return DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var date)
+                ? date
+                : throw new CommandLineException($"option '{name}' needs a date such as 2026-01-31 or 2026-01-31T09:00:00Z, not '{value}'");
         }
 
         int Positive()

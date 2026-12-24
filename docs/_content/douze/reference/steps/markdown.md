@@ -134,7 +134,7 @@ A page that logged a broken link renders again in every build, so that the warni
 option 'extensions' of step 'markdown': unknown Markdown extension 'tabels'; did you mean 'pipetables'?
 option 'extensions' of step 'markdown': use the headings step for heading ids
 option 'extensions' of step 'markdown' must be a string or a list of strings
-error: markdown: /a/linker/index.md: /_content/a/linker.md: broken link 'draft.md': '/_content/a/draft.md' is not published ('permalink: false', or not an input of the workflow)
+error: markdown: /a/linker/index.md: /_content/a/linker.md: broken link 'draft.md': '/_content/a/draft.md' is not published ('permalink: false', a draft, or not an input of the workflow)
 ```
 
 The second one is for `autoidentifiers`, the last one for `broken-links: fail`.

@@ -197,7 +197,7 @@ internal sealed class LinkRewriter
 
         if (page.Urls.IsComplete())
         {
-            return (null, $"'{file}' is not published ('permalink: false', or not an input of the workflow)");
+            return (null, $"'{file}' is not published ('permalink: false', a draft, or not an input of the workflow)");
         }
 
         if (!_urls.IsContent(file))

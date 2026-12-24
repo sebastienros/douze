@@ -312,6 +312,11 @@ internal sealed class DependencyTracker
                     // A key also read by this unit depends on its whole value: what each read is not merged.
                     _lookups[(lookup.Directory, lookup.Key)] = LookupRecord.Whole(existing.Scopes);
                 }
+                else
+                {
+                    // Two sets that read other parts of one value (two posts of a list, with other links): both are kept.
+                    existing.AddKnown(lookup);
+                }
             }
 
             foreach (var (path, length, lastWriteTimeUtc) in set.Written)
@@ -341,7 +346,7 @@ internal sealed class DependencyTracker
             // Most sets are the links of a page, without anything else.
             return new DependencySet(
                 _templates.Count == 0 ? [] : [.. _templates.Select(x => (x.Key, x.Value)).OrderBy(x => x.Key)],
-                _lookups.Count == 0 ? [] : [.. _lookups.Select(x => x.Value.ToLookup(x.Key.Directory, x.Key.Key)).OrderBy(x => x.Directory).ThenBy(x => x.Key, StringComparer.Ordinal)],
+                _lookups.Count == 0 ? [] : [.. _lookups.SelectMany(x => x.Value.ToLookups(x.Key.Directory, x.Key.Key)).OrderBy(x => x.Directory).ThenBy(x => x.Key, StringComparer.Ordinal).ThenBy(x => x.Access?.Shape ?? default)],
                 _written.Count == 0 ? [] : [.. _written.Select(x => (x.Key, x.Value.Length, x.Value.LastWriteTimeUtc)).OrderBy(x => x.Key)],
                 _dates.Count == 0 ? [] : [.. _dates.Select(x => (x.Key, x.Value)).OrderBy(x => x.Key)],
                 PresentSet());
@@ -378,10 +383,11 @@ internal sealed class DependencyTracker
     /// </summary>
     private sealed class LookupRecord
     {
-        private Lookup? _known;
+        // From other sets: what each of them read of the value. One when it read the whole value.
+        private List<Lookup>? _known;
 
         /// <summary>
-        /// The scopes the key was resolved in; null for a lookup known from another set.
+        /// The scopes the key was resolved in; null for lookups known from other sets.
         /// </summary>
         public ScopeSet? Scopes { get; private init; }
 
@@ -393,15 +399,31 @@ internal sealed class DependencyTracker
 
         public static LookupRecord Tracked(ScopeSet scopes) => new() { Scopes = scopes, Recorder = new AccessRecorder() };
 
-        public static LookupRecord Known(Lookup lookup) => new() { _known = lookup };
+        public static LookupRecord Known(Lookup lookup) => new() { _known = [lookup] };
 
-        public Lookup ToLookup(FPath directory, string key)
+        public void AddKnown(Lookup lookup)
         {
-            if (_known is { } known)
+            if (_known![0].Access == null)
             {
-                return known;
+                return;
             }
 
+            if (lookup.Access == null)
+            {
+                _known.Clear();
+            }
+            else if (_known.Exists(x => ReferenceEquals(x.Access, lookup.Access) || x.Access!.Shape == lookup.Access.Shape))
+            {
+                return;
+            }
+
+            _known.Add(lookup);
+        }
+
+        public IEnumerable<Lookup> ToLookups(FPath directory, string key) => _known ?? [ToLookup(directory, key)];
+
+        private Lookup ToLookup(FPath directory, string key)
+        {
             var scopes = Scopes!;
             var access = Recorder?.Snapshot();
 

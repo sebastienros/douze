@@ -27,6 +27,15 @@ internal static class LinkScanner
     }
 
     /// <summary>
+    /// The positions in <paramref name="html"/> of the attribute values that hold urls, in order.
+    /// </summary>
+    public static void Scan(string html, List<(int Start, int End, bool IsSrcset)> values)
+    {
+        var collector = new PositionCollector(values);
+        Scan(html, ref collector);
+    }
+
+    /// <summary>
     /// Receives the attributes of a scan, in the order of the text.
     /// </summary>
     internal interface IVisitor
@@ -221,6 +230,17 @@ internal static class LinkScanner
         }
 
         return html.Length;
+    }
+
+    private readonly struct PositionCollector(List<(int Start, int End, bool IsSrcset)> values) : IVisitor
+    {
+        public void Attribute(ReadOnlySpan<char> name, int start, int end, bool isAnchor)
+        {
+            if (IsLink(name, out var isSrcset))
+            {
+                values.Add((start, end, isSrcset));
+            }
+        }
     }
 
     /// <summary>

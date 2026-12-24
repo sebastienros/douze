@@ -1,12 +1,11 @@
-using System.Globalization;
 using Douze.FileSystems;
 using Douze.Nodes;
 
 namespace Douze.Workflow.Steps;
 
 /// <summary>
-/// <c>uses: collect</c>. Builds <c>collections.all</c>, one <c>collections.&lt;tag&gt;</c> per tag and
-/// <c>collections.urls</c>, emits no files, and contributes <c>collections</c> (or <c>with.name</c>) to the site scope.
+/// <c>uses: collect</c>. Builds <c>collections.all</c>, one <c>collections.&lt;name&gt;</c> per value of
+/// the pages' <c>collection</c> and <c>tags</c>, and <c>collections.urls</c>, emits no files, and contributes <c>collections</c> (or <c>with.name</c>) to the site scope.
 /// Each item is <c>{ data: &lt;the file's metadata&gt; }</c> with, at its root, the resolved <c>date</c>, the <c>url</c>
 /// and the <c>inputPath</c> (the source path), so that standard filters can use them (<c>sort: 'date'</c>), plus
 /// <c>content</c> (the file's text) with <c>with.content: true</c>. Items are sorted by date (<c>date</c>, else
@@ -25,6 +24,7 @@ namespace Douze.Workflow.Steps;
 internal sealed class CollectStep : Step, IReduceStep, IDerivedScope
 {
     public const string Collections = "collections";
+    public const string Collection = "collection";
     public const string All = "all";
     public const string Urls = "urls";
     public const string Data = "data";
@@ -133,14 +133,14 @@ internal sealed class CollectStep : Step, IReduceStep, IDerivedScope
             var item = new Item(node, date, file.Path);
             items.Add(item);
 
-            foreach (var tag in GetTags(file.Metadata, scopes, deps))
+            foreach (var tag in GetCollections(file.Metadata, scopes, deps))
             {
                 if (!tagged.TryGetValue(tag, out var list))
                 {
                     tagged[tag] = list = [];
                 }
 
-                // A tag listed twice adds the file once.
+                // A name listed twice adds the file once.
                 if (list.Count == 0 || !ReferenceEquals(list[^1], item))
                 {
                     list.Add(item);
@@ -327,24 +327,16 @@ internal sealed class CollectStep : Step, IReduceStep, IDerivedScope
         return new NodeArray(items.OrderBy(x => x.Date).ThenBy(x => x.Path).Select(x => (Node?)x.Node).ToArray());
     }
 
-    private static IEnumerable<string> GetTags(Metadata metadata, ScopeSet scopes, DependencyTracker deps)
+    /// <summary>
+    /// The collections of a page: its <c>collection</c> and its <c>tags</c>. The first is for the kind of page (a folder
+    /// data file sets it for a whole folder), which keeps the second for the topics.
+    /// </summary>
+    private static IEnumerable<string> GetCollections(Metadata metadata, ScopeSet scopes, DependencyTracker deps)
     {
-        if (!scopes.TryResolve(metadata, "tags", null, deps, out var node, out _))
-        {
-            return [];
-        }
+        scopes.TryResolve(metadata, Collection, null, deps, out var collection, out _);
+        scopes.TryResolve(metadata, "tags", null, deps, out var tags, out _);
 
-        IEnumerable<Node?> tags = node switch
-        {
-            NodeArray array => array,
-            NodeValue value => [value],
-            _ => [],
-        };
-
-        return tags
-            .Select(x => x is NodeValue<string> s ? s.Value : (x as IFormattable)?.ToString(null, CultureInfo.InvariantCulture))
-            .Where(x => !string.IsNullOrWhiteSpace(x))
-            .Select(x => x!);
+        return Taxonomy.Names(collection).Concat(Taxonomy.Names(tags));
     }
 
     /// <summary>
@@ -354,42 +346,17 @@ internal sealed class CollectStep : Step, IReduceStep, IDerivedScope
     /// </summary>
     private static (DateTimeOffset Date, Node? Node) GetDate(Metadata metadata, ScopeSet scopes, DependencyTracker deps)
     {
-        if (scopes.TryResolve(metadata, Date, null, deps, out var date, out _) && TryGetDate(date, out var result))
+        if (scopes.TryResolve(metadata, Date, null, deps, out var date, out _) && NodeDates.TryGet(date, out var result))
         {
             return (result, NodeValue.Create(result));
         }
 
-        if (scopes.TryResolve(metadata, "page", null, deps, out var page, out _) && page is NodeObject pageObject && TryGetDate(pageObject[Date], out result))
+        if (scopes.TryResolve(metadata, "page", null, deps, out var page, out _) && page is NodeObject pageObject && NodeDates.TryGet(pageObject[Date], out result))
         {
             return (result, pageObject[Date] is FileDateNode fileDate ? fileDate : NodeValue.Create(result));
         }
 
         return (DateTimeOffset.MinValue, null);
-    }
-
-    private static bool TryGetDate(Node? node, out DateTimeOffset date)
-    {
-        switch (node)
-        {
-            case NodeValue<DateTimeOffset> dto:
-                date = dto.Value;
-                return true;
-
-            case FileDateNode fileDate:
-                var read = fileDate.Read();
-                date = read.Kind == DateTimeKind.Unspecified ? new DateTimeOffset(read, TimeSpan.Zero) : new DateTimeOffset(read);
-                return true;
-
-            case NodeValue<DateTime> dt:
-                date = dt.Value.Kind == DateTimeKind.Unspecified ? new DateTimeOffset(dt.Value, TimeSpan.Zero) : new DateTimeOffset(dt.Value);
-                return true;
-
-            case NodeValue<string> s when DateTimeOffset.TryParse(s.Value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out date):
-                return true;
-        }
-
-        date = default;
-        return false;
     }
 
     private sealed record Item(NodeObject Node, DateTimeOffset Date, FPath Path);

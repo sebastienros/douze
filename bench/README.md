@@ -718,6 +718,64 @@ The peak is mostly the headroom of the collector: the live objects of the refere
 clean build of 32,000 pages takes 380 MB more RSS than `main` with the Satori GC, and 120 MB less with the standard GC
 (1,155 MB instead of 1,274): the branch makes less garbage, and Satori collects later.
 
+### Blog: tag pages, feeds and excerpts, 2026-12-23
+
+`Douze.Bench blog` generates 10,000 posts of 3 KB with 3 tags out of 1,000, a post list with excerpts (1,000 pages), a
+paginated page per tag, the list of tags, a page per month, related, previous and next posts in the layout, a full
+content feed, and a feed of 20 excerpts per tag. Linux container, 4 cores, native binary with Satori GC, median of 3.
+
+| Site | Cache | HTML pages | Wall (s) | User (s) | Peak RSS (MB) |
+|---|---|---:|---:|---:|---:|
+| the posts alone (`--features off`), before | clean | 10,000 | 2.08 | 4.37 | 587 |
+| the posts alone (`--features off`) | clean | 10,000 | 2.23 | 4.52 | 537 |
+| the blog | clean | 14,474 | 4.80 | 11.82 | 624 |
+| the blog, tag feeds with the full content of 50 posts (108 MB of feeds) | clean | 14,474 | 5.38 | 13.54 | 613 |
+| the blog | warm | 14,474 | 1.22 | 2.64 | 411 |
+| the blog | edit | 14,474 | 1.28 | 2.52 | 561 |
+
+- Editing the text of a post runs 14 units of 85,445: the post, and the list, tag pages and feeds that show it.
+- The content of the posts is read from their source files by the pages that show it, one at a time, so full content
+  feeds add no memory.
+
+A site that does not use these features builds in the same time as before. The synthetic site, before, after and
+before again:
+
+| Pages | Cache | Before: wall / user (s) | After: wall / user (s) | Before: wall / user (s) | Runs |
+|---:|---|---:|---:|---:|---:|
+| 4,000 | clean | 1.48 / 3.51 | 1.42 / 3.44 | 1.39 / 3.32 | 5 |
+| 4,000 | warm | 0.30 / 0.58 | 0.32 / 0.58 | 0.28 / 0.57 | 5 |
+| 4,000 | edit | 0.36 / 0.63 | 0.35 / 0.62 | 0.34 / 0.60 | 5 |
+| 32,000 | clean | 13.87 / 32.41 | 11.54 / 30.36 | 11.56 / 30.23 | 2 |
+| 32,000 | warm | 2.31 / 4.69 | 2.25 / 4.77 | 2.25 / 4.56 | 2 |
+| 32,000 | edit | 3.43 / 6.08 | 3.04 / 5.43 | 2.73 / 4.97 | 2 |
+
+#### Second pass
+
+After a review and a profile. Native binary, median of 5 runs that alternate the first version and this one.
+
+| Blog of 10,000 posts | First: wall / CPU (s) | Now: wall / CPU (s) | Peak RSS (MB) |
+| clean, `-p 1` | 9.39 / 13.94 | 6.55 / 9.79 | 586, now 610 |
+| clean, `-p 2` | 4.80 / 9.21 | 3.55 / 6.51 | 638, now 622 |
+| clean, `-p 4` | 3.13 / 7.53 | 2.44 / 5.79 | 657, now 649 |
+| warm | 0.75 / 1.83 | 0.64 / 1.55 | 374, now 371 |
+| edit of a text | 0.92 / 1.94 | 0.83 / 1.74 | 552, now 481 |
+| another tag | 0.97 / 1.89 | 0.77 / 1.56 | 470, now 457 |
+| another title | 1.31, 3,026 units | 0.92, 29 units | |
+| `douze serve`, rebuild after an edit of a text (median of 3 sessions) | 0.46 | 0.38 | |
+| clean, two tags on every post (3 runs) | 16.80 | 1.79 | |
+
+- `related` counted shared tags in a dictionary of urls, for each page of each tag: quadratic with a tag on every post.
+  It now increments an array, which is still a pass over the pages of the tags, about 1 ns each.
+- An excerpt is rendered once for the 6 lists and feeds that show it. They are kept until the build ends.
+- `pagination.pages` had the items of every page, so a title was in the data of the 1,000 pages of the post list.
+- `paginate` renders permalinks and stores its pages on the free slots. Serial: grouping itself, sorting, and the
+  `collect` step (0.2 s), which waits for every page since any list can show any post.
+- A warm build replays every unit. It costs more than the posts alone because it has 22% more units, with more
+  dependencies to check. An edit then writes the whole cache index again (19 MB).
+- Without the features, `main` and this version are the same: 1.00 and 0.98 s clean, 0.18 and 0.17 s warm on the
+  synthetic site of 4,000 pages; 1.46 and 1.51 s clean, 0.36 and 0.38 s warm on the posts alone, where this version also
+  builds the collection of the posts.
+
 ## Findings
 
 Measured on the engine of phase 1b. None of these are fixed here (phase B owns only `bench/`); they feed phase 5.

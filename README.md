@@ -78,6 +78,9 @@ Options:
       --var <name>=<value>       set a variable of the workflow file's 'vars' section
       --env <name>=<variable>    set a variable from an environment variable, when it is set
   -p, --parallelism <n>          max parallel units (default: processor count)
+      --drafts                   build drafts and pages dated in the future too (the default of serve)
+      --no-drafts                leave them out of serve
+      --date <date>              the date of the build, which decides what is in the future (default: now)
       --keep-going               report every error instead of stopping the failing step
       --fail-fast                stop everything on the first error
       --trace <file>             write a Chrome trace event file
@@ -208,13 +211,14 @@ workflow:
 1. Reads the data files (`.yml`, `.yaml`, `.json`, `.xml`) of the data folder as site data, and the ones of the
    content folder as folder data.
 2. Moves the YAML front matter of `.md`, `.html` and `.liquid` files into their data, and sets `page.date` to the
-   file's modification time.
+   file's modification time. Pages with `draft: true` or a `date` in the future are left out, unless `--drafts` is
+   given or the site is served; the end of the build says which. `future: true` publishes a page whatever its date.
 3. Computes output paths: `blog/post.html` and `blog/post.md` are written to `blog/post/index.html`, `index.html`
    and `index.md` stay in place, `README.md` is the index of its folder like `index.md` (the `index` option of
    `permalink`; a folder with both is an error), `sitemap.xml.liquid` is written to `sitemap.xml`, `permalink` overrides the path,
    and `permalink: false` skips the file. The content folder is removed from the path, and `url` holds the result
    (`/blog/post/index.html`).
-4. Builds `collections.all` and `collections.<tag>` from the `tags` of every page, and `collections.urls`, the
+4. Builds `collections.all` and `collections.<name>` from the `collection` and the `tags` of every page, and `collections.urls`, the
    same pages by url (`collections.urls["/blog/post/"]`, without `index.html`), and the tree of their folders,
    the default `sidebar` ([navigation](#navigation)).
 5. Expands paginated pages, which can paginate a collection (`pagination.data: collections.post`).
@@ -262,12 +266,39 @@ products: [a, b, c]
 ```
 
 Each page has `pagination.items`, `pagination.pageNumber`, `pagination.hrefs` (the path of every page),
-`pagination.pages` and `pagination.page.next`, `previous`, `first`, `last` (each one is `items`, `pageNumber` and
+`pagination.pages` and `pagination.page.next`, `previous`, `first`, `last` (each one is `pageNumber` and
 `href`). A `permalink` is rendered for each page, so it can use the alias or `pagination.pageNumber` (not the
 `href` values, which come from it); without one, pages are written to `products/index.html`,
 `products/1/index.html`... Each page has its own `url`. Collections are built before pagination, so a page can
-paginate `collections.<tag>`; the paginated page itself is in `collections.all` once, with the `url` of its first
+paginate `collections.<name>`; the paginated page itself is in `collections.all` once, with the `url` of its first
 page.
+
+`reverse: true` starts from the last item, the newest page of a collection. `by` gives each value of a key its own
+pages, with the group in `pagination.group` (`name`, `slug`, `label`, `size`), and `size` is then optional. This is a
+page per tag; `by: date` with `format: "%Y/%m"` is a page per month:
+
+```yaml
+---
+title: "Posts about {{ pagination.group.label }}"   # title and description are rendered for each page
+pagination: { data: collections.post, by: tags, size: 10, reverse: true }
+permalink: /tags/{{ pagination.group.slug }}/
+---
+```
+
+## blog
+
+A blog is a folder of posts and a few templates: the
+[blog guide](https://sebastienros.github.io/douze/guide/blog/) has all of them.
+
+| Filter | Result |
+|---|---|
+| `collections.post \| group_by: "tags"`, `group_by: "date", "%Y"` | the groups of `pagination.by`, with their `items`: a list of tags, an archive |
+| `tags \| terms: "tags"`, `tag \| term: "tags"` | the `label`, `slug` and data of names, or of one, from `_data/taxonomies.yml` |
+| `post \| excerpt`, `post \| page_content` | the excerpt of a page (before `<!-- more -->`, else its `description`, else its first paragraph) or all of it, as HTML |
+| `post \| reading_time`, `content \| reading_time` | minutes to read |
+| `collections \| related: 3` | the pages that share the most tags with the page |
+| `collections.post \| feed: "rss"` | a whole feed: `"rss"`, `"atom"` or `"json"`, with `content: "full"`, `limit`, `title`, `url`... |
+| `html \| absolute_links: post.url` | the HTML with absolute urls |
 
 ## layouts
 
@@ -498,7 +529,7 @@ files (`"title": "{{ title }}"`), and nothing in other files (`.txt`). Filters w
 | `relative_url` | the url after the path of `site.url` (`/blog/x/` for `https://example.com/blog`) |
 | `strip_html` | the text without tags, comments, scripts and styles |
 | `date_to_xmlschema`, `date_to_rfc822` | `2020-01-02T03:04:05+00:00`, `Thu, 02 Jan 2020 03:04:05 +0000` |
-| `where_exp: "item", "item.data.draft != true"` | the items for which the expression is true |
+| `where_exp: "item", "item.data.rating > 3"` | the items for which the expression is true |
 | `group_by_exp: "item", "item.data.date \| date: '%Y'"` | `{ name, items, size }` per value, in order of appearance |
 | `sort_by: "data.title"`, `sort_by: "data.date", "desc"` | the items sorted by the value at a path, missing values last |
 | `index_by: "data.url"` | an object of the items by the value at a path |
@@ -708,7 +739,7 @@ Install it with {% badge "v2", variant: "note" %}.
   sets `permalink: false`.
 - `{% markdown %}...{% endmarkdown %}` renders its body as Markdown, in layouts and HTML pages.
 - `{{ text | markdownify }}` renders a string as Markdown; `markdownify: inline: true` leaves a single paragraph without
-  `<p>`. `{{ text | strip_markdown }}` is its plain text, `{{ content | excerpt }}` the first paragraph as HTML, or
+  `<p>`. `{{ text | strip_markdown }}` is its plain text, `{{ text | excerpt }}` the first paragraph as HTML, or
   what comes before `<!-- more -->`.
 
 # diagnostics

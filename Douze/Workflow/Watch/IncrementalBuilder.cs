@@ -132,6 +132,8 @@ internal sealed class IncrementalBuilder : IDisposable
             PreviousWritten = _cache == null ? _previousWritten : null,
             RecordWritten = true,
             Sources = _sources,
+            Drafts = _options.Drafts,
+            Date = _options.Date,
             Cancellation = ct,
         };
 

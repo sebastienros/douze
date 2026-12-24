@@ -50,7 +50,7 @@ internal sealed class BuildContext : IAsyncDisposable
 
         Shortcodes = shortcodes;
         Templates = options.Templates ?? new TemplateLoader(site.Source, [site.IncludesFolder], parser);
-        LiquidOptions = Liquid.LiquidOptions.Create(Templates);
+        LiquidOptions = Liquid.LiquidOptions.Create(Templates, options.Date);
         Urls = SourceUrls.Create(site, graph);
         Markdown = new MarkdownRenderer(site.Markdown, site.Source, Urls);
 
@@ -153,6 +153,21 @@ internal sealed class BuildContext : IAsyncDisposable
     /// <exception cref="DouzeException">libvips is missing; every unit that needs it fails with the install hint.</exception>
     public ImageProcessor Images => _images.Value;
 
+    /// <summary>
+    /// The date of the build: pages dated after it are not published yet.
+    /// </summary>
+    public DateTimeOffset Date => Options.Date ?? Options.Now;
+
+    /// <summary>
+    /// The pages the build leaves out: drafts, and pages dated in the future.
+    /// </summary>
+    public LeftOutPages LeftOut { get; } = new();
+
+    /// <summary>
+    /// The excerpts and word counts of the pages that lists and feeds show, rendered once per build.
+    /// </summary>
+    public PageContentCache PageContents { get; } = new();
+
     public ITraceRecorder Trace { get; }
     public IProgressView View { get; }
     public int MaxDegreeOfParallelism { get; }
@@ -215,6 +230,68 @@ internal sealed class BuildContext : IAsyncDisposable
         if (_warned.TryAdd(message, true))
         {
             View.Message(LogLevel.Warning, step, message);
+        }
+    }
+
+    /// <summary>
+    /// Runs <paramref name="body"/> for 0 to <paramref name="count"/> - 1 from a unit that holds a slot, on this slot and
+    /// on the ones that are free now, so that a large unit is faster without going over <c>-p</c>: at least
+    /// <paramref name="batch"/> items for each. The bodies store their results by index, for the same output whatever the
+    /// parallelism. When some fail, the exception of the lowest index is thrown.
+    /// </summary>
+    public async Task ForEachAsync(int count, int batch, Func<int, ValueTask> body)
+    {
+        var wanted = Math.Min(MaxDegreeOfParallelism, (count + batch - 1) / batch) - 1;
+        var helpers = new List<Task>();
+        var next = -1;
+        var failure = (Index: int.MaxValue, Exception: (Exception?)null);
+        var failureLock = new Lock();
+
+        while (helpers.Count < wanted && Parallelism.Wait(0))
+        {
+            helpers.Add(Task.Run(async () =>
+            {
+                try
+                {
+                    await WorkAsync();
+                }
+                finally
+                {
+                    Parallelism.Release();
+                }
+            }));
+        }
+
+        await WorkAsync();
+        await Task.WhenAll(helpers);
+
+        if (failure.Exception is { } exception)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(exception);
+        }
+
+        // Indexes are taken in order: every index below a failed one was taken too, and runs to its end.
+        async Task WorkAsync()
+        {
+            int i;
+
+            while (Volatile.Read(ref failure.Exception) == null && (i = Interlocked.Increment(ref next)) < count)
+            {
+                try
+                {
+                    await body(i);
+                }
+                catch (Exception e)
+                {
+                    lock (failureLock)
+                    {
+                        if (i < failure.Index)
+                        {
+                            failure = (i, e);
+                        }
+                    }
+                }
+            }
         }
     }
 

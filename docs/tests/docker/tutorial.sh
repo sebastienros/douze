@@ -202,7 +202,7 @@ check "unit 3 builds" build "$SITE"
 check "about: header include" has "$SITE/_site/about/index.html" '<a class="site-title" href="/">My blog</a>'
 check "about: footer include with page.date" has "$SITE/_site/about/index.html" "This page changed on"
 check "projects: header include" has "$SITE/_site/projects/index.html" "<header>"
-check "second post: block shortcode" has "$SITE/_site/posts/second-post/index.html" '<div class="callout callout-tip"><p>A page with <code>permalink: false</code> is not written at all. That is handy for <strong>drafts</strong>.</p>'
+check "second post: block shortcode" has "$SITE/_site/posts/second-post/index.html" '<div class="callout callout-tip"><p>A page with <code>draft: true</code> shows up in <code>douze serve</code>, but <code>douze</code> does not <strong>publish</strong> it.</p>'
 check "second post: inline shortcode" has "$SITE/_site/posts/second-post/index.html" '<span class="badge">Updated</span>'
 check "includes are not published" test ! -e "$SITE/_site/header.html" -a ! -e "$SITE/_site/header/index.html"
 
@@ -229,15 +229,16 @@ check "base: title with site title" has "$SITE/_site/about/index.html" "<title>A
 blog="$SITE/_site/blog/index.html"
 check "blog: lists the posts" has "$blog" '<a href="/posts/first-post/">My first post</a>'
 check "blog: newest first" sh -c "grep -n 'posts/' '$blog' | head -1 | grep -q third-post"
-check "blog: topics" has "$blog" '<a href="/tags/liquid/">liquid</a>'
+check "blog: tags" has "$blog" '<a href="/tags/liquid/">Liquid</a> (1): Posts about the Liquid template language.'
 check "home: two latest posts" sh -c "grep -q 'third-post' '$SITE/_site/index.html' && grep -q 'second-post' '$SITE/_site/index.html' && ! grep -q 'first-post' '$SITE/_site/index.html'"
 check "tag page douze" has "$SITE/_site/tags/douze/index.html" "<h1>Posts about douze</h1>"
 check "tag page douze lists its posts" sh -c "grep -q first-post '$SITE/_site/tags/douze/index.html' && grep -q second-post '$SITE/_site/tags/douze/index.html' && ! grep -q third-post '$SITE/_site/tags/douze/index.html'"
 check "tag page liquid" has "$SITE/_site/tags/liquid/index.html" '<a href="/posts/third-post/">What I learned about Liquid</a>'
 check "post: tag links" has "$SITE/_site/posts/third-post/index.html" '<a href="/tags/liquid/">#liquid</a>'
-check "feed.xml is written" has "$SITE/_site/feed.xml" '<rss version="2.0">'
+check "feed.xml is written" has "$SITE/_site/feed.xml" '<rss version="2.0"'
 check "feed: absolute links" has "$SITE/_site/feed.xml" "<link>https://example.com/posts/third-post/</link>"
 check "feed: three items" sh -c "test \$(grep -c '<item>' '$SITE/_site/feed.xml') -eq 3"
+check "feed: the description of a post" has "$SITE/_site/feed.xml" "<description>&lt;p&gt;Why I started this blog.&lt;/p&gt;</description>"
 check "feed: no layout" lacks "$SITE/_site/feed.xml" "<!doctype html>"
 check "sitemap.xml is written" has "$SITE/_site/sitemap.xml" "<loc>https://example.com/about/</loc>"
 check "sitemap: no 404 and no tags template" sh -c "! grep -qE '404|/tags/' '$SITE/_site/sitemap.xml'"
@@ -292,6 +293,30 @@ else
     ko "douze serve answers"
 fi
 serve_stop
+
+section "Blog guide"
+GUIDE="$WORK/blog-guide"
+extract "$PAGES/guide/blog.md" "$GUIDE"
+for day in 04 05 06 07 08 09 10 11 12 13 14; do
+    printf -- '---\ntitle: Post of April %s\ndate: 2026-04-%s\ntags: [dotnet]\n---\nText of the post.\n' "$day" "$day" > "$GUIDE/_content/blog/april-$day.md"
+done
+printf -- '---\ntitle: Not ready\ndate: 2026-04-20\ntags: [secret]\ndraft: true\n---\nDraft.\n' > "$GUIDE/_content/blog/draft.md"
+check "the blog of the guide builds" build "$GUIDE"
+check "blog: ten posts on the first page" sh -c "test \$(grep -c '<article' '$GUIDE/_site/blog/index.html') -eq 10"
+check "blog: the excerpt" has "$GUIDE/_site/blog/1/index.html" "<strong>excerpt</strong> that lists"
+check "blog: not the rest" lacks "$GUIDE/_site/blog/1/index.html" "the rest of the post"
+check "blog: a page per tag" has "$GUIDE/_site/tags/dotnet/index.html" "<title>Posts about .NET | Ada&#x27;s notes</title>"
+check "blog: the list of tags" has "$GUIDE/_site/tags/index.html" '<a href="/tags/dotnet/">.NET</a> 12'
+check "blog: a page per author" has "$GUIDE/_site/authors/ada/index.html" "Writes about engines."
+check "blog: the archive" has "$GUIDE/_site/archive/index.html" '<a href="/archive/2026/04/">April</a>'
+check "blog: a page per month" has "$GUIDE/_site/archive/2026/03/index.html" "<h1>March 2026</h1>"
+check "blog: the author of a post" has "$GUIDE/_site/blog/hello/index.html" 'by <a href="/authors/ada/">Ada Lovelace</a>,'
+check "blog: related posts" has "$GUIDE/_site/blog/hello/index.html" "Related posts"
+check "blog: the feeds" sh -c "cd '$GUIDE/_site' && grep -q '<rss' feed.xml && grep -q '<feed' atom.xml && grep -q jsonfeed.org feed.json && grep -q '<title>.NET</title>' tags/dotnet/feed.xml"
+check "blog: a feed starts with its declaration" sh -c "head -c 5 '$GUIDE/_site/tags/dotnet/feed.xml' | grep -q '<?xml'"
+check "blog: the draft is left out" test ! -e "$GUIDE/_site/blog/draft/index.html" -a ! -e "$GUIDE/_site/tags/secret"
+check "blog: --drafts builds it" build "$GUIDE" --drafts
+check "blog: the draft is built" has "$GUIDE/_site/tags/secret/index.html" "Not ready"
 
 section "The finished site"
 missing=0

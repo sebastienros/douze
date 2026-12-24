@@ -155,6 +155,19 @@ internal static class PermalinkResolver
     }
 
     /// <summary>
+    /// The default path of the pages of a group (<c>pagination.by</c>) whose file is <paramref name="path"/>: a folder
+    /// named after the group, next to the pages the file would have. <c>/tags/index.md</c> is <c>/tags/dotnet/index.md</c>,
+    /// and an output template <c>/tags/feed.xml</c> is <c>/tags/dotnet/feed.xml</c>.
+    /// </summary>
+    public static FPath Grouped(FPath path, string slug)
+    {
+        var isPage = path.GetExtensionWithDot() is Html or Markdown;
+        var page = isPage ? Paged(path, 0) : path;
+
+        return FPath.Combine(page.GetDirectory(), slug + "/", Path.GetFileName(page.FullName));
+    }
+
+    /// <summary>
     /// The path of page <paramref name="page"/> of a paginated file whose pages all resolve to <paramref name="path"/>:
     /// <c>/a/index.html</c>, <c>/a/1/index.html</c>, <c>/a/2/index.html</c>... (<c>index.md</c> for Markdown).
     /// </summary>

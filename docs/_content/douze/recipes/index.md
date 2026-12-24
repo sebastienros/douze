@@ -11,7 +11,7 @@ default folders (`_content`, `_includes`, `_data`) and, when they change the wor
 
 | Recipe | What it does |
 |---|---|
-| [Add an RSS feed](rss.md) | A `feed.xml.liquid` template over a collection, with the full content of the posts as an option |
+| [Add RSS, Atom and JSON feeds](rss.md) | The `feed` filter for a site, a section or a tag, with an excerpt or the full content of the posts |
 | [Add a sitemap](sitemap.md) | `sitemap.xml` and `robots.txt` from `site.url`, pages left out, dates and added entries |
 | [Customize output paths](output-paths.md) | `permalink` in front matter and folder data, folders, extensions and dates in paths |
 | [Publish a source folder under another path](source-folder.md) | `src/docs` published at `/en/latest/` with the `prefix` of the `permalink` step, links included |

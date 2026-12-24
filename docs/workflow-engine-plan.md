@@ -1057,7 +1057,7 @@ alias. New in this step (gap B2/A13): each page's `permalink` is resolved **now*
 page resolves to the same path (no `permalink`, or one that does not depend on the page), pages get
 paged paths of that path. Each page file gets its resolved path right away. All page hrefs are stored
 in `pagination.hrefs` (array) so that templates can link pages. `pagination.pages` and
-`pagination.page.next/previous/first/last` are page summaries (`items`, `pageNumber`, `href`) shared
+`pagination.page.next/previous/first/last` are links (`pageNumber`, `href`) shared
 by every page: linking the full pagination objects as before would form cycles that `Metadata.Hash`
 cannot follow. The hrefs are only known once every page's `permalink` is resolved, so a `permalink`
 that reads `pagination.hrefs` or a page's `href` sees them empty. `pagination.data` may be a dotted
@@ -2671,7 +2671,7 @@ for the synthetic site) since parsed includes are cached.
 | A12 / B1 data keyed by file name and folder | Solved: `data` step, `scope: site` | 1b |
 | A13 / B2 pagination with permalink templates | Solved: `paginate` resolves `permalink` per page | 1b |
 | A14 non-HTML templates | Solved by `match` on `liquid` and `layout`, and `.md` outputs through `with.permalink` | 2 (needs YAML to express) |
-| A17 ignore and draft rules | `permalink: false` (1b) and `inputs` exclusions (2) | 1b, 2 |
+| A17 ignore and draft rules | `permalink: false` (1b), `inputs` exclusions (2), and `draft: true` with `--drafts` (`frontmatter`) | 1b, 2 |
 | A18 site config file | `site:` section | 2 |
 | A26 dev server with watch and live reload | Phase 6 | 6 |
 | A27 build errors fail the build with file and line | Solved: `BuildError`, exit code 1, Fluid positions | 1a, 1b |

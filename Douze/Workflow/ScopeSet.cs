@@ -151,6 +151,7 @@ internal sealed class ScopeSet
     private readonly SiteScope? _settings;
     private readonly SiteScope? _default;
     private readonly Lazy<Hash128> _hash;
+    private readonly ConcurrentDictionary<FPath, FolderScope[]> _chains = new();
 
     // An object found for a key the settings also define, completed with the settings' properties. Built once per
     // object, since the same folder or site object is resolved for many files.
@@ -457,17 +458,41 @@ internal sealed class ScopeSet
         return result;
     }
 
-    private bool TryResolveContributed(FPath directory, string key, out Node? value, out ScopeHit hit)
+    /// <summary>
+    /// The scopes that apply to a directory, the nearest first. Kept: every page of a directory resolves many keys, and
+    /// a warm build checks as many for each result it replays.
+    /// </summary>
+    private FolderScope[] FoldersOf(FPath directory)
     {
-        if (!_folders.IsEmpty)
+        if (_folders.IsEmpty)
         {
+            return [];
+        }
+
+        return _chains.GetOrAdd(directory, static (directory, folders) =>
+        {
+            var chain = new List<FolderScope>();
+
             for (var d = directory; !d.IsEmpty; d = d.GetParentDirectory())
             {
-                if (_folders.TryGetValue(d, out var folder) && folder.Values.TryGetItem(key, out value))
+                if (folders.TryGetValue(d, out var folder))
                 {
-                    hit = new ScopeHit(ScopeKind.Folder, d.FullName);
-                    return true;
+                    chain.Add(folder);
                 }
+            }
+
+            return [.. chain];
+        }, _folders);
+    }
+
+    private bool TryResolveContributed(FPath directory, string key, out Node? value, out ScopeHit hit)
+    {
+        foreach (var folder in FoldersOf(directory))
+        {
+            if (folder.Values.TryGetItem(key, out value))
+            {
+                hit = new ScopeHit(ScopeKind.Folder, folder.Directory.FullName);
+                return true;
             }
         }
 
@@ -487,15 +512,12 @@ internal sealed class ScopeSet
 
     private bool TryResolveContributedHash(FPath directory, string key, out Hash128 hash)
     {
-        if (!_folders.IsEmpty)
+        foreach (var folder in FoldersOf(directory))
         {
-            for (var d = directory; !d.IsEmpty; d = d.GetParentDirectory())
+            if (folder.Values.TryGetItem(key, out var value))
             {
-                if (_folders.TryGetValue(d, out var folder) && folder.Values.TryGetItem(key, out var value))
-                {
-                    hash = NodeHash.Of(value);
-                    return true;
-                }
+                hash = NodeHash.Of(value);
+                return true;
             }
         }
 

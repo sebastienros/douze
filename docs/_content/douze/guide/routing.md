@@ -102,8 +102,8 @@ The `prefix` option of the `permalink` step adds a folder to the start of every 
 
 ## `permalink: false`
 
-`permalink: false` leaves the file out: it is not written and not in the collections. Use it for drafts, and for
-Markdown partials that other pages include:
+`permalink: false` leaves the file out: it is not written and not in the collections. Use it for
+Markdown partials that other pages include. For a page that is not ready, use [`draft: true`](pages.md#drafts):
 
 ```yaml
 ---

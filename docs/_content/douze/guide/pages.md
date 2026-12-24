@@ -112,18 +112,23 @@ HTML either.
 
 ## Drafts
 
-`permalink: false` leaves a page out of the output and out of the collections:
+A page with `draft: true` is left out of the build, and so is a page whose `date` is in the future:
 
 ```md title="_content/blog/next-post.md"
 ---
 title: Not ready yet
-permalink: false
+draft: true
 ---
 ```
 
-To publish drafts only while you write, keep them in their own folder with a folder data file that sets
-`permalink: false`, and remove that file, or move the page, when it is ready. The same goes for partials that are
-only included (`{% include_markdown %}`): they set `permalink: false` so they are not pages of their own.
+They are not written and not in the collections. `douze serve` shows them while you write, and `douze --drafts` builds
+them. `draft: true` in a folder's data file applies to every page of the folder. A date without a time zone is UTC.
+
+When `date` is not the publication date of a page, such as the day of an event, `future: true` publishes it whatever its
+date. The end of a build says which pages it left out. See [Drafts and scheduled posts](blog.md#drafts-and-scheduled-posts).
+
+A partial that is only included (`{% include_markdown %}`) is not a draft: it sets `permalink: false`, so that it is
+never a page of its own. See [Routing and permalinks](routing.md).
 
 ## Pages from data
 

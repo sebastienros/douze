@@ -23,8 +23,11 @@ that name.
 | [`slug`](#slug) | Text | A url-safe slug. |
 | [`markdownify`](#markdownify) | Markdown | Markdown as HTML. |
 | [`strip_markdown`](#strip_markdown) | Markdown | The text of Markdown. |
-| [`excerpt`](#excerpt) | Markdown | The first paragraph, or what comes before `<!-- more -->`, as HTML. |
+| [`excerpt`](#excerpt) | Markdown | The excerpt of a page of a collection, or of a text, as HTML. |
+| [`page_content`](#page_content) | Markdown | The content of a page of a collection, as HTML. |
+| [`reading_time`](#reading_time) | Markdown | The minutes it takes to read a text or a page. |
 | [`where_exp`](#where_exp) | Data | The items for which an expression is true. |
+| [`group_by`](#group_by) | Data | The items grouped by tag, by another key or by date. |
 | [`group_by_exp`](#group_by_exp) | Data | The items grouped by the value of an expression. |
 | [`sort_by`](#sort_by) | Data | The items sorted by the value at a path. |
 | [`index_by`](#index_by) | Data | An object of the items by the value at a path. |
@@ -33,6 +36,8 @@ that name.
 | [`xml_escape`](#xml_escape) | Output | The text with XML entities. |
 | [`absolute_url`](#absolute_url) | Output | `site.url` followed by the url. |
 | [`relative_url`](#relative_url) | Output | The url from the root of the server. |
+| [`absolute_links`](#absolute_links) | Output | HTML whose links and images are absolute urls. |
+| [`feed`](#feed) | Output | A list of pages as an RSS, Atom or JSON feed. |
 | [`strip_html`](#strip_html) | Output | The text without tags. |
 | [`date_to_xmlschema`](#date_to_xmlschema) | Output | An ISO 8601 date. |
 | [`date_to_rfc822`](#date_to_rfc822) | Output | An RFC 822 date. |
@@ -43,6 +48,8 @@ that name.
 | [`locale_pages`](#locale_pages) | Locales | Every page of every locale. |
 | [`previous_item`](#previous_item-and-next_item) | Collections | The item before a page in a collection. |
 | [`next_item`](#previous_item-and-next_item) | Collections | The item after a page in a collection. |
+| [`related`](#related) | Collections | The pages that share the most tags with a page. |
+| [`term`, `terms`](#term-and-terms) | Collections | The label, the slug and the data of a tag, or of each tag of a page. |
 | [`nav_active`](#nav_active) | Navigation | The sidebar with the current item marked. |
 | [`nav_prev_next`](#nav_prev_next) | Navigation | The previous and next items. |
 | [`nav_breadcrumbs`](#nav_breadcrumbs) | Navigation | The items from the top to the current one. |
@@ -56,8 +63,8 @@ that name.
 :::note[Output encoding]
 The [liquid step](steps/liquid.md#output-encoding) encodes the values of output tags for the file it renders: HTML in
 pages, XML in feeds and sitemaps, JSON strings in JSON files, and nothing in text files. Filters whose result is
-already encoded (`xml_escape`, `json`, `escape`, and the ones that return markup: `markdownify`, `excerpt`, `toc`) are
-not encoded again.
+already encoded (`xml_escape`, `json`, `escape`, and the ones that return markup: `markdownify`, `excerpt`,
+`page_content`, `absolute_links`, `feed`, `toc`) are not encoded again.
 :::
 
 ### slug
@@ -92,20 +99,84 @@ Relative links and images start from the folder of the page.
 ### excerpt
 
 ```liquid
+{{ post | excerpt }}
 {{ content | excerpt }}
 ```
 
-The Markdown before `<!-- more -->` rendered to HTML, or without the marker, the first `<p>` of the rendered HTML (an
-empty string when there is none).
+For a page of a collection (`{% for post in collections.post %}`), as HTML, the first of:
+
+1. the text before `<!-- more -->` (also `<!--more-->` and `<!-- truncate -->`), outside code blocks;
+2. the `description` of the page;
+3. its first paragraph, or an empty string when there is none.
+
+The text comes from the source file of the page, rendered like [`page_content`](#page_content).
+
+For a text, the Markdown before the marker rendered to HTML, or without the marker, the first `<p>` of the rendered
+HTML.
+
+### page_content
+
+```liquid
+{{ post | page_content }}
+```
+
+The HTML of a page of a collection, without its layout. The filter reads the source file of the page and renders it with
+Liquid, using the page's own data, then with Markdown, unless the page sets `liquid: false` or `markdown: false`. Its
+relative links and images are resolved from the page's url, so that they work anywhere on the site.
+
+- The page that uses the filter is rendered again when that source file changes, not when another one does.
+- What other steps do to the page (heading anchors, highlighted code) is not in the result.
+- A page whose file does not exist, because a step generated it, is an error:
+  `'/x.md' is not a file of the site: a step generated the page, and its content cannot be read from a list`. A page that
+  shows itself is one too: `'/_content/a.md' shows its own content`.
+
+### reading_time
+
+```liquid
+{{ content | reading_time }} min read
+{{ post | reading_time: 250 }} min read
+```
+
+The minutes it takes to read HTML, or a page of a collection, rounded up and at least 1. The argument is the number of
+words per minute, 200 by default. A character of Chinese or Japanese counts for 0.4 word.
 
 ### where_exp
 
 ```liquid
-{{ collections.all | where_exp: "item", "item.data.draft != true" }}
+{{ collections.all | where_exp: "item", "item.data.rating > 3" }}
 ```
 
 The items for which the condition is true. The first argument names the item in the expression, the second is a
 Liquid condition. Both are required: `where_exp needs a variable name and an expression: where_exp: "item", "item.data.draft != true"`.
+
+### group_by
+
+```liquid
+{% assign tags = collections.post | group_by: "tags" %}
+{% for tag in tags %}<a href="/tags/{{ tag.slug }}/">{{ tag.label }}</a> {{ tag.size }}{% endfor %}
+
+{% assign years = collections.post | group_by: "date", "%Y" %}
+{% for year in years %}<h2>{{ year.name }}</h2>{% endfor %}
+```
+
+A group per value of a key. The key is read in the data of the pages of a collection (`data.tags`, folder data
+included), else in the items themselves. A list puts the item in several groups, and an item without the key is in
+none. These are the groups of [`pagination.by`](steps/paginate.md#groups).
+
+| Member | Value |
+|---|---|
+| `name` | the value, as written in the pages |
+| `label`, `slug`, any other field | those of the [term](#term-and-terms) |
+| `items`, `size` | the items of the group in the order of the list, and their number |
+| `key` | the key |
+
+- Groups are sorted by label, whatever the case.
+- With a second argument, a [date format](https://shopify.github.io/liquid/filters/date/), the values are dates: the
+  groups are in the order of the list, their `name` and `label` are the formatted date, and their `slug` is the
+  [slug](#slug) of each of its folders (`2026/03`). `date` is the date the collection is sorted by, and `"%Y"` its default
+  format. A date without a time zone is UTC, and an item whose value is not a date is in no group.
+- Two values with the same slug, whatever the case, are an error, and so is a value without a letter or a digit:
+  `'C#' (/_content/a.md) and 'C++' (/_content/b.md) of 'tags' would share the url of 'c'`. Give one a `slug`.
 
 ### group_by_exp
 
@@ -188,6 +259,42 @@ returned as it is. Without `site.url`, the url with a leading slash.
 
 The path of `site.url` followed by the url with a leading slash: `/blog/x/` for `https://example.com/blog`. Absolute
 urls are returned as they are.
+
+### absolute_links
+
+```liquid
+{{ content | absolute_links }}
+{{ post | page_content | absolute_links: post.url }}
+```
+
+The HTML with every relative url of its `href`, `src`, `srcset`, `poster` and `data-src` attributes made absolute, as a
+browser resolves them from the page's `url`, or from the url of the argument, after `site.url`. Without `site.url`, the
+urls start from the root of the site.
+
+### feed
+
+```liquid
+{{ collections.post | feed: "rss" }}
+{{ collections.news | feed: "atom", title: "News", url: "/news/", content: "full", limit: 50 }}
+```
+
+A list of pages as a whole feed, `"rss"` (RSS 2.0), `"atom"` or `"json"` (JSON Feed 1.1), in a template such as
+`feed.xml.liquid` or `feed.json.liquid`. The feed has the newest pages of the list, and its own address is the `url` of
+the template. Its options are named arguments:
+
+| Option | Default | Meaning |
+|---|---|---|
+| `content` | `"excerpt"` | `"excerpt"`, `"full"` or `"none"` (the `description` only) |
+| `limit` | `20` | The number of pages |
+| `title`, `description`, `language` | those of `site` | What the feed says about itself. Without `site.title`, the title is the host of `site.url` |
+| `author` | `site.author`, else the title | The author of the feed |
+| `url` | `"/"` | The page the feed is about |
+
+Each entry reads `title`, `date`, `updated`, `guid`, `authors` or `author`, `tags` and `description` of its page. See
+[Add feeds](../recipes/rss.md).
+
+Errors: `a feed needs absolute urls: set 'site.url' in douze.yml, or 'url' in _data/site.yml, to the address of the site (https://example.com)`,
+`the 'guid' of '/_content/a.md' must be a URI`, `feed has no option 'limits'`.
 
 ### strip_html
 
@@ -292,6 +399,36 @@ argument is the url to look for, the page's `url` by default. Nil at the ends of
 not in it. A collection is indexed once by url, so a layout that uses them on every post stays linear, unlike a loop
 over the collection. The page depends on its own item and on the neighbor, not on the whole collection: editing
 another post does not render it again.
+
+### related
+
+```liquid
+{% assign posts = collections | related: 3 %}
+```
+
+The pages that share the most `tags` with the page (5 by default), the newest first when they share as many, never the
+page itself. The input is `collections`, not one of them. The page depends on the pages that have one of its tags only.
+
+### term and terms
+
+```liquid
+{% assign topics = tags | terms: "tags" %}
+{% for topic in topics %}<a href="/tags/{{ topic.slug }}/">{{ topic.label }}</a>{% endfor %}
+{% assign writer = author | term: "authors" %}{{ writer.label }}
+```
+
+`term` gives the term of a name, and `terms` the list of terms of a key of a page, whether it has one name
+(`authors: ada`) or a list. A term has a `name`, a `slug` (its [slug](#slug)) and a `label` (the name), completed by its
+entry in the `taxonomies` data, whose other fields are kept:
+
+```yaml title="_data/taxonomies.yml"
+tags:
+  dotnet: { label: .NET, description: The .NET platform }
+  C#: { slug: csharp }
+  web: The web            # only a label
+authors:
+  ada: { label: Ada Lovelace, url: https://example.com/ada/ }
+```
 
 ### nav_active
 

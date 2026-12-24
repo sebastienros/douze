@@ -265,9 +265,7 @@ internal sealed class SitemapStep : Step, IReduceStep
             case NodeValue<DateTime> { Value: var value }:
                 date = value.Kind == DateTimeKind.Unspecified ? new DateTimeOffset(value, TimeSpan.Zero) : new DateTimeOffset(value);
                 break;
-            // A text without a year (12:30, May 5) is parsed with the one of today.
-            case NodeValue<string> { Value: var value } when DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out date)
-                && value.Contains(date.Year.ToString("0000", CultureInfo.InvariantCulture), StringComparison.Ordinal):
+            case NodeValue<string> { Value: var value } when NodeDates.TryParse(value, out date):
                 break;
             default:
                 return null;

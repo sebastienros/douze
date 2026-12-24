@@ -453,7 +453,7 @@ public class PageLinksTests : CacheTestBase
     [
         "/_content/a/fine.md: markdownify: broken link 'none.md': '/_content/a/none.md' does not exist",
         "/_content/a/linker.md: broken link '../../../up.md': it leads outside the source folder",
-        "/_content/a/linker.md: broken link 'draft.md': '/_content/a/draft.md' is not published ('permalink: false', or not an input of the workflow)",
+        "/_content/a/linker.md: broken link 'draft.md': '/_content/a/draft.md' is not published ('permalink: false', a draft, or not an input of the workflow)",
         "/_content/a/linker.md: broken link 'missing.md#y': '/_content/a/missing.md' does not exist",
     ];
 
