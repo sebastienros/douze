@@ -193,6 +193,11 @@ markdown:
     loading: lazy
   tabs:
     output: assets/tabs
+  math:
+    output: assets/math
+    macros:
+      "\\RR": "\\mathbb{R}"
+  mermaid: true
 ```
 
 | Key | Type | Default | Meaning |
@@ -205,6 +210,17 @@ markdown:
 | `code.passthrough` | string or list | `[mermaid]` | Fence languages rendered as `<pre class="mermaid">` without `code`, for a client script. |
 | `images` | mapping | see below | The defaults of the image features. |
 | `tabs` | mapping | see below | Where the script and the styles of `::::tabs` go. |
+| `math` | `true`, `false` or mapping | `false` | Renders LaTeX formulas (`$x$`, `$$` blocks, `math` fences) as MathML. A mapping turns it on too. |
+| `math.output` | string | `assets/math` | The folder of the output for the stylesheet and the font of formulas. Written when a page has a formula. |
+| `math.macros` | mapping | none | LaTeX macros for every formula, by name (`\RR`), with `#1` to `#9` for their arguments. |
+| `mermaid` | `true` or `false` | `false` | Renders `mermaid` fences as SVG diagrams, whatever `code.passthrough` says. |
+
+See [Diagrams and math](../guide/diagrams-and-math.md) for `math` and `mermaid`.
+
+| Error | Cause |
+|---|---|
+| `the macro 'RR' must start with '\'` | A macro is named like a LaTeX command. |
+| `'mermaid' must be true or false` | `mermaid` has no options: a diagram takes them from its front matter. |
 
 ### extensions
 
@@ -214,7 +230,8 @@ The names are Markdig's: `common`, `advanced`, `alerts`, `pipetables`, `gfm-pipe
 `tasklists`, `diagrams`, `nofollowlinks`, `noopenerlinks`, `noreferrerlinks`, `nohtml`, `yaml`, `nonascii-noescape`,
 `autolinks`, `globalization`, `cjk-friendly-emphasis`, plus `none`, and `strikethrough`, Douze's `emphasisextras`
 without subscript, superscript, inserted and marked text. [`attributes`](#attributes) is Douze's own. `advanced` is Markdig's set without `autoidentifiers`:
-heading ids are the [headings step](steps/headings.md)'s.
+heading ids are the [headings step](steps/headings.md)'s. `mathematics` and `diagrams` write markup for a script of the site,
+and are not needed for `math` and `mermaid`.
 
 | Error | Cause |
 |---|---|

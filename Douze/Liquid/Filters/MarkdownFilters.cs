@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using Douze.Liquid.Tags;
+using Douze.Markdown;
 using Fluid;
 using Fluid.Values;
 
@@ -54,7 +55,7 @@ internal static class MarkdownFilters
 
         var html = await TagRendering.RenderMarkdownAsync(input.ToStringValue(context), context, inline: false, "strip_markdown", reportsLinks: false);
 
-        return StringValue.Create(StripTags(html).Trim());
+        return StringValue.Create(StripTags(RenderedMarkup.WithoutDrawings(html)).Trim());
     }
 
     /// <summary>
@@ -83,7 +84,7 @@ internal static class MarkdownFilters
 
         var html = await TagRendering.RenderMarkdownAsync(markdown, context, inline: false, "excerpt", reportsLinks: false);
 
-        return StringValue.Create(FirstParagraph(html), encode: false);
+        return StringValue.Create(FormulaRenderer.WithLink(FirstParagraph(html), TagRendering.RequireStep(context, "excerpt").Build.Site.Markdown.Math), encode: false);
     }
 
     /// <summary>

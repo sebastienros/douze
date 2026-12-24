@@ -93,6 +93,29 @@ public class BlogLinksTests : CacheTestBase
     }
 
     [Fact]
+    public async Task ExcerptsHaveTheFormulasAndTheDiagramsOfTheirPosts()
+    {
+        // The first formula, which loads the stylesheet, is above the paragraph; the cut post leaves a block open.
+        await WriteAsync("/_content/posts/a.md", "---\ndate: 2024-01-01\ntags: post\n---\n# Title $x$\n\nMass $m$ {{ '{{' }}\n");
+        await WriteAsync("/_content/posts/b.md", "---\ndate: 2024-01-02\ntags: post\n---\n```mermaid\nflowchart LR\n  A[Start] --> B[Stop]\n```\n\n<!-- more -->\n\nMore");
+        await WriteAsync("/_content/index.html", "{% for p in collections.post %}<article>{{ p | excerpt }}</article>{% endfor %}");
+        await WriteAsync("/_content/tabs.md", "::::tabs\n:::tab[A]\n$y$\n:::\n:::tab[B]\n```mermaid\nflowchart LR\n  C-->D\n```\n:::\n::::");
+
+        var settings = WorkflowLoader.Load("markdown: { math: true, mermaid: true }", "douze.yml");
+        Site = await SiteOptions.DetectAsync(Source, Output, null, null, settings.Site, settings.Markdown);
+        await BuildCachedAsync(DefaultWorkflow.Create(Site));
+
+        var html = await ReadAsync("/index.html");
+        Assert.Matches("<article><link rel=\"stylesheet\" href=\"/assets/math/math\\.[0-9a-f]+\\.css\"><p>Mass <math>", html);
+        Assert.Contains("<article><figure class=\"diagram\">", html);
+
+        var tabs = await ReadAsync("/tabs/index.html");
+        Assert.Contains("<math>", tabs);
+        Assert.Contains("<figure class=\"diagram\">", tabs);
+        Assert.Contains("tabs.js", tabs);
+    }
+
+    [Fact]
     public async Task ALinkToADraftIsBroken()
     {
         await WriteAsync("/_content/a.md", "[d](draft.md)");

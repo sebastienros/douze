@@ -492,7 +492,7 @@ need the page's variables and data.
 headings and blocks), auto links, smart punctuation off (code samples), emphasis extras off, admonitions as
 `:::note[Title]` containers (about 300 in the target site) and GitHub alerts (`> [!NOTE]`, about 20) rendered as the
 same markup as the aside component, fenced code with its language and meta string kept for the highlighter (3.7),
-Mermaid fences left for a client script, links to `.md` files rewritten to the page urls, heading ids (3.3), and the
+Mermaid fences left for a client script (since then, `mermaid: true` renders them: `docs/diagrams-and-math.md`), links to `.md` files rewritten to the page urls, heading ids (3.3), and the
 same pipeline everywhere Markdown is rendered (pages, shortcode bodies, `markdownify`).
 
 **Design.** A `markdown:` section in `douze.yml` (4.2) configures one pipeline for the build, exposed as
@@ -904,7 +904,7 @@ TypeScript, JSON, XML, Python, Go, PowerShell, Bicep, YAML and 20 others, render
 two themes, titles (4,900 fences), frames (terminal), line markers (`{3-4}`, `ins`, `del`, `mark`), line numbers,
 collapsible sections, a copy button and a `disable-copy` meta, and 320 TypeScript fences with twoslash type hovers
 computed from a 6.5 MB generated declaration file by the TypeScript compiler. Mermaid fences are rendered by a client
-script. The API reference's 50k signatures are highlighted too, but those come pre-highlighted from the site's
+script there (Douze can render them: `docs/diagrams-and-math.md`). The API reference's 50k signatures are highlighted too, but those come pre-highlighted from the site's
 generators (engine plan, gap B11), not from this feature.
 
 **Design: a command step over the fence markup.** Douze's part is the markup of 3.2 (`<pre data-lang data-meta>`),

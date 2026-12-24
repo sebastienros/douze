@@ -922,7 +922,9 @@ internal sealed class Scheduler
         }
 
         /// <summary>
-        /// Publishes the outputs of a unit: the contribution of a reduce step, then the files, to the channel.
+        /// Publishes the outputs of a unit: the contribution of a reduce step, then the files, to the channel. A file that
+        /// several units add (<see cref="StepContext.AddOutput"/>: the fonts of formulas, an image variant) is published
+        /// once: each unit keeps it in its result, and the steps after this one see one file.
         /// </summary>
         private async Task EmitAsync(FileList files, CancellationToken ct)
         {

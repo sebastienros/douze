@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using Douze.ApiReference;
 using Douze.FileSystems;
+using Douze.Liquid;
 using Douze.Workflow;
 using Markdig;
 using Markdig.Renderers;
@@ -24,6 +25,7 @@ internal sealed class MarkdownRenderer
     private readonly SourceUrls _urls;
     private readonly LinkRewriter? _links;
     private readonly ConcurrentBag<PooledHtmlRenderer> _pool = [];
+    private readonly MarkupCache? _markup;
 
     /// <exception cref="ArgumentException">An extension name is invalid (the loader validates them first).</exception>
     public MarkdownRenderer(MarkdownOptions options, IFileSystem source, SourceUrls urls)
@@ -32,6 +34,7 @@ internal sealed class MarkdownRenderer
         _source = source;
         _urls = urls;
         Pipeline = MarkdownPipelineFactory.Create(options);
+        _markup = options.Math != null || options.Mermaid ? new MarkupCache() : null;
         _links = options.RewriteLinks ? new LinkRewriter(source, urls) : null;
         Hash = Hash128.Combine(options.Hash, urls.Hash);
     }
@@ -47,24 +50,24 @@ internal sealed class MarkdownRenderer
     public Hash128 Hash { get; }
 
     /// <summary>
-    /// A renderer with the same options but other extensions (the <c>extensions</c> option of a <c>markdown</c> step).
+    /// A renderer with some other options, such as the <c>extensions</c> of a <c>markdown</c> step.
     /// </summary>
-    public MarkdownRenderer WithExtensions(ImmutableArray<string> extensions)
-    {
-        return new MarkdownRenderer(Options with { Extensions = extensions }, _source, _urls);
-    }
+    public MarkdownRenderer With(Func<MarkdownOptions, MarkdownOptions> change) => new(change(Options), _source, _urls);
 
     /// <param name="markdown">The Markdown source.</param>
     /// <param name="links">The page, which relative links start from; <c>null</c> leaves links as they are.</param>
     /// <param name="asideTitles">Titles of aside kinds that replace the configured ones (localized titles).</param>
-    /// <param name="warn">Receives the warnings of the render: unknown aside kinds.</param>
+    /// <param name="warn">Receives the warnings of the render: unknown aside kinds, diagrams.</param>
     /// <param name="addOutput">Receives the files that the HTML loads: the script and the styles of tabs.</param>
     /// <param name="truncated">The source is the start of a page: its last blocks may not be closed.</param>
     /// <param name="api">What <c>api:</c> links are resolved against; <c>null</c> leaves them as they are.</param>
+    /// <param name="step">The unit that renders, which gets the files that formulas need and whose cache keeps formulas and diagrams.</param>
+    /// <param name="file">The page, whose source positions the errors of formulas and diagrams are reported at.</param>
+    /// <exception cref="TemplateRenderException">A formula or a diagram is invalid (a <see cref="DouzeException"/> when several are).</exception>
     /// <exception cref="DouzeException">A link is broken, with <see cref="BrokenLinks.Fail"/>.</exception>
     /// <exception cref="MarkdownException">Tabs are malformed.</exception>
     /// <exception cref="ApiLinkException">An <c>api:</c> link names nothing.</exception>
-    public async ValueTask<string> RenderAsync(string markdown, LinkContext? links, IReadOnlyDictionary<string, string>? asideTitles = null, Action<MarkdownWarning>? warn = null, Action<VirtualFile>? addOutput = null, bool truncated = false, ApiLinkContext? api = null)
+    public async ValueTask<string> RenderAsync(string markdown, LinkContext? links, IReadOnlyDictionary<string, string>? asideTitles = null, Action<MarkdownWarning>? warn = null, Action<VirtualFile>? addOutput = null, bool truncated = false, ApiLinkContext? api = null, StepContext? step = null, VirtualFile? file = null)
     {
         var document = Markdig.Markdown.Parse(markdown, Pipeline);
 
@@ -94,7 +97,8 @@ internal sealed class MarkdownRenderer
             Pipeline.Setup(renderer);
         }
 
-        var state = new MarkdownRenderState(asideTitles, warn, truncated);
+        var markup = _markup == null ? null : new RenderedMarkup(Options, _markup, step, warn);
+        var state = new MarkdownRenderState(asideTitles, warn, truncated, markup);
         renderer.State = state;
         renderer.Render(document);
 
@@ -112,6 +116,12 @@ internal sealed class MarkdownRenderer
             _pool.Add(renderer);
         }
 
+        // A formula that a cut leaves open is not an error: the page has all of it.
+        if (markup is { HasErrors: true } && !truncated)
+        {
+            throw await markup.ToExceptionAsync(file);
+        }
+
         return RawRegionExtension.StripMarkers(html);
     }
 }
@@ -124,7 +134,7 @@ internal readonly record struct MarkdownWarning(int Line, int Column, string Mes
 /// <summary>
 /// What the Douze renderers read and record during one render.
 /// </summary>
-internal sealed record MarkdownRenderState(IReadOnlyDictionary<string, string>? AsideTitles, Action<MarkdownWarning>? Warn, bool Truncated)
+internal sealed record MarkdownRenderState(IReadOnlyDictionary<string, string>? AsideTitles, Action<MarkdownWarning>? Warn, bool Truncated, RenderedMarkup? Markup)
 {
     /// <summary>
     /// Whether tabs were written: the first ones load the script and the styles.

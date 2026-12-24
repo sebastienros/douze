@@ -34,6 +34,8 @@ internal sealed record MarkdownOptions
         CodeClassPrefix = original.CodeClassPrefix;
         PassthroughLanguages = original.PassthroughLanguages;
         Images = original.Images;
+        Math = original.Math;
+        Mermaid = original.Mermaid;
         TabsFolder = original.TabsFolder;
         TabsUrl = original.TabsUrl;
     }
@@ -87,8 +89,15 @@ internal sealed record MarkdownOptions
     public string? TabsUrl { get; init; }
 
     /// <summary>
-    /// A hash of every option: a result rendered with other options is not reused.
+    /// Formulas (<c>math</c>), or <c>null</c> when they are off: <c>$</c> is text.
     /// </summary>
+    public MathOptions? Math { get; init; }
+
+    /// <summary>
+    /// Whether <c>mermaid</c> fences are rendered as diagrams (<c>mermaid</c>).
+    /// </summary>
+    public bool Mermaid { get; init; }
+
     /// <summary>
     /// Changes when the rendering of the same options changes (a Douze extension, a Markdig update): every step that
     /// renders Markdown folds <see cref="Hash"/> into its cache version. Version 2: typographic apostrophes. Version 3:
@@ -97,6 +106,9 @@ internal sealed record MarkdownOptions
     /// </summary>
     private static readonly Hash128 RenderingVersion = Hash128.Combine(Hash128.OfText("markdown-4"), TabsAssets.Hash);
 
+    /// <summary>
+    /// A hash of every option: a result rendered with other options is not reused.
+    /// </summary>
     public Hash128 Hash => _hash.Get(this, static x => Hash128.Combine(Hash128.OfText(x.Canonical()), RenderingVersion));
 
     public bool Equals(MarkdownOptions? other) => other is not null && (ReferenceEquals(this, other) || Hash == other.Hash);
@@ -131,6 +143,23 @@ internal sealed record MarkdownOptions
         builder.Append("images.quality=").Append(Images.Quality?.ToString(CultureInfo.InvariantCulture)).Append('\n');
         builder.Append("images.output=").Append(Images.Output).Append('\n');
         builder.Append("images.loading=").Append(Images.Loading).Append('\n');
+
+        // Their numbers change when Douze renders the same source differently.
+        if (Math is { } math)
+        {
+            builder.Append("math=2+").Append(FormulaRenderer.Version).Append('+').Append(math.Output).Append('\n');
+
+            foreach (var (name, value) in math.Macros)
+            {
+                builder.Append("math.macros.").Append(name).Append('=').Append(value.ReplaceLineEndings(" ")).Append('\n');
+            }
+        }
+
+        if (Mermaid)
+        {
+            builder.Append("mermaid=2+").Append(DiagramRenderer.Version).Append('\n');
+        }
+
         builder.Append("tabs.output=").Append(TabsFolder).Append('\n');
         builder.Append("tabs.url=").Append(TabsUrl).Append('\n');
         return builder.ToString();

@@ -71,7 +71,7 @@ internal sealed class MarkdownStep : Step, IMapStep
 
     public override ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
     {
-        _renderer = _extensions is { } extensions ? context.Markdown.WithExtensions(extensions) : context.Markdown;
+        _renderer = _extensions is { } extensions ? context.Markdown.With(x => x with { Extensions = extensions }) : context.Markdown;
         _version = context.MarkdownVersion(Name, _renderer);
         _warns = context.WarnsOfBrokenLinks(Name);
         return default;
@@ -96,7 +96,9 @@ internal sealed class MarkdownStep : Step, IMapStep
                 new LinkContext(file.Metadata, context.Scopes, context.Dependencies, source, Warn: _warns ? message => context.Build.WarnOnce(Name, message) : null),
                 warn: warning => context.Log(LogLevel.Warning, $"{source}({warning.Line},{warning.Column}): {warning.Message}"),
                 addOutput: context.AddOutput,
-                api: new ApiLinkContext(file.Metadata, context.Scopes, context.Dependencies));
+                api: new ApiLinkContext(file.Metadata, context.Scopes, context.Dependencies),
+                step: context,
+                file: file);
         }
         catch (MarkdownException e)
         {

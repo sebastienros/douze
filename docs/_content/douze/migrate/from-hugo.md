@@ -62,6 +62,8 @@ them are templates or command steps, and some are missing. Term pages and feeds 
 | `sectionPagesMenu`, menus built from sections | `sidebar`, generated from the folders ([Navigation](../guide/navigation.md#generated-from-the-folders)) |
 | Image processing (`.Resize`, `.Fill`) | the `image` tag, `image_url` ([Images](../guide/images.md)) |
 | Chroma highlighting | the [`highlight` step](../guide/syntax-highlighting.md) (TextMate grammars) |
+| Mermaid (a code block render hook and a script) | `mermaid: true` in `markdown` ([Diagrams and math](../guide/diagrams-and-math.md)) |
+| Math (`passthrough` and `transform.ToMath`) | `math: true` in `markdown`: `$...$` and `$$...$$`, not `\(...\)` and `\[...\]` |
 | Goldmark (GFM extensions on) | Markdig: enable them in `markdown` |
 | Built-in sitemap and robots.txt | written when `site.url` is set in `douze.yml` ([sitemap](../recipes/sitemap.md)); a `sitemap.xml.liquid` replaces it |
 | Built-in RSS | a one-line template per feed with the `feed` filter ([feeds](../recipes/rss.md)) |

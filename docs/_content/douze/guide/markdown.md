@@ -24,7 +24,8 @@ markdown:
 `mathematics`, `figures`, `abbreviations`...). `advanced` is Markdig's set without `autoidentifiers`, because heading
 ids are the job of the [headings step](../reference/steps/headings.md). `strikethrough` is `~~text~~` without the rest
 of `emphasisextras`. `smartypants` also turns the apostrophe of `it's` into `’`. An unknown name stops the build with
-a suggestion:
+a suggestion. `mathematics` and `diagrams` only write markup for a script of the site: `math: true` and `mermaid: true` render
+[formulas and diagrams](diagrams-and-math.md), without them. An error looks like this:
 
 ```
 douze.yml(2,16): error: unknown Markdown extension 'tabels'; did you mean 'pipetables'?
@@ -314,7 +315,8 @@ The rules are in the [markdown step reference](../reference/steps/markdown.md#im
 A fence renders as `<pre data-lang="..." data-meta="..."><code class="language-...">`. `data-meta` is the rest of the
 info string (`title="a.cs" {2}`), for highlighters. The [highlight step](syntax-highlighting.md) reads it to render
 highlighted code at build time. `code.class-prefix` changes `language-`, and a language of `code.passthrough`
-(`[mermaid]` by default) renders as `<pre class="mermaid">` with no `code` element, for a client script:
+(`[mermaid]` by default) renders as `<pre class="mermaid">` with no `code` element, for a client script of the site. To
+have Douze render the diagrams, and LaTeX formulas, see [Diagrams and math](diagrams-and-math.md):
 
 ```yaml title="douze.yml"
 markdown:

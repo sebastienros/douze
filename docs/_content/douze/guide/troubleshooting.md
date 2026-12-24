@@ -142,7 +142,8 @@ name, or set `strict: true` on the step to get `undefined variable '<name>'` ins
 error: render: /docs/a/index.md(1,26): Invalid 'if' tag
 ```
 
-A Markdown page is a Liquid template, and only its fenced code blocks are protected. Liquid syntax in inline code or
+A Markdown page is a Liquid template, and only its fenced code blocks (and its
+[formulas](diagrams-and-math.md#with-liquid)) are protected. Liquid syntax in inline code or
 in text runs. Wrap it in `{% raw %}...{% endraw %}`, or set `liquid: false` in the page's front matter, or in its
 folder's data file for a whole folder. See [Markdown](markdown.md#liquid-before-markdown).
 

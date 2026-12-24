@@ -111,7 +111,7 @@ internal static class MarkdownTags
 
         var text = await FileContent.FromBytes(bytes, isText: true).ReadTextAsync(context.CancellationToken);
         var (frontMatter, body) = FrontMatter.Parse(text);
-        var protectedBody = FenceTable.Protect(body, out var fences);
+        var protectedBody = FenceTable.Protect(body, out var fences, step.Build.Site.Markdown.Math != null);
         var template = step.Build.Templates.GetOrParse(Hash128.OfText(protectedBody), protectedBody, path.FullName);
 
         var markdownPage = TagRendering.IsMarkdown(context);

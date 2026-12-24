@@ -16,6 +16,9 @@ markdown:
     kinds: [note, tip, caution, danger]
   tabs:
     output: douze/assets/tabs
+  mermaid: true
+  math:
+    output: douze/assets/math
 
 steps:
   site-data:

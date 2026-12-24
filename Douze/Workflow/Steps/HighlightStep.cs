@@ -253,7 +253,7 @@ internal sealed partial class HighlightStep : Step, IMapStep
         keyParts.Add($"{_titleFromComment}\0{_copyTerminalComments}\0{_lineNumbers}\0{_tabWidth}\0{_stylesheet}");
 
         // Documentation comments are GitHub Flavored Markdown, their HTML shown as text.
-        _docsMarkdown = context.Markdown.WithExtensions(["gfm-pipetables", "strikethrough", "autolinks", "tasklists", "footnotes", "nohtml"]);
+        _docsMarkdown = context.Markdown.With(x => x with { Extensions = ["gfm-pipetables", "strikethrough", "autolinks", "tasklists", "footnotes", "nohtml"], Math = null, Mermaid = false });
 
         _defaultBlock = ParseDefault(context, "block.liquid");
         _defaultPopup = ParseDefault(context, "popup.liquid");

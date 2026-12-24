@@ -40,6 +40,8 @@ templates.
 | `permalink: pretty`, `/:year/:month/:title/` | a `permalink` template ([Routing](../guide/routing.md)) |
 | `jekyll-paginate`, `paginator.posts` | `pagination` front matter, `pagination.items` ([Pagination](../guide/pagination.md)) |
 | `post.excerpt`, `excerpt_separator` | `{{ post \| excerpt }}`: the text before `<!-- more -->`, else the `description`, else the first paragraph |
+| kramdown math (`$$...$$`) and MathJax | `math: true` in `markdown`; `$...$` inline ([Diagrams and math](../guide/diagrams-and-math.md)) |
+| A Mermaid script or plugin | `mermaid: true` in `markdown` |
 | `{% highlight ruby %}` | a fence and the [`highlight` step](../guide/syntax-highlighting.md) |
 | `{% link %}`, `{% post_url %}` | a relative link to the `.md` file, rewritten to the page's url, `permalink` included ([Markdown](../guide/markdown.md)) |
 | kramdown | Markdig: enable `pipetables`, `footnotes`, `smartypants` and others in `markdown` |

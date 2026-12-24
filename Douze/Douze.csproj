@@ -56,6 +56,8 @@
     <!-- The grammars and themes of the highlight step (scripts/update-textmate.cs) and its default templates. -->
     <EmbeddedResource Include="Highlighting\textmate.zip" LogicalName="textmate.zip" />
     <EmbeddedResource Include="Highlighting\Templates\*.liquid" LogicalName="highlight/%(Filename)%(Extension)" />
+    <!-- The font of formulas (scripts/update-math-font.cs). -->
+    <EmbeddedResource Include="Markdown\Math\*" LogicalName="math/%(Filename)%(Extension)" />
     <!-- The default templates and stylesheet of the pages of an API reference (the api-pages step). -->
     <EmbeddedResource Include="ApiReference\Templates\*" LogicalName="api/%(Filename)%(Extension)" />
     <!-- The script and the default styles of Markdown tabs. -->
@@ -72,6 +74,8 @@
   <ItemGroup>
     <None Include="..\README.md" Pack="true" PackagePath="" />
     <PackageReference Include="Markdig" />
+    <PackageReference Include="Meziantou.Framework.Markdown" />
+    <PackageReference Include="Meziantou.Framework.Mermaid" />
     <PackageReference Include="NetVips" />
     <PackageReference Include="Fluid.Core" />
     <PackageReference Include="Styml" />

@@ -75,7 +75,7 @@ internal sealed partial class PageContent
     public static async ValueTask<decimal> CountWordsAsync(FluidValue item, TemplateContext context, string filter)
     {
         var count = await PageContentCache.GetAsync(PageContentKind.Words, item, context, filter,
-            static async x => MarkdownFilters.CountWords(OutputFilters.StripHtml(await x.RenderAsync(x._text))).ToString(CultureInfo.InvariantCulture));
+            static async x => MarkdownFilters.CountWords(OutputFilters.StripHtml(RenderedMarkup.WithoutDrawings(await x.RenderAsync(x._text)))).ToString(CultureInfo.InvariantCulture));
 
         return decimal.Parse(count, CultureInfo.InvariantCulture);
     }
@@ -170,7 +170,7 @@ internal sealed partial class PageContent
         async ValueTask<string> RenderLiquidAsync()
         {
             FenceTable? fences = null;
-            var body = isMarkdown ? FenceTable.Protect(text, out fences) : text;
+            var body = isMarkdown ? FenceTable.Protect(text, out fences, step.Build.Site.Markdown.Math != null) : text;
             var file = new VirtualFile(path, content, data, contentType: null, Provenance.Source, sourcePath: path);
             var template = step.Build.Templates.GetOrParse(Hash128.OfText(body), body, path.FullName);
             var templateContext = step.CreateTemplateContext(new MetadataValue(data), file, ct);
@@ -220,7 +220,7 @@ internal sealed partial class PageContent
             return $"<p>{WebUtility.HtmlEncode(description)}</p>";
         }
 
-        return MarkdownFilters.FirstParagraph(await RenderAsync(_text));
+        return FormulaRenderer.WithLink(MarkdownFilters.FirstParagraph(await RenderAsync(_text)), _step.Build.Site.Markdown.Math);
     }
 
     private string? Description => _step.Scopes.TryResolve(Data, "description", null, _step.Dependencies, out var node, out _) && node is NodeValue<string> { Value: var text } && !string.IsNullOrWhiteSpace(text) ? text.Trim() : null;
@@ -261,7 +261,8 @@ internal sealed partial class PageContent
 
         try
         {
-            return await _step.Build.Markdown.RenderAsync(text, links, addOutput: _step.AddOutput, truncated: truncated, api: new ApiLinkContext(Data, _step.Scopes, _step.Dependencies));
+            return await _step.Build.Markdown.RenderAsync(text, links, addOutput: _step.AddOutput, truncated: truncated, api: new ApiLinkContext(Data, _step.Scopes, _step.Dependencies),
+                step: _step, file: new VirtualFile(_source, FileContent.FromText(""), Data, contentType: null, Provenance.Source, sourcePath: _source));
         }
         catch (ApiLinkException e)
         {

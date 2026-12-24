@@ -92,7 +92,7 @@ internal static class TagRendering
         {
             var html = await step.Build.Markdown.RenderAsync(markdown, links,
                 warn: warning => step.Log(LogLevel.Warning, $"{page}: {tag}: {warning.Message}"), addOutput: step.AddOutput, truncated: truncated,
-                api: file == null ? null : new ApiLinkContext(file.Metadata, step.Scopes, deps));
+                api: file == null ? null : new ApiLinkContext(file.Metadata, step.Scopes, deps), step: step, file: file);
 
             return inline ? Inline(html) : html;
         }

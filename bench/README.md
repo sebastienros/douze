@@ -776,6 +776,41 @@ After a review and a profile. Native binary, median of 5 runs that alternate the
   synthetic site of 4,000 pages; 1.46 and 1.51 s clean, 0.36 and 0.38 s warm on the posts alone, where this version also
   builds the collection of the posts.
 
+### Diagrams and math, 2026-12-24
+
+Linux x64 container, 4 cores, 16 GB, native AOT `douze`. Medians, the binaries alternating run by run, each with its own
+output and cache folders.
+
+The synthetic site uses neither feature (main is 81e0881):
+
+| Scenario | main (s) | branch (s) | Runs |
+| 4,000 pages, clean | 1.554 | 1.547 | 9 |
+| 4,000 pages, warm | 0.272 | 0.283 | 21 |
+| 4,000 pages, edit | 0.326 | 0.320 | 21 |
+| 32,000 pages, clean | 11.33 | 11.20 | 5 |
+| 32,000 pages, warm | 2.09 | 2.19 | 16 |
+| 32,000 pages, edit | 3.13 | 2.91 | 16 |
+
+The differences go both ways and are the noise of the machine: over 12 more warm builds of 32,000 pages, the CPU time is 5.52
+against 5.60 s (medians), and 4.15 against 3.49 s (fastest). The binary grows from 35.96 to 42.63 MB, `douze --version` from
+25.2 to 27.4 ms.
+
+1,000 formulas and 200 diagrams, all distinct, on 200 pages (`Douze.Bench markup --out <dir>`). "Jint" is the first version of
+the feature, which ran KaTeX and Mermaid.js in process (commit b411131); ".NET" uses the Meziantou.Framework libraries:
+
+| Scenario | Jint (s) | .NET (s) | Jint (MB) | .NET (MB) | Runs |
+| clean, `-p 1` | 11.66 | 0.39 | 242 | 127 | 5 |
+| clean, `-p 2` | 6.20 | 0.19 | 288 | 122 | 5 |
+| clean, `-p 4` | 3.70 | 0.18 | 383 | 124 | 5 |
+| warm | 0.055 | 0.052 | | | 9 |
+| one page edited | 0.068 | 0.069 | | | 9 |
+| a new formula in a warm site | 0.603 | 0.050 | | | 9 |
+| a new diagram in a warm site | 0.719 | 0.071 | | | 9 |
+| rebuild of `watch`, a new formula | 0.01 | 0.01 | 372 | 113 | 4 |
+
+A formula takes about 0.01 ms and a drawing 0.09 ms (a diagram has two, one per theme): `docs/diagrams-and-math.md` has the
+comparison of the designs.
+
 ## Findings
 
 Measured on the engine of phase 1b. None of these are fixed here (phase B owns only `bench/`); they feed phase 5.

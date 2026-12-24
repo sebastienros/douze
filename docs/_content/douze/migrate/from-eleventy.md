@@ -51,6 +51,7 @@ rewritten.
 | `pagination.href.next`, `pagination.href.previous` | `pagination.page.next.href`, `pagination.page.previous.href` |
 | `pagination.filter`, `reverse`, `before`, `addAllPagesToCollections` | none |
 | `getNextCollectionItem`, `getPreviousCollectionItem` | a loop that compares `p.url` with `url` (below) |
+| Mermaid and KaTeX plugins | `mermaid: true` and `math: true` in `markdown` ([Diagrams and math](../guide/diagrams-and-math.md)) |
 | Syntax highlighting plugin | the [`highlight` step](../guide/syntax-highlighting.md) |
 | Relative images and files in Markdown (`![](pic.png)` next to `post.md`) | the same path: it is rewritten to the url of the file ([Markdown](../guide/markdown.md#images-and-files-next-to-a-page)) |
 | Image plugin | the `image` tag and the image steps ([Images](../guide/images.md)) |

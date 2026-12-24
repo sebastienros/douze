@@ -363,7 +363,7 @@ internal static class HeadingScanner
     /// The offset after the closing tag of the element <paramref name="name"/> opened before <paramref name="i"/>,
     /// counting nested elements of the same name; the end of the text when it is not closed.
     /// </summary>
-    private static int SkipElement(string html, string name, int i)
+    internal static int SkipElement(string html, string name, int i)
     {
         var depth = 1;
 

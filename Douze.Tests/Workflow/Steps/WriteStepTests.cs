@@ -67,7 +67,8 @@ public class WriteStepTests : StepTestBase
     [InlineData(false, 2)]   // returned by the step: write gets it twice
     public async Task IdenticalDuplicateIsWrittenOnce(bool added, int units)
     {
-        // Two pages using one image both add its variant: the same path, content and metadata.
+        // Two units with the same output: the same path, content and metadata. (A file that units add to their own output
+        // reaches the step once.)
         await Source.WriteTextFileAsync("/a.txt", "a");
         await Source.WriteTextFileAsync("/b.txt", "b");
         var output = new CountingFileSystem(Output);
