@@ -46,15 +46,24 @@ internal sealed class FileWatcher : IDisposable
     }
 
     /// <summary>
-    /// Also watches a file outside the source folder, reported by its full path.
+    /// Also watches a file outside the source folder, or ignored in it, reported by its full path. Does nothing when the
+    /// file is watched already, or when its folder does not exist.
     /// </summary>
     public void WatchFile(string path)
     {
         var fullPath = Path.GetFullPath(path);
 
+        if (!Directory.Exists(Path.GetDirectoryName(fullPath)))
+        {
+            return;
+        }
+
         lock (_lock)
         {
-            _files.Add(fullPath);
+            if (!_files.Add(fullPath))
+            {
+                return;
+            }
         }
 
         if (_start)
@@ -203,15 +212,15 @@ internal sealed class FileWatcher : IDisposable
             // Resolves the "." and ".." segments an event may carry.
             fullPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(fullPath));
 
+            bool watched;
+
+            lock (_lock)
+            {
+                watched = _files.Contains(fullPath);
+            }
+
             if (!fullPath.StartsWith(_root + Path.DirectorySeparatorChar, StringComparison.Ordinal))
             {
-                bool watched;
-
-                lock (_lock)
-                {
-                    watched = _files.Contains(fullPath);
-                }
-
                 if (watched)
                 {
                     path = new FPath(fullPath.Replace(Path.DirectorySeparatorChar, '/'));
@@ -221,7 +230,7 @@ internal sealed class FileWatcher : IDisposable
             }
 
             var relative = new FPath(fullPath[_root.Length..].Replace(Path.DirectorySeparatorChar, '/'));
-            path = _ignore(relative) ? (FPath?)null : relative;
+            path = !_ignore(relative) ? relative : watched ? new FPath(fullPath.Replace(Path.DirectorySeparatorChar, '/')) : (FPath?)null;
             return true;
         }
         catch (Exception)

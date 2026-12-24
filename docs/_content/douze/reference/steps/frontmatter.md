@@ -92,4 +92,5 @@ steps:
 - [Pages](../../guide/pages.md)
 - [Template data](../template-data.md): `page.date` and the name resolution order
 - [data](data.md): folder data that `require` also checks
+- [git](git.md): the dates and the authors of a page from its commits
 - [collect](collect.md): sorts pages by `date`, else `page.date`

@@ -1,0 +1,212 @@
+using System.Text;
+
+namespace Douze.Git;
+
+/// <summary>
+/// Parses the output of <c>git log</c> with <see cref="Arguments"/> as it arrives, without decoding what is not kept:
+/// NUL-separated fields, a commit (<see cref="Format"/>) followed by the raw records of its changes.
+/// </summary>
+internal sealed class GitLogParser(GitHistory history)
+{
+    private const byte CommitMark = 1;
+    private const byte CoAuthorSeparator = 2;
+
+    // More than Git's default (1000), above which it lists the moved files as deleted and added: comparing 3,000 files
+    // takes a few seconds, once.
+    private const int RenameLimit = 3000;
+
+    // The mark, the side ('<' for a commit that is no longer reachable) and the hash; the author date, name and email;
+    // the values of the Co-authored-by trailers.
+    private const string Format = "%x01%m%H%x00%at%x00%an%x00%ae%x00%(trailers:key=Co-authored-by,valueonly,unfold,separator=%x02)%x00";
+
+    /// <summary>
+    /// The arguments of <c>git log</c>, but for the revisions. A merge lists the files that differ from all its parents
+    /// (<c>-c</c>): their content is in no other commit.
+    /// </summary>
+    /// <param name="exactRenames">Only follow files renamed without a change, which needs no content.</param>
+    public static string[] Arguments(bool exactRenames) =>
+    [
+        "-c", "log.showRoot=true", "log", "--left-right", "--no-show-signature", "--no-color", "--encoding=UTF-8", "--no-relative",
+        $"--format=tformat:{Format}", "--raw", "-z", "-c", exactRenames ? "-M100%" : "-M", $"-l{RenameLimit}", "--no-abbrev",
+    ];
+
+    private enum State { Record, Date, Name, Email, CoAuthors, From, Path }
+
+    private readonly List<GitChange> _changes = [];
+    private readonly List<int> _people = [];
+    private readonly char[] _chars = new char[8192];
+    private State _state;
+    private string? _id;
+    private bool _isRemoved;
+    private long _date;
+    private string _name = "";
+    private GitChangeKind _kind;
+    private bool _skip;
+    private int _from;
+
+    /// <summary>
+    /// The commits with changes, newest first.
+    /// </summary>
+    public List<GitCommit> Commits { get; } = [];
+
+    /// <summary>
+    /// The commits that are no longer reachable.
+    /// </summary>
+    public HashSet<string> Removed { get; } = new(StringComparer.Ordinal);
+
+    public async Task ReadAsync(Stream stream, CancellationToken ct)
+    {
+        await GitFields.ReadAsync(stream, Field, ct);
+        EndCommit();
+    }
+
+    private void Field(ReadOnlySpan<byte> field)
+    {
+        switch (_state)
+        {
+            case State.Record:
+                field = field.TrimStart((byte)'\n');
+
+                if (field.Length > 2 && field[0] == CommitMark)
+                {
+                    EndCommit();
+                    _isRemoved = field[1] == '<';
+                    _id = Encoding.ASCII.GetString(field[2..]);
+                    _state = State.Date;
+                }
+                else if (field.Length > 0 && field[0] == ':')
+                {
+                    Record(field);
+                }
+                else if (field.Length > 0)
+                {
+                    throw new InvalidDataException($"unexpected output of git log: '{Encoding.UTF8.GetString(field)}'");
+                }
+
+                break;
+
+            case State.Date:
+                _date = System.Buffers.Text.Utf8Parser.TryParse(field, out long date, out _) ? date : 0;
+                _state = State.Name;
+                break;
+
+            case State.Name:
+                _name = Encoding.UTF8.GetString(field);
+                _state = State.Email;
+                break;
+
+            case State.Email:
+                _people.Add(history.PersonIndex(_name, Encoding.UTF8.GetString(field)));
+                _state = State.CoAuthors;
+                break;
+
+            case State.CoAuthors:
+                foreach (var range in field.Split(CoAuthorSeparator))
+                {
+                    AddCoAuthor(Encoding.UTF8.GetString(field[range]));
+                }
+
+                _state = State.Record;
+                break;
+
+            case State.From:
+                _from = _skip ? -1 : PathIndex(field);
+                _state = State.Path;
+                break;
+
+            case State.Path:
+                if (!_skip)
+                {
+                    _changes.Add(new GitChange(_kind, PathIndex(field), _from));
+                }
+
+                _state = State.Record;
+                break;
+        }
+    }
+
+    /// <summary>
+    /// <c>:&lt;old mode&gt; &lt;new mode&gt; &lt;old id&gt; &lt;new id&gt; &lt;status&gt;</c>, or for a merge one colon, one mode, one id
+    /// and one status letter more per parent: the last mode is the one of the commit.
+    /// </summary>
+    private void Record(ReadOnlySpan<byte> record)
+    {
+        var parents = record.IndexOfAnyExcept((byte)':');
+        Span<Range> parts = stackalloc Range[2 * (parents + 1) + 1];
+        record = record[parents..];
+        var count = 0;
+
+        foreach (var range in record.Split((byte)' '))
+        {
+            if (count < parts.Length)
+            {
+                parts[count] = range;
+            }
+
+            count++;
+        }
+
+        if (count != parts.Length)
+        {
+            throw new InvalidDataException($"unexpected output of git log: '{Encoding.UTF8.GetString(record)}'");
+        }
+
+        var mode = record[parts[parents]];
+        var status = record[parts[^1]];
+
+        _kind = mode.SequenceEqual("000000"u8) ? GitChangeKind.Deleted
+            : parents > 1 ? GitChangeKind.Merged
+            : status[0] switch { (byte)'A' => GitChangeKind.Added, (byte)'R' => GitChangeKind.Renamed, _ => GitChangeKind.Modified };
+
+        // The commit of a submodule is not a file.
+        _skip = mode.SequenceEqual("160000"u8);
+        _from = -1;
+        _state = _kind == GitChangeKind.Renamed ? State.From : State.Path;
+    }
+
+    private void AddCoAuthor(string value)
+    {
+        var start = value.LastIndexOf('<');
+        var name = (start < 0 ? value : value[..start]).Trim();
+        var email = start < 0 ? "" : value[(start + 1)..].TrimEnd().TrimEnd('>').Trim();
+
+        if (start < 0 && name.Contains('@', StringComparison.Ordinal))
+        {
+            email = name;
+        }
+
+        if ((name.Length > 0 || email.Length > 0) && history.PersonIndex(name, email) is var person && !_people.Contains(person))
+        {
+            _people.Add(person);
+        }
+    }
+
+    private int PathIndex(ReadOnlySpan<byte> path)
+    {
+        return Encoding.UTF8.TryGetChars(path, _chars, out var written)
+            ? history.PathIndex(_chars.AsSpan(0, written))
+            : history.PathIndex(Encoding.UTF8.GetString(path));
+    }
+
+    private void EndCommit()
+    {
+        if (_id is { } id)
+        {
+            if (_isRemoved)
+            {
+                Removed.Add(id);
+            }
+            else
+            {
+                if (_changes.Count > 0)
+                {
+                    Commits.Add(new GitCommit(id, _date, [.. _people], [.. _changes]));
+                }
+            }
+        }
+
+        _id = null;
+        _people.Clear();
+        _changes.Clear();
+    }
+}

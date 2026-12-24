@@ -449,7 +449,8 @@ kbd {
 .pager__link:hover { border-color: var(--accent); transform: translateY(-1px); }
 .pager__link--next { text-align: right; grid-column: 2; }
 .doc__meta { display: flex; justify-content: space-between; gap: 16px; margin: 28px 0 0; padding-top: 18px; border-top: 1px solid var(--line); font-size: 13.5px; color: var(--muted); }
-.doc__meta a { color: var(--muted); }
+.doc__meta a, .doc__authors a { color: var(--muted); }
+.doc__authors { margin: 8px 0 0; font-size: 13.5px; color: var(--muted); }
 
 /* Search */
 

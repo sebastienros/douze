@@ -92,21 +92,17 @@ The key changes with every commit, so each build saves a new cache, and `restore
 
 A fresh checkout gives every file the time of the checkout. Only what reads `page.date`, the modification time, runs
 again for that: the pages that show it, and the collections, which sort pages without a front matter `date` by it. A
-site that shows or sorts by `page.date` gets the right dates, and keeps them stable from one build to the next, by
-setting each file's time to its last commit with the script of [Add last modified time](modified-time.md), which needs
-the history:
+site that shows when a page was updated uses the [`git` step](../reference/steps/git.md) instead, whose dates and
+authors come from the commits. It needs the whole history, which the checkout does not fetch by default:
 
 ```yaml
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      # ...
-      - name: Set page dates from Git
-        run: ./scripts/git-mtime.sh
 ```
 
-The script lists the files of `_content`; for the site of `docs`, change it to the content folder, such as
-`docs/_content`.
+With the option `date: created` of the step, `page.date` is the date of the first commit, and the order of the
+collections does not depend on the checkout either. See [Show the last update and the authors](modified-time.md).
 
 ## Sites served under a path
 

@@ -106,6 +106,13 @@ internal sealed class ChangeSet
         if (_changes.Count == 1)
         {
             var (path, kind) = _changes.First();
+
+            // The log of a Git repository's HEAD (the git step): a commit, a checkout or a reset.
+            if (path.FullName.EndsWith("/logs/HEAD", StringComparison.Ordinal))
+            {
+                return "HEAD changed";
+            }
+
             return $"{path.ToRelative()} {kind switch { ChangeKind.Added => "added", ChangeKind.Deleted => "deleted", _ => "changed" }}";
         }
 

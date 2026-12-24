@@ -65,7 +65,7 @@ step with `--verbose`, errors only with `--quiet`).
 
 - A rebuild runs only what the change affects, like a build from the cache.
 - Changes are collected until none came for 150 ms, so a save of several files or a checkout is one rebuild.
-- The output folder, the cache folder, `.douze` and `.git` are not watched. A workflow file given with `-w` outside
+- The output folder, the cache folder, `.douze` and `.git` are not watched, but with the [`git` step](steps/git.md) a new commit is a change. A workflow file given with `-w` outside
   the source folder is watched too.
 - An edited workflow file takes effect at the next rebuild. While it is invalid, its errors are printed and the
   session waits for the next change. A failed build prints its errors and the session goes on.

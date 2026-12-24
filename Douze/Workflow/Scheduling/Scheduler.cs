@@ -166,6 +166,12 @@ internal sealed class Scheduler
             return null;
         }
 
+        // Its first units may wait for what the step reads outside the build: the steps before it go on meanwhile.
+        if (consumer.Step is IVersionedMapStep)
+        {
+            return null;
+        }
+
         // A step that reads no scopes reads as soon as its needs write, whatever runs upstream of it.
         if (!consumer.Step.ReadsScopes)
         {
@@ -1054,7 +1060,8 @@ internal sealed class Scheduler
         private async Task<UnitOutcome?> ExecuteUnitAsync(UnitKey key, IReadOnlyList<VirtualFile> inputFiles, ImmutableArray<FileRef> inputs, Func<StepContext, CancellationToken, ValueTask<StepOutput>> body, FPath? file, Metadata? subject, CancellationToken ct)
         {
             var replay = _replay;
-            var resultKey = replay == null ? default : ComputeResultKey(inputFiles, inputs);
+            var version = await GetVersionAsync(inputFiles, ct);
+            var resultKey = replay == null ? default : ComputeResultKey(inputFiles, inputs, version);
 
             // A replay takes no slot: it checks dependencies and restores outputs, which is short, and a rebuild replays
             // nearly every unit.
@@ -1089,9 +1096,18 @@ internal sealed class Scheduler
             return ImmutableCollectionsMarshal.AsImmutableArray(refs);
         }
 
-        private Hash128 ComputeResultKey(IReadOnlyList<VirtualFile> inputFiles, ImmutableArray<FileRef> inputs)
+        /// <summary>
+        /// What the result of a unit depends on beyond its definition and inputs. A versioned step may wait for what it
+        /// reads, so this is called before the unit takes a slot, with or without the cache.
+        /// </summary>
+        private async ValueTask<Hash128> GetVersionAsync(IReadOnlyList<VirtualFile> inputFiles, CancellationToken ct)
         {
-            return ResultKey.Compute(Node.Definition, inputs, _version, Node.Step.ReadsContent, [.. inputFiles.Select(x => x.SourcePath)]);
+            return Node.Step is IVersionedMapStep versioned ? Hash128.Combine(_version, await versioned.GetVersionAsync(inputFiles[0], ct)) : _version;
+        }
+
+        private Hash128 ComputeResultKey(IReadOnlyList<VirtualFile> inputFiles, ImmutableArray<FileRef> inputs, Hash128 version)
+        {
+            return ResultKey.Compute(Node.Definition, inputs, version, Node.Step.ReadsContent, [.. inputFiles.Select(x => x.SourcePath)]);
         }
 
         /// <summary>
@@ -1266,7 +1282,7 @@ internal sealed class Scheduler
 
                 if (_replay is { } replay)
                 {
-                    await StoreAsync(replay, ComputeResultKey([file], [file.Ref]), key, [file], shared, outcome.Dependencies, null, ct);
+                    await StoreAsync(replay, ComputeResultKey([file], [file.Ref], await GetVersionAsync([file], ct)), key, [file], shared, outcome.Dependencies, null, ct);
                 }
 
                 await EmitAsync(shared, ct);

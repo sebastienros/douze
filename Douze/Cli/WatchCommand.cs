@@ -93,6 +93,11 @@ internal static class WatchCommand
 
             while (true)
             {
+                foreach (var file in builder.Graph?.Nodes.SelectMany(x => x.Step.WatchedFiles) ?? [])
+                {
+                    watcher.WatchFile(file);
+                }
+
                 ChangeSet changes;
 
                 try
