@@ -7,6 +7,22 @@ namespace Douze.Tests.Workflow;
 
 public class FileContentTests
 {
+    [Theory]
+    [InlineData("/page.md", true)]
+    [InlineData("/snippets/Program.cs", true)]
+    [InlineData("/snippets/App.CSPROJ", true)]
+    [InlineData("/snippets/main.py", true)]
+    [InlineData("/snippets/deploy.ps1", true)]
+    [InlineData("/snippets/schema.sql", true)]
+    [InlineData("/logo.png", false)]
+    [InlineData("/font.woff2", false)]
+    [InlineData("/app.dll", false)]
+    [InlineData("/LICENSE", false)]
+    public void TextFilesAreKnownByTheirExtension(string path, bool isText)
+    {
+        Assert.Equal(isText, FileContent.IsTextPath(new FPath(path)));
+    }
+
     [Fact]
     public async Task TextBytesAreReadTheSameByEveryThread()
     {
