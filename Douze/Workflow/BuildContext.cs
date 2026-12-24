@@ -27,7 +27,7 @@ internal sealed class BuildContext : IAsyncDisposable
     {
         // Watch mode reuses a template loader across rebuilds: the shortcodes are registered on its parser, and what it
         // parsed with other shortcodes is parsed again.
-        var parser = options.Templates?.Parser as DouzeParser ?? Liquid.LiquidOptions.CreateParser();
+        var parser = options.Templates?.Parser as DouzeParser ?? Liquid.LiquidOptions.CreateParser(site);
         var shortcodes = await ShortcodeRegistry.ScanAsync(site.Source, site.ShortcodesFolder, parser, ct);
         options.Templates?.UseShortcodes(shortcodes.Hash);
 
@@ -215,11 +215,12 @@ internal sealed class BuildContext : IAsyncDisposable
     /// The cache version of a step that renders Markdown with the site's renderer, or with <paramref name="renderer"/>, or
     /// templates, which can: the settings of the site that a render reads from the build, which records nothing. It has the
     /// folder of the shortcodes: a render depends on the file of a shortcode it used, which can still be there, unchanged,
-    /// when <c>site.shortcodes</c> names another folder.
+    /// when <c>site.shortcodes</c> names another folder. It has <c>site.liquid-tag</c>: a template that uses the tag is an
+    /// error without it.
     /// </summary>
     public Hash128 MarkdownVersion(string step, MarkdownRenderer? renderer = null)
     {
-        return Hash128.Combine((renderer ?? Markdown).Hash, new Hash128(WarnsOfBrokenLinks(step) ? 1u : 0u, 0), Hash128.OfText(Site.ShortcodesFolder.FullName));
+        return Hash128.Combine((renderer ?? Markdown).Hash, new Hash128(WarnsOfBrokenLinks(step) ? 1u : 0u, Site.LiquidTag ? 1u : 0u), Hash128.OfText(Site.ShortcodesFolder.FullName));
     }
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _warned = new(StringComparer.Ordinal);

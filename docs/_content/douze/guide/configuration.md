@@ -20,6 +20,7 @@ site:
   shortcodes: templates/components   # default: shortcodes in the includes folder
   output: public             # relative to the source folder; -o wins
   parallelism: 8             # -p wins
+  liquid-tag: true           # default: false, {% liquid %} is an error
 ```
 
 - The folders are relative to the source folder. A folder set here is used whether or not it exists.
@@ -200,7 +201,7 @@ unknown `needs` and `uses`, cycles, and the options of built-in steps. Every err
 the build stops with exit code `2`:
 
 ```txt
-douze.yml(3,3): error: unknown key 'titel' in 'site'; expected 'content', 'data', 'includes', 'shortcodes', 'output', 'url', 'parallelism', 'locales' or 'sitemap'
+douze.yml(3,3): error: unknown key 'titel' in 'site'; expected 'content', 'data', 'includes', 'shortcodes', 'output', 'url', 'theme', 'parallelism', 'liquid-tag', 'locales' or 'sitemap'
 douze.yml(6,43): error: unknown field 'if' on step 'render'
 ```
 

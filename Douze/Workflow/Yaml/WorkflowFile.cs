@@ -28,6 +28,7 @@ internal sealed record SiteSettings
     public string? Url { get; init; }
     public string? Theme { get; init; }                // site.theme, one of ThemeResources.Themes
     public int? Parallelism { get; init; }
+    public bool? LiquidTag { get; init; }              // site.liquid-tag
     public bool Sitemap { get; init; } = true;          // site.sitemap
     public LocaleSet? Locales { get; init; }           // site.locales; SiteOptions resolves its root in the content folder
 }
