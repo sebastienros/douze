@@ -102,7 +102,8 @@ internal sealed class MarkdownStep : Step, IMapStep
         }
         catch (MarkdownException e)
         {
-            throw new TemplateRenderException(null, await SourceLineAsync(markdown, e.Line, source, context), e.Column, e.Reason);
+            var lines = await SourceLines.LoadAsync(markdown, source, context.Build.Site.Source);
+            throw new TemplateRenderException(null, lines.Find(e.Line) ?? e.Line, e.Column, e.Reason);
         }
         catch (ApiLinkException e)
         {
@@ -112,25 +113,5 @@ internal sealed class MarkdownStep : Step, IMapStep
         var path = new FPath(Path.ChangeExtension(file.Path.FullName, ".html"));
 
         return FileList.Of(file.With(Name, path: path, content: FileContent.FromText(html)));
-    }
-
-    /// <summary>
-    /// The line of the source file for a line of the Markdown being rendered, which starts after the front matter: the
-    /// line itself when the source does not have the same text there (Liquid added or removed lines).
-    /// </summary>
-    private static async ValueTask<int> SourceLineAsync(string markdown, int line, FPath path, StepContext context)
-    {
-        try
-        {
-            var source = (await context.Build.Site.Source.ReadAllTextAsync(path)).Split('\n');
-            var rendered = markdown.Split('\n');
-            var sourceLine = line + source.Length - rendered.Length;
-
-            return sourceLine > 0 && sourceLine <= source.Length && source[sourceLine - 1].TrimEnd('\r') == rendered[line - 1].TrimEnd('\r') ? sourceLine : line;
-        }
-        catch (IOException)
-        {
-            return line;   // a file that is not in the source folder
-        }
     }
 }

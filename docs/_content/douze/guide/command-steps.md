@@ -199,7 +199,8 @@ validate-html:
 ```
 
 For the syntax of code samples (YAML, JSON, XML, Liquid, `douze.yml`) and of generated feeds, the built-in
-[check-code](../reference/steps/check-code.md) step needs no tool.
+[check-code](../reference/steps/check-code.md) step needs no tool. Neither does
+[check-markdown](../reference/steps/check-markdown.md), for the mistakes of the Markdown itself.
 
 ## Caching
 

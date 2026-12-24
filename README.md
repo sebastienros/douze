@@ -407,7 +407,7 @@ entering files that its `match` selects, and the others pass through it unchange
 | `needs` | none | a step name or a list: the steps whose files, and data, enter this step |
 | `inputs` | none | a glob or a list: the source files that enter this step; `{{ vars.<name> }}` is rendered when the file is loaded |
 | `match` | the step's own | a glob or a list: the entering files the step consumes |
-| `uses` | | a built-in step: `data`, `frontmatter`, `parse`, `dotnet-api`, `api-pages`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `versions`, `version-aliases`, `replace`, `fork`, `liquid`, `layout`, `images`, `image-map`, `pictures`, `social-image`, `hover-typescript`, `hover-csharp`, `hover-go`, `highlight`, `check-code`, `links`, `redirects`, `check-links`, `minisearch`, `sitemap`, `write` |
+| `uses` | | a built-in step: `data`, `frontmatter`, `parse`, `dotnet-api`, `api-pages`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `versions`, `version-aliases`, `replace`, `fork`, `liquid`, `layout`, `images`, `image-map`, `pictures`, `social-image`, `hover-typescript`, `hover-csharp`, `hover-go`, `highlight`, `check-code`, `check-markdown`, `links`, `redirects`, `check-links`, `minisearch`, `sitemap`, `write` |
 | `with` | none | the options of the built-in step |
 | `group-by` | none | `file`, `dir`, or a Liquid template: processes the files in groups (`liquid` with a `template`, `minisearch`) |
 | `incremental` | `true` | `false` runs the step on every build |
@@ -1030,9 +1030,25 @@ The `check-code` step checks that code is well formed, with parsers built into D
   warnings, reported again when a page is replayed from the cache.
 - Errors name the page, the fence's language and number, its first line, then the line and column in the fence.
 
-CSS, Markdown and HTML have no validator: their parsers recover from any text, so a parse catches nothing. A linter
-(stylelint, html-validate) runs as a `run:` step on a branch of the workflow (a step no other step needs), and fails the
-build by its exit code or its stderr.
+CSS and HTML have no validator: their parsers recover from any text, so a parse catches nothing. A linter (stylelint,
+html-validate) runs as a `run:` step on a branch of the workflow (a step no other step needs), and fails the build by its
+exit code or its stderr. Markdown has a step of its own.
+
+# check-markdown
+
+Markdown shows what it does not understand as text. The `check-markdown` step reports these mistakes with their file and
+line, before the `markdown` step. Files pass through unchanged.
+
+````yaml
+  check-markdown: { needs: render, uses: check-markdown, with: { disable: repeated-heading } }
+  markdown:       { needs: check-markdown, uses: markdown }
+````
+
+- Rules, all on: `empty-link`, `reversed-link` (`(text)[url]`), `undefined-reference`, `image-alt`, `heading-level`,
+  `repeated-heading`, `heading-space` (`##Title`), `table-cells`, `emphasis-spaces` (`** bold **`). `disable` turns some off,
+  `ignore` globs leave source files out, and `errors: warn` makes the errors warnings.
+- It parses with the extensions of the site. Code, formulas and escaped characters are never mistakes, and only the `<img>`
+  tags of HTML are checked.
 
 # redirects
 

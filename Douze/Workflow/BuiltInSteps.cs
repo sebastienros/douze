@@ -38,6 +38,7 @@ internal static class BuiltInSteps
             ["dotnet-api"] = static d => new DotNetApiStep(d),
             ["api-pages"] = static d => new ApiPagesStep(d),
             ["check-code"] = static d => new CheckCodeStep(d),
+            ["check-markdown"] = static d => new CheckMarkdownStep(d),
             ["links"] = static d => new LinksStep(d),
             ["check-links"] = static d => new CheckLinksStep(d),
             ["redirects"] = static d => new RedirectsStep(d),

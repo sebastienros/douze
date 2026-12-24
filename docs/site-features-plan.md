@@ -1579,7 +1579,8 @@ internal static class CacheTag { public static void Register(FluidParser parser)
 fences, 70 of them `douze.yml` excerpts, plus JSON, XML and Liquid samples. A sample that does not parse, or a
 `douze.yml` excerpt with an option that no longer exists, is a bug a reader copies. The build must catch it, and the
 generated files that have a syntax (a feed, a sitemap, a JSON export rendered by Liquid) must be well formed. Rules
-beyond syntax (a linter's) stay the site's choice.
+beyond syntax (a linter's) stay the site's choice. The mistakes that Markdown shows as text came later, in a step of their own
+(`check-markdown`), which replaced the Markdown linter of Douze's own site.
 
 **Design.** One built-in step, `uses: check-code` (map, default match `**/*.html`, `ReadsScopes: false`), that checks
 code by language with in-process parsers and returns its files unchanged:
