@@ -30,15 +30,16 @@ internal sealed class PicturesStep : Step, IMapStep
     public override GlobSet DefaultMatch => HtmlFiles;
 
     /// <summary>
-    /// The url rules, which decide the images of root relative sources.
+    /// The url rules, which decide the images of root relative sources, and the image defaults of the <c>markdown</c>
+    /// section (<c>loading</c>).
     /// </summary>
-    public override Hash128 CacheVersion => _urls;
+    public override Hash128 CacheVersion => _renderOptions;
 
-    private Hash128 _urls;
+    private Hash128 _renderOptions;
 
     public override ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
     {
-        _urls = context.Urls.Hash;
+        _renderOptions = context.MarkdownVersion(Name);
         return default;
     }
 

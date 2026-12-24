@@ -55,8 +55,10 @@ internal sealed class PermalinkStep : Step, IMapStep
 
     public override StepShape NativeShape => StepShape.Map;
 
-    public override Hash128 CacheVersion => _index.Hash;
+    // The names and the locale root are read from the build, not through the scopes; permalinks are templates.
+    public override Hash128 CacheVersion => _renderOptions;
 
+    private Hash128 _renderOptions;
     private IndexNames _index = IndexNames.Default;
 
     public override ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
@@ -67,6 +69,7 @@ internal sealed class PermalinkStep : Step, IMapStep
         }
 
         _index = context.Urls.IndexNames;
+        _renderOptions = context.MarkdownVersion(Name);
         return default;
     }
 

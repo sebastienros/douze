@@ -1,8 +1,11 @@
 using System.Collections.Immutable;
 using Douze.FileSystems;
 using Douze.Nodes;
+using Douze.Progress;
+using Douze.Tracing;
 using Douze.Workflow;
 using Douze.Workflow.Cache;
+using Douze.Workflow.Yaml;
 using Xunit;
 
 namespace Douze.Tests.Workflow.Cache;
@@ -82,5 +85,46 @@ public class ResultKeyTests
         Assert.Equal(
             ResultKey.Compute(definition, [.. inputs], Hash128.Empty, sources: sources),
             ResultKey.Compute(definition, [.. order.Select(x => inputs[x])], Hash128.Empty, sources: [.. order.Select(x => sources[x])]));
+    }
+
+    // The steps that render templates or Markdown, or write what the markdown section and the locales decide.
+    [Theory]
+    [InlineData("fork", "{ permalink: /x.txt }")]
+    [InlineData("highlight", "{}")]
+    [InlineData("layout", "{}")]
+    [InlineData("liquid", "{}")]
+    [InlineData("markdown", "{}")]
+    [InlineData("paginate", "{}")]
+    [InlineData("permalink", "{}")]
+    [InlineData("pictures", "{}")]
+    [InlineData("redirects", "{}")]
+    [InlineData("replace", "{ tokens: { a: b } }")]
+    [InlineData("social-image", "{ template: card.svg, output: /x.png }")]
+    public async Task TheStepsThatRenderHaveTheSettingsOfTheirRendersInTheirKeys(string uses, string with)
+    {
+        string[] settings =
+        [
+            "site: { shortcodes: tags }",
+            "site: { shortcodes: other }",
+            "site: { shortcodes: tags, locales: { default: en, languages: { ja: {} } } }",
+            "site: { shortcodes: tags, locales: { default: en, root: docs, languages: { ja: {} } } }",
+            "{ site: { shortcodes: tags }, markdown: { images: { loading: eager } } }",
+        ];
+
+        var versions = new List<Hash128>();
+
+        foreach (var text in settings)
+        {
+            var file = WorkflowLoader.Load(text, "douze.yml");
+            var graph = WorkflowGraph.Build(WorkflowLoader.Load($"steps: {{ step: {{ inputs: '**', uses: {uses}, with: {with} }} }}", "douze.yml").Workflow!);
+            var site = await SiteOptions.DetectAsync(new MemoryFileSystem(), new MemoryFileSystem(), null, null, file.Site, file.Markdown, file.Vars);
+            await using var context = await BuildContext.CreateAsync(site, new BuildOptions { UseCache = false }, SilentProgressView.Discard, NullTraceRecorder.Instance, graph, TestContext.Current.CancellationToken);
+
+            await using var step = graph.Nodes[0].Step;
+            await step.InitializeAsync(context, TestContext.Current.CancellationToken);
+            versions.Add(step.CacheVersion);
+        }
+
+        Assert.Equal(versions, versions.Distinct());
     }
 }
