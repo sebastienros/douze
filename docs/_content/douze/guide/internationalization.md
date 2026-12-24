@@ -188,3 +188,4 @@ once, without a prefix: the filters remove the locale prefix of the page's URL w
 - [Liquid filters and tags](../reference/liquid.md)
 - [Navigation and sidebars](navigation.md)
 - [Routing and permalinks](routing.md)
+- [Redirect old addresses](../recipes/redirects.md), in every locale

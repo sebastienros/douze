@@ -133,13 +133,14 @@ public sealed class BuildCacheTests : IDisposable
         }
 
         var provenance = new Provenance("step", [.. inputs.Select(x => x.Ref)]);
-        var index = new BuildCache.RestoreIndex(inputs);
+        var index = new BuildCache.InputIndex(inputs);
 
         foreach (var (output, file) in outputs.Zip(files))
         {
             var scanned = cache.Restore(output, inputs, provenance);
             var indexed = cache.Restore(output, index, provenance);
 
+            Assert.Equal(output, await cache.StoreOutputAsync(file, index, Ct));
             Assert.Equal(file.Ref, indexed.Ref);
             Assert.Equal(scanned.Ref, indexed.Ref);
             Assert.Equal(await scanned.Content.ReadTextAsync(Ct), await indexed.Content.ReadTextAsync(Ct));

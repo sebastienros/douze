@@ -159,6 +159,11 @@ error: write: /products/index.html: output '/products/index.html' is produced by
 It usually means a `permalink` that does not use a value that differs per page, or a folder with both an `index.md` and
 a `README.md`. When the `README.md` is for the readers of the repository only, set `permalink: false` in it.
 
+## Moved pages
+
+A page that moves keeps its old addresses with `aliases` in its front matter and the
+[`redirects` step](../recipes/redirects.md), which also reads them from a data file.
+
 ## See also
 
 - [Pages](pages.md)

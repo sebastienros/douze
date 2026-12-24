@@ -924,3 +924,23 @@ time.
 
    The peak memory of a large site is higher with Satori, as in 20. Nothing more is kept: with the standard GC the peak
    goes down (5 runs, not native: warm 743 to 638 MB, edit 856 to 747 MB).
+
+22. *Fixed: `BuildCache.InputIndex`, `Scheduler.CheckContents`.* **A unit with many inputs and many outputs compared each
+   output with every input**, twice: to store it, and to check that a step that reads no content passes none through. The
+   `redirects` step showed it, with 10,000 redirects on the synthetic site of 4,000 pages (Linux, 4 cores, 2026-12-23):
+   2.11 to 1.48 s for a clean build, against 1.12 s without the step. The step now also checks its entries and makes its
+   pages on the threads of the build; its unit, medians of 5 clean builds:
+
+   | Redirects | `-p 1` | `-p 2` | `-p 4` | on one thread, `-p 4` |
+   |---:|---:|---:|---:|---:|
+   | 10,000 | 106 ms | 69 ms | 65 ms | 90 ms |
+   | 50,000 | 385 ms | 297 ms | 299 ms | 382 ms |
+
+   With 50,000, about 40 ms is reading the YAML, 45 ms sorting and following the redirects, 60 ms filling the table and
+   the links to check, and 50 ms storing the results in the cache, all on one thread. The rest of what redirects cost is
+   writing a folder and a file for each, bound by the file system (findings 4 and 16). Tried and not kept:
+
+   - Storing the outputs of a large unit on every thread: the build went from 3.40 to 3.72 s, they share the lock of a pack.
+   - Releasing the contents that wait for a step that does not read them (32,000 pages, the step after `layout`): the
+     highest peak went from 2.8 to 2.0 GB, but the median did not improve (1.8 to 2.0 GB) and the build took 10% longer
+     (10.5 to 11.6 s).

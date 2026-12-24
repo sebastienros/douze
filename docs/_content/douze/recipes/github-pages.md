@@ -164,6 +164,7 @@ have them. To build in a container, see [Build your site with Docker](docker.md)
 
 ## See also
 
+- [Redirect old addresses](redirects.md): GitHub Pages has no redirect rules, the pages of the `redirects` step replace them
 - [Installation](../guide/install.md)
 - [Cache and incremental builds](../guide/cache.md)
 - [Develop and build](../guide/develop-and-build.md)

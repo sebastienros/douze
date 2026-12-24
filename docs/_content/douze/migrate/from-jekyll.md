@@ -46,6 +46,7 @@ templates.
 | Automatic heading ids | the [`headings` step](../reference/steps/headings.md) |
 | Sass (`_sass`, `assets/main.scss`) | not built in: a [command step](../guide/command-steps.md) that runs `sass` |
 | `jekyll-feed`, `jekyll-sitemap` | a template ([RSS](../recipes/rss.md), [sitemap](../recipes/sitemap.md)) |
+| `jekyll-redirect-from` | the [`redirects` step](../recipes/redirects.md) with `key: redirect_from` |
 | `jekyll-seo-tag` | meta tags in the layout; images from the [`social-image` step](../guide/social-images.md) |
 | Liquid only in files with front matter | every `.md`, `.html`, `.json`, `.xml`, `.txt` and `.liquid` page is Liquid; `liquid: false` turns it off |
 | Underscore and dot files are skipped | every file of the content folder is published: use a `_content` folder |

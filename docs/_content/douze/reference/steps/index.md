@@ -51,6 +51,7 @@ steps:
 | [layout](layout.md) | map | `**/*.html` | `layout` | Applies layouts. |
 | [links](check-links.md#links) | map | `**/*.html` | | Reads the links and anchors of pages into `links` and `anchors`. |
 | [check-links](check-links.md) | reduce | every file | | Fails the build on links to missing files or anchors. |
+| [redirects](redirects.md) | reduce | every file | | Writes pages at old addresses, and the redirect rules of hosts. |
 | [minisearch](minisearch.md) | reduce, or group with `group-by` | `**/*.html` | | Builds a client-side MiniSearch index and browser search UI. |
 | [write](write.md) | map | every file | `write` | Writes files to the output folder. |
 | [`run:` command steps](../commands.md) | map (`filter`, `worker`) or reduce (`batch`) | every file | | Runs an executable or script of your own on the files. |

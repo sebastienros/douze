@@ -73,6 +73,9 @@ A data file of a folder can set it for every page of the folder:
 sitemap: false
 ```
 
+The pages that the [`redirects` step](redirects.md) writes at old addresses are not in the collections, so not in the
+sitemap.
+
 ## Point robots.txt to it
 
 `robots.txt.liquid` is rendered and written to `robots.txt`:

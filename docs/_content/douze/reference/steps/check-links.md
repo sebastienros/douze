@@ -88,6 +88,9 @@ in the workflow, a broken one is reported here only, not as a warning of the `ma
 | `external` | boolean | `false` | Checks `http` and `https` links over the network; failures are warnings |
 | `errors` | `fail` or `warn` | `fail` | `warn` reports broken links as warnings and the build succeeds |
 
+With [redirects](redirects.md) in its `needs`, the step also checks the targets of the redirects, and reports them with
+the line of the data file.
+
 ## Caching
 
 `check-links` reads the data of the files, not their content, so it runs again only when a link, an anchor or the
@@ -174,5 +177,6 @@ steps:
 
 - [headings](headings.md), which gives headings the ids that anchors link to
 - [check-code](check-code.md)
+- [redirects](redirects.md)
 - [layout](layout.md)
 - [write](write.md)

@@ -54,6 +54,7 @@ rewritten.
 | Syntax highlighting plugin | the [`highlight` step](../guide/syntax-highlighting.md) |
 | Relative images and files in Markdown (`![](pic.png)` next to `post.md`) | the same path: it is rewritten to the url of the file ([Markdown](../guide/markdown.md#images-and-files-next-to-a-page)) |
 | Image plugin | the `image` tag and the image steps ([Images](../guide/images.md)) |
+| Redirect pages (a template paginated over a data file) | the [`redirects` step](../recipes/redirects.md) |
 | RSS plugin | a `feed.xml.liquid` template ([Add an RSS feed](../recipes/rss.md)) |
 | Navigation plugin (`eleventyNavigation`) | a sidebar data file and the `nav_*` filters ([Navigation](../guide/navigation.md)) |
 | i18n plugin | `site.locales` and the `localize` step ([Internationalization](../guide/internationalization.md)) |

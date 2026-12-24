@@ -300,7 +300,7 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
 
     /// <summary>
     /// Records the result of a unit that ran: its outputs and contribution must have been stored with
-    /// <see cref="StoreOutputAsync"/> and <see cref="StoreScope"/>.
+    /// <see cref="StoreOutputAsync(VirtualFile, IReadOnlyList{VirtualFile}, CancellationToken, bool)"/> and <see cref="StoreScope"/>.
     /// </summary>
     public void Put(Hash128 key, CachedUnit unit, DependencySet dependencies)
     {
@@ -313,14 +313,30 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
     }
 
     /// <summary>
-    /// Stores an output file of a unit: its content and metadata are stored unless they are those of an input.
+    /// Stores an output file of a unit: its content and metadata are stored unless they are those of an input. The content
+    /// is always stored without <paramref name="inputContents"/>, for a step whose result key leaves the contents of its
+    /// inputs out: the input can have another one when the result is replayed.
     /// </summary>
-    public async ValueTask<CachedOutput> StoreOutputAsync(VirtualFile file, IReadOnlyList<VirtualFile> inputs, CancellationToken ct)
+    public ValueTask<CachedOutput> StoreOutputAsync(VirtualFile file, IReadOnlyList<VirtualFile> inputs, CancellationToken ct, bool inputContents = true)
+    {
+        return StoreOutputAsync(file, inputContents && inputs.Any(x => x.ContentHash == file.ContentHash), inputs.Any(x => x.MetadataHash == file.MetadataHash), ct);
+    }
+
+    /// <summary>
+    /// <see cref="StoreOutputAsync(VirtualFile, IReadOnlyList{VirtualFile}, CancellationToken, bool)"/> for a unit with many
+    /// inputs: the inputs are looked up instead of scanned for each output.
+    /// </summary>
+    public ValueTask<CachedOutput> StoreOutputAsync(VirtualFile file, InputIndex inputs, CancellationToken ct, bool inputContents = true)
+    {
+        return StoreOutputAsync(file, inputContents && inputs.Contents.ContainsKey(file.ContentHash), inputs.Metadata.ContainsKey(file.MetadataHash), ct);
+    }
+
+    private async ValueTask<CachedOutput> StoreOutputAsync(VirtualFile file, bool hasContent, bool hasMetadata, CancellationToken ct)
     {
         var contentHash = file.ContentHash;
         var metadataHash = file.MetadataHash;
 
-        if (!inputs.Any(x => x.ContentHash == contentHash))
+        if (!hasContent)
         {
             var id = new BlobId(BlobKind.Content, contentHash);
 
@@ -331,7 +347,7 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
             });
         }
 
-        if (!inputs.Any(x => x.MetadataHash == metadataHash))
+        if (!hasMetadata)
         {
             PutMetadata(file.Metadata);
         }
@@ -404,7 +420,7 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
     /// <see cref="Restore(CachedOutput, IReadOnlyList{VirtualFile}, Provenance)"/> for a unit with many inputs: the inputs
     /// are looked up instead of scanned for each output.
     /// </summary>
-    public VirtualFile Restore(CachedOutput output, RestoreIndex inputs, Provenance provenance)
+    public VirtualFile Restore(CachedOutput output, InputIndex inputs, Provenance provenance)
     {
         if (inputs.Files.TryGetValue(new FileRef(output.Path, output.Content, output.Metadata), out var same))
         {
@@ -418,11 +434,11 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
     }
 
     /// <summary>
-    /// The inputs of a replayed unit by reference, content hash and metadata hash, the first input of each.
+    /// The inputs of a unit by reference, content hash and metadata hash, the first input of each.
     /// </summary>
-    public sealed class RestoreIndex
+    public sealed class InputIndex
     {
-        public RestoreIndex(IReadOnlyList<VirtualFile> inputs)
+        public InputIndex(IReadOnlyList<VirtualFile> inputs)
         {
             foreach (var input in inputs)
             {

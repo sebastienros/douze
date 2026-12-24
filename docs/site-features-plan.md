@@ -1321,29 +1321,51 @@ what a static site generator is for. Not a `sitemap` step: a template is 20 line
 
 **What the site needs.** About 180 old urls redirected to new ones, 14 of them in a locale, one of them to a target
 computed from data (the latest release notes page), served as real redirects by the host and as stub pages for
-static hosting and for crawlers that read the stubs.
+static hosting and for crawlers that read the stubs. Folders served at two addresses (`/en/stable/` and `/en/3.0/`).
 
-**Design.** `uses: redirects` (reduce over nothing: `inputs: "_data/redirects.yml"` or the key `with.data: redirects`
-resolved through the scopes, after `site-data`):
+**Design** (as built). `uses: redirects`, a reduce over the metadata of the files the site writes:
 
 ```yaml
-redirects: { needs: site-data, uses: redirects, with: { data: redirects, template: redirect.liquid } }
+redirects:   { needs: layout, uses: redirects, with: { data: _data/redirects.yml, lists: { _redirects: true } } }
+check-links: { needs: [links, redirects], uses: check-links }
+write:       { needs: [links, redirects], uses: write }
 ```
 
-The data is a mapping `from: to` (`to` may be a Liquid template over the site data: `"/whats-new/{{ releases |
-last | map: 'slug' | first }}/"`) or a list of `{ from, to, status }`. The step emits one page per entry at the
-`from` path (`/old/` -> `/old/index.html`), rendered from `template` (default: an embedded `<meta http-equiv="refresh"
-content="0; url=...">` page with a link and `<link rel="canonical">`) with `from`, `to` and `status` in the model,
-plus `redirects.json` (`[{ from, to, status }]`, sorted) at `with.manifest` for the host to import at startup.
-A `from` that collides with a page is reported by `write`'s duplicate rule. An entry whose `to` is not a page of the
-site is reported by `check-links` when it runs after (`redirects` outputs have `links` metadata set by the step).
+The data file is a mapping `from: to` (`to` may be a Liquid template over the site data: `"/whats-new/{{ releases |
+last | map: 'slug' | first }}/"`) or a list of `{ from, to, status }`; the front matter key `aliases` (`with.key`) lists
+the old addresses of a page. `/*` at the end of both redirects a folder. The step emits a stub per entry (`/old/` ->
+`/old/index.html`; per page under the target for a folder), `redirects.json` (`with.manifest`), and `with.lists`: a
+template per output path over `redirects`, `_redirects: true` being built in. `stubs: false` leaves the stubs out.
 
-**Tests** (`Steps/RedirectsStepTests.cs`): stub pages at `from`, template model, computed `to`, manifest, list and
-mapping forms, status in the manifest, collision with a page reported by `write`.
+**Where it differs from the first design.**
 
-**Acceptance.** Shared criteria; the Sample has two redirects.
+- `data` names a file, not a data key resolved through the scopes: errors need the line of each entry, which data nodes
+  do not keep. The file is a recorded dependency (`DependencyTracker.RecordTemplate`), not an input, since the step reads
+  no content (`ReadsContent` is false): editing a body does not run it.
+- It is wired after `layout`, not `links`: the lines of the links are data, and an edit that moves one would run it.
+- The work on each entry and each stub runs on the threads of the build. The YAML reader, the table and the sort are serial:
+  about 100 ms for 50,000 redirects. The outputs are stored in the cache on one thread: they share a pack, and four threads
+  were not faster.
+- A list of old addresses per page from site data (`page_versions[url].aliases`) is not a source: a folder redirect whose
+  target is a template says the same with one rule for the host.
+- It receives the files of the site, so that it reports collisions itself, with the line of the entry, and expands
+  folders. `write`'s duplicate rule still catches the files it does not receive.
+- The `links` that `check-links` reads are on the manifest, whose source is the data file, not on the stubs: a line
+  inserted at the top of the data file would change the metadata of every stub after it, and write them all again.
+- The refresh is in a `noscript`, beside a script that keeps the query and the fragment. The script is constant and reads
+  the target from an attribute: only HTML escaping matters, and one hash allows it in a content security policy.
+- Stubs link to their target relatively: they work under the path of `site.url` and in `douze serve`, which serves the
+  output at the root.
+- Fallback copies (`localize`) get the old addresses of their page under their prefix, where they are free.
+- The Sample has no redirects: it has no workflow file, and the default workflow does not run the step.
 
-**Where it lives and why.** Built-in, trivial; the manifest is what a host needs to serve 301s, which a stub cannot.
+**Tests** (`Steps/RedirectsStepTests.cs`): stub, template (the documented one equals the default), computed `to`, both
+data forms, status, manifest and lists, folders, locales, base path, escaping, every error with its line, `check-links`,
+collections, sitemap and search without stubs, replay, incremental equals clean. The browser behavior is tested with
+Playwright (`docs/tests/e2e/redirects.spec.ts`).
+
+**Where it lives and why.** Built-in: a paginated template can write stubs, but not check them, expand folders or reuse
+one list for the hosts.
 
 ### 3.14 Diagnostics from templates and front matter
 
