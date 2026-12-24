@@ -26,6 +26,8 @@ internal sealed class MarkdownStep : Step, IMapStep
 
     private readonly ImmutableArray<string>? _extensions;
     private MarkdownRenderer? _renderer;
+    private Hash128 _version;
+    private bool _warns;
 
     public MarkdownStep(StepDefinition definition) : base(definition)
     {
@@ -57,17 +59,20 @@ internal sealed class MarkdownStep : Step, IMapStep
 
     public override GlobSet DefaultMatch => MarkdownFiles;
 
-    // The opt-out is resolved through the scopes; the path only gets the .html extension.
+    // The opt-out is resolved through the scopes, the renderer records the url when it matters; the path only gets the
+    // .html extension.
     public override bool RecordsOwnReads => true;
 
     /// <summary>
-    /// The Markdown options: a result rendered with other options is not reused.
+    /// The Markdown options and the url rules: a result rendered with others is not reused.
     /// </summary>
-    public override Hash128 CacheVersion => _renderer?.Options.Hash ?? Hash128.Empty;
+    public override Hash128 CacheVersion => _version;
 
     public override ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
     {
         _renderer = _extensions is { } extensions ? context.Markdown.WithExtensions(extensions) : context.Markdown;
+        _version = context.MarkdownVersion(Name, _renderer);
+        _warns = context.WarnsOfBrokenLinks(Name);
         return default;
     }
 
@@ -86,7 +91,8 @@ internal sealed class MarkdownStep : Step, IMapStep
 
         try
         {
-            html = await renderer.RenderAsync(markdown, file.Metadata.Directory, context.Dependencies,
+            html = await renderer.RenderAsync(markdown,
+                new LinkContext(file.Metadata, context.Scopes, context.Dependencies, source, Warn: _warns ? message => context.Build.WarnOnce(Name, message) : null),
                 warn: warning => context.Log(LogLevel.Warning, $"{source}({warning.Line},{warning.Column}): {warning.Message}"),
                 addOutput: context.AddOutput);
         }

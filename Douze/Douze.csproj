@@ -59,6 +59,8 @@
     <!-- The script and the default styles of Markdown tabs. -->
     <EmbeddedResource Include="Markdown\tabs.js" LogicalName="markdown/tabs.js" />
     <EmbeddedResource Include="Markdown\tabs.css" LogicalName="markdown/tabs.css" />
+    <!-- The includes that a site uses without a file of its own (BuiltInIncludes). -->
+    <EmbeddedResource Include="Liquid\Includes\*.liquid" LogicalName="includes/%(Filename)%(Extension)" />
     <!-- Client runtime and default UI of the minisearch step (scripts/update-minisearch.cs). -->
     <EmbeddedResource Include="Search\minisearch.js" LogicalName="search/minisearch.js" />
     <EmbeddedResource Include="Search\search.js" LogicalName="search/search.js" />

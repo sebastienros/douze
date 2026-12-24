@@ -46,12 +46,15 @@ rewritten.
 | `page.date` (front matter `date`, else the file's creation time) | `date` is the front matter value; `page.date` is always the file's modification time |
 | `page.fileSlug`, `page.inputPath`, `page.outputPath` | none |
 | `permalink: /about/`, `permalink: false` | the same |
+| `inputPathToUrl` | built in for Markdown links: `[About](about.md)` leads to the page, `permalink` included ([Markdown](../guide/markdown.md)) |
 | `pagination` (`data`, `size`, `alias`, `resolve: values`) | the same ([Pagination](../guide/pagination.md)) |
 | `pagination.href.next`, `pagination.href.previous` | `pagination.page.next.href`, `pagination.page.previous.href` |
 | `pagination.filter`, `reverse`, `before`, `addAllPagesToCollections` | none |
 | `getNextCollectionItem`, `getPreviousCollectionItem` | a loop that compares `p.url` with `url` (below) |
 | Syntax highlighting plugin | the [`highlight` step](../guide/syntax-highlighting.md) |
+| Relative images and files in Markdown (`![](pic.png)` next to `post.md`) | the same path: it is rewritten to the url of the file ([Markdown](../guide/markdown.md#images-and-files-next-to-a-page)) |
 | Image plugin | the `image` tag and the image steps ([Images](../guide/images.md)) |
+| Redirect pages (a template paginated over a data file) | the [`redirects` step](../recipes/redirects.md) |
 | RSS plugin | a `feed.xml.liquid` template ([Add an RSS feed](../recipes/rss.md)) |
 | Navigation plugin (`eleventyNavigation`) | a sidebar data file and the `nav_*` filters ([Navigation](../guide/navigation.md)) |
 | i18n plugin | `site.locales` and the `localize` step ([Internationalization](../guide/internationalization.md)) |
@@ -68,7 +71,9 @@ rewritten.
   `push`, `array_to_sentence_string`, `number_of_words`, `date_to_string` do not exist and return their input
   unchanged. See [From Jekyll](from-jekyll.md#filters) for the full list.
 - **Markdown.** Eleventy's markdown-it renders tables and strikethrough by default; Douze renders CommonMark until a
-  `markdown` section enables extensions. [Tabs](../guide/markdown.md#tabs) are built in, without a plugin or a shortcode.
+  `markdown` section enables extensions. `{#id .class}`, a plugin of markdown-it, is the
+  [`attributes` extension](../guide/markdown.md#custom-ids-and-attributes); a name without a value (`{download}`) is
+  text, write `{download=""}`. [Tabs](../guide/markdown.md#tabs) are built in, without a plugin or a shortcode.
 - **What is published.** Eleventy processes its template formats and copies only what `addPassthroughCopy` names.
   Douze copies every file of the content folder that no step claims, and treats `.json`, `.yml` and `.xml` files there
   as folder data.

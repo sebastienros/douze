@@ -70,4 +70,17 @@ public class ResultKeyTests
         Assert.NotEqual(ResultKey.Compute(Markdown, inputs, Hash128.OfText("1")), ResultKey.Compute(Markdown, inputs, Hash128.OfText("2")));
         Assert.Equal(ResultKey.Compute(Markdown, inputs, Hash128.OfText("1")), ResultKey.Compute(Markdown, inputs, Hash128.OfText("1")));
     }
+
+    [Fact]
+    public void DoesNotDependOnTheOrderOfTheInputs()
+    {
+        var definition = new StepDefinition { Name = "a", Uses = "write" };
+        var inputs = Enumerable.Range(0, 5).Select(i => new FileRef($"/{i}.html", Hash128.OfText($"c{i}"), Hash128.OfText($"m{i}"))).ToArray();
+        FPath?[] sources = [.. inputs.Select((x, i) => i % 2 == 0 ? x.Path : (FPath?)null)];
+        int[] order = [3, 0, 4, 2, 1];
+
+        Assert.Equal(
+            ResultKey.Compute(definition, [.. inputs], Hash128.Empty, sources: sources),
+            ResultKey.Compute(definition, [.. order.Select(x => inputs[x])], Hash128.Empty, sources: [.. order.Select(x => sources[x])]));
+    }
 }

@@ -1,5 +1,5 @@
+using System.Buffers.Binary;
 using System.Collections.Immutable;
-using System.IO.Hashing;
 using Douze.Nodes;
 
 namespace Douze.Workflow;
@@ -61,46 +61,39 @@ internal sealed class ValueAccess
             return NodeHash.Of(node);
         }
 
-        var hash = new XxHash128();
-
-        void Append(Hash128 value)
-        {
-            Span<byte> buffer = stackalloc byte[16];
-            value.WriteTo(buffer);
-            hash.Append(buffer);
-        }
+        var hash = new HashWriter(stackalloc byte[HashWriter.BufferSize]);
 
         switch (node)
         {
             case NodeObject obj:
-                hash.Append("o"u8);
+                hash.Append((byte)'o');
 
                 if (CountRead)
                 {
-                    Append(new Hash128((ulong)obj.Count, 0));
+                    hash.Append(new Hash128((ulong)obj.Count, 0));
                 }
 
                 foreach (var (key, access) in Members)
                 {
-                    Hash128.AppendText(hash, key);
-                    hash.Append([0]);
-                    Append(obj.TryGetItem(key, out var value) ? access.Project(value) : DependencySet.Absent);
+                    hash.Append(key);
+                    hash.Append(0);
+                    hash.Append(obj.TryGetItem(key, out var value) ? access.Project(value) : DependencySet.Absent);
                 }
 
                 break;
 
             case NodeArray array:
-                hash.Append("a"u8);
+                hash.Append((byte)'a');
 
                 if (CountRead)
                 {
-                    Append(new Hash128((ulong)array.Count, 0));
+                    hash.Append(new Hash128((ulong)array.Count, 0));
                 }
 
                 foreach (var (index, access) in Items)
                 {
-                    Append(new Hash128((ulong)index, 1));
-                    Append(index >= 0 && index < array.Count ? access.Project(array[index]) : DependencySet.Absent);
+                    hash.Append(new Hash128((ulong)index, 1));
+                    hash.Append(index >= 0 && index < array.Count ? access.Project(array[index]) : DependencySet.Absent);
                 }
 
                 break;
@@ -110,38 +103,33 @@ internal sealed class ValueAccess
                 return NodeHash.Of(node);
         }
 
-        return Hash128.FromUInt128(hash.GetCurrentHashAsUInt128());
+        return hash.ToHash();
     }
 
     private Hash128 ComputeShape()
     {
-        var hash = new XxHash128();
-        Span<byte> buffer = stackalloc byte[16];
+        var hash = new HashWriter(stackalloc byte[HashWriter.BufferSize]);
 
-        buffer[0] = (byte)((IsWhole ? 1 : 0) | (CountRead ? 2 : 0));
-        hash.Append(buffer[..1]);
+        hash.Append((byte)((IsWhole ? 1 : 0) | (CountRead ? 2 : 0)));
 
         foreach (var (key, access) in Members)
         {
-            Hash128.AppendText(hash, key);
-            buffer[0] = 0;
-            hash.Append(buffer[..1]);
-            access.Shape.WriteTo(buffer);
-            hash.Append(buffer);
+            hash.Append(key);
+            hash.Append(0);
+            hash.Append(access.Shape);
         }
 
-        buffer[0] = 1;
-        hash.Append(buffer[..1]);
+        hash.Append(1);
+        Span<byte> position = stackalloc byte[4];
 
         foreach (var (index, access) in Items)
         {
-            BitConverter.TryWriteBytes(buffer, index);
-            hash.Append(buffer[..4]);
-            access.Shape.WriteTo(buffer);
-            hash.Append(buffer);
+            BinaryPrimitives.WriteInt32LittleEndian(position, index);
+            hash.Append(position);
+            hash.Append(access.Shape);
         }
 
-        return Hash128.FromUInt128(hash.GetCurrentHashAsUInt128());
+        return hash.ToHash();
     }
 }
 

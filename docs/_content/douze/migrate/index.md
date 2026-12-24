@@ -23,7 +23,8 @@ These differences apply whichever generator you come from.
 
 Without a `_content` folder (or `site.content` in `douze.yml`), the content folder is the source folder itself, and
 Douze publishes every file of it that no step claims: `README.md`, `.git/`, `node_modules/`, `.env`, `package.json`
-included. Douze does not skip files that start with `_` or `.`, and does not read `.gitignore`. Move the pages and
+included. A `README.md` is the index of its folder, so the one of the repository and an `index.html` at the root are an
+error (`output '/index.html' is produced by both ...`). Douze does not skip files that start with `_` or `.`, and does not read `.gitignore`. Move the pages and
 assets into `_content/`, or point `site.content` at the folder that has them:
 
 ```yaml
@@ -73,8 +74,15 @@ markdown:
 Add `alerts` and `customcontainers` for asides and [tabs](../guide/markdown.md#tabs), which replace the shortcodes and
 scripts of a theme or a plugin.
 
-Heading ids come from the [`headings` step](../reference/steps/headings.md), which needs a workflow with `steps`. See
-[Markdown](../guide/markdown.md).
+Heading ids come from the [`headings` step](../reference/steps/headings.md), which needs a workflow with `steps`, or
+from `## Title {#id}` with `attributes`, which leaves the other braces of a text alone. See
+[Markdown](../guide/markdown.md#custom-ids-and-attributes).
+
+### Relative links start from the source file
+
+In a Markdown page, `![](pic.png)` and `[Setup](setup.md)` lead to the files next to the page's source, whatever its
+URL. A relative URL written for the output path (`../pic.png` for an image next to `post.md`) still works when it names
+no source file. See [Markdown](../guide/markdown.md#images-and-files-next-to-a-page).
 
 ### There is no plugin API
 

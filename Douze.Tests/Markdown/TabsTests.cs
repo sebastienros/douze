@@ -14,8 +14,8 @@ public class TabsTests
 
     private async Task<string> RenderAsync(string markdown, MarkdownOptions? options = null)
     {
-        var renderer = new MarkdownRenderer(options ?? new MarkdownOptions(), new MemoryFileSystem(), new FPath("/_content/"));
-        return await renderer.RenderAsync(markdown, null, null, addOutput: _files.Add);
+        var renderer = new MarkdownRenderer(options ?? new MarkdownOptions(), new MemoryFileSystem(), new SourceUrls("/_content/", LocaleSet.None, [new UrlRoot("/_content/", FPath.Root)], IndexNames.Default));
+        return await renderer.RenderAsync(markdown, null, addOutput: _files.Add);
     }
 
     /// <summary>
@@ -111,6 +111,20 @@ public class TabsTests
     }
 
     [Theory]
+    [InlineData("GET /api/{id}", "GET /api/{id}", "")]
+    [InlineData("a {b} c", "a {b} c", "")]
+    [InlineData("a {.b}", "a {.b}", "")]
+    [InlineData("a {b}] {#x .y", "a {b}", " id=\"x\" class=\"douze-tabs__panel y\"")]
+    public async Task BracesInALabelAreText(string label, string text, string attributes)
+    {
+        var close = label.Contains("{#") ? "}" : "]";
+        var html = await RenderAsync($"::::tabs\n:::tab[{label}{close}\nx\n:::\n::::");
+
+        Assert.Contains($"<div class=\"douze-tabs__label\">{text}</div>", html);
+        Assert.Contains($"<div{(attributes.Length > 0 ? attributes : " class=\"douze-tabs__panel\"")}>", html);
+    }
+
+    [Theory]
     [InlineData("::::tabs\n::::", 1, "'::::tabs' has no ':::tab[Label]' block")]
     [InlineData("::::tabs\n:::tab[A]\n:::\n\nText\n::::", 5, "'::::tabs' can only contain ':::tab[Label]' blocks")]
     [InlineData("::::tabs\n:::note\n:::\n::::", 2, "'::::tabs' can only contain ':::tab[Label]' blocks")]
@@ -123,9 +137,9 @@ public class TabsTests
     [InlineData("::::tabs\n:::tab[A]\nx\n::::", 2, "':::tab[A]' is not closed; add ':::' after its content")]
     [InlineData("::::tabs\n:::tab[A]\nx", 2, "':::tab[A]' is not closed; add ':::' after its content")]
     [InlineData("::::tabs\n:::tab[A]\n:::", 1, "'::::tabs' is not closed; add '::::' after its last tab")]
-    [InlineData("::::tabs\n:::tab[A\n:::\n::::", 2, "cannot read ':::tab[A'; write ':::tab[Name]', without '{' in the name or text after the ']'")]
-    [InlineData("::::tabs\n:::tab[a {b}]\n:::\n::::", 2, "cannot read ':::tab[a'; write ':::tab[Name]', without '{' in the name or text after the ']'")]
-    [InlineData("::::tabs[os] wide\n:::tab[A]\n:::\n::::", 1, "cannot read ':::tabs[os] wide'; write ':::tabs[Name]', without '{' in the name or text after the ']'")]
+    [InlineData("::::tabs\n:::tab[A\n:::\n::::", 2, "cannot read ':::tab[A'; write ':::tab[Name]', without text after the ']'")]
+    [InlineData("::::tabs\n:::tab[A] {b}\n:::\n::::", 2, "cannot read ':::tab[A] {b}'; write ':::tab[Name]', without text after the ']'")]
+    [InlineData("::::tabs[os] wide\n:::tab[A]\n:::\n::::", 1, "cannot read ':::tabs[os] wide'; write ':::tabs[Name]', without text after the ']'")]
     public async Task MalformedTabsAreErrors(string markdown, int line, string reason)
     {
         var error = await Assert.ThrowsAsync<MarkdownException>(() => RenderAsync(markdown));

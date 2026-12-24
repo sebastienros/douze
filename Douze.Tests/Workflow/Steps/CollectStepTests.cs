@@ -168,7 +168,7 @@ public class CollectStepTests : StepTestBase
             Step("collections", "collect", needs: ["permalink"]),
             Step("docs", "collect", needs: ["permalink"], with: With(("name", NodeValue.Create("docs"))))));
 
-        Assert.Equal(["docs", "collections"], result.Scopes.Site.Select(x => x.Values.Single().Key).OrderBy(x => x == "collections"));
+        Assert.Equal(["docs", "collections"], result.Scopes.Site.Select(x => x.Values.First().Key).OrderBy(x => x == "collections"));
         Assert.Equal(["/a/"], result["docs"].Contributions.Site.Single().Values["docs"]!["urls"]!.AsObject().Select(x => x.Key));
     }
 }

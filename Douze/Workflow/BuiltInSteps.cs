@@ -27,6 +27,8 @@ internal static class BuiltInSteps
             ["social-image"] = static d => new SocialImageStep(d),
             ["write"] = static d => new WriteStep(d),
             ["localize"] = static d => new LocalizeStep(d),
+            ["versions"] = static d => new VersionsStep(d),
+            ["version-aliases"] = static d => new VersionAliasesStep(d),
             ["replace"] = static d => new ReplaceStep(d),
             ["fork"] = static d => new ForkStep(d),
             ["hover-typescript"] = static d => new TwoslashStep(d),
@@ -37,6 +39,8 @@ internal static class BuiltInSteps
             ["check-code"] = static d => new CheckCodeStep(d),
             ["links"] = static d => new LinksStep(d),
             ["check-links"] = static d => new CheckLinksStep(d),
+            ["redirects"] = static d => new RedirectsStep(d),
             ["minisearch"] = static d => new MiniSearchStep(d),
+            ["sitemap"] = static d => new SitemapStep(d),
         }.ToFrozenDictionary(StringComparer.Ordinal);
 }

@@ -33,7 +33,7 @@ npm run test:e2e      # Playwright, against docs/_site served by a small static 
 | `_content/douze/reference/` | Exhaustive reference: command line, `douze.yml`, template data, Liquid, every built-in step |
 | `_content/douze/assets/` | The theme's stylesheet, script and icons; `code.css` is written by the `highlight` step |
 | `_includes/` | Layouts (`base.html`, `doc.html`) and partials |
-| `_data/` | `sidebar.yml` (the navigation), `meta.yml`, `layout.yml` (the default layout) |
+| `_data/` | `sidebar.yml` (the navigation), `meta.yml`, `layout.yml` (the default layout), `redirects.yml` (short and old addresses: add the old address of a page that moves) |
 | `tests/` | Playwright tests (`e2e/`) and the Docker validation of the install page and the tutorial (`docker/`) |
 
 ## Writing

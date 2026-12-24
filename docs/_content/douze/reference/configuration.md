@@ -61,9 +61,10 @@ The folders of the site and the values every template sees under `site`.
 | `includes` | folder | `_includes` if it exists, else the source folder | Layouts, includes and templates. |
 | `shortcodes` | folder | `shortcodes` in the includes folder | Shortcode templates. |
 | `output` | folder | `_site` in the current folder | The output folder, relative to the source folder. `-o` wins. |
-| `url` | string | none | The site's url: `site.url` in templates, used by `absolute_url` and `relative_url`. |
+| `url` | string | none | The site's url: `site.url` in templates, used by `absolute_url` and `relative_url`. The default workflow then writes a [sitemap](steps/sitemap.md). |
 | `parallelism` | positive integer | the processor count | The maximum number of units that run at once. `-p` wins. |
 | `locales` | mapping | none | The locales of the site, see [locales](#sitelocales). |
+| `sitemap` | boolean | `true` | `false` leaves the [sitemap](steps/sitemap.md) and its `robots.txt` out of the default workflow. |
 
 Folders are relative to the source folder and must stay inside it (no `..`). The output folder, the cache folder and
 `.douze` are never sources when they are inside the source folder.
@@ -180,6 +181,7 @@ markdown:
     titles:
       note: Note
   links: true
+  broken-links: warn
   code:
     class-prefix: language-
     passthrough: [mermaid]
@@ -197,7 +199,8 @@ markdown:
 |---|---|---|---|
 | `extensions` | string or list | `[pipetables, footnotes, tasklists, definitionlists, attributes, autolinks, alerts, customcontainers]` | Markdig extensions, applied in order but `attributes` last. |
 | `aside` | mapping | see below | How `:::note` containers and `> [!NOTE]` alerts render. |
-| `links` | `true` or `false` | `true` | Relative links to `.md` files of the content folder become the urls of their pages. |
+| `links` | `true` or `false` | `true` | Relative links to `.md` files become the urls of their pages, and relative images and links to other files lead to the file next to the page's source: see [Links](steps/markdown.md#links). |
+| `broken-links` | `warn`, `fail` or `ignore` | `warn` | What a link to a `.md` file that does not exist, or is not published (`permalink: false`), does: log a warning in every build (unless a [`check-links`](steps/check-links.md) step reports it), fail the build, or nothing. |
 | `code.class-prefix` | string | `language-` | The prefix of the language class of a fence's `code` element. |
 | `code.passthrough` | string or list | `[mermaid]` | Fence languages rendered as `<pre class="mermaid">` without `code`, for a client script. |
 | `images` | mapping | see below | The defaults of the image features. |
@@ -210,7 +213,7 @@ The names are Markdig's: `common`, `advanced`, `alerts`, `pipetables`, `gfm-pipe
 `emojis`, `definitionlists`, `customcontainers`, `figures`, `mathematics`, `bootstrap`, `medialinks`, `smartypants`,
 `tasklists`, `diagrams`, `nofollowlinks`, `noopenerlinks`, `noreferrerlinks`, `nohtml`, `yaml`, `nonascii-noescape`,
 `autolinks`, `globalization`, `cjk-friendly-emphasis`, plus `none`, and `strikethrough`, Douze's `emphasisextras`
-without subscript, superscript, inserted and marked text. `advanced` is Markdig's set without `autoidentifiers`:
+without subscript, superscript, inserted and marked text. [`attributes`](#attributes) is Douze's own. `advanced` is Markdig's set without `autoidentifiers`:
 heading ids are the [headings step](steps/headings.md)'s.
 
 | Error | Cause |
@@ -219,6 +222,52 @@ heading ids are the [headings step](steps/headings.md)'s.
 | `use the headings step for heading ids` | `autoidentifiers`. |
 
 The `extensions` option of a `markdown` step replaces the extensions for that step and keeps the other settings.
+
+### attributes
+
+The `attributes` extension reads `{...}` groups that hold only attributes, separated by spaces. Any other group is text
+and stays in the page in full, with the groups inside it. So are attributes that no element can have. The
+[Markdown guide](../guide/markdown.md#custom-ids-and-attributes) has an example.
+
+| In the braces | Sets |
+|---|---|
+| `#id` | The id |
+| `.class` | A class; several add up |
+| `key=value` | An attribute, without spaces around `=` |
+| `key="a b"`, `key='a b'` | An attribute whose value has any character |
+
+An id, a class or a value without quotes cannot contain spaces, quotes, backticks, braces, `<`, `>`, `=`, `,`, `;`,
+`|` or `\`: write `id="..."`, `class="..."` or `key="..."` for those. An id has no `#`, and a class does not start
+with `.` or `#`.
+
+| Where | Sets the attributes of |
+|---|---|
+| Right after a link, an image, a code span or emphasis: `[Docs](/docs/){.button}` | that element, in a heading too |
+| Elsewhere in a heading: `## Title {#id}` | the heading |
+| Elsewhere in the text of a paragraph: `Text {.lead}` | the paragraph, or the `<li>` or `<dd>` that shows it without a `<p>` |
+| Elsewhere in a cell of a table | the table |
+| Alone in a paragraph, or on the line before a list | the next block: a heading, a paragraph, a list, a table, a quote, a fence, an aside |
+| After the language of a fence, or at the end of its line: `js {.wide} title="a.js"` | the `<code>` element, or the `<pre>` of a `passthrough` language |
+| After the kind of an aside, or at the end of its line: `:::tip{#first}` | the aside |
+
+The spaces between the text and the group are removed with it. Classes add up. Of two ids, or two values of an
+attribute, the first one wins, and those of the element win over those of a paragraph before it.
+
+These are text:
+
+| Text | Why |
+|---|---|
+| `{name}`, `{id:int}`, `{0}`, `{}`, `{#id name}` | A part of the group is not an attribute. |
+| `{download}`, `{hidden}` | A name needs a value: write `{hidden=""}`. |
+| `{ X = 1 }`, `{a=1,b=2}` | Spaces around `=`, or a comma. |
+| `{ "a": {.b} }` | The group that holds `{.b}` is text. |
+| `/{controller=Home}/{action=Index}`, `${x=1}`, `@{Name='x'}`, `x_{i=1}` | In text, a group next to `/`, or right after `$`, `@`, `=`, `_`, `^` or `{`, is not attributes. |
+| `{.wide}` alone before raw HTML, or after the last block | No element has them. |
+| `\{#id}`, and any group in code | Escaped, or code. |
+
+A `key=value` group elsewhere in a sentence (`set {x=1} first`) is attributes: write it as code or escape it.
+
+The ranges of a fence (`{2-5}`, `{1,3}`) and its options (`title="x"`, `ins={2}`) stay in `data-meta`.
 
 ### aside
 
@@ -302,7 +351,7 @@ Malformed tabs fail the page:
 | `':::tab[A]' is not closed; add ':::' after its content`, `'::::tabs' is not closed; add '::::' after its last tab` | Close the block with as many colons as it opens with. |
 | `'::::tabs' can only contain ':::tab[Label]' blocks`, `'::::tabs' has no ':::tab[Label]' block` | Move the content into a tab. A `:::` line in a fence also closes the tab: give the tab more colons. |
 | `a tab needs a label: ':::tab[Label]'`, `two tabs of the same group are named 'A'` | Give each tab its own label. |
-| `cannot read ':::tab[A'; write ':::tab[Name]', without '{' in the name or text after the ']'` | Close the bracket, and leave `{` out of the label. |
+| `cannot read ':::tab[A'; write ':::tab[Name]', without text after the ']'` | Close the bracket. After it, only attributes (`{#id .class}`) are allowed. |
 
 ### images
 
@@ -331,7 +380,7 @@ A step has either `uses` (a [built-in step](steps/index.md)) or `run` (a [comman
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `inputs` | glob or list | none | The source files that enter this step, relative to the source folder. |
+| `inputs` | glob or list | none | The source files that enter this step, relative to the source folder. Can use [variables](#needs-inputs-and-match). |
 | `needs` | step name or list | none | The steps whose output files, and data, enter this step. |
 | `match` | glob or list | the step's own | The entering files the step consumes. The others pass through. |
 | `uses` | built-in step name | | The built-in step to run. |
@@ -362,6 +411,20 @@ A step has either `uses` (a [built-in step](steps/index.md)) or `run` (a [comman
 - `match` selects among the entering files. It is matched against a file's current path, which changes when a
   [permalink step](steps/permalink.md) moves files to their output paths (`docs/guide.md` becomes
   `/guide/index.html`).
+
+A glob of `inputs` that contains `{{` is a Liquid template, rendered when the workflow file is loaded with the names
+that [`enabled`](#enabled) sees. A variable can then choose what is built:
+
+```yaml title="douze.yml"
+vars:
+  version: "*"
+steps:
+  pages:
+    inputs: "_content/{{ vars.version }}/**"
+    uses: frontmatter
+```
+
+`douze serve --var version=3.0` only loads `_content/3.0`.
 
 ### group-by
 
@@ -514,6 +577,17 @@ steps:
     uses: write
 ```
 
+When `site.url` is set, and `site.sitemap` is not `false`, the workflow also has the [`sitemap`](steps/sitemap.md) step, and `write` needs it:
+
+```yaml
+sitemap:
+  needs: layout
+  uses: sitemap
+write:
+  needs: [layout, sitemap]
+  uses: write
+```
+
 For a site whose content is the source folder (no `_content`) and without `_data`, there is no `site-data` step and
 the data, includes and output folders and `douze.yml` are excluded from the pages:
 
@@ -574,6 +648,7 @@ the shape is valid.
 | `unknown key '<key>' in 'site'; expected ...` | Also for `markdown`, `markdown.aside`, `markdown.code`, `markdown.images`, `site.locales` and its languages. |
 | `'<key>' must be a folder inside the source folder` | A `site` folder with `..`. |
 | `'parallelism' must be a positive integer` | |
+| `'sitemap' must be true or false` | |
 | `'site.locales' needs 'default', the locale whose pages have no url prefix` | |
 | `'default' must be a locale folder name`, `'<name>' is not a locale folder name` | Names with `/`, `\`, spaces, `.` or `..`. |
 | `'dir' must be 'ltr' or 'rtl'` | |

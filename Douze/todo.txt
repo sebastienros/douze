@@ -7,9 +7,7 @@ progress view and timeline, the disk cache, watch mode and the dev server):
 - Shortcodes
 - Markdown includes, heading anchors, syntax highlighting
 - Taxonomies? i.e. define multiple named list of tags, "tags" is a taxonomy
-- Sitemaps
 - RSS feeds
-- Robots.txt
 - Post-processors by content type: minify HTML, CSS and JS, compress and resize images, fingerprint assets
 - Sass
 - Link validation

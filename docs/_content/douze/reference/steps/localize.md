@@ -46,7 +46,8 @@ copy has the same content and data, with:
 | `original_url` | the url of the default locale's page |
 
 The copy is written under the locale prefix (`/ja/guide/index.md`), so the layout can render it in the locale with a
-notice. Copies are not in the collections, which are built before. Every url of the default locale is then served in
+notice. Its relative images and files are those of
+the original page. Copies are not in the collections, which are built before. Every url of the default locale is then served in
 every locale, so the `alternates` of its pages, and of their copies, list every locale.
 
 ## Options
@@ -118,4 +119,5 @@ alternates:
 - [Internationalization](../../guide/internationalization.md)
 - [douze.yml: locales](../configuration.md#sitelocales)
 - [Liquid filters](../liquid.md): `t`, `locale_url`, `locale_of`, `locale_pages`
+- [redirects](redirects.md#old-addresses-in-front-matter): the old addresses of fallback copies
 - [collect](collect.md)

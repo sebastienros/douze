@@ -152,10 +152,10 @@ internal static class TabsMarkup
     {
         var (kind, name) = AsideExtension.ParseInfo(info);
 
-        // Markdig takes a '{' in the brackets as the start of the attributes, and leaves those it cannot read here.
-        if (info.Contains('{') || (info.Contains('[') && !info.EndsWith(']')))
+        // Braces that are not attributes (AttributesExtension) are text: part of a name, or left after the brackets.
+        if (info.Contains('[') && !info.EndsWith(']'))
         {
-            throw Error(block, $"cannot read ':::{info}'; write ':::{kind}[Name]', without '{{' in the name or text after the ']'");
+            throw Error(block, $"cannot read ':::{info}'; write ':::{kind}[Name]', without text after the ']'");
         }
 
         return name;
