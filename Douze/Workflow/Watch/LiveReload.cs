@@ -71,8 +71,9 @@ internal sealed class LiveReload
 
     /// <summary>
     /// Tells every connected page about the output files a build changed. Nothing is sent when nothing changed.
+    /// <paramref name="basePath"/>: the folder the site is served under (<c>/project</c>), if any.
     /// </summary>
-    public void Notify(IReadOnlyList<FPath> changed)
+    public void Notify(IReadOnlyList<FPath> changed, string basePath = "")
     {
         if (changed.Count == 0)
         {
@@ -89,7 +90,7 @@ internal sealed class LiveReload
 
             foreach (var url in changed.Select(ToUrl).Distinct())
             {
-                writer.WriteStringValue(url);
+                writer.WriteStringValue(Uri.UnescapeDataString(basePath) + url);
             }
 
             writer.WriteEndArray();

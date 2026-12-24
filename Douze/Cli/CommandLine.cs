@@ -4,7 +4,7 @@ using Douze.Workflow.Yaml;
 
 namespace Douze.Cli;
 
-internal enum Command { Build, Watch, Serve, Doctor, ToolsInstall, WorkerHelper, Help, Version }
+internal enum Command { Build, Watch, Serve, Doctor, ToolsInstall, New, Theme, VersionsAdd, WorkerHelper, Help, Version }
 
 /// <summary>
 /// A command line usage error. Exit code 2.
@@ -23,6 +23,9 @@ internal sealed class CommandLine
           douze serve [options]            watch + dev server with live reload
           douze doctor [options]           check what the steps need (libvips, tools, commands) without building
           douze tools install [options]    download the tools the steps need into the cache folder
+          douze new docs <folder>          create a documentation site (never overwrites a file)
+          douze theme [<file>]             list the files of the documentation theme, or print one
+          douze versions add <name>        copy the docs of a version to a new one and register it
           douze worker-helper              print douze-worker.mjs to stdout
 
         Options:
@@ -32,6 +35,9 @@ internal sealed class CommandLine
               --var <name>=<value>       set a variable of the workflow file's 'vars' section
               --env <name>=<variable>    set a variable from an environment variable, when it is set
           -p, --parallelism <n>          max parallel units (default: processor count)
+              --drafts               build drafts and pages dated in the future too (the default of serve)
+              --no-drafts            leave them out of serve
+              --date <date>          the date of the build, which decides what is in the future (default: now)
               --keep-going               report every error instead of stopping the failing step
               --fail-fast                stop everything on the first error
               --trace <file>             write a Chrome trace event file
@@ -44,15 +50,19 @@ internal sealed class CommandLine
               --no-cache                 ignore and do not write the disk cache
               --cache-dir <dir>          cache location (default: <source>/.douze)
               --port <n>                 dev server port (serve, default 8080)
+              --from <name>              version to copy (versions add, default: the first of versions.yml)
           -h, --help                     show this help
               --version                  show the version
         """;
 
     public Command Command { get; private set; } = Command.Build;
+    public string Folder { get; private set; } = "";   // new
+    public string ThemeFile { get; private set; } = "";   // theme
     public string Source { get; private set; } = ".";
     public string? Output { get; private set; }        // null: WorkflowSource.DefaultOutput (the workflow file's site.output in phase 2)
     public string? Workflow { get; private set; }
     public int? Parallelism { get; private set; }
+    public bool Drafts => _drafts ?? Command == Command.Serve;   // --drafts, --no-drafts; serve shows drafts unless told not to
     public FailurePolicy Failure { get; private set; } = FailurePolicy.Default;
     public string? TracePath { get; private set; }
     public string? TimelinePath { get; private set; }
@@ -64,7 +74,13 @@ internal sealed class CommandLine
     public bool NoCache { get; private set; }
     public string? CacheDirectory { get; private set; }
     public int Port { get; private set; } = 8080;
+    public string? VersionName { get; private set; }   // versions add
+    public string? VersionFrom { get; private set; }   // null: the first version of the list
     public List<VarOverride> Vars { get; } = [];       // --var and --env, in order: the last one of a name wins
+
+    public DateTimeOffset? Date { get; private set; }   // --date; null: when the build starts
+
+    private bool? _drafts;
 
     /// <exception cref="CommandLineException">The arguments are invalid.</exception>
     public static CommandLine Parse(IReadOnlyList<string> args)
@@ -81,6 +97,9 @@ internal sealed class CommandLine
                 "serve" => Command.Serve,
                 "doctor" => Command.Doctor,
                 "tools" => Command.ToolsInstall,
+                "new" => Command.New,
+                "theme" => Command.Theme,
+                "versions" => Command.VersionsAdd,
                 "worker-helper" => Command.WorkerHelper,
                 var other => throw new CommandLineException($"unknown command '{other}'"),
             };
@@ -96,6 +115,36 @@ internal sealed class CommandLine
 
                 i++;
             }
+            else if (result.Command == Command.New && !args.Any(x => x is "-h" or "--help"))
+            {
+                if (args.Count < 2 || args[1] != "docs")
+                {
+                    throw new CommandLineException(args.Count < 2 || args[1].StartsWith('-') ? "'new' needs a kind of site: 'new docs <folder>'" : $"unknown kind of site '{args[1]}'; expected 'docs'");
+                }
+
+                if (args.Count < 3 || string.IsNullOrWhiteSpace(args[2]) || args[2].StartsWith('-'))
+                {
+                    throw new CommandLineException("'new docs' needs a folder: 'new docs <folder>'");
+                }
+
+                result.Folder = args[2];
+                i += 2;
+            }
+            else if (result.Command == Command.Theme && args.Count > 1 && !args[1].StartsWith('-'))
+            {
+                result.ThemeFile = args[1];
+                i++;
+            }
+            else if (result.Command == Command.VersionsAdd)
+            {
+                if (args.Count < 3 || args[1] != "add" || args[2].StartsWith('-'))
+                {
+                    throw new CommandLineException("'versions' needs a subcommand and a name: 'versions add <name>'");
+                }
+
+                result.VersionName = args[2];
+                i += 2;
+            }
         }
 
         for (; i < args.Count; i++)
@@ -110,6 +159,9 @@ internal sealed class CommandLine
                 case "--var": result.Vars.Add(Assignment((name, value) => VarOverride.FromValue(name, value))); break;
                 case "--env": result.Vars.Add(Assignment((name, variable) => VarOverride.FromVariable(name, variable))); break;
                 case "-p" or "--parallelism": result.Parallelism = Positive(); break;
+                case "--drafts": result._drafts = true; break;
+                case "--no-drafts": result._drafts = false; break;
+                case "--date": result.Date = DateValue(); break;
                 case "--keep-going": result.Failure = FailurePolicy.KeepGoing; break;
                 case "--fail-fast": result.Failure = FailurePolicy.FailFast; break;
                 case "--trace": result.TracePath = Value(); break;
@@ -122,6 +174,7 @@ internal sealed class CommandLine
                 case "--no-cache": result.NoCache = true; break;
                 case "--cache-dir": result.CacheDirectory = Value(); break;
                 case "--port": result.Port = Positive(); break;
+                case "--from" when result.Command == Command.VersionsAdd: result.VersionFrom = Value(); break;
                 case "-h" or "--help": result.Command = Command.Help; break;
                 case "--version": result.Command = Command.Version; break;
                 default: throw new CommandLineException($"unknown option '{arg}'");
@@ -131,6 +184,11 @@ internal sealed class CommandLine
         if (args.Contains("--keep-going") && args.Contains("--fail-fast"))
         {
             throw new CommandLineException("'--keep-going' and '--fail-fast' cannot be used together");
+        }
+
+        if (args.Contains("--drafts") && args.Contains("--no-drafts"))
+        {
+            throw new CommandLineException("'--drafts' and '--no-drafts' cannot be used together");
         }
 
         if (result.Quiet && result.Verbose)
@@ -164,6 +222,17 @@ internal sealed class CommandLine
             }
 
             return create(value[..equals], value[(equals + 1)..]);
+        }
+
+        // Like the dates of pages: a date without a time zone is UTC.
+        DateTimeOffset DateValue()
+        {
+            var name = args[i];
+            var value = Value();
+
+            return DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var date)
+                ? date
+                : throw new CommandLineException($"option '{name}' needs a date such as 2026-01-31 or 2026-01-31T09:00:00Z, not '{value}'");
         }
 
         int Positive()
@@ -209,6 +278,15 @@ internal sealed class CommandLine
                 Console.WriteLine(StepDefinition.DouzeVersion);
                 return ExitCodes.Success;
 
+            case Command.New:
+                return NewCommand.Run(commandLine.Folder, Console.Out, Console.Error);
+
+            case Command.Theme:
+                using (var output = Console.OpenStandardOutput())
+                {
+                    return ThemeCommand.Run(commandLine.ThemeFile, output, Console.Error);
+                }
+
             case Command.WorkerHelper:
                 return WorkerHelperCommand.Run();
 
@@ -217,6 +295,9 @@ internal sealed class CommandLine
 
             case Command.ToolsInstall:
                 return await ToolsCommand.InstallAsync(commandLine, Console.Out, Console.Error);
+
+            case Command.VersionsAdd:
+                return await VersionsCommand.AddAsync(commandLine, Console.Out, Console.Error);
 
             case Command.Watch or Command.Serve:
                 return await WatchCommand.RunAsync(commandLine);

@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Douze.FileSystems;
 using Douze.Nodes;
+using Douze.Workflow.Steps;
 
 namespace Douze.Workflow;
 
@@ -14,7 +15,8 @@ internal static class DefaultWorkflow
     /// <summary>
     /// Data files of the data folder are site data, data files of the content folder are folder data, and every other
     /// file of the content folder goes through front matter, permalinks, collections, pagination, Liquid, Markdown and
-    /// layouts, then is written. Files no step claims (images, styles) are written as they are.
+    /// layouts, then is written, with a sitemap when <c>site.url</c> is set (and <c>site.sitemap</c> is not <c>false</c>). Files no step claims (images, styles) are
+    /// written as they are.
     /// </summary>
     public static WorkflowDefinition Create(SiteOptions site)
     {
@@ -59,6 +61,12 @@ internal static class DefaultWorkflow
             Uses = "frontmatter",
         });
 
+        if (site.Theme != null)
+        {
+            AddThemeSteps(steps, site, content);
+            return new WorkflowDefinition(steps.ToImmutable(), SourceFile: null);
+        }
+
         // Collections are built before pagination, so a page can paginate over collections.<tag>; Liquid runs before
         // Markdown, as in Eleventy, so Markdown renders what Liquid produced.
         steps.Add(new StepDefinition { Name = "permalink", Needs = ["pages"], Uses = "permalink", With = Root(content) });
@@ -67,9 +75,102 @@ internal static class DefaultWorkflow
         steps.Add(new StepDefinition { Name = "render", Needs = ["paginate"], Uses = "liquid" });
         steps.Add(new StepDefinition { Name = "markdown", Needs = ["render"], Uses = "markdown" });
         steps.Add(new StepDefinition { Name = "layout", Needs = ["markdown"], Uses = "layout" });
-        steps.Add(new StepDefinition { Name = "write", Needs = ["layout"], Uses = "write" });
+
+        steps.Add(new StepDefinition { Name = "write", Needs = ["layout", .. AddSitemap(steps, site)], Uses = "write" });
 
         return new WorkflowDefinition(steps.ToImmutable(), SourceFile: null);
+    }
+
+    /// <summary>
+    /// The steps after <c>pages</c> of a site with a theme: those of the default workflow, and what the theme shows
+    /// (outline, highlighted code, search, locales), with the links checked.
+    /// </summary>
+    private static void AddThemeSteps(ImmutableArray<StepDefinition>.Builder steps, SiteOptions site, string content)
+    {
+        var templates = $"{Glob(site.IncludesFolder)}theme";
+        var located = site.Locales.IsEnabled ? "localize" : "permalink";
+
+        steps.Add(new StepDefinition { Name = "permalink", Needs = ["pages"], Uses = "permalink", With = Root(content) });
+        steps.Add(new StepDefinition { Name = "collections", Needs = ["permalink"], Uses = "collect" });
+
+        if (site.Locales.IsEnabled)
+        {
+            steps.Add(new StepDefinition { Name = "localize", Needs = ["permalink", "collections"], Uses = "localize" });
+        }
+
+        steps.Add(new StepDefinition { Name = "paginate", Needs = [located, "collections"], Uses = "paginate" });
+        steps.Add(new StepDefinition { Name = "render", Needs = ["paginate"], Uses = "liquid" });
+        steps.Add(new StepDefinition { Name = "markdown", Needs = ["render"], Uses = "markdown" });
+        steps.Add(new StepDefinition { Name = "headings", Needs = ["markdown"], Uses = "headings", With = new NodeObject { ["anchors"] = NodeValue.Create(true) } });
+
+        steps.Add(new StepDefinition
+        {
+            Name = "highlight",
+            Needs = ["headings"],
+            Uses = "highlight",
+            With = new NodeObject
+            {
+                ["themes"] = new NodeArray { NodeValue.Create("github-light"), NodeValue.Create("github-dark") },
+                ["stylesheet"] = NodeValue.Create("assets/code.css"),
+            },
+        });
+
+        // The sidebar is the same in every page but for the link of the page: it is rendered once, as data, and its links
+        // are checked once. In each page, a site of 4,000 pages with 500 items would check 2 million links.
+        steps.Add(new StepDefinition
+        {
+            Name = "theme-nav-html",
+            Inputs = [$"{templates}/theme_nav.json"],
+            Needs = ["site-data", "collections"],
+            Uses = "liquid",
+            With = new NodeObject { ["encode"] = NodeValue.Create("html") },
+        });
+        steps.Add(new StepDefinition
+        {
+            Name = "theme-nav",
+            Needs = ["theme-nav-html"],
+            Uses = "data",
+            With = new NodeObject { ["scope"] = NodeValue.Create("site"), ["root"] = NodeValue.Create(templates) },
+        });
+
+        steps.Add(new StepDefinition { Name = "layout", Needs = ["highlight", "theme-nav"], Uses = "layout" });
+        steps.Add(new StepDefinition
+        {
+            Name = "links",
+            Needs = ["layout"],
+            Uses = "links",
+            With = LinksStep.BasePathOf(site.Url).Length > 0 ? new NodeObject { ["base-path"] = NodeValue.Create(true) } : new NodeObject(),
+        });
+        steps.Add(new StepDefinition { Name = "theme-nav-check", Inputs = [$"{templates}/theme_nav.html"], Needs = ["site-data", "collections"], Uses = "liquid" });
+        steps.Add(new StepDefinition { Name = "theme-nav-links", Needs = ["theme-nav-check"], Uses = "links" });
+        steps.Add(new StepDefinition { Name = "check-links", Needs = ["links", "theme-nav-links"], Uses = "check-links" });
+
+        steps.Add(new StepDefinition
+        {
+            // The text of the pages, without the layout around it.
+            Name = "search",
+            Needs = ["headings"],
+            Uses = "minisearch",
+            GroupBy = site.Locales.IsEnabled ? $"{{{{ data.locale | default: '{site.Locales.Default.Key}' }}}}" : null,
+            With = new NodeObject { ["output"] = NodeValue.Create(site.Locales.IsEnabled ? "search/{group}" : "search") },
+        });
+
+        steps.Add(new StepDefinition { Name = "write", Needs = ["links", "search", .. AddSitemap(steps, site)], Uses = "write" });
+    }
+
+    /// <summary>
+    /// Adds the sitemap of a site that says where it is published, since its urls are absolute, unless the site says
+    /// otherwise. Returns the name of the step, for the step that writes its files.
+    /// </summary>
+    private static ImmutableArray<string> AddSitemap(ImmutableArray<StepDefinition>.Builder steps, SiteOptions site)
+    {
+        if (site.Url == null || !site.Sitemap)
+        {
+            return [];
+        }
+
+        steps.Add(new StepDefinition { Name = "sitemap", Needs = ["layout"], Uses = "sitemap" });
+        return ["sitemap"];
     }
 
     /// <summary>

@@ -2,7 +2,7 @@
 
 The site at <https://sebastienros.github.io/douze/>, built by Douze itself from this folder (`douze.yml`). Every pull
 request builds it with its own Douze on Linux, macOS and Windows and checks it (`.github/workflows/pr.yml`), and
-`.github/workflows/docs.yml` deploys it from `main`. The design documents in this folder (`*-plan.md`, `code-hover-steps.md`) are not part
+`.github/workflows/docs.yml` deploys it from `main`. The design documents in this folder (`*-plan.md`, `code-hover-steps.md`, `diagrams-and-math.md`) are not part
 of the site.
 
 ```bash
@@ -16,9 +16,17 @@ With an installed `douze`, `douze serve -s docs` does the same. The checks that 
 cd docs
 npm ci
 npx playwright install chromium
-npm run lint          # markdownlint over the pages
 npm run check-links   # every internal link and anchor of docs/_site/douze
 npm run test:e2e      # Playwright, against docs/_site served by a small static server
+```
+
+The documentation theme (`Douze/Theme/`) has its own tests, on the site of `douze new docs` and on `tests/theme/site`:
+
+```bash
+dotnet run --project Douze -- new docs docs/tests/theme/_starter   # from the repository root
+dotnet run --project Douze -- -s docs/tests/theme/_starter
+dotnet run --project Douze -- -s docs/tests/theme/site
+cd docs && npm run test:theme
 ```
 
 ## Folders
@@ -32,9 +40,9 @@ npm run test:e2e      # Playwright, against docs/_site served by a small static 
 | `_content/douze/migrate/` | Migration guides from other generators |
 | `_content/douze/reference/` | Exhaustive reference: command line, `douze.yml`, template data, Liquid, every built-in step |
 | `_content/douze/assets/` | The theme's stylesheet, script and icons; `code.css` is written by the `highlight` step |
-| `_includes/` | Layouts (`base.html`, `doc.html`), partials, and shortcodes (`shortcodes/tabs.liquid`, `tab.liquid`) |
-| `_data/` | `sidebar.yml` (the navigation), `meta.yml`, `people.yml` (the links of the contributors, by name), `layout.yml` (the default layout) |
-| `tests/` | Playwright tests (`e2e/`) and the Docker validation of the install page and the tutorial (`docker/`) |
+| `_includes/` | Layouts (`base.html`, `doc.html`) and partials |
+| `_data/` | `sidebar.yml` (the navigation), `meta.yml`, `people.yml` (the links of the contributors, by name), `layout.yml` (the default layout), `redirects.yml` (short and old addresses: add the old address of a page that moves) |
+| `tests/` | Playwright tests (`e2e/`, and `theme/` for the documentation theme) and the Docker validation of the install page and the tutorial (`docker/`) |
 
 ## Writing
 
@@ -53,6 +61,9 @@ npm run test:e2e      # Playwright, against docs/_site served by a small static 
   `{% raw %}...{% endraw %}` on a page that uses shortcodes.
 - Link to other pages with relative links to their `.md` file (`../reference/cli.md#options`): Douze rewrites them to
   urls, and the link check finds the broken ones.
+- The build checks the Markdown of the pages (the `check-markdown` step): images have a text, headings skip no level, tables
+  have their cells, references are defined.
 - Asides: `:::note`, `:::tip`, `:::caution`, `:::danger` (`:::tip[A title]`), closed by `:::`. Fence titles:
-  ```` ```yaml title="douze.yml" ````. Tabs: `{% tabs %}{% tab "macOS and Linux" %}...{% endtab %}{% endtabs %}`.
+  ```` ```yaml title="douze.yml" ````. Tabs: `::::tabs[Operating system]` around
+  `:::tab[macOS and Linux]` ... `:::`, closed by `::::`.
 - A new page gets an entry in `_data/sidebar.yml`.

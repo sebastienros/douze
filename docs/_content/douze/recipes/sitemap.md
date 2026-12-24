@@ -1,100 +1,154 @@
 ---
 title: Add a sitemap
-description: Generate sitemap.xml from collections.all with a Liquid template, leave pages out, and point robots.txt to it.
+description: Get sitemap.xml and robots.txt from one setting, leave pages out, date and add entries, and link translations.
+liquid: false
 ---
 
-A sitemap is a template over `collections.all`, the list of every page of the site. `sitemap.xml.liquid` in the content
-folder is rendered like a page and written to `sitemap.xml`. Templates that are not pages, such as the sitemap itself
-or a feed, are not in the collections.
-
-## Set the site URL
-
-The URLs of a sitemap are absolute. Set `site.url`, which the `absolute_url` filter prefixes:
+A sitemap lists the pages of a site for search engines. Its urls are absolute, so Douze writes one as soon as it knows
+the address of the site:
 
 ```yaml title="douze.yml"
 site:
   url: https://example.com
 ```
 
-## Write the sitemap
+The build writes `_site/sitemap.xml`, with every HTML page: Markdown pages, paginated pages, pages rendered from data.
 
-```liquid
+```xml title="_site/sitemap.xml"
 <?xml version="1.0" encoding="utf-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-{%- assign pages = collections.all | where_exp: "p", "p.data.sitemap != false" %}
-{%- for p in pages %}
-  <url>
-    <loc>{{ p.data.url | replace: 'index.html', '' | absolute_url }}</loc>
-    <lastmod>{{ p.data.page.updated | default: p.data.page.date | date_to_xmlschema }}</lastmod>
-  </url>
-{%- endfor %}
+<url><loc>https://example.com/</loc></url>
+<url><loc>https://example.com/blog/first/</loc><lastmod>2026-01-02</lastmod></url>
+<url><loc>https://example.com/pricing/</loc><lastmod>2026-03-01</lastmod><priority>0.8</priority></url>
 </urlset>
 ```
 
-Save it as `_content/sitemap.xml.liquid`. The build writes `_site/sitemap.xml`:
+It also writes a `robots.txt` that points to the sitemap, unless the site has its own.
 
-```xml
-<?xml version="1.0" encoding="utf-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url>
-    <loc>https://example.com/</loc>
-    <lastmod>2026-10-23T16:32:02+00:00</lastmod>
-  </url>
-  <url>
-    <loc>https://example.com/docs/a/</loc>
-    <lastmod>2026-10-23T16:32:02+00:00</lastmod>
-  </url>
-</urlset>
+The url must be in `douze.yml`: the default workflow does not look for it in the site data (`_data/site.yml`). See
+[which sites get a sitemap](../reference/steps/sitemap.md#when-it-is-on).
+
+## With your own workflow
+
+A `douze.yml` with `steps` needs the [`sitemap` step](../reference/steps/sitemap.md), after the last step that changes
+pages, and `write` needs both:
+
+```yaml
+steps:
+  # ...
+  sitemap:
+    needs: layout
+    uses: sitemap
+  write:
+    needs: [layout, sitemap]
+    uses: write
 ```
-
-- `url` is the output path of a page (`/docs/a/index.html`); removing `index.html` gives the folder URL.
-- `page.updated` is the date of the last commit of the page, set by the [`git` step](../reference/steps/git.md): see
-  [Show the last update and the authors](modified-time.md). Without that step, the template uses `page.date`, the
-  modification time of the source file, which in a CI checkout is the time of the checkout. Use `p.data.date` to list
-  the front matter date of the pages that have one.
-- The `liquid` step encodes the outputs of an XML file for XML: a `&` in a URL is written `&amp;`, and the `+` of a
-  time offset stays as it is.
 
 ## Leave pages out
 
-The `where_exp` filter keeps the pages for which the expression is true. A page that should not be listed, such as a
-404 page or a draft, sets `sitemap: false` in its front matter:
+The 404 page is left out, and drafts are not in the site. For another page, set `sitemap: false` in its front matter.
+`noindex: true` does it too, and a layout can write the tag for search engines from it:
 
-```html
+```md title="_content/thanks.md"
 ---
-permalink: /404.html
-sitemap: false
+title: Thank you
+noindex: true
 ---
-<h1>Not found</h1>
 ```
 
-A data file of a folder can set it for every page of the folder:
+```liquid title="_includes/base.html"
+{% if noindex %}<meta name="robots" content="noindex">{% endif %}
+```
 
-```yaml title="_content/drafts/drafts.yml"
+For a folder, set the key in a data file of the folder:
+
+```yaml title="_content/internal/internal.yml"
 sitemap: false
 ```
 
-## Point robots.txt to it
+The pages that the [`redirects` step](redirects.md) writes at old addresses are not in the sitemap.
 
-`robots.txt.liquid` is rendered and written to `robots.txt`:
+For paths, such as generated pages, use `skip`:
 
-```liquid
-User-agent: *
-Allow: /
+```yaml
+sitemap:
+  needs: layout
+  uses: sitemap
+  with:
+    skip: ["tags/**", "print/**"]
+```
 
-Sitemap: {{ '/sitemap.xml' | absolute_url }}
+### Turn it off
+
+On a site without `steps`, `sitemap: false` writes neither the sitemap nor `robots.txt`:
+
+```yaml title="douze.yml"
+site:
+  url: https://example.com
+  sitemap: false
+```
+
+## Give the last change
+
+`<lastmod>` comes from `lastmod`, `updated`, or `date` in the front matter, in this order. A page without any of them
+has no `<lastmod>`: the time of the file is not used, since on a build server it is the time of the checkout.
+
+```md title="_content/pricing.md"
+---
+title: Pricing
+updated: 2026-03-01
+sitemap:
+  priority: 0.8
+---
+```
+
+## Add entries
+
+`_data/sitemap.yml` lists what is not a page of the site, such as a PDF file or an application on the same host, and
+changes the entries of pages:
+
+```yaml title="_data/sitemap.yml"
+- /files/guide.pdf
+- url: /app/
+  changefreq: daily
+- url: /blog/first/
+  lastmod: 2026-04-05
 ```
 
 ## Multilingual sites
 
-On a site with `site.locales` and the `localize` step, the `locale_pages` filter lists every page of every locale,
-fallback copies included, as `{ locale, lang, url, fallback, data }`. See
-[Internationalization](../guide/internationalization.md).
+With [`site.locales` and the `localize` step](../guide/internationalization.md), translations are linked to each other
+with `hreflang`, and `x-default` is the page of the default locale. Fallback copies of untranslated pages are not
+listed: they repeat a page in its original language.
+
+## A site in a subfolder
+
+With `url: https://example.com/docs`, the urls of the sitemap start with `https://example.com/docs/`. Douze does not
+write `robots.txt`: crawlers read it at the root of the host only. Add this line to the one there:
+
+```txt
+Sitemap: https://example.com/docs/sitemap.xml
+```
+
+## Write your own
+
+A template at the path of the sitemap replaces the built-in one, for a format that the step does not write.
+`collections.all` has the pages of the content folder, a paginated page once:
+
+```liquid title="_content/sitemap.xml.liquid"
+<?xml version="1.0" encoding="utf-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+{%- assign pages = collections.all | where_exp: "p", "p.data.sitemap != false" %}
+{%- for p in pages %}
+  <url><loc>{{ p.data.url | replace: 'index.html', '' | absolute_url }}</loc></url>
+{%- endfor %}
+</urlset>
+```
 
 ## See also
 
+- [sitemap step](../reference/steps/sitemap.md)
 - [Feeds, sitemaps and other outputs](../guide/outputs.md)
-- [Collections](../guide/collections.md)
-- [Add an RSS feed](rss.md)
-- [Liquid filters and tags](../reference/liquid.md)
-- [Template data](../reference/template-data.md)
+- [Add feeds](rss.md)
+- [Add last modified time](modified-time.md)
+- [Internationalization](../guide/internationalization.md)

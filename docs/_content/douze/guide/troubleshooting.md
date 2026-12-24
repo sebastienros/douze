@@ -38,12 +38,25 @@ language server, gopls, the `tool` of command steps) into `<cache>/tools/`, for 
 douze tools install --cache-dir .cache/douze
 ```
 
+## A link leads to a missing page
+
+A link to a `.md` file that does not exist or is not published is a warning of the build, with the file that has the
+link:
+
+```
+warning: markdown: /_content/docs/index.md: broken link 'instal.md': '/_content/docs/instal.md' does not exist
+```
+
+`broken-links: fail` in the `markdown` section makes it an error. To check the other links too (to images, headings,
+and the links of the layouts), add the [`check-links` step](../reference/steps/check-links.md). See
+[Links to other pages](markdown.md#links-to-other-pages).
+
 ## Read an error
 
 A build error names the step, the file and, when it is known, the line and column:
 
 ```
-error: render: /docs/a.md(12,3): Unknown tag 'tabss'; did you mean 'tabs'?
+error: render: /docs/a.md(12,3): Unknown tag 'cardd'; did you mean 'card'?
 ```
 
 The path is the file's path in the site at that step: after the `permalink` step, `docs/a.md` is
@@ -84,6 +97,15 @@ douze.yml(4,3): error: unknown built-in step 'writ'; did you mean 'write'?
 `uses` takes the name of a built-in step (see the [list of steps](../reference/steps/index.md)), and a step takes only
 the fields of the [configuration reference](../reference/configuration.md). Option names under `with` are checked the
 same way.
+
+### A broken link in theme_nav.html
+
+```
+error: check-links: /_includes/theme/theme_nav.html: broken link '/guide/instal/' (line 4)
+```
+
+The link is in a sidebar of a site with the [documentation theme](../reference/theme.md): `_data/sidebar.yml` or
+`_data/sidebars.yml`. The sidebar is in every page, so its links are checked once, in that file.
 
 ### Unknown tool
 
@@ -129,9 +151,24 @@ name, or set `strict: true` on the step to get `undefined variable '<name>'` ins
 error: render: /docs/a/index.md(1,26): Invalid 'if' tag
 ```
 
-A Markdown page is a Liquid template, and only its fenced code blocks are protected. Liquid syntax in inline code or
+A Markdown page is a Liquid template, and only its fenced code blocks (and its
+[formulas](diagrams-and-math.md#with-liquid)) are protected. Liquid syntax in inline code or
 in text runs. Wrap it in `{% raw %}...{% endraw %}`, or set `liquid: false` in the page's front matter, or in its
 folder's data file for a whole folder. See [Markdown](markdown.md#liquid-before-markdown).
+
+### Attributes in braces show in the page
+
+`{download}`, `{hidden}` or `{: .note}` in a page is text: the `attributes` extension takes only `{#id}`, `{.class}` and
+`{key=value}`, so that `/api/{id}` stays in the text. Give the attribute a value, with quotes when it has spaces or
+punctuation, and no space around `=`:
+
+```md
+[Download](/files/app.zip){download=""}
+```
+
+Attributes also show when no element can have them, such as `{.wide}` alone before raw HTML. When a page shows even
+`{#id}`, the `markdown` section or the `markdown` step has an `extensions` list without `attributes`. See
+[the places that take attributes](../reference/configuration.md#attributes).
 
 ### An undefined variable shows nothing
 
@@ -165,17 +202,24 @@ indented more than its key, the closing bracket included.
 ### Two files have the same output
 
 ```
-error: write: /index.html: output '/index.html' is produced by both '/_content/index.html' and '/_content/index.md'
+error: write: /a/index.html: output '/a/index.html' is produced by both '/_content/a/README.md' and '/_content/a/index.md': both are the index page of their folder, set 'permalink' in one of them ('false' leaves it out)
 ```
 
-Two sources resolve to the same path: `index.md` and `index.html` in one folder, or two `permalink`s that collide.
-Rename one, or set its `permalink`.
+Two sources resolve to the same path: `index.md` and `README.md` (or `index.html`) in one folder, or two `permalink`s
+that collide. Rename one, or set its `permalink`: `permalink: false` keeps a `README.md` out of the site.
 
 ### A JSON or YAML file is not published
 
 In the default workflow, every `.json`, `.yml`, `.yaml` and `.xml` file of the content folder is folder data, read and
 not copied. Name a published JSON file `name.json.liquid`, or put it in a folder that the default `inputs` do not
 read. See [Data files](data.md#folder-data).
+
+### An image of a Markdown page is missing
+
+`![](pic.png)` leads to the `pic.png` next to the page's source file. When there is none, the link stays as you wrote it
+and the browser looks for it under the page's URL. Check the path from the source file, and its case, or add the
+[check-links step](../reference/steps/check-links.md), which fails the build on it. In a layout or an HTML page, write a
+root-relative URL. See [Markdown](markdown.md#images-and-files-next-to-a-page).
 
 ### A code sample fails the build
 

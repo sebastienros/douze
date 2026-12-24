@@ -1,0 +1,1 @@
+{% for type in list %}<code>{{ type.html | raw }}</code>{% unless forloop.last %}, {% endunless %}{% endfor %}

@@ -48,6 +48,9 @@ Documents are processed in parallel, but the output does not depend on the order
 collected across documents (collections, sidebars, image maps) is sorted before templates see it. The same sources
 build the same site, byte for byte.
 
+The date is the one exception: pages dated in the future are left out until then, and a template can write `now`.
+`douze --date <date>` sets it, for the same site whenever the build runs.
+
 ### A workflow you can see and change
 
 The build is a graph of steps that files flow through. `douze --print-workflow` prints it as YAML, and `douze.yml`
@@ -66,7 +69,8 @@ only when its own [command steps](command-steps.md) run Node scripts.
 
 ## When Douze is a good fit
 
-- Documentation sites, blogs and marketing sites written in Markdown, with Liquid layouts.
+- Documentation sites, with the [theme](documentation-site.md) that comes with Douze, blogs and marketing sites, written
+  in Markdown, with Liquid layouts.
 - Large sites, with thousands or tens of thousands of pages, where build time and memory matter.
 - Sites generated from data: API references, catalogs, pages built from JSON or YAML files.
 - Teams that want builds without a `node_modules` folder, or a CI image that only needs one executable.

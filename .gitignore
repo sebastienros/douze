@@ -363,3 +363,5 @@ docs/.douze/
 docs/node_modules/
 docs/test-results/
 docs/playwright-report/
+docs/tests/theme/_starter/
+docs/tests/theme/site/_site/

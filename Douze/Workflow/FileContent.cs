@@ -36,6 +36,12 @@ internal abstract class FileContent
 
     public static FileContent FromText(string text) => new TextContent(text);
 
+    /// <summary>
+    /// Text encoded as UTF-8 already, in <paramref name="blocks"/> that are never one array: a large generated file. A
+    /// character is in one block.
+    /// </summary>
+    public static FileContent FromUtf8(ReadOnlyMemory<byte>[] blocks) => new TextContent(new Utf8Blocks(blocks));
+
     public static FileContent FromBytes(ReadOnlyMemory<byte> bytes, bool isText) => new BytesContent(bytes, isText);
 
     /// <summary>
@@ -63,6 +69,12 @@ internal abstract class FileContent
     public static FileContent FromWritten(IFileSystem fs, FPath path, long length, FileContent written) => new WrittenContent(fs, path, length, written.IsText, written.Hash);
 
     /// <summary>
+    /// The hash and the length of this content without its bytes, for a file that waits for a step that does not read
+    /// contents. Its hash must be known.
+    /// </summary>
+    public FileContent WithoutBytes() => new UnreadContent(Hash, Length, IsText);
+
+    /// <summary>
     /// Whether the content is read from <paramref name="path"/> of <paramref name="fs"/> (<see cref="FromWritten"/>):
     /// writing it there again would truncate what it reads.
     /// </summary>
@@ -78,7 +90,8 @@ internal abstract class FileContent
     /// <summary>
     /// Keeps the content in less memory while it waits for a step: a text drops its UTF-16 string for its UTF-8 bytes,
     /// in blocks small enough to stay out of the large object heap (<see cref="Utf8Blocks"/>). Reading it decodes it
-    /// again, so the scheduler compacts only what waits (in front of a barrier, in the input of a reduce step).
+    /// again, so the scheduler compacts only what waits (in front of a barrier, in the input of a reduce step). A content
+    /// of the disk cache drops what was read of it. A step that reads many contents, each once, compacts each after it.
     /// </summary>
     public virtual void Compact()
     {
@@ -183,6 +196,12 @@ internal abstract class FileContent
             _state = text.Length > 0 && text[0] == '\ufeff' ? text[1..] : text;
         }
 
+        public TextContent(Utf8Blocks blocks) : base(blocks.ComputeHash())
+        {
+            _state = blocks;
+            _length = blocks.Length;
+        }
+
         public override bool IsText => true;
 
         public override long? Length
@@ -208,7 +227,8 @@ internal abstract class FileContent
                 }
 
                 // Known before the string goes.
-                _length = Encoding.UTF8.GetByteCount(text);
+                var length = Encoding.UTF8.GetByteCount(text);
+                _length = length;
 
                 if (!_hashed)
                 {
@@ -216,7 +236,7 @@ internal abstract class FileContent
                     _hashed = true;
                 }
 
-                _state = Utf8Blocks.Encode(text);
+                _state = Utf8Blocks.Encode(text, length);
                 _bytes = null;
             }
         }
@@ -392,6 +412,26 @@ internal abstract class FileContent
     }
 
     /// <summary>
+    /// The hash and the length of a content that is not there (<see cref="WithoutBytes"/>).
+    /// </summary>
+    private sealed class UnreadContent(Hash128 hash, long? length, bool isText) : FileContent(hash)
+    {
+        public override bool IsText { get; } = isText;
+
+        public override long? Length => length;
+
+        public override ValueTask<string> ReadTextAsync(CancellationToken ct) => throw NotRead();
+
+        public override ValueTask<ReadOnlyMemory<byte>> ReadBytesAsync(CancellationToken ct) => throw NotRead();
+
+        public override ValueTask<Stream> OpenReadAsync(CancellationToken ct) => throw NotRead();
+
+        protected override Hash128 ComputeHash() => throw NotRead();
+
+        private static InvalidOperationException NotRead() => new("The step declares that it does not read contents");
+    }
+
+    /// <summary>
     /// Content read on first access by a loader, whose hash and length are known (a blob of the disk cache).
     /// </summary>
     private sealed class LoadedContent : FileContent
@@ -399,8 +439,8 @@ internal abstract class FileContent
         private readonly long _length;
         private readonly Func<CancellationToken, ValueTask<byte[]>> _load;
         private readonly Lock _lock = new();
-        private Task<byte[]>? _bytes;
-        private string? _text;
+        private volatile Task<byte[]>? _bytes;
+        private volatile string? _text;
 
         public LoadedContent(Hash128 hash, long length, bool isText, Func<CancellationToken, ValueTask<byte[]>> load) : base(hash)
         {
@@ -417,14 +457,15 @@ internal abstract class FileContent
 
         public override async ValueTask<string> ReadTextAsync(CancellationToken ct)
         {
-            if (_text != null)
+            // Read once: a compaction may drop it.
+            if (_text is { } text)
             {
-                return _text;
+                return text;
             }
 
-            var bytes = await GetBytesAsync().WaitAsync(ct);
-            _text = DecodeText(bytes);
-            return _text;
+            text = DecodeText(await GetBytesAsync().WaitAsync(ct));
+            _text = text;
+            return text;
         }
 
         public override async ValueTask<ReadOnlyMemory<byte>> ReadBytesAsync(CancellationToken ct) => await GetBytesAsync().WaitAsync(ct);
@@ -436,15 +477,24 @@ internal abstract class FileContent
 
         private Task<byte[]> GetBytesAsync()
         {
-            if (_bytes != null)
+            if (_bytes is { } bytes)
             {
-                return _bytes;
+                return bytes;
             }
 
             lock (_lock)
             {
                 return _bytes ??= _load(CancellationToken.None).AsTask();
             }
+        }
+
+        /// <summary>
+        /// Drops what was read: it can be read again.
+        /// </summary>
+        public override void Compact()
+        {
+            _text = null;
+            _bytes = null;
         }
     }
 
@@ -456,41 +506,37 @@ internal abstract class FileContent
     {
         public const int BlockSize = 64 * 1024;
 
-        private readonly byte[][] _blocks;
+        private readonly ReadOnlyMemory<byte>[] _blocks;
 
-        private Utf8Blocks(byte[][] blocks, int length)
+        public Utf8Blocks(ReadOnlyMemory<byte>[] blocks)
         {
             _blocks = blocks;
-            Length = length;
+            Length = blocks.Sum(x => x.Length);
         }
 
         public int Length { get; }
 
-        public static Utf8Blocks Encode(string text)
+        /// <param name="text">The text to encode.</param>
+        /// <param name="length">The number of UTF-8 bytes of <paramref name="text"/>: most files fit in one block of that size.</param>
+        public static Utf8Blocks Encode(string text, int length)
         {
             var encoder = Encoding.UTF8.GetEncoder();
-            var blocks = new List<byte[]>();
+            var blocks = new List<ReadOnlyMemory<byte>>(length / BlockSize + 1);
             var chars = text.AsSpan();
-            var length = 0;
-            var buffer = new byte[BlockSize];
+            var remaining = length;
 
-            while (true)
+            while (remaining > 0)
             {
-                encoder.Convert(chars, buffer, flush: true, out var used, out var written, out var completed);
+                var buffer = GC.AllocateUninitializedArray<byte>(Math.Min(remaining, BlockSize));
+                encoder.Convert(chars, buffer, flush: true, out var used, out var written, out _);
                 chars = chars[used..];
 
-                if (written > 0)
-                {
-                    blocks.Add(written == buffer.Length ? buffer : buffer[..written]);
-                    length += written;
-                    buffer = new byte[BlockSize];
-                }
-
-                if (completed)
-                {
-                    return new Utf8Blocks([.. blocks], length);
-                }
+                // A character is not split between two blocks.
+                blocks.Add(buffer.AsMemory(0, written));
+                remaining -= written;
             }
+
+            return new Utf8Blocks([.. blocks]);
         }
 
         public string Decode()
@@ -500,7 +546,7 @@ internal abstract class FileContent
 
             foreach (var block in _blocks)
             {
-                chars += decoder.GetCharCount(block, flush: false);
+                chars += decoder.GetCharCount(block.Span, flush: false);
             }
 
             chars += decoder.GetCharCount([], flush: true);
@@ -512,7 +558,7 @@ internal abstract class FileContent
 
                 for (var i = 0; i < self._blocks.Length; i++)
                 {
-                    var written = decoder.GetChars(self._blocks[i], span, flush: i == self._blocks.Length - 1);
+                    var written = decoder.GetChars(self._blocks[i].Span, span, flush: i == self._blocks.Length - 1);
                     span = span[written..];
                 }
             });
@@ -522,9 +568,21 @@ internal abstract class FileContent
         {
             foreach (var block in _blocks)
             {
-                block.CopyTo(destination);
+                block.Span.CopyTo(destination);
                 destination = destination[block.Length..];
             }
+        }
+
+        public Hash128 ComputeHash()
+        {
+            var hash = new System.IO.Hashing.XxHash128();
+
+            foreach (var block in _blocks)
+            {
+                hash.Append(block.Span);
+            }
+
+            return Hash128.FromUInt128(hash.GetCurrentHashAsUInt128());
         }
 
         public byte[] ToArray()

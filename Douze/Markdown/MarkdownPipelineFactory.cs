@@ -7,7 +7,8 @@ namespace Douze.Markdown;
 
 /// <summary>
 /// Builds the Markdig pipeline of <see cref="MarkdownOptions"/>: the Markdig extensions by name, then Douze's raw
-/// regions, asides (with <c>alerts</c> or <c>customcontainers</c>) and code fence markup. Heading ids come from
+/// regions, asides (with <c>alerts</c> or <c>customcontainers</c>) and code fence markup. <c>attributes</c> is Douze's
+/// (<see cref="AttributesExtension"/>), not Markdig's. Heading ids come from
 /// <c>{#id}</c> (<c>attributes</c>) only; the <c>headings</c> step assigns the others.
 /// </summary>
 internal static class MarkdownPipelineFactory
@@ -75,9 +76,14 @@ internal static class MarkdownPipelineFactory
         return $"unknown Markdown extension '{name}'{suggestion}";
     }
 
-    public static MarkdownPipeline Create(MarkdownOptions options)
+    /// <param name="options">The options of the site.</param>
+    /// <param name="positions">
+    /// Whether every inline has its exact position in the source, for what reports it. Some extensions (<c>pipetables</c>)
+    /// need it, and turn it on.
+    /// </param>
+    public static MarkdownPipeline Create(MarkdownOptions options, bool positions = false)
     {
-        var builder = new MarkdownPipelineBuilder();
+        var builder = new MarkdownPipelineBuilder { PreciseSourceLocation = positions };
         var names = Expand(options.Extensions);
 
         foreach (var name in names)
@@ -91,6 +97,12 @@ internal static class MarkdownPipelineFactory
             {
                 // The ~~ of emphasisextras alone: its ~ subscript would turn "~1 minute, up to ~" into one.
                 builder.UseEmphasisExtras(Markdig.Extensions.EmphasisExtras.EmphasisExtraOptions.Strikethrough);
+                continue;
+            }
+
+            if (name == "attributes")
+            {
+                builder.Extensions.Add(new AttributesExtension());
                 continue;
             }
 
@@ -108,10 +120,15 @@ internal static class MarkdownPipelineFactory
 
         if (names.Contains("alerts") || names.Contains("customcontainers"))
         {
-            builder.Extensions.Add(new AsideExtension(options.Aside));
+            builder.Extensions.Add(new AsideExtension(options.Aside, options.TabsUrl ?? options.TabsFolder));
         }
 
-        builder.Extensions.Add(new CodeFenceRenderer.Extension(options.CodeClassPrefix, options.PassthroughLanguages));
+        if (options.Math != null)
+        {
+            builder.Extensions.Add(new MathExtension());
+        }
+
+        builder.Extensions.Add(new CodeFenceRenderer.Extension(options));
 
         return builder.Build();
     }

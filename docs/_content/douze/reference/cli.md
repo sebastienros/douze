@@ -11,6 +11,9 @@ douze watch [options]            build, then rebuild on changes
 douze serve [options]            watch + dev server with live reload
 douze doctor [options]           check what the steps need (libvips, tools, commands) without building
 douze tools install [options]    download the tools the steps need into the cache folder
+douze new docs <folder>          create a documentation site (never overwrites a file)
+douze theme [<file>]             list the files of the documentation theme, or print one
+douze versions add <name>        copy the docs of a version to a new one and register it
 douze worker-helper              print douze-worker.mjs to stdout
 ```
 
@@ -25,9 +28,13 @@ douze worker-helper              print douze-worker.mjs to stdout
 | `serve` | Does what `watch` does and serves the output folder on `http://localhost:8080/` with live reload. |
 | `doctor` | Loads the workflow and checks the requirements of every step (libvips, downloaded tools, the executables of command steps) without building. |
 | `tools install` | Downloads every tool the steps of the workflow download on first use into the tools folder of the cache. |
+| `new docs` | Creates a small documentation site in a folder, with the [documentation theme](theme.md). |
+| `theme` | Lists the files of the documentation theme, or prints one. |
+| `versions add` | Copies the docs of a version to a new one, and adds it to `versions.yml`. |
 | `worker-helper` | Prints `douze-worker.mjs`, the Node helper for [worker command steps](commands.md#the-worker-helper), to stdout. |
 
-The command must be the first argument. `tools` needs its subcommand: `douze tools install`.
+The command must be the first argument. `tools` and `versions` need their subcommands: `douze tools install`,
+`douze versions add <name>`, and `new` the kind of site: `douze new docs`.
 
 ### build
 
@@ -65,7 +72,9 @@ step with `--verbose`, errors only with `--quiet`).
 - With `--trace` or `--timeline`, the files are written again after every build.
 - An invalid workflow when the session starts exits with code 2. Ctrl+C ends the session with code 0.
 
-`serve` listens on `http://localhost:<port>/` (GET and HEAD). It serves `index.html` for folder URLs, redirects
+`serve` listens on `http://localhost:<port>/` (GET and HEAD). When the workflow
+adds the path of `site.url` to the links ([`base-path`](steps/check-links.md#base-path)), the site is under that path, as
+on its host: `http://localhost:8080/my-project/`. It serves `index.html` for folder URLs, redirects
 `/blog/a` to `/blog/a/`, serves the site's `/404.html` for missing files when there is one, and tells browsers not to
 cache anything. It adds a live reload script before `</body>` in HTML pages: after each build a page reloads when it
 changed or was deleted, or when a script changed; when only stylesheets changed, they are swapped without a reload.
@@ -120,6 +129,55 @@ that goes offline, then has them. Without such tools it prints `No step of the w
 with 1 when a tool cannot be installed, and with 2 when the workflow file is invalid, such as a `tool` that Douze does
 not know.
 
+### new docs
+
+```bash
+douze new docs my-docs
+douze serve -s my-docs
+```
+
+Creates `my-docs` with a home page, a few pages, a sidebar and the settings of the
+[documentation theme](theme.md). The files come with Douze: the command downloads nothing. See
+[Create a documentation site](../guide/documentation-site.md).
+
+The folder may exist and have other files. When it has one of the files to create, the command writes nothing and exits
+with 2: `error: 'my-docs' already has douze.yml; nothing was written`. An existing `.gitignore` is kept: add `_site/` and
+`.douze/` to it.
+
+### theme
+
+```bash
+douze theme
+douze theme _includes/theme/footer.html > _includes/theme/footer.html
+```
+
+Without a file, lists the files of the [documentation theme](theme.md), by the path that replaces each in a site. With
+one, prints it: what to start from to replace it, or to compare your own file with after an update. It reads no site,
+and exits with 2 when the theme does not have the file.
+
+### versions add
+
+```bash
+douze versions add 3.1 -s site
+douze versions add 3.1 --from 3.0
+```
+
+Copies the docs of a version to a new one, for a site with [versioned docs](../guide/versions.md):
+
+- the folder of the version, `_content/next` to `_content/3.1`, in every locale (`_content/ja/next`). The new folder
+  replaces the name in the old one (`docs/next` gives `docs/3.1`), or is inside it when it has no name of its own
+  (`docs` gives `docs/3.1`). The folders of the other versions are left out.
+- the data files named after the version, such as `_data/sidebars/next.yml`.
+
+It then adds the version to `versions.yml` (or `versions.yaml`) in the data folder, with `status: unreleased`, and
+keeps the rest of the file as it is. The version that is copied is the first of the list, or that of `--from`. Make the
+new version the current one by moving `status: stable` and the `aliases` to it.
+
+Nothing is ever overwritten: when the version is in the list, or one of the new files or folders exists, the command
+exits with 2 before copying anything. It prints a warning for each absolute link to the copied version
+(`/next/install/`), which the copy still opens. It exits with 1 when a file cannot be copied, after deleting what it
+created.
+
 ### worker-helper
 
 ```bash
@@ -132,28 +190,54 @@ Writes the helper to stdout. It reads no site and ignores the options.
 
 | Option | Value | Default | Commands | What it does |
 |---|---|---|---|---|
-| `-s`, `--source` | folder | `.` | all but `worker-helper` | The source folder of the site. |
+| `-s`, `--source` | folder | `.` | all but `new`, `theme` and `worker-helper` | The source folder of the site. |
 | `-o`, `--output` | folder | `site.output`, else `_site` | `build`, `watch`, `serve` | The output folder. |
-| `-w`, `--workflow` | file | `<source>/douze.yml` when it exists | all but `worker-helper` | The workflow file. |
-| `--var` | `<name>=<value>` | | all but `worker-helper` | Sets a variable of the workflow file's `vars` section. Can be repeated. |
-| `--env` | `<name>=<variable>` | | all but `worker-helper` | Sets a variable to the value of an environment variable, when it is set. Can be repeated. |
+| `-w`, `--workflow` | file | `<source>/douze.yml` when it exists | all but `new`, `theme` and `worker-helper` | The workflow file. |
+| `--var` | `<name>=<value>` | | all but `new`, `theme` and `worker-helper` | Sets a variable of the workflow file's `vars` section. Can be repeated. |
+| `--env` | `<name>=<variable>` | | all but `new`, `theme` and `worker-helper` | Sets a variable to the value of an environment variable, when it is set. Can be repeated. |
 | `-p`, `--parallelism` | positive integer | `site.parallelism`, else the processor count | `build`, `watch`, `serve` | The maximum number of units that run at once. |
+| `--drafts` | | on for `serve` | `build`, `watch`, `serve` | Builds the [drafts](#drafts) and the pages dated in the future too. |
+| `--no-drafts` | | | `serve` | Leaves them out. |
+| `--date` | date | now | `build`, `watch`, `serve` | The [date of the build](#date-of-the-build), which decides what is in the future. |
 | `--keep-going` | | | `build`, `watch`, `serve` | A failing step processes its other units and reports every error. |
 | `--fail-fast` | | | `build`, `watch`, `serve` | The whole build stops on the first error. |
 | `--trace` | file | | `build`, `watch`, `serve` | Writes a Chrome trace event file. |
 | `--timeline` | file | | `build`, `watch`, `serve` | Writes a self-contained `timeline.html`. |
 | `--trace-units` | | | `build`, `watch`, `serve` | Adds one span per file or group to the trace and the timeline. |
 | `--plain` | | | `build`, `watch`, `serve` | One line per step instead of the live view. |
-| `-q`, `--quiet` | | | all but `worker-helper` | Prints errors only. |
-| `-v`, `--verbose` | | | all but `worker-helper` | One line per file in the plain view, stack traces, the stdout of batch commands, and keeps their temporary folders. |
+| `-q`, `--quiet` | | | all but `new`, `theme` and `worker-helper` | Prints errors only. |
+| `-v`, `--verbose` | | | all but `new`, `theme` and `worker-helper` | One line per file in the plain view, stack traces, the stdout of batch commands, and keeps their temporary folders. |
 | `--print-workflow` | | | `build`, `watch`, `serve` | Prints the effective workflow as YAML and exits. |
 | `--no-cache` | | | `build`, `watch`, `serve` | Neither reads nor writes the disk cache. |
-| `--cache-dir` | folder | `<source>/.douze` | all but `worker-helper` | The cache folder. |
+| `--cache-dir` | folder | `<source>/.douze` | all but `new`, `theme` and `worker-helper` | The cache folder. |
 | `--port` | positive integer | `8080` | `serve` | The port of the dev server. |
+| `--from` | version name | the first of `versions.yml` | `versions add` | The version to copy. |
 | `-h`, `--help` | | | | Prints the usage and exits. |
 | `--version` | | | | Prints the version and exits. |
 
 Every command parses every option, so an option that a command does not use is accepted and ignored.
+
+### Drafts
+
+A page with `draft: true`, or whose front matter `date` is after the date of the build, is
+[left out](steps/frontmatter.md#drafts-and-dates-in-the-future) of `build` and `watch`, unless `--drafts` is given.
+`serve` shows them, unless `--no-drafts` is given. Both options together are an error. `serve` writes the drafts to the
+output folder: run `douze` before publishing it, which deletes them.
+
+The last lines of a build say what it left out, with the first pages dated in the future:
+`3 pages left out: 2 drafts, 1 dated in the future (/_content/blog/next.md). --drafts builds them`.
+
+### Date of the build
+
+```bash
+douze --date 2026-06-01T09:00:00Z
+```
+
+The same sources build the same site, except for the date: a page dated in the future is left out until its date, and
+`"now"` in a template is the current time. `--date` sets both, to build the site of another day or to reproduce a build.
+A date without a time zone is UTC. A result from the cache keeps the `now` it was rendered with: add `--no-cache` to
+render it again. An invalid date is an error:
+`option '--date' needs a date such as 2026-01-31 or 2026-01-31T09:00:00Z, not 'soon'`.
 
 ### Source, output and workflow
 
@@ -278,6 +362,10 @@ Usage errors print the message and `Run 'douze --help' for usage.`, and exit wit
 | `unknown command '<name>'` | The first argument is not a command or an option. |
 | `'tools' needs a subcommand: 'tools install'` | `douze tools` without `install`. |
 | `unknown tools subcommand '<name>'` | `douze tools <name>`. |
+| `'new' needs a kind of site: 'new docs <folder>'` | `douze new` without `docs`. |
+| `unknown kind of site '<name>'; expected 'docs'` | `douze new <name>`. |
+| `'new docs' needs a folder: 'new docs <folder>'` | `douze new docs` without a folder. |
+| `'versions' needs a subcommand and a name: 'versions add <name>'` | `douze versions` without `add` and a name. |
 | `unknown option '<option>'` | An option that does not exist. |
 | `option '<option>' needs a value` | The option is last, or followed by another option. A value can't start with `-` (except `-` alone). |
 | `option '<option>' needs a positive number, not '<value>'` | `-p` or `--port` with something else than an integer of 1 or more. |
@@ -291,8 +379,8 @@ Usage errors print the message and `Run 'douze --help' for usage.`, and exit wit
 | Code | Meaning |
 |---|---|
 | `0` | Success. Also the end of a `watch` or `serve` session with Ctrl+C. |
-| `1` | The build has errors, a requirement is missing (`doctor`, or before a build), a tool cannot be installed (`tools install`), or a trace file cannot be written. |
-| `2` | Invalid command line, missing source folder or workflow file, invalid `douze.yml` (an unknown `tool` included) or shortcode, a variable that cannot be set, or a dev server port that is taken. Also for `doctor`, `tools install` and `--print-workflow`. |
+| `1` | The build has errors, a requirement is missing (`doctor`, or before a build), a tool cannot be installed (`tools install`), a version cannot be copied (`versions add`), or a trace file cannot be written. |
+| `2` | Invalid command line, missing source folder or workflow file, invalid `douze.yml` (an unknown `tool` included) or shortcode, a variable that cannot be set, a version that exists already (`versions add`), a dev server port that is taken, or a site that `new docs` cannot create. Also for `doctor`, `tools install` and `--print-workflow`. |
 | `130` | The build was cancelled with Ctrl+C or SIGTERM. A second Ctrl+C ends the process. |
 
 ## Environment variables

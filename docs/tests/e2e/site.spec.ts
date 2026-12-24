@@ -137,19 +137,6 @@ test.describe("documentation layout", () => {
     expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe(theme);
   });
 
-  test("tabs switch panels and sync by label", async ({ page }) => {
-    await page.goto("/douze/guide/install/");
-    const tabs = page.locator("[data-tabs].is-ready").first();
-    await expect(tabs).toBeVisible();
-    const buttons = tabs.getByRole("tab");
-    expect(await buttons.count()).toBeGreaterThan(1);
-    await buttons.nth(1).click();
-    await expect(buttons.nth(1)).toHaveAttribute("aria-selected", "true");
-    const panels = tabs.locator(":scope > .tab");
-    await expect(panels.nth(1)).toBeVisible();
-    await expect(panels.nth(0)).toBeHidden();
-  });
-
   test("the mobile menu opens the sidebar", async ({ page }) => {
     test.skip(!isMobile(page), "mobile only");
     await page.goto("/douze/reference/cli/");

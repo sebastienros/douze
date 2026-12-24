@@ -14,15 +14,21 @@ internal sealed class DevServer : IAsyncDisposable
 {
     private readonly HttpListener _listener = new();
     private readonly Func<string?> _root;
+    private readonly Func<string> _basePath;
     private readonly CancellationTokenSource _stopping = new();
     private Task? _accepting;
 
     /// <param name="root">The output folder, read for every request: a workflow file can move it.</param>
     /// <param name="port">The port to listen on.</param>
     /// <param name="reload">The live reload of the pages.</param>
-    public DevServer(Func<string?> root, int port, LiveReload reload)
+    /// <param name="basePath">
+    /// The folder the site is served under, as on its host (<c>/project</c>, <see cref="Steps.LinksStep"/>), or an
+    /// empty string: read for every request too.
+    /// </param>
+    public DevServer(Func<string?> root, int port, LiveReload reload, Func<string>? basePath = null)
     {
         _root = root;
+        _basePath = basePath ?? (static () => "");
         Port = port;
         Reload = reload;
         _listener.Prefixes.Add(Url);
@@ -126,7 +132,21 @@ internal sealed class DevServer : IAsyncDisposable
     {
         var head = request.HttpMethod == "HEAD";
 
-        if (_root() is not { } root || Resolve(root, path) is not { } fullPath)
+        // As written in the links of the pages, and as the path of the request, which is unescaped.
+        var escapedBasePath = _basePath();
+        var basePath = Uri.UnescapeDataString(escapedBasePath);
+
+        if (basePath.Length > 0 && (path == "/" || path == basePath))
+        {
+            // Not permanent: a browser would remember it for the other sites of the port.
+            response.RedirectLocation = escapedBasePath + "/" + request.Url!.Query;
+            await SendTextAsync(response, 302, "Found", head);
+            return;
+        }
+
+        var inSite = path.StartsWith(basePath + "/", StringComparison.Ordinal);
+
+        if (_root() is not { } root || Resolve(root, inSite ? path[basePath.Length..] : path) is not { } fullPath)
         {
             await SendTextAsync(response, 400, "Bad Request", head);
             return;
@@ -136,16 +156,16 @@ internal sealed class DevServer : IAsyncDisposable
         {
             fullPath = Path.Combine(fullPath, "index.html");
         }
-        else if (Directory.Exists(fullPath))
+        else if (inSite && Directory.Exists(fullPath))
         {
-            response.RedirectLocation = path + "/" + request.Url!.Query;
+            response.RedirectLocation = request.Url!.AbsolutePath + "/" + request.Url.Query;
             await SendTextAsync(response, 301, "Moved Permanently", head);
             return;
         }
 
         var status = 200;
 
-        if (!File.Exists(fullPath))
+        if (!inSite || !File.Exists(fullPath))
         {
             var notFound = Path.Combine(root, "404.html");
 

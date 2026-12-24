@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using Douze.FileSystems;
 using Douze.Images;
 
 namespace Douze.Workflow.Steps;
@@ -28,6 +29,20 @@ internal sealed class PicturesStep : Step, IMapStep
 
     public override GlobSet DefaultMatch => HtmlFiles;
 
+    /// <summary>
+    /// The url rules, which decide the images of root relative sources, and the image defaults of the <c>markdown</c>
+    /// section (<c>loading</c>).
+    /// </summary>
+    public override Hash128 CacheVersion => _renderOptions;
+
+    private Hash128 _renderOptions;
+
+    public override ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
+    {
+        _renderOptions = context.MarkdownVersion(Name);
+        return default;
+    }
+
     public async ValueTask<FileList> ProcessAsync(VirtualFile file, StepContext context, CancellationToken ct)
     {
         var html = await file.Content.ReadTextAsync(ct);
@@ -41,6 +56,7 @@ internal sealed class PicturesStep : Step, IMapStep
         var lookedUp = false;
         Nodes.NodeObject? images = null;
         AccessRecorder? recorder = null;
+        UrlRoot[]? roots = null;
 
         var builder = new StringBuilder(html.Length);
         var position = 0;
@@ -48,9 +64,10 @@ internal sealed class PicturesStep : Step, IMapStep
 
         foreach (var tag in ImgScanner.Scan(html))
         {
-            if (tag.Attribute("src") is not { } src
-                || ImageSources.Resolve(WebUtility.HtmlDecode(src), file.Metadata.Directory, build.Site.ContentFolder) is not { } path
-                || InPicture(html, tag.Start))
+            if (tag.Attribute("src") is not { } encoded
+                || WebUtility.HtmlDecode(encoded) is not { } src
+                || ImageSources.Resolve(src, file.Metadata.Directory, build.Site.ContentFolder) is null
+                || tag.InPicture)
             {
                 continue;
             }
@@ -70,10 +87,7 @@ internal sealed class PicturesStep : Step, IMapStep
                 break;
             }
 
-            var url = ImageSources.Url(path, build.Site.ContentFolder);
-            recorder?.Member(url).ReadWhole();
-
-            if (ImageSet.FromNode(images[url]) is not { } set)
+            if (Find(src, file.Metadata.Directory, roots ??= [.. build.Urls.RootsFrom(file.Metadata.Directory)], build.Site.ContentFolder, images, recorder) is not { } set)
             {
                 continue;
             }
@@ -101,20 +115,44 @@ internal sealed class PicturesStep : Step, IMapStep
         return FileList.Of(file.With(Name, content: FileContent.FromText(builder.ToString())));
     }
 
-    private static bool InPicture(string html, int position)
+    /// <summary>
+    /// The image of a source: a relative one starts from the page's source folder; one that starts with <c>/</c> is a
+    /// url, from the folder removed from the urls of the site (<see cref="SourceUrls.RootsFrom"/>), or a path of the
+    /// content folder.
+    /// </summary>
+    private static ImageSet? Find(string src, FPath directory, UrlRoot[] roots, FPath contentFolder, Nodes.NodeObject images, AccessRecorder? recorder)
     {
-        var open = html.LastIndexOf("<picture", position, StringComparison.OrdinalIgnoreCase);
-        return open >= 0 && html.LastIndexOf("</picture>", position, StringComparison.OrdinalIgnoreCase) < open;
+        foreach (var root in roots)
+        {
+            if ((src.StartsWith('/') ? root.Strip(src) : src) is { } relative && ImageSources.Resolve(relative, directory, root.Folder) is { } path)
+            {
+                var url = ImageSources.Url(path, contentFolder);
+                recorder?.Member(url).ReadWhole();
+
+                if (ImageSet.FromNode(images[url]) is { } set)
+                {
+                    return set;
+                }
+            }
+
+            if (!src.StartsWith('/'))
+            {
+                break;
+            }
+        }
+
+        return null;
     }
 }
 
 /// <summary>
 /// The <c>&lt;img&gt;</c> tags of HTML, with their attributes as written (values still encoded), found with a forward scan
-/// that skips comments, <c>&lt;pre&gt;</c>, <c>&lt;code&gt;</c>, <c>&lt;script&gt;</c> and <c>&lt;style&gt;</c>.
+/// that skips comments, <c>&lt;pre&gt;</c>, <c>&lt;code&gt;</c>, <c>&lt;script&gt;</c> and <c>&lt;style&gt;</c>, and tells
+/// the ones in a <c>&lt;picture&gt;</c>.
 /// </summary>
 internal static class ImgScanner
 {
-    internal sealed record ImgTag(int Start, int End, IReadOnlyList<(string Name, string? EncodedValue)> Attributes)
+    internal sealed record ImgTag(int Start, int End, bool InPicture, IReadOnlyList<(string Name, string? EncodedValue)> Attributes)
     {
         public string? Attribute(string name) => Attributes.FirstOrDefault(x => string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase)).EncodedValue;
     }
@@ -125,6 +163,7 @@ internal static class ImgScanner
     {
         var tags = new List<ImgTag>();
         var index = 0;
+        var inPicture = false;
 
         while ((index = html.IndexOf('<', index)) >= 0)
         {
@@ -135,26 +174,46 @@ internal static class ImgScanner
                 continue;
             }
 
-            var skipped = Skipped.FirstOrDefault(x => IsTag(html, index, x));
-
-            if (skipped != null)
+            if (FindSkipped(html, index) is { } skipped)
             {
                 var close = html.IndexOf($"</{skipped}", index + 1, StringComparison.OrdinalIgnoreCase);
                 index = close < 0 ? html.Length : close + 2;
                 continue;
             }
 
-            if (IsTag(html, index, "img") && ReadTag(html, index) is { } tag)
+            if (IsTag(html, index, "img") && ReadTag(html, index, inPicture) is { } tag)
             {
                 tags.Add(tag);
                 index = tag.End;
                 continue;
             }
 
+            if (IsTag(html, index, "picture"))
+            {
+                inPicture = true;
+            }
+            else if (IsTag(html, index, "/picture"))
+            {
+                inPicture = false;
+            }
+
             index++;
         }
 
         return tags;
+    }
+
+    private static string? FindSkipped(string html, int index)
+    {
+        foreach (var name in Skipped)
+        {
+            if (IsTag(html, index, name))
+            {
+                return name;
+            }
+        }
+
+        return null;
     }
 
     private static bool IsTag(string html, int index, string name)
@@ -165,7 +224,7 @@ internal static class ImgScanner
             && (char.IsWhiteSpace(html[end]) || html[end] is '>' or '/');
     }
 
-    private static ImgTag? ReadTag(string html, int start)
+    private static ImgTag? ReadTag(string html, int start, bool inPicture)
     {
         var attributes = new List<(string, string?)>();
         var i = start + 4;
@@ -184,12 +243,12 @@ internal static class ImgScanner
 
             if (html[i] == '>')
             {
-                return new ImgTag(start, i + 1, attributes);
+                return new ImgTag(start, i + 1, inPicture, attributes);
             }
 
             if (html[i] == '/' && i + 1 < html.Length && html[i + 1] == '>')
             {
-                return new ImgTag(start, i + 2, attributes);
+                return new ImgTag(start, i + 2, inPicture, attributes);
             }
 
             var nameStart = i;

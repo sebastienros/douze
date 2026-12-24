@@ -30,9 +30,14 @@ internal sealed record MarkdownOptions
         Extensions = original.Extensions;
         Aside = original.Aside;
         RewriteLinks = original.RewriteLinks;
+        BrokenLinks = original.BrokenLinks;
         CodeClassPrefix = original.CodeClassPrefix;
         PassthroughLanguages = original.PassthroughLanguages;
         Images = original.Images;
+        Math = original.Math;
+        Mermaid = original.Mermaid;
+        TabsFolder = original.TabsFolder;
+        TabsUrl = original.TabsUrl;
     }
 
     public MarkdownOptions()
@@ -45,12 +50,22 @@ internal sealed record MarkdownOptions
     /// </summary>
     public ImmutableArray<string> Extensions { get; init; } = DefaultExtensions;
 
+    /// <summary>
+    /// Whether an extension is on, by its name or as one of <c>advanced</c>.
+    /// </summary>
+    public bool HasExtension(string name) => Extensions.Contains(name) || (Extensions.Contains("advanced") && MarkdownPipelineFactory.Advanced.Contains(name));
+
     public AsideOptions Aside { get; init; } = AsideOptions.Default;
 
     /// <summary>
-    /// Whether relative links to <c>.md</c> files are rewritten to the urls of their pages.
+    /// Whether relative links and images are rewritten to the urls of the files they lead to.
     /// </summary>
     public bool RewriteLinks { get; init; } = true;
+
+    /// <summary>
+    /// What a relative link to a <c>.md</c> file that does not exist or is not published does.
+    /// </summary>
+    public BrokenLinks BrokenLinks { get; init; } = BrokenLinks.Warn;
 
     /// <summary>
     /// The prefix of the language class of a fence's <c>code</c> element.
@@ -68,14 +83,37 @@ internal sealed record MarkdownOptions
     public ImageOptions Images { get; init; } = ImageOptions.Default;
 
     /// <summary>
-    /// A hash of every option: a result rendered with other options is not reused.
+    /// The output folder of the script and the styles of the tabs (<see cref="TabsAssets"/>), between slashes.
     /// </summary>
+    public string TabsFolder { get; init; } = "/assets/tabs/";
+
+    /// <summary>
+    /// The url of <see cref="TabsFolder"/> in the pages, with its last slash (<c>markdown.tabs.url</c>), when it is not
+    /// the folder itself: a site served under a path.
+    /// </summary>
+    public string? TabsUrl { get; init; }
+
+    /// <summary>
+    /// Formulas (<c>math</c>), or <c>null</c> when they are off: <c>$</c> is text.
+    /// </summary>
+    public MathOptions? Math { get; init; }
+
+    /// <summary>
+    /// Whether <c>mermaid</c> fences are rendered as diagrams (<c>mermaid</c>).
+    /// </summary>
+    public bool Mermaid { get; init; }
+
     /// <summary>
     /// Changes when the rendering of the same options changes (a Douze extension, a Markdig update): every step that
-    /// renders Markdown folds <see cref="Hash"/> into its cache version. Version 2: typographic apostrophes.
+    /// renders Markdown folds <see cref="Hash"/> into its cache version. Version 2: typographic apostrophes. Version 3:
+    /// <see cref="AttributesExtension"/>, relative images and files, links that follow permalinks. Version 4: tabs, whose
+    /// script and styles are part of the rendering.
     /// </summary>
-    private static readonly Hash128 RenderingVersion = Hash128.OfText("markdown-2");
+    private static readonly Hash128 RenderingVersion = Hash128.Combine(Hash128.OfText("markdown-4"), TabsAssets.Hash);
 
+    /// <summary>
+    /// A hash of every option: a result rendered with other options is not reused.
+    /// </summary>
     public Hash128 Hash => _hash.Get(this, static x => Hash128.Combine(Hash128.OfText(x.Canonical()), RenderingVersion));
 
     public bool Equals(MarkdownOptions? other) => other is not null && (ReferenceEquals(this, other) || Hash == other.Hash);
@@ -102,6 +140,7 @@ internal sealed record MarkdownOptions
 
         builder.Append("aside.titles-from=").Append(Aside.TitlesFrom).Append('\n');
         builder.Append("links=").Append(RewriteLinks).Append('\n');
+        builder.Append("broken-links=").Append(BrokenLinks).Append('\n');
         builder.Append("code.class-prefix=").Append(CodeClassPrefix).Append('\n');
         builder.Append("code.passthrough=").AppendJoin('+', PassthroughLanguages).Append('\n');
         builder.Append("images.widths=").AppendJoin('+', Images.Widths.Select(x => x.ToString(CultureInfo.InvariantCulture))).Append('\n');
@@ -109,9 +148,34 @@ internal sealed record MarkdownOptions
         builder.Append("images.quality=").Append(Images.Quality?.ToString(CultureInfo.InvariantCulture)).Append('\n');
         builder.Append("images.output=").Append(Images.Output).Append('\n');
         builder.Append("images.loading=").Append(Images.Loading).Append('\n');
+
+        // Their numbers change when Douze renders the same source differently.
+        if (Math is { } math)
+        {
+            builder.Append("math=2+").Append(FormulaRenderer.Version).Append('+').Append(math.Output).Append('\n');
+
+            foreach (var (name, value) in math.Macros)
+            {
+                builder.Append("math.macros.").Append(name).Append('=').Append(value.ReplaceLineEndings(" ")).Append('\n');
+            }
+        }
+
+        if (Mermaid)
+        {
+            builder.Append("mermaid=2+").Append(DiagramRenderer.Version).Append('\n');
+        }
+
+        builder.Append("tabs.output=").Append(TabsFolder).Append('\n');
+        builder.Append("tabs.url=").Append(TabsUrl).Append('\n');
         return builder.ToString();
     }
 }
+
+/// <summary>
+/// What a broken link to a <c>.md</c> file does (<c>broken-links</c>): log a warning, in every build until it is fixed;
+/// fail the page; nothing.
+/// </summary>
+internal enum BrokenLinks { Warn, Fail, Ignore }
 
 /// <summary>
 /// How <c>:::note[Title]</c> containers and <c>&gt; [!NOTE]</c> alerts render, as BEM classes derived from

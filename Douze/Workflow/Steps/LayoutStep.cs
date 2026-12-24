@@ -33,7 +33,8 @@ internal sealed class LayoutStep : Step, IMapStep
     public override GlobSet DefaultMatch => HtmlFiles;
 
     /// <summary>
-    /// The options of the <c>markdown</c> section, which tags read (the image defaults): a page laid out with other
+    /// The options of the <c>markdown</c> section, which tags read (the image defaults, the urls of links): a page laid
+    /// out with other
     /// options is laid out again.
     /// </summary>
     public override Hash128 CacheVersion => _renderOptions;
@@ -42,7 +43,7 @@ internal sealed class LayoutStep : Step, IMapStep
 
     public override ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
     {
-        _renderOptions = context.Site.Markdown.Hash;
+        _renderOptions = context.MarkdownVersion(Name);
 
         // The shared loader reads the site's includes folder; another folder gets its own loader.
         _loader = _includes is not { } includes || includes == context.Site.IncludesFolder
@@ -80,6 +81,8 @@ internal sealed class LayoutStep : Step, IMapStep
                 loaded = await _loader.LoadAsync(new FPath(layout + ".liquid"), context.Dependencies, ct)
                     ?? await _loader.LoadAsync(new FPath(layout + ".html"), context.Dependencies, ct);
             }
+
+            loaded ??= _loader.LoadDefault(new FPath(layout), context.Dependencies);
 
             if (loaded == null)
             {

@@ -27,7 +27,8 @@ that change how a page renders.
 
 Other files of the content folder are handled by extension. `.txt` files are rendered as Liquid. `.json`, `.xml`,
 `.yml` and `.yaml` files are folder data, and are not published: to publish one, write it as a template
-(`api.json.liquid`). Everything else, such as images, stylesheets and fonts, is copied as it is.
+(`api.json.liquid`). Everything else, such as images, stylesheets and fonts, is copied as it is:
+keep an image next to the page that shows it ([Markdown](markdown.md#images-and-files-next-to-a-page)).
 
 ## Front matter
 
@@ -57,6 +58,7 @@ Some keys have a meaning for Douze:
 | `date` | The date collections sort by; `page.date` is the file's modification time, and the [`git` step](../reference/steps/git.md) sets `page.updated` and `page.created` from its commits. |
 | `pagination` | Makes the page one page per slice of a list. See [Pagination](pagination.md). |
 | `liquid` | `false` leaves the page's Liquid as text. |
+| `aliases` | The old addresses of the page, with the [`redirects` step](../recipes/redirects.md). |
 | `markdown` | `false` leaves a Markdown page as Markdown. |
 | `locale` | Set by the `localize` step. See [Internationalization](internationalization.md). |
 
@@ -110,18 +112,23 @@ HTML either.
 
 ## Drafts
 
-`permalink: false` leaves a page out of the output and out of the collections:
+A page with `draft: true` is left out of the build, and so is a page whose `date` is in the future:
 
 ```md title="_content/blog/next-post.md"
 ---
 title: Not ready yet
-permalink: false
+draft: true
 ---
 ```
 
-To publish drafts only while you write, keep them in their own folder with a folder data file that sets
-`permalink: false`, and remove that file, or move the page, when it is ready. The same goes for partials that are
-only included (`{% include_markdown %}`): they set `permalink: false` so they are not pages of their own.
+They are not written and not in the collections. `douze serve` shows them while you write, and `douze --drafts` builds
+them. `draft: true` in a folder's data file applies to every page of the folder. A date without a time zone is UTC.
+
+When `date` is not the publication date of a page, such as the day of an event, `future: true` publishes it whatever its
+date. The end of a build says which pages it left out. See [Drafts and scheduled posts](blog.md#drafts-and-scheduled-posts).
+
+A partial that is only included (`{% include_markdown %}`) is not a draft: it sets `permalink: false`, so that it is
+never a page of its own. See [Routing and permalinks](routing.md).
 
 ## Pages from data
 

@@ -19,7 +19,8 @@ A name in a page, its layouts and the includes and shortcodes they use resolves 
 3. the site data (the files of the data folder, from a `data` step with `scope: site`) and the values that reduce steps
    publish (`collections`, `images`);
 4. the `site` and `vars` sections of `douze.yml` (`site.url`, `site.locales`, `vars.<name>`);
-5. in a layout, the front matter of the layouts, the innermost first.
+5. in a layout, the front matter of the layouts, the innermost first;
+6. the `sidebar` that `collect` [generates from the folders](#sidebar).
 
 The first scope that defines a name wins, with one exception: when site data defines `site` as an object
 (`_data/site.json`), its keys are layered over the `site` values of `douze.yml`, so `site.title` comes from the data
@@ -29,8 +30,7 @@ A name that resolves to nothing is nil, or an error with the liquid step's `stri
 (`undefined variable 'name'`). A page depends only on the values it read: a data file change renders again the pages
 that read what changed.
 
-Front matter keys are free: `title`, `description`, `tags`, `date`, `draft` mean nothing to Douze unless a step or a
-template reads them. The keys that steps read are listed in [Keys steps read](#keys-steps-read).
+Front matter keys are free: a key means nothing to Douze unless a step, a filter or a template reads it. The keys that steps read are listed in [Keys steps read](#keys-steps-read).
 
 ## page
 
@@ -77,7 +77,7 @@ Published by the [collect step](steps/collect.md) (`collections` by default, or 
 | Name | Value |
 |---|---|
 | `collections.all` | Every page the step consumed. |
-| `collections.<tag>` | The pages whose `tags` contain the tag. |
+| `collections.<name>` | The pages whose `collection` or `tags` contain the name. |
 | `collections.urls` | Every page by its url without `index.html`: `collections.urls["/blog/post/"]`. |
 
 Each item has `data`, the page's data at the point of the workflow where `collect` runs (`item.data.title`,
@@ -92,6 +92,15 @@ or `page.date`), then by source path. A paginated page is in the collections onc
 {% endfor %}
 ```
 
+## sidebar
+
+The sidebar of the site data or of the folder of the page, else the pages by folder, which the
+[collect step](steps/collect.md#sidebar) generates. The [navigation filters](liquid.md#nav_active) read it:
+
+```liquid
+{% assign nav = sidebar | nav_active: url %}
+```
+
 ## pagination
 
 Set on each page of a paginated template by the [paginate step](steps/paginate.md):
@@ -101,12 +110,14 @@ Set on each page of a paginated template by the [paginate step](steps/paginate.m
 | `pagination.items` | The items of the page. |
 | `pagination.pageNumber` | The index of the page, from 0. |
 | `pagination.hrefs` | The url of every page. |
-| `pagination.pages` | Every page, each `{ items, pageNumber, href }`. |
-| `pagination.page.next`, `pagination.page.previous` | The neighbor pages, each `{ items, pageNumber, href }`; nil at the ends. |
+| `pagination.pages` | Every page, each `{ pageNumber, href }`. |
+| `pagination.page.next`, `pagination.page.previous` | The neighbor pages, each `{ pageNumber, href }`; nil at the ends. |
 | `pagination.page.first`, `pagination.page.last` | The first and last pages. |
+| `pagination.group` | With `by`, the group of the page: `name`, `slug`, `label`, `key`, `size` and the fields of its [term](liquid.md#term-and-terms). |
 | the `alias` | The items of the page under that name (the item itself when `size` is 1). |
 
-The front matter keys `pagination.data`, `size`, `alias` and `resolve` configure it; see the step.
+The front matter keys `pagination.data`, `size`, `alias`, `resolve`, `reverse`, `by` and `format` configure it; see the
+step.
 
 ## site
 
@@ -118,6 +129,12 @@ The front matter keys `pagination.data`, `size`, `alias` and `resolve` configure
 
 Every other file of the data folder is a top-level name: `_data/colors.json` is `colors`,
 `_data/pkgs/Contoso.Hosting.json` is `pkgs["Contoso.Hosting"]`. See the [data step](steps/data.md).
+
+## taxonomies
+
+`taxonomies.<key>.<name>`, from `_data/taxonomies.yml`, sets the `label`, the `slug` and any other field of a tag, an
+author or another value that pages are grouped by. The `term`, `terms`, `group_by` and `feed` filters and `pagination.by` read
+it: see [term](liquid.md#term-and-terms).
 
 ## vars
 
@@ -167,6 +184,16 @@ Set by the [localize step](steps/localize.md) on every page under the locale roo
 The `t` filter reads the page's `locale` and the strings of `site.locales.strings`
 (`i18n.<locale>`). See [Internationalization](../guide/internationalization.md).
 
+## Version values
+
+Published by the [versions step](steps/versions.md) as site data, for a site with
+[versioned docs](../guide/versions.md):
+
+| Name | Value |
+|---|---|
+| `page_versions[url]` | `{ version, prefix, path, url, canonical, links, aliases }` of the page |
+| `versions` | The list of versions, as `_data/versions.yml` has it |
+
 ## Image data
 
 | Name | Set by | Value |
@@ -179,6 +206,8 @@ The `t` filter reads the page's `locale` and the strings of `site.locales.string
 | Name | Set by | Value |
 |---|---|---|
 | `api` | [dotnet-api](steps/dotnet-api.md), as site data | The assemblies, namespaces, types and members of .NET assemblies, with their urls, signatures and documentation: see [its data](steps/dotnet-api.md#data). |
+| `apiReference` | [api-pages](steps/api-pages.md#pages), as site data | The title, urls and `sidebar` of an API reference. |
+| `item` | [api-pages](steps/api-pages.md#pages), in the pages it makes | What the page shows: an index, a namespace, a type or a member. |
 
 ## Shortcode values
 
@@ -212,13 +241,19 @@ Command steps render `run` and `env` with their own values (`step`, `site`, `cwd
 | Key | Read by | Effect |
 |---|---|---|
 | `permalink` | [permalink](steps/permalink.md), [paginate](steps/paginate.md) | The output path, a template; `false` drops the file. |
-| `tags` | [collect](steps/collect.md) | The collections of the page. |
-| `date` | [collect](steps/collect.md) | The sort date; `page.date` otherwise. |
+| `draft` | [frontmatter](steps/frontmatter.md) | `true` leaves the page out, unless drafts are built. |
+| `future` | [frontmatter](steps/frontmatter.md) | `true` publishes the page even when its `date` is in the future. |
+| `tags`, `collection` | [collect](steps/collect.md) | The collections of the page. |
+| `date` | [collect](steps/collect.md), [frontmatter](steps/frontmatter.md) | The sort date; `page.date` otherwise. A page dated in the future is left out like a draft. |
+| `sidebar` | [collect](steps/collect.md#include-folders-in-a-written-sidebar) | Its `folder` items are replaced by the pages of the folder. |
 | `pagination` | [paginate](steps/paginate.md) | Paginates the page. |
 | `layout` | [layout](steps/layout.md) | The layout file of the includes folder. |
+| `aliases` | [redirects](steps/redirects.md) | The old addresses of the page, redirected to it. |
 | `liquid` | [liquid](steps/liquid.md) | `false` leaves the page out of Liquid. |
 | `markdown` | [markdown](steps/markdown.md) | `false` leaves the page as Markdown. |
 | `localize` | [localize](steps/localize.md) | `false` leaves the page as it is. |
+| `title`, `description`, `updated`, `guid`, `authors`, `author` | the [`feed`](liquid.md#feed) filter | The entry of the page in a feed. |
+| `nav` | [collect](steps/collect.md#describe-an-item) | The `label`, `order`, `hidden` and other keys of the page in the sidebar; in folder data, of the folder. |
 
-Each one resolves like any name, so folder or site data can set it for many pages: a `blog/blog.yml` with
+Except `nav`, each one resolves like any name, so folder or site data can set it for many pages: a `blog/blog.yml` with
 `layout: post` and `tags: post` applies to every page of `blog/`.

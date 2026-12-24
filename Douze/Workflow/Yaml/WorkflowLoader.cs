@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Douze.Markdown;
 using Douze.FileSystems;
 using Douze.Nodes;
+using Douze.Theme;
 using Douze.Workflow.Steps;
 
 namespace Douze.Workflow.Yaml;
@@ -158,6 +159,12 @@ internal static partial class WorkflowLoader
                 continue;
             }
 
+            if (key == "sitemap")
+            {
+                site = site with { Sitemap = ReadBool(yaml, value!, key, errors) ?? true };
+                continue;
+            }
+
             if (YamlSource.Scalar(value!) is not { } text)
             {
                 errors.Add(new($"'{key}' must be {(key == "parallelism" ? "a positive integer" : "a string")}", yaml.Location(value!)));
@@ -191,6 +198,16 @@ internal static partial class WorkflowLoader
                     site = site with { Url = text };
                     break;
 
+                case "theme":
+                    if (!ThemeResources.Themes.Contains(text))
+                    {
+                        errors.Add(new($"unknown theme '{text}'; expected {WorkflowSchema.Expected(ThemeResources.Themes)}", yaml.Location(value!)));
+                        break;
+                    }
+
+                    site = site with { Theme = text };
+                    break;
+
                 case "parallelism":
                     if (!int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var parallelism) || parallelism < 1)
                     {
@@ -201,6 +218,12 @@ internal static partial class WorkflowLoader
                     site = site with { Parallelism = parallelism };
                     break;
             }
+        }
+
+        // The data files of the source folder are the data of its folders: the theme needs site data.
+        if (site.Theme != null && site.DataFolder == FPath.Root)
+        {
+            errors.Add(new("'data' cannot be the source folder with a theme", yaml.Location(mapping.First(x => YamlSource.Scalar(x.Key) == "data").Value)));
         }
 
         return site;
@@ -259,6 +282,17 @@ internal static partial class WorkflowLoader
 
                     break;
 
+                case "broken-links":
+                    switch (YamlSource.Scalar(value))
+                    {
+                        case "warn": options = options with { BrokenLinks = BrokenLinks.Warn }; break;
+                        case "fail": options = options with { BrokenLinks = BrokenLinks.Fail }; break;
+                        case "ignore": options = options with { BrokenLinks = BrokenLinks.Ignore }; break;
+                        default: errors.Add(new("'broken-links' must be warn, fail or ignore", yaml.Location(value))); break;
+                    }
+
+                    break;
+
                 case "code":
                     foreach (var (codeKey, _, codeValue) in Section(yaml, value, "markdown.code", WorkflowSchema.CodeKeys, errors))
                     {
@@ -280,10 +314,79 @@ internal static partial class WorkflowLoader
                 case "images":
                     options = options with { Images = ReadImages(yaml, value, errors) };
                     break;
+
+                case "math":
+                    options = options with { Math = ReadMath(yaml, value, errors) };
+                    break;
+
+                case "mermaid":
+                    options = options with { Mermaid = ReadBool(yaml, value, "mermaid", errors) ?? false };
+                    break;
+
+                case "tabs":
+                    foreach (var (tabsKey, _, tabsValue) in Section(yaml, value, "markdown.tabs", WorkflowSchema.TabsKeys, errors))
+                    {
+                        if (ReadString(yaml, tabsValue, tabsKey, errors) is not { } folder)
+                        {
+                            continue;
+                        }
+
+                        if (tabsKey == "url")
+                        {
+                            options = options with { TabsUrl = folder.TrimEnd('/') + "/" };
+                        }
+                        else
+                        {
+                            if (folder.Split('/', '\\').Contains(".."))
+                            {
+                                errors.Add(new("'output' must be a folder inside the output folder", yaml.Location(tabsValue)));
+                                continue;
+                            }
+
+                            options = options with { TabsFolder = StepPaths.Directory(folder).FullName };
+                        }
+                    }
+
+                    break;
             }
         }
 
         return options;
+    }
+
+    /// <summary>
+    /// <c>math: true</c>, or a mapping of its options, which turns it on too.
+    /// </summary>
+    private static MathOptions? ReadMath(YamlSource yaml, YamlElement node, List<WorkflowValidationError> errors)
+    {
+        if (node is not YamlMapping)
+        {
+            return ReadBool(yaml, node, "math", errors) == true ? MathOptions.Default : null;
+        }
+
+        var math = MathOptions.Default;
+
+        foreach (var (key, _, value) in Section(yaml, node, "markdown.math", WorkflowSchema.MathKeys, errors))
+        {
+            if (key == "output")
+            {
+                if (ReadString(yaml, value, key, errors) is { } output)
+                {
+                    math = math with { Output = output.Trim('/') };
+                }
+            }
+            else if (ReadStringMap(yaml, value, key, errors) is { } macros)
+            {
+                foreach (var (name, nameNode, _) in macros.Where(x => !x.Key.StartsWith('\\')))
+                {
+                    errors.Add(new($"the macro '{name}' must start with '\\'", yaml.Location(nameNode)));
+                }
+
+                math = math with { Macros = math.Macros.SetItems(macros.Select(x => KeyValuePair.Create(x.Key, x.Value))) };
+            }
+        }
+
+        return math;
     }
 
     private static AsideOptions ReadAside(YamlSource yaml, YamlElement node, List<WorkflowValidationError> errors)

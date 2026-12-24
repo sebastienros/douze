@@ -21,7 +21,7 @@
 
 .douze-search__icon {
   position: absolute;
-  left: 12px;
+  inset-inline-start: 12px;
   width: 18px;
   height: 18px;
   fill: none;
@@ -35,7 +35,8 @@
 .douze-search__input {
   width: 100%;
   height: 44px;
-  padding: 0 72px 0 40px;
+  padding-block: 0;
+  padding-inline: 40px 72px;
   border: 1px solid var(--douze-search-border, #d4d4d8);
   border-radius: var(--douze-search-radius, 8px);
   background: var(--douze-search-background, #ffffff);
@@ -55,7 +56,7 @@
 
 .douze-search__clear {
   position: absolute;
-  right: 8px;
+  inset-inline-end: 8px;
   padding: 4px 8px;
   border: 0;
   border-radius: calc(var(--douze-search-radius, 8px) - 2px);
@@ -132,9 +133,11 @@
 
 .douze-search__subresults {
   list-style: none;
-  margin: 6px 0 0 8px;
-  padding: 0 0 0 12px;
-  border-left: 2px solid var(--douze-search-border, #d4d4d8);
+  margin: 6px 0 0;
+  margin-inline-start: 8px;
+  padding: 0;
+  padding-inline-start: 12px;
+  border-inline-start: 2px solid var(--douze-search-border, #d4d4d8);
 }
 
 .douze-search__subresult {

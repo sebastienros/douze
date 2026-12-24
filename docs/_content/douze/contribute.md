@@ -78,7 +78,7 @@ source-generated context in `Douze/Liquid/DouzeJsonContext.cs`: a new type that 
 
 | Workflow | Runs on | Does |
 |---|---|---|
-| `pr.yml` | pull requests to `main` | tests, builds the documentation site on Linux, macOS and Windows (and checks it on Linux: lint, links, Playwright), packs the native AOT tool for Linux x64, macOS arm64 and Windows x64, smoke tests it and the install scripts |
+| `pr.yml` | pull requests to `main` | tests, builds the documentation site on Linux, macOS and Windows (and checks it on Linux: links, Playwright), packs the native AOT tool for Linux x64, macOS arm64 and Windows x64, smoke tests it and the install scripts |
 | `docs.yml` | pushes to `main` that change `docs/` or `Douze/` | builds the documentation site and deploys it to GitHub Pages |
 | `build.yml` | pushes to `main` | tests, then publishes framework dependent preview packages to Feedz |
 | `publish.yml` | `v*` tags | publishes the native AOT tool packages of each platform, and a CoreCLR fallback, to NuGet |
@@ -113,6 +113,18 @@ script:
 
 ```bash
 dotnet run scripts/update-textmate.cs
+```
+
+`scripts/update-math-font.cs` does the same for the font of formulas (`Douze/Markdown/Math/`).
+
+## Update the libraries of diagrams and formulas
+
+`Meziantou.Framework.Mermaid` and `Meziantou.Framework.Markdown` draw them. After an update, the test `RenderingTests` fails with
+the diagrams and formulas whose rendering changed: look at them before you accept them.
+
+```bash
+dotnet run --project Douze -- serve -s Douze.Tests/Fixtures/diagrams-and-math
+UPDATE_RENDERING=1 dotnet test --filter-class Douze.Tests.Markdown.RenderingTests
 ```
 
 ## See also

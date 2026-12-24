@@ -1,0 +1,7 @@
+# Every type of diagram and a set of formulas: RenderingTests compares them with rendering.txt.
+#
+#   douze serve -s Douze.Tests/Fixtures/diagrams-and-math
+
+markdown:
+  math: true
+  mermaid: true

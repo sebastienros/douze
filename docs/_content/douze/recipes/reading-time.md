@@ -1,21 +1,21 @@
 ---
 title: Add reading time
-description: Count the words of a page and show an estimated reading time, with Liquid filters in a layout.
+description: Show an estimated reading time on a page and in a list of posts with the reading_time filter.
+liquid: false
 ---
 
-A layout receives the page's HTML as `content`. Removing the tags and splitting the text on spaces gives a word count,
-and dividing it by a reading speed gives minutes. No step or plugin is needed.
+The `reading_time` filter counts the words of a text and gives the minutes it takes to read, at least 1.
 
-## Compute it in the layout
+## In a layout
 
-```liquid
+A layout receives the page's HTML as `content`:
+
+```liquid title="_includes/post.html"
 <!doctype html>
 <html>
 <body>
   <article>
-    {%- assign words = content | strip_html | split: " " | size %}
-    {%- assign minutes = words | divided_by: 200.0 | ceil | at_least: 1 %}
-    <p class="reading-time">{{ minutes }} min read</p>
+    <p class="reading-time">{{ content | reading_time }} min read</p>
     {{ content }}
   </article>
 </body>
@@ -28,44 +28,26 @@ For a page of 461 words, it writes:
 <p class="reading-time">3 min read</p>
 ```
 
-- `strip_html` removes tags, comments, scripts and styles.
-- `split: " "` splits on any whitespace, newlines included, and skips empty strings, so `size` is the number of
-  words.
-- `divided_by: 200.0` divides as a decimal number (with `200` it would be an integer division), `ceil` rounds up and
-  `at_least: 1` avoids "0 min read" on short pages. 200 words per minute is a common estimate for technical text;
-  change it to suit your content.
-- The text of code blocks counts as words.
+## In a list of posts
 
-:::caution[Filters that do not exist]
-Jekyll's `number_of_words` is not a Liquid filter of Douze, and an unknown filter does not fail the build: it returns
-its input unchanged. Check the output when you port a template.
-:::
-
-## Reuse it
-
-Put the two lines in an include, `_includes/reading-time.liquid`:
+The filter also takes a page of a collection, whose text it reads from its source file:
 
 ```liquid
-{%- assign words = content | strip_html | split: " " | size -%}
-{%- assign minutes = words | divided_by: 200.0 | ceil | at_least: 1 -%}
-<p class="reading-time">{{ minutes }} min read</p>
+{%- for post in collections.post %}
+<a href="{{ post.url | replace: 'index.html', '' }}">{{ post.data.title }}</a> {{ post | reading_time }} min
+{%- endfor %}
 ```
 
-and use it in any layout:
+The list is rendered again when the text of one of its posts changes.
 
-```liquid
-{% include 'reading-time.liquid' %}
-```
+## How words are counted
 
-## Show it in a list of posts
-
-The items of a collection have the data of each page, not its HTML: the default `collections` step runs before
-rendering. To compute reading times in an index page, add a `collect` step after `markdown` with `content: true`, and
-read `post.content` in the list. [Add an RSS feed](rss.md#include-the-full-content) shows that workflow.
+- Tags, comments, scripts and styles are left out. The text of code blocks counts.
+- The default is 200 words a minute, a common estimate for technical text. `reading_time: 250` changes it.
+- Chinese and Japanese are not written with spaces: each character counts for 0.4 word, 500 characters a minute.
 
 ## See also
 
+- [Build a blog](../guide/blog.md)
 - [Layouts](../guide/layouts.md)
-- [Includes and shortcodes](../guide/shortcodes.md)
-- [Liquid filters and tags](../reference/liquid.md)
-- [Collections](../guide/collections.md)
+- [Liquid filters and tags](../reference/liquid.md#reading_time)

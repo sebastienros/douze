@@ -19,10 +19,11 @@ internal sealed class BuildContext : IAsyncDisposable
 {
     /// <summary>
     /// Creates the context of a build: scans the shortcodes, whose tags every template of the build is parsed with,
-    /// before creating the template loader.
+    /// before creating the template loader. The <c>permalink</c> steps of <paramref name="graph"/> decide the urls of
+    /// the source files (<see cref="Urls"/>).
     /// </summary>
     /// <exception cref="WorkflowValidationException">A shortcode is invalid: the build does not start.</exception>
-    public static async Task<BuildContext> CreateAsync(SiteOptions site, BuildOptions options, IProgressView view, ITraceRecorder trace, CancellationToken ct = default)
+    public static async Task<BuildContext> CreateAsync(SiteOptions site, BuildOptions options, IProgressView view, ITraceRecorder trace, WorkflowGraph? graph = null, CancellationToken ct = default)
     {
         // Watch mode reuses a template loader across rebuilds: the shortcodes are registered on its parser, and what it
         // parsed with other shortcodes is parsed again.
@@ -30,12 +31,13 @@ internal sealed class BuildContext : IAsyncDisposable
         var shortcodes = await ShortcodeRegistry.ScanAsync(site.Source, site.ShortcodesFolder, parser, ct);
         options.Templates?.UseShortcodes(shortcodes.Hash);
 
-        return new BuildContext(site, options, view, trace, parser, shortcodes);
+        return new BuildContext(site, options, view, trace, graph, parser, shortcodes);
     }
 
-    private BuildContext(SiteOptions site, BuildOptions options, IProgressView view, ITraceRecorder trace, DouzeParser parser, ShortcodeRegistry shortcodes)
+    private BuildContext(SiteOptions site, BuildOptions options, IProgressView view, ITraceRecorder trace, WorkflowGraph? graph, DouzeParser parser, ShortcodeRegistry shortcodes)
     {
         Site = site;
+        Graph = graph;
         Options = options;
         View = view;
         Trace = trace;
@@ -48,8 +50,9 @@ internal sealed class BuildContext : IAsyncDisposable
 
         Shortcodes = shortcodes;
         Templates = options.Templates ?? new TemplateLoader(site.Source, [site.IncludesFolder], parser);
-        LiquidOptions = Liquid.LiquidOptions.Create(Templates);
-        Markdown = new MarkdownRenderer(site.Markdown, site.Source, site.ContentFolder);
+        LiquidOptions = Liquid.LiquidOptions.Create(Templates, options.Date);
+        Urls = SourceUrls.Create(site, graph);
+        Markdown = new MarkdownRenderer(site.Markdown, site.Source, Urls);
 
         // A site that is not on disk (tests) has no cache unless a folder is given; its commands use the temp folder.
         var cacheDirectory = options.CacheDirectory ?? (site.SourceDirectory is { } source ? Path.Combine(source, DefaultCacheFolder) : null);
@@ -135,6 +138,7 @@ internal sealed class BuildContext : IAsyncDisposable
 
     public SiteOptions Site { get; }
     public BuildOptions Options { get; }
+    public WorkflowGraph? Graph { get; }            // the workflow of the build, for a step that depends on the others; null in some tests
     public IFileSystem Source => Site.Source;
     public IFileSystem Output => Site.Output;
     public TemplateLoader Templates { get; }        // shared parsed template cache + include file provider
@@ -149,6 +153,21 @@ internal sealed class BuildContext : IAsyncDisposable
     /// <exception cref="DouzeException">libvips is missing; every unit that needs it fails with the install hint.</exception>
     public ImageProcessor Images => _images.Value;
 
+    /// <summary>
+    /// The date of the build: pages dated after it are not published yet.
+    /// </summary>
+    public DateTimeOffset Date => Options.Date ?? Options.Now;
+
+    /// <summary>
+    /// The pages the build leaves out: drafts, and pages dated in the future.
+    /// </summary>
+    public LeftOutPages LeftOut { get; } = new();
+
+    /// <summary>
+    /// The excerpts and word counts of the pages that lists and feeds show, rendered once per build.
+    /// </summary>
+    public PageContentCache PageContents { get; } = new();
+
     public ITraceRecorder Trace { get; }
     public IProgressView View { get; }
     public int MaxDegreeOfParallelism { get; }
@@ -157,12 +176,51 @@ internal sealed class BuildContext : IAsyncDisposable
     public CancellationToken Cancellation { get; }  // user cancellation (Ctrl+C)
     public string TempRoot { get; }                 // <cache dir>/tmp/<build id>/ for batch commands, created on demand, deleted by DisposeAsync
     public ScopeSet BaseScopes { get; }             // the site settings templates see (site.url, site.locales), below every contribution
+    public SourceUrls Urls { get; }                 // the urls of the source files, for relative links to them
     public LocaleSet Locales => Site.Locales;       // site.locales; LocaleSet.None when absent
     public ImmutableArray<FPath> ExcludedSourceFolders { get; }  // the output, cache and .douze folders, when they are inside the source folder: never sources
     public string? CacheRoot { get; }               // --cache-dir, or <source>/.douze/; null for a site not on disk
     public string ToolsRoot => Path.Combine(CacheRoot ?? Path.Combine(Path.GetTempPath(), DefaultCacheFolder), "tools");  // the tools Douze downloads (ToolInstaller)
     public BuildCache? Cache { get; }               // the disk cache in <cache root>/cache/; null with --no-cache or when another build holds it
     public bool OwnsCache { get; }                  // opened by this build, which saves it; false for BuildOptions.Cache, which the build commits
+
+    /// <summary>
+    /// Takes, for a unit that runs work in parallel, up to <paramref name="count"/> of the slots that no other unit uses
+    /// now, so that the build stays within <see cref="MaxDegreeOfParallelism"/>. The unit has its own slot, and returns
+    /// these with <c>Parallelism.Release</c>. Never waits.
+    /// </summary>
+    public int TakeFreeSlots(int count)
+    {
+        var taken = 0;
+
+        while (taken < count && Parallelism.Wait(0))
+        {
+            taken++;
+        }
+
+        return taken;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="step"/> logs the broken links of the Markdown it renders (<see cref="BrokenLinks.Warn"/>):
+    /// not when a <c>check-links</c> step after it reports them, so that a link is reported once.
+    /// </summary>
+    public bool WarnsOfBrokenLinks(string step)
+    {
+        return Site.Markdown.BrokenLinks == BrokenLinks.Warn
+            && Graph?.Nodes.Any(x => x.Step is Steps.CheckLinksStep && Graph.Ancestors(x.Definition.Name).Contains(step)) != true;
+    }
+
+    /// <summary>
+    /// The cache version of a step that renders Markdown with the site's renderer, or with <paramref name="renderer"/>, or
+    /// templates, which can: the settings of the site that a render reads from the build, which records nothing. It has the
+    /// folder of the shortcodes: a render depends on the file of a shortcode it used, which can still be there, unchanged,
+    /// when <c>site.shortcodes</c> names another folder.
+    /// </summary>
+    public Hash128 MarkdownVersion(string step, MarkdownRenderer? renderer = null)
+    {
+        return Hash128.Combine((renderer ?? Markdown).Hash, new Hash128(WarnsOfBrokenLinks(step) ? 1u : 0u, 0), Hash128.OfText(Site.ShortcodesFolder.FullName));
+    }
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _warned = new(StringComparer.Ordinal);
 
@@ -175,6 +233,68 @@ internal sealed class BuildContext : IAsyncDisposable
         if (_warned.TryAdd(message, true))
         {
             View.Message(LogLevel.Warning, step, message);
+        }
+    }
+
+    /// <summary>
+    /// Runs <paramref name="body"/> for 0 to <paramref name="count"/> - 1 from a unit that holds a slot, on this slot and
+    /// on the ones that are free now, so that a large unit is faster without going over <c>-p</c>: at least
+    /// <paramref name="batch"/> items for each. The bodies store their results by index, for the same output whatever the
+    /// parallelism. When some fail, the exception of the lowest index is thrown.
+    /// </summary>
+    public async Task ForEachAsync(int count, int batch, Func<int, ValueTask> body)
+    {
+        var wanted = Math.Min(MaxDegreeOfParallelism, (count + batch - 1) / batch) - 1;
+        var helpers = new List<Task>();
+        var next = -1;
+        var failure = (Index: int.MaxValue, Exception: (Exception?)null);
+        var failureLock = new Lock();
+
+        while (helpers.Count < wanted && Parallelism.Wait(0))
+        {
+            helpers.Add(Task.Run(async () =>
+            {
+                try
+                {
+                    await WorkAsync();
+                }
+                finally
+                {
+                    Parallelism.Release();
+                }
+            }));
+        }
+
+        await WorkAsync();
+        await Task.WhenAll(helpers);
+
+        if (failure.Exception is { } exception)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(exception);
+        }
+
+        // Indexes are taken in order: every index below a failed one was taken too, and runs to its end.
+        async Task WorkAsync()
+        {
+            int i;
+
+            while (Volatile.Read(ref failure.Exception) == null && (i = Interlocked.Increment(ref next)) < count)
+            {
+                try
+                {
+                    await body(i);
+                }
+                catch (Exception e)
+                {
+                    lock (failureLock)
+                    {
+                        if (i < failure.Index)
+                        {
+                            failure = (i, e);
+                        }
+                    }
+                }
+            }
         }
     }
 

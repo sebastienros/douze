@@ -46,7 +46,8 @@ missing from the output folder, or that was changed there, is written again.
 ## Errors
 
 ```
-output '/index.html' is produced by both '/_content/index.html' and '/_content/index.md'
+output '/index.html' is produced by both '/_content/index.html' and '/_content/index.md': both are the index page of their folder, set 'permalink' in one of them ('false' leaves it out)
+output '/a/index.html' is produced by both '/_content/a/README.md' and '/_content/a/index.md': both are the index page of their folder, set 'permalink' in one of them ('false' leaves it out)
 output '/feed.xml' is produced by both '/_content/feed.xml.liquid' and step 'feed'
 ```
 

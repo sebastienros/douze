@@ -63,6 +63,88 @@ public class NavigationFiltersTests : FilterTests
     }
 
     [Fact]
+    public async Task PrevNextGoesAcrossGroups()
+    {
+        const string Template = "{% assign n = sidebar | nav_prev_next: page_url, across: true %}{{ n.prev.label }}|{{ n.next.label }}";
+        var scopes = Data(Sidebar());
+
+        Assert.Equal("First app|Model", await RenderAsync(Template.Replace("page_url", "'/get-started/deploy/'"), scopes));
+        Assert.Equal("|First app", await RenderAsync("{% assign n = sidebar | nav_prev_next: '/get-started/install/' %}{{ n.prev.label }}|{{ n.next.label }}", scopes));
+        Assert.Equal("API|", await RenderAsync(Template.Replace("page_url", "'https://github.com/x/y'"), scopes));
+    }
+
+    [Theory]
+    [InlineData("/guide/", "ja", "/ja/guide/")]
+    [InlineData("/guide/#part", "ja", "/ja/guide/#part")]
+    [InlineData("/guide/", "en", "/guide/")]
+    [InlineData("/only-en/", "ja", "/only-en/")]
+    [InlineData("/ja/guide/", "ja", "/ja/guide/")]
+    [InlineData("https://example.org/", "ja", "https://example.org/")]
+    [InlineData("#part", "ja", "#part")]
+    public async Task LinkIsThePageOfTheLocaleWhenItHasOne(string link, string locale, string expected)
+    {
+        var urls = new NodeObject { ["/guide/"] = Item("Guide"), ["/ja/guide/"] = Item("Guide"), ["/only-en/"] = Item("English") };
+
+        Assert.Equal(expected, await RenderAsync($"{{{{ '{link}' | nav_link: '{locale}' }}}}", Data(Sidebar(), Site, urls), Site));
+    }
+
+    [Fact]
+    public async Task WithFallbacksLinkIsTheCopyThatLocalizeMakes()
+    {
+        var site = Locales("default: en\nroot: docs\nfallback: true\nlanguages: { ja: {} }").WithContentFolder("/");
+        static NodeObject Page(string directory, bool localize = true)
+        {
+            var own = new NodeObject { ["title"] = NodeValue.Create("Title") };
+            if (!localize) own["localize"] = NodeValue.Create(false);
+            return new() { ["data"] = new NodeValue<Metadata>(new Metadata(own, directory)) };
+        }
+
+        var urls = new NodeObject { ["/guide/"] = Page("/docs/"), ["/blog/"] = Page("/blog/"), ["/fixed/"] = Page("/docs/", localize: false) };
+
+        Task<string> LinkAsync(string link) => RenderAsync($"{{{{ '{link}' | nav_link: 'ja' }}}}", Data(Sidebar(), site, urls), site);
+
+        Assert.Equal("/ja/guide/", await LinkAsync("/guide/"));
+        Assert.Equal("/ja/guide/#part", await LinkAsync("/guide/index.html#part"));
+        Assert.Equal("/files/spec.pdf", await LinkAsync("/files/spec.pdf"));
+        Assert.Equal("/blog/", await LinkAsync("/blog/"));
+        Assert.Equal("/fixed/", await LinkAsync("/fixed/"));
+    }
+
+    [Fact]
+    public async Task IdIsThatOfTheContent()
+    {
+        const string Template = "{{ sidebar | nav_id }}";
+        var id = await RenderAsync(Template, Data(Sidebar()));
+        Assert.NotEmpty(id);
+        Assert.Equal(id, await RenderAsync(Template, Data(Sidebar())));
+        Assert.NotEqual(id, await RenderAsync(Template, Data(Yaml("[/x/]")!)));
+        Assert.Equal("", await RenderAsync("{{ missing | nav_id }}", Data(Sidebar())));
+    }
+
+    [Fact]
+    public async Task AcrossGroupsTheirPagesCount()
+    {
+        const string Template = "{% assign n = sidebar | nav_prev_next: 'URL', across: true %}{{ n.prev.link }}|{{ n.next.link }}";
+        var scopes = Data(Yaml("""
+            - /
+            - label: Guide
+              link: /guide/
+              items: [/guide/a/]
+            - /last/
+            """)!);
+
+        Assert.Equal("/|/guide/a/", await RenderAsync(Template.Replace("URL", "/guide/"), scopes));
+        Assert.Equal("/guide/|/last/", await RenderAsync(Template.Replace("URL", "/guide/a/"), scopes));
+        Assert.Equal("|/guide/", await RenderAsync(Template.Replace("URL", "/"), scopes));
+    }
+
+    [Fact]
+    public async Task LinkWithoutLocalesIsTheLink()
+    {
+        Assert.Equal("/docs/", await RenderAsync("{{ sidebar[0] | nav_link }}", Data(Sidebar())));
+    }
+
+    [Fact]
     public async Task InputIsNeverChanged()
     {
         var sidebar = Sidebar();
@@ -102,6 +184,25 @@ public class NavigationFiltersTests : FilterTests
         Assert.Equal("|", await RenderAsync("{% assign n = sidebar | nav_prev_next: '/concepts/model/' %}{{ n.prev.label }}|{{ n.next.label }}", scopes));
 
         Assert.Equal("nil", await RenderAsync("{% assign n = sidebar | nav_prev_next: '/elsewhere/' %}{% if n == nil %}nil{% endif %}", scopes));
+    }
+
+    [Fact]
+    public async Task AGivenPrefixIsRemovedFromTheUrlAndUsedForTheTitles()
+    {
+        var urls = new NodeObject { ["/3.0/a/"] = Item("A of 3.0"), ["/2.0/a/"] = Item("A of 2.0"), ["/ja/2.0/a/"] = Item("A ja") };
+        var scopes = Data(Yaml("[/a/, /b/]")!, Site, urls);
+        const string Template = "{% assign nav = sidebar | nav_active: url, prefix: prefix %}{% for i in nav %}{{ i.label }} {{ i.link }} {{ i.active }},{% endfor %}{% assign pn = sidebar | nav_prev_next: url, prefix: prefix %}{{ pn.next.link }}";
+
+        Task<string> Render(string url, string prefix) => RenderAsync(Template, scopes, Site, page: Page("/", ("url", NodeValue.Create(url)), ("prefix", NodeValue.Create(prefix))));
+
+        Assert.Equal("A of 2.0 /a/ true,/b/ /b/ ,/b/", await Render("/2.0/a/index.html", "/2.0"));
+        Assert.Equal("A ja /a/ true,/b/ /b/ ,/b/", await Render("/ja/2.0/a/index.html", "/ja/2.0"));
+
+        // Without a url too.
+        Assert.Equal("A of 2.0 /b/ ", await RenderAsync("{% assign list = sidebar | nav_flatten: prefix: '/2.0' %}{% for l in list %}{{ l.label }} {% endfor %}", scopes, Site));
+
+        // A fallback copy: the title of the page it is a copy of.
+        Assert.Equal("A of 3.0 /a/ true,/b/ /b/ ,/b/", await Render("/ja/3.0/a/index.html", "/ja/3.0"));
     }
 
     [Fact]

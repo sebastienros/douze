@@ -77,6 +77,39 @@ public class FileContentTests
     }
 
     [Fact]
+    public async Task ACompactedContentOfTheCacheIsReadAgain()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var bytes = "text"u8.ToArray();
+        var loads = 0;
+        var content = FileContent.FromLoader(Hash128.Of(bytes), bytes.Length, isText: true, _ =>
+        {
+            loads++;
+            return new(bytes);
+        });
+
+        Assert.Equal("text", await content.ReadTextAsync(ct));
+        Assert.Equal("text", await content.ReadTextAsync(ct));
+        Assert.Equal(1, loads);
+
+        content.Compact();
+        Assert.Equal("text", await content.ReadTextAsync(ct));
+        Assert.Equal(2, loads);
+    }
+
+    [Fact]
+    public async Task AContentWithoutItsBytesHasItsHashOnly()
+    {
+        var content = FileContent.FromText("text");
+        var unread = content.WithoutBytes();
+
+        Assert.Equal(content.Hash, unread.Hash);
+        Assert.Equal(4, unread.Length);
+        Assert.True(unread.IsText);
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await unread.ReadTextAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public async Task ATextCompactedWhileItIsReadReadsTheSame()
     {
         var ct = TestContext.Current.CancellationToken;

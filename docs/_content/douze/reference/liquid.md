@@ -11,7 +11,10 @@ Douze renders templates with [Fluid](https://github.com/sebastienros/fluid), a .
 This page lists what Douze adds or changes.
 
 The values templates see are on the [template data](template-data.md) page. `include` and `render` load files from
-the includes folder, with `.liquid` as the default extension.
+the includes folder, with `.liquid` as the default extension. `include` renders the file once, unless it has `for`:
+unlike Shopify's, it does not look for a variable named like the file. `version-head`, `version-picker` and
+`version-banner` come with Douze, for [versioned docs](steps/versions.md#includes), unless the folder has a file with
+that name.
 
 ## Filters
 
@@ -20,8 +23,11 @@ the includes folder, with `.liquid` as the default extension.
 | [`slug`](#slug) | Text | A url-safe slug. |
 | [`markdownify`](#markdownify) | Markdown | Markdown as HTML. |
 | [`strip_markdown`](#strip_markdown) | Markdown | The text of Markdown. |
-| [`excerpt`](#excerpt) | Markdown | The first paragraph, or what comes before `<!-- more -->`, as HTML. |
+| [`excerpt`](#excerpt) | Markdown | The excerpt of a page of a collection, or of a text, as HTML. |
+| [`page_content`](#page_content) | Markdown | The content of a page of a collection, as HTML. |
+| [`reading_time`](#reading_time) | Markdown | The minutes it takes to read a text or a page. |
 | [`where_exp`](#where_exp) | Data | The items for which an expression is true. |
+| [`group_by`](#group_by) | Data | The items grouped by tag, by another key or by date. |
 | [`group_by_exp`](#group_by_exp) | Data | The items grouped by the value of an expression. |
 | [`sort_by`](#sort_by) | Data | The items sorted by the value at a path. |
 | [`index_by`](#index_by) | Data | An object of the items by the value at a path. |
@@ -30,6 +36,8 @@ the includes folder, with `.liquid` as the default extension.
 | [`xml_escape`](#xml_escape) | Output | The text with XML entities. |
 | [`absolute_url`](#absolute_url) | Output | `site.url` followed by the url. |
 | [`relative_url`](#relative_url) | Output | The url from the root of the server. |
+| [`absolute_links`](#absolute_links) | Output | HTML whose links and images are absolute urls. |
+| [`feed`](#feed) | Output | A list of pages as an RSS, Atom or JSON feed. |
 | [`strip_html`](#strip_html) | Output | The text without tags. |
 | [`date_to_xmlschema`](#date_to_xmlschema) | Output | An ISO 8601 date. |
 | [`date_to_rfc822`](#date_to_rfc822) | Output | An RFC 822 date. |
@@ -40,12 +48,16 @@ the includes folder, with `.liquid` as the default extension.
 | [`locale_pages`](#locale_pages) | Locales | Every page of every locale. |
 | [`previous_item`](#previous_item-and-next_item) | Collections | The item before a page in a collection. |
 | [`next_item`](#previous_item-and-next_item) | Collections | The item after a page in a collection. |
+| [`related`](#related) | Collections | The pages that share the most tags with a page. |
+| [`term`, `terms`](#term-and-terms) | Collections | The label, the slug and the data of a tag, or of each tag of a page. |
 | [`nav_active`](#nav_active) | Navigation | The sidebar with the current item marked. |
 | [`nav_prev_next`](#nav_prev_next) | Navigation | The previous and next items. |
 | [`nav_breadcrumbs`](#nav_breadcrumbs) | Navigation | The items from the top to the current one. |
 | [`nav_flatten`](#nav_flatten) | Navigation | The leaves of the sidebar in order. |
 | [`nav_section`](#nav_section) | Navigation | The top-level item that contains a url. |
 | [`nav_label`](#nav_label) | Navigation | The label of an item in a locale. |
+| [`nav_link`](#nav_link) | Navigation | The link of an item in a locale. |
+| [`nav_id`](#nav_id) | Navigation | A text that identifies the content of a sidebar. |
 | [`image_url`](#image_url) | Images | The url of one variant of an image. |
 | [`image_size`](#image_size) | Images | The width and height of an image. |
 | [`social_image_url`](#social_image_url) | Images | The url of the page's social image. |
@@ -53,8 +65,8 @@ the includes folder, with `.liquid` as the default extension.
 :::note[Output encoding]
 The [liquid step](steps/liquid.md#output-encoding) encodes the values of output tags for the file it renders: HTML in
 pages, XML in feeds and sitemaps, JSON strings in JSON files, and nothing in text files. Filters whose result is
-already encoded (`xml_escape`, `json`, `escape`, and the ones that return markup: `markdownify`, `excerpt`, `toc`) are
-not encoded again.
+already encoded (`xml_escape`, `json`, `escape`, and the ones that return markup: `markdownify`, `excerpt`,
+`page_content`, `absolute_links`, `feed`, `toc`) are not encoded again.
 :::
 
 ### slug
@@ -76,6 +88,7 @@ scripts are kept.
 
 Renders a string as Markdown to HTML with the site's pipeline (the `markdown` section of `douze.yml`). With
 `inline: true`, a single paragraph is returned without its `<p>`: `<strong>a</strong> b`. Nil is an empty string.
+Relative links and images start from the folder of the page.
 
 ### strip_markdown
 
@@ -83,25 +96,89 @@ Renders a string as Markdown to HTML with the site's pipeline (the `markdown` se
 {{ "**a** &amp; [b](c)" | strip_markdown }}
 ```
 
-`a & b`: the Markdown rendered, then its tags removed and entities decoded, trimmed.
+`a & b`: the Markdown rendered, then its tags removed and entities decoded, trimmed. Broken links are not reported.
 
 ### excerpt
 
 ```liquid
+{{ post | excerpt }}
 {{ content | excerpt }}
 ```
 
-The Markdown before `<!-- more -->` rendered to HTML, or without the marker, the first `<p>` of the rendered HTML (an
-empty string when there is none).
+For a page of a collection (`{% for post in collections.post %}`), as HTML, the first of:
+
+1. the text before `<!-- more -->` (also `<!--more-->` and `<!-- truncate -->`), outside code blocks;
+2. the `description` of the page;
+3. its first paragraph, or an empty string when there is none.
+
+The text comes from the source file of the page, rendered like [`page_content`](#page_content).
+
+For a text, the Markdown before the marker rendered to HTML, or without the marker, the first `<p>` of the rendered
+HTML.
+
+### page_content
+
+```liquid
+{{ post | page_content }}
+```
+
+The HTML of a page of a collection, without its layout. The filter reads the source file of the page and renders it with
+Liquid, using the page's own data, then with Markdown, unless the page sets `liquid: false` or `markdown: false`. Its
+relative links and images are resolved from the page's url, so that they work anywhere on the site.
+
+- The page that uses the filter is rendered again when that source file changes, not when another one does.
+- What other steps do to the page (heading anchors, highlighted code) is not in the result.
+- A page whose file does not exist, because a step generated it, is an error:
+  `'/x.md' is not a file of the site: a step generated the page, and its content cannot be read from a list`. A page that
+  shows itself is one too: `'/_content/a.md' shows its own content`.
+
+### reading_time
+
+```liquid
+{{ content | reading_time }} min read
+{{ post | reading_time: 250 }} min read
+```
+
+The minutes it takes to read HTML, or a page of a collection, rounded up and at least 1. The argument is the number of
+words per minute, 200 by default. A character of Chinese or Japanese counts for 0.4 word.
 
 ### where_exp
 
 ```liquid
-{{ collections.all | where_exp: "item", "item.data.draft != true" }}
+{{ collections.all | where_exp: "item", "item.data.rating > 3" }}
 ```
 
 The items for which the condition is true. The first argument names the item in the expression, the second is a
 Liquid condition. Both are required: `where_exp needs a variable name and an expression: where_exp: "item", "item.data.draft != true"`.
+
+### group_by
+
+```liquid
+{% assign tags = collections.post | group_by: "tags" %}
+{% for tag in tags %}<a href="/tags/{{ tag.slug }}/">{{ tag.label }}</a> {{ tag.size }}{% endfor %}
+
+{% assign years = collections.post | group_by: "date", "%Y" %}
+{% for year in years %}<h2>{{ year.name }}</h2>{% endfor %}
+```
+
+A group per value of a key. The key is read in the data of the pages of a collection (`data.tags`, folder data
+included), else in the items themselves. A list puts the item in several groups, and an item without the key is in
+none. These are the groups of [`pagination.by`](steps/paginate.md#groups).
+
+| Member | Value |
+|---|---|
+| `name` | the value, as written in the pages |
+| `label`, `slug`, any other field | those of the [term](#term-and-terms) |
+| `items`, `size` | the items of the group in the order of the list, and their number |
+| `key` | the key |
+
+- Groups are sorted by label, whatever the case.
+- With a second argument, a [date format](https://shopify.github.io/liquid/filters/date/), the values are dates: the
+  groups are in the order of the list, their `name` and `label` are the formatted date, and their `slug` is the
+  [slug](#slug) of each of its folders (`2026/03`). `date` is the date the collection is sorted by, and `"%Y"` its default
+  format. A date without a time zone is UTC, and an item whose value is not a date is in no group.
+- Two values with the same slug, whatever the case, are an error, and so is a value without a letter or a digit:
+  `'C#' (/_content/a.md) and 'C++' (/_content/b.md) of 'tags' would share the url of 'c'`. Give one a `slug`.
 
 ### group_by_exp
 
@@ -184,6 +261,42 @@ returned as it is. Without `site.url`, the url with a leading slash.
 
 The path of `site.url` followed by the url with a leading slash: `/blog/x/` for `https://example.com/blog`. Absolute
 urls are returned as they are.
+
+### absolute_links
+
+```liquid
+{{ content | absolute_links }}
+{{ post | page_content | absolute_links: post.url }}
+```
+
+The HTML with every relative url of its `href`, `src`, `srcset`, `poster` and `data-src` attributes made absolute, as a
+browser resolves them from the page's `url`, or from the url of the argument, after `site.url`. Without `site.url`, the
+urls start from the root of the site.
+
+### feed
+
+```liquid
+{{ collections.post | feed: "rss" }}
+{{ collections.news | feed: "atom", title: "News", url: "/news/", content: "full", limit: 50 }}
+```
+
+A list of pages as a whole feed, `"rss"` (RSS 2.0), `"atom"` or `"json"` (JSON Feed 1.1), in a template such as
+`feed.xml.liquid` or `feed.json.liquid`. The feed has the newest pages of the list, and its own address is the `url` of
+the template. Its options are named arguments:
+
+| Option | Default | Meaning |
+|---|---|---|
+| `content` | `"excerpt"` | `"excerpt"`, `"full"` or `"none"` (the `description` only) |
+| `limit` | `20` | The number of pages |
+| `title`, `description`, `language` | those of `site` | What the feed says about itself. Without `site.title`, the title is the host of `site.url` |
+| `author` | `site.author`, else the title | The author of the feed |
+| `url` | `"/"` | The page the feed is about |
+
+Each entry reads `title`, `date`, `updated`, `guid`, `authors` or `author`, `tags` and `description` of its page. See
+[Add feeds](../recipes/rss.md).
+
+Errors: `a feed needs absolute urls: set 'site.url' in douze.yml, or 'url' in _data/site.yml, to the address of the site (https://example.com)`,
+`the 'guid' of '/_content/a.md' must be a URI`, `feed has no option 'limits'`.
 
 ### strip_html
 
@@ -273,7 +386,7 @@ The key of the locale whose prefix starts the url (`/ja/x/` is `ja`), the defaul
 Every page the site serves in every locale, as `{ locale, lang, url, fallback, data }` with the url normalized: each
 collection item with its locale, and with `site.locales.fallback`, for a page of the default locale under the locale
 root, one entry per locale that has no page at that url (`fallback: true`, with the default locale page's data). In the
-order of the items, each followed by its fallbacks. For sitemaps.
+order of the items, each followed by its fallbacks.
 
 ### previous_item and next_item
 
@@ -289,6 +402,36 @@ not in it. A collection is indexed once by url, so a layout that uses them on ev
 over the collection. The page depends on its own item and on the neighbor, not on the whole collection: editing
 another post does not render it again.
 
+### related
+
+```liquid
+{% assign posts = collections | related: 3 %}
+```
+
+The pages that share the most `tags` with the page (5 by default), the newest first when they share as many, never the
+page itself. The input is `collections`, not one of them. The page depends on the pages that have one of its tags only.
+
+### term and terms
+
+```liquid
+{% assign topics = tags | terms: "tags" %}
+{% for topic in topics %}<a href="/tags/{{ topic.slug }}/">{{ topic.label }}</a>{% endfor %}
+{% assign writer = author | term: "authors" %}{{ writer.label }}
+```
+
+`term` gives the term of a name, and `terms` the list of terms of a key of a page, whether it has one name
+(`authors: ada`) or a list. A term has a `name`, a `slug` (its [slug](#slug)) and a `label` (the name), completed by its
+entry in the `taxonomies` data, whose other fields are kept:
+
+```yaml title="_data/taxonomies.yml"
+tags:
+  dotnet: { label: .NET, description: The .NET platform }
+  C#: { slug: csharp }
+  web: The web            # only a label
+authors:
+  ada: { label: Ada Lovelace, url: https://example.com/ada/ }
+```
+
 ### nav_active
 
 ```liquid
@@ -298,11 +441,16 @@ another post does not render it again.
 A sidebar is a list of items: a url, or an object with `label` (a string, or labels by locale), `link`, `items` (a
 group), and anything a layout reads (`icon`, `badge`, `collapsed`, `external`). `nav_active` returns the sidebar with
 `active: true` on the url's item and `open: true` on its ancestors. Bare urls become `{ label, link }`, labeled with the
-`title` of their page in `collections.urls`.
+`title` of their page in `collections.urls`. Without a written one, `sidebar` is
+[generated from the folders](steps/collect.md#sidebar).
 
 Every navigation filter compares links and urls without `index.html`, and removes the url's locale prefix when no link
 of the sidebar has one. A page that uses one depends on the whole sidebar. See
 [Navigation and sidebars](../guide/navigation.md).
+
+The named argument `prefix` of the navigation filters (`nav_active: url, prefix: "/ja/3.0"`) is removed from the url
+instead of the locale prefix, and gives the titles of bare urls, for a
+[sidebar shared by versions](../guide/navigation.md#a-sidebar-shared-by-versions). Links stay as written.
 
 ### nav_prev_next
 
@@ -311,8 +459,9 @@ of the sidebar has one. A page that uses one depends on the whole sidebar. See
 {% if pn.prev %}<a href="{{ pn.prev.link }}">{{ pn.prev | nav_label }}</a>{% endif %}
 ```
 
-`{ prev, next }`: the leaves next to the url's item in the same group (none across groups, none at the ends). Nil when
-the url is not in the sidebar.
+`{ prev, next }`: the leaves next to the url's item in the same group (none across groups, none at the ends). With
+`across: true`, the pages of the whole sidebar follow each other, and a group with a `link` counts as a page, before those
+in it. Nil when the url is not in the sidebar.
 
 ### nav_breadcrumbs
 
@@ -348,6 +497,27 @@ The top-level item that contains the url's item, or nil.
 
 The label of an item in a locale (default: the page's `locale`): a string label, or the locale's member of an object of
 labels, else the default locale's, else its first one. A bare url is its own label.
+
+### nav_link
+
+```liquid
+<a href="{{ item | nav_link }}">{{ item | nav_label }}</a>
+```
+
+The link of an item, or a url, for a page in a locale (default: the page's `locale`): `/guide/` is `/ja/guide/` when that
+locale has the page, translated or as a [fallback copy](steps/localize.md#fallback-copies). Links to files, to other
+sites, to pages that the locale does not have, and links that already have the prefix of a locale, stay as written. A
+trailing `index.html` is removed.
+
+### nav_id
+
+```liquid
+{{ sidebar | nav_id }}
+```
+
+A text that is the same for two sidebars only when they have the same items, to find what was made for one of them. The
+[documentation theme](theme.md) finds the sidebar that it rendered once for every page with it. Nil when the value is not
+a list.
 
 ### image_url
 
@@ -442,7 +612,8 @@ Some *Markdown* in a layout.
 ```
 
 Renders its body as Markdown to HTML with the site's pipeline, in layouts and HTML pages. In a Markdown page its output
-is a raw region that the page's Markdown pass keeps as it is.
+is a raw region that the page's Markdown pass keeps as it is. Relative links and images start from the folder of the
+page, in a layout too.
 
 ### include_markdown
 
@@ -454,7 +625,8 @@ is a raw region that the page's Markdown pass keeps as it is.
 Renders a Markdown file as a Liquid template with the page's variables. The path is relative to the content folder, or
 with `./` and `../` to the including file. The file's front matter values are variables that the page's names hide,
 and the named arguments hide both. In a Markdown page, the output is Markdown source that the page renders, every line
-indented like the tag so that it stays in its list item; elsewhere it is rendered to HTML. Its fences are not Liquid.
+indented like the tag so that it stays in its list item; elsewhere it is rendered to HTML. Its relative links and
+images start from the folder of the page, not of the included file. Its fences are not Liquid.
 Includes nest up to 16 deep, and the page renders again when the file changes. A partial that is not a page sets
 `permalink: false`.
 
@@ -499,12 +671,12 @@ display: block
 args: [label]
 params: [variant]
 ---
-<div class="tabs" data-label="{{ label }}" data-variant="{{ variant }}">{{ body }}</div>
+<div class="card" data-label="{{ label }}" data-variant="{{ variant }}">{{ body }}</div>
 ```
 
 | Front matter | Default | Meaning |
 |---|---|---|
-| `block` | `false` | `true`: a paired tag, `{% tabs %}...{% endtabs %}`. |
+| `block` | `false` | `true`: a paired tag, `{% card %}...{% endcard %}`. |
 | `display` | `block` when paired, `inline` otherwise | `block`: in a Markdown page, the output is a raw region at the column of the tag. `inline`: the output is written in the text, and a paired body has no `<p>`. |
 | `args` | none | Names of the positional arguments, which become variables. |
 | `params` | none | Names of the named arguments the template reads: one a call does not pass is nil instead of the page's value of that name. |
@@ -539,6 +711,6 @@ build before it starts (exit code 2), with their position:
 | `unknown key '<key>' in the front matter of shortcode '<name>'; expected 'block', 'display', 'args' or 'params'` |
 
 An error while rendering names the shortcode and the page:
-`error: render: /docs/a.md: shortcode 'tabs' (/_includes/shortcodes/tabs.liquid(3,12)): ...`, and an unknown tag
-suggests a shortcode: `Unknown tag 'tabss'; did you mean 'tabs'?`. See
+`error: render: /docs/a.md: shortcode 'card' (/_includes/shortcodes/card.liquid(3,12)): ...`, and an unknown tag
+suggests a shortcode: `Unknown tag 'cardd'; did you mean 'card'?`. See
 [Includes and shortcodes](../guide/shortcodes.md).

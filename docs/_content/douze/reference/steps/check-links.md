@@ -1,6 +1,6 @@
 ---
 title: check-links
-description: "Checks the links of the built site: every internal link must lead to a file of the build, and its fragment to an anchor of the page."
+description: "Checks the links of the built site: every internal link must lead to a file of the build, and its fragment to an anchor of the page. Its links step also adds the folder a site is served under."
 liquid: false
 ---
 Two steps check the links of your site. `links` reads the links and the anchors of every HTML page into its data, and
@@ -47,7 +47,57 @@ The step reads the tags of each page and sets two values in its data, without ch
 Comments and the content of `<script>`, `<style>` and `<textarea>` are not read: their text is not markup. The
 markup of a code sample is escaped text, so a link shown in a sample is not a link of the page.
 
-The step has no options.
+### base-path
+
+A site served under a folder, such as `https://octocat.github.io/my-site/`, needs that folder at the start of its links.
+With `base-path: true`, `links` adds the path of `site.url` to them:
+
+```yaml title="douze.yml"
+site:
+  url: https://octocat.github.io/my-site
+
+steps:
+  pages:
+    inputs: "_content/**"
+    uses: frontmatter
+  permalink:
+    needs: pages
+    uses: permalink
+  markdown:
+    needs: permalink
+    uses: markdown
+  links:
+    needs: markdown
+    uses: links
+    with:
+      base-path: true
+  check-links:
+    needs: links
+    uses: check-links
+  write:
+    needs: links
+    uses: write
+```
+
+`[Guide](guide.md)` in `_content/index.md` is `<a href="/my-site/guide/">Guide</a>` in `_site/index.html`. The files keep
+their place in the output folder, and `check-links` checks the links as you wrote them.
+
+The path goes before every url that starts with one slash, in the attributes above and in `data-base` (the folder of a
+script's own files). Relative urls, anchors, and urls with a host (`https://...`, `//host/...`) stay as they are. So do
+comments, scripts, styles and the text of code samples.
+
+Put `links` last, before `write`: a step after it that adds a link does not get the path. The step changes HTML files
+only, not the urls in a stylesheet (use relative ones), a feed, a sitemap, or a `<meta http-equiv="refresh">`. A search
+index has no path either: give it to the search box with [`urlPrefix`](minisearch.md#drop-in-ui). The `relative_url`
+filter adds the same path: use one or the other.
+
+[`douze serve`](../cli.md#watch-and-serve) serves such a site under its path, as its host does.
+
+### Leave an element out
+
+An element with the attribute `data-links-ignore` is skipped, with everything in it. Use it for a large menu that is the
+same in every page, and check the menu once in a page of its own: 500 links in 4,000 pages are 2 million links to check.
+Its links do not get the base path either: write them with `relative_url`.
 
 ## check-links
 
@@ -57,7 +107,7 @@ For each link of each page, the step resolves the url like a static file server:
 |---|---|
 | `/docs/setup/` | `/docs/setup/index.html` |
 | `../setup/` | `/docs/setup/index.html` |
-| `images/a.png` | `/docs/guide/images/a.png` |
+| `images/a.png` | `/docs/guide/images/a.png`; in Markdown, the [markdown step](markdown.md#images-and-other-files) already made it the url of the file next to the source |
 | `/docs/setup/?tab=2` | `/docs/setup/index.html`: queries are ignored |
 | `/docs/setup` | the file `/docs/setup`; with `extensionless: true`, `/docs/setup/index.html` or `/docs/setup.html` too |
 | `/docs/setup/#install` | `/docs/setup/index.html`, with an anchor `install` |
@@ -71,9 +121,19 @@ For each link of each page, the step resolves the url like a static file server:
   url, 8 at a time, 10 seconds each, with a `HEAD` request (then `GET` when the server refuses `HEAD`). A failure is a
   warning, never an error, since the network changes from one build to the next.
 
+Relative links between `.md` files are resolved [when the Markdown is rendered](markdown.md#links). With `check-links`
+in the workflow, a broken one is reported here only, not as a warning of the `markdown` step too, unless
+`broken-links: fail` stops the build there.
+
 ## Options
 
-`links` has no options. The options of `check-links`:
+The option of `links`:
+
+| Option | Type | Default | Meaning |
+|---|---|---|---|
+| `base-path` | boolean | `false` | Adds the path of `site.url` to the links of the pages, see [base-path](#base-path). Does nothing when the url has no path |
+
+The options of `check-links`:
 
 | Option | Type | Default | Meaning |
 |---|---|---|---|
@@ -83,6 +143,9 @@ For each link of each page, the step resolves the url like a static file server:
 | `extensionless` | boolean | `false` | `/a/b` also leads to `/a/b/index.html` and `/a/b.html`, for a server that serves pages without their extension |
 | `external` | boolean | `false` | Checks `http` and `https` links over the network; failures are warnings |
 | `errors` | `fail` or `warn` | `fail` | `warn` reports broken links as warnings and the build succeeds |
+
+With [redirects](redirects.md) in its `needs`, the step also checks the targets of the redirects, and reports them with
+the line of the data file.
 
 ## Caching
 
@@ -104,6 +167,16 @@ error: check-links: /docs/guide/index.html (/_content/docs/guide.md): broken lin
 /docs/guide/index.html (/_content/docs/guide.md): missing anchor '#install' in '/docs/setup/' (line 57)
 /docs/guide/index.html (/_content/docs/guide.md): missing anchor '#options' (line 80)
 ```
+
+A relative link or image of a Markdown page whose file does not exist is not rewritten, so it is reported as the author
+wrote it:
+
+```txt
+/docs/guide/index.html (/_content/docs/guide.md): broken link 'images/setup.png' (line 12)
+```
+
+A file that exists but that the site does not write (a data file, a file a step removes) is reported at its url
+(`/docs/data.json`).
 
 Every broken link of the site is reported, sorted by page and line. External links are warnings:
 
@@ -160,5 +233,6 @@ steps:
 
 - [headings](headings.md), which gives headings the ids that anchors link to
 - [check-code](check-code.md)
+- [redirects](redirects.md)
 - [layout](layout.md)
 - [write](write.md)

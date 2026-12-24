@@ -101,7 +101,7 @@ title: My first post
 description: Why I started this blog.
 date: 2026-09-01
 author: Ada
-tags: [post, douze]
+tags: [douze]
 ---
 # {{ title }}
 
@@ -123,7 +123,7 @@ title: Pages and permalinks
 description: How Douze decides where each page goes.
 date: 2026-09-15
 author: Ada
-tags: [post, douze]
+tags: [douze]
 ---
 # {{ title }}
 
@@ -141,7 +141,7 @@ title: What I learned about Liquid
 description: Variables, filters and loops, the three things I use the most.
 date: 2026-10-01
 author: Ada
-tags: [post, liquid]
+tags: [liquid]
 ---
 # {{ title }}
 
@@ -183,7 +183,7 @@ Ada".
 
 - `date` is a date in the front matter. The `date` filter formats it: `%B` is the month's name, `%-d` the day without a
   leading zero, `%Y` the year.
-- `tags` is a list of tags. You will use them in unit 5 to list the posts.
+- `tags` is a list of tags. In unit 5, each one gets a page that lists its posts.
 - The code samples of the third post show Liquid that Douze does not run: the content of Markdown code fences is never
   rendered as Liquid, so `{{ title }}` stays as it is.
 {% endraw %}
@@ -260,7 +260,8 @@ server answers with your 404 page.
 {% raw %}
 A permalink without an extension is a folder: `permalink: /hello/` writes `hello/index.html`. It is a Liquid
 template too, so `permalink: /blog/{{ title | slug }}/` builds the path from the title. `permalink: false` does not
-write the page at all, which is handy for drafts.
+write the page at all. For a page that is not ready yet, use `draft: true`: `douze serve` shows it, `douze` does not
+publish it.
 {% endraw %}
 
 See [Routing and permalinks](../guide/routing.md) for every rule.

@@ -1,0 +1,52 @@
+<div class="api">
+{% include 'api/title' %}
+{% include 'api/obsolete', of: item %}
+{%- if item.summary %}
+<div class="api-summary">{{ item.summary | raw }}</div>
+{%- endif %}
+{% include 'api/signature', of: item %}
+{% include 'api/facts' %}
+{% include 'api/parameters', of: item %}
+{%- if item.type %}
+<p class="api-label">Type</p>
+<p><code>{{ item.type.html | raw }}</code></p>
+{%- endif %}
+{%- if item.remarks %}
+<h2 id="api-remarks">Remarks</h2>
+{{ item.remarks | raw }}
+{%- endif %}
+{%- if item.example %}
+<h2 id="api-examples">Examples</h2>
+{{ item.example | raw }}
+{%- endif %}
+{%- if item.constructors.size > 0 %}{% include 'api/members', title: "Constructors", list: item.constructors %}{% endif %}
+{%- if item.kind == "enum" %}{% include 'api/values' %}{% elsif item.fields.size > 0 %}{% include 'api/members', title: "Fields", list: item.fields %}{% endif %}
+{%- if item.properties.size > 0 %}{% include 'api/members', title: "Properties", list: item.properties %}{% endif %}
+{%- if item.methods.size > 0 %}{% include 'api/members', title: "Methods", list: item.methods %}{% endif %}
+{%- if item.events.size > 0 %}{% include 'api/members', title: "Events", list: item.events %}{% endif %}
+{%- if item.operators.size > 0 %}{% include 'api/members', title: "Operators", list: item.operators %}{% endif %}
+{%- if item.extensionMethods.size > 0 %}
+<h2 id="api-extension-methods">Extension methods</h2>
+<table class="api-table" data-search-ignore>
+  <thead data-search-ignore><tr><th>Name</th><th>Declared by</th><th>Description</th></tr></thead>
+  <tbody>
+  {%- for method in item.extensionMethods %}
+    <tr><td><a href="{{ method.url }}"><code>{{ method.displayName }}</code></a></td><td><code>{{ method.declaringType.html | raw }}</code></td><td>{{ method.summary | raw }}</td></tr>
+  {%- endfor %}
+  </tbody>
+</table>
+{%- endif %}
+{%- if item.inheritedMembers.size > 0 %}
+<h2 id="api-inherited-members">Inherited members</h2>
+<dl class="api-facts" data-search-ignore>
+  {%- for base in item.inheritedMembers %}
+  <dt>From <code>{{ base.type.html | raw }}</code></dt>
+  <dd>{% for member in base.members %}<a href="{{ member.url }}"><code>{{ member.displayName }}</code></a>{% unless forloop.last %}, {% endunless %}{% endfor %}</dd>
+  {%- endfor %}
+</dl>
+{%- endif %}
+{%- if item.seeAlso.size > 0 %}
+<h2 id="api-see-also">See also</h2>
+<ul>{% for link in item.seeAlso %}<li>{{ link.html | raw }}</li>{% endfor %}</ul>
+{%- endif %}
+</div>

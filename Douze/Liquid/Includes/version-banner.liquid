@@ -1,0 +1,15 @@
+{%- assign v = page_versions[url] %}
+{%- if v and v.version.status != "stable" %}
+{%- assign version_text = i18n[locale].versions %}
+{%- for link in v.links %}{% if link.version.status == "stable" %}{% assign version_stable = link %}{% endif %}{% endfor %}
+<aside class="version-banner version-banner--{{ v.version.status }}" data-search-ignore>
+  {%- case v.version.status %}
+  {%- when "unreleased" %} {{ version_text.unreleased | default: "These are the docs of a version in development." | replace: "{version}", v.version.label }}
+  {%- when "unmaintained" %} {{ version_text.unmaintained | default: "Version {version} is no longer maintained." | replace: "{version}", v.version.label }}
+  {%- else %} {{ version_text.maintained | default: "These are the docs of version {version}." | replace: "{version}", v.version.label }}
+  {%- endcase %}
+  {%- if version_stable.exact %} <a href="{{ version_stable.url }}">{{ version_text.same_page | default: "See this page in {version}, the current version" | replace: "{version}", version_stable.version.label }}</a>.
+  {%- elsif version_stable %} <a href="{{ version_stable.url }}">{{ version_text.other_page | default: "See the docs of {version}, the current version" | replace: "{version}", version_stable.version.label }}</a>.
+  {%- endif %}
+</aside>
+{%- endif %}
