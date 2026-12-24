@@ -32,6 +32,11 @@ internal sealed class ValueAccess
     public bool IsWhole { get; }
 
     /// <summary>
+    /// Whether nothing was read of the value.
+    /// </summary>
+    public bool IsUntouched => !IsWhole && !CountRead && Members.IsEmpty && Items.IsEmpty;
+
+    /// <summary>
     /// Whether the number of members or items was read (a loop, <c>size</c>, <c>last</c>).
     /// </summary>
     public bool CountRead { get; }

@@ -11,8 +11,10 @@ Douze renders templates with [Fluid](https://github.com/sebastienros/fluid), a .
 This page lists what Douze adds or changes.
 
 The values templates see are on the [template data](template-data.md) page. `include` and `render` load files from
-the includes folder, with `.liquid` as the default extension. `version-head`, `version-picker` and `version-banner` come
-with Douze, for [versioned docs](steps/versions.md#includes), unless the folder has a file with that name.
+the includes folder, with `.liquid` as the default extension. `include` renders the file once, unless it has `for`:
+unlike Shopify's, it does not look for a variable named like the file. `version-head`, `version-picker` and
+`version-banner` come with Douze, for [versioned docs](steps/versions.md#includes), unless the folder has a file with
+that name.
 
 ## Filters
 
@@ -300,7 +302,8 @@ another post does not render it again.
 A sidebar is a list of items: a url, or an object with `label` (a string, or labels by locale), `link`, `items` (a
 group), and anything a layout reads (`icon`, `badge`, `collapsed`, `external`). `nav_active` returns the sidebar with
 `active: true` on the url's item and `open: true` on its ancestors. Bare urls become `{ label, link }`, labeled with the
-`title` of their page in `collections.urls`.
+`title` of their page in `collections.urls`. Without a written one, `sidebar` is
+[generated from the folders](steps/collect.md#sidebar).
 
 Every navigation filter compares links and urls without `index.html`, and removes the url's locale prefix when no link
 of the sidebar has one. A page that uses one depends on the whole sidebar. See

@@ -13,13 +13,16 @@ namespace Douze.Workflow.Steps;
 /// <c>page.date</c>), then by path.
 /// <c>urls</c> maps the normalized <c>url</c> of every item (no trailing <c>index.html</c>) to the same item node as in
 /// <c>all</c>; when two items have the same url, the first one in <c>all</c> wins.
+/// With <c>with.sidebar</c> (default: true, false for a step with another <c>name</c>), the default <c>sidebar</c> is the
+/// tree of the folders and their pages, and the folders that a <c>sidebar</c> of the site or folder data includes are
+/// expanded (<see cref="SidebarBuilder"/>).
 /// </summary>
 /// <remarks>
 /// The step named <c>collections</c> also contributes <see cref="Sources"/>, the url of every <c>.md</c> source file, for
 /// the links between them (<see cref="Markdown.LinkRewriter"/>): a key of its own, which no template can name, because
 /// templates list the keys of <c>collections</c> as tags.
 /// </remarks>
-internal sealed class CollectStep : Step, IReduceStep
+internal sealed class CollectStep : Step, IReduceStep, IDerivedScope
 {
     public const string Collections = "collections";
     public const string All = "all";
@@ -44,14 +47,17 @@ internal sealed class CollectStep : Step, IReduceStep
 
     private readonly string _name;
     private readonly bool _content;
+    private readonly bool _sidebar;
     private LocaleSet _locales = LocaleSet.None;
+    private Hash128 _indexNames;
     private bool _seesEveryPage;
 
     public CollectStep(StepDefinition definition) : base(definition)
     {
-        var options = new WithOptions(definition, "name", "content");
+        var options = new WithOptions(definition, "name", "content", "sidebar");
         _name = options.GetString("name", Collections)!;
         _content = options.GetBool("content");
+        _sidebar = options.GetBool("sidebar", _name == Collections);
 
         if (_name.Length == 0)
         {
@@ -70,12 +76,13 @@ internal sealed class CollectStep : Step, IReduceStep
     // A Markdown page whose permalink is not HTML (feed.xml) is not in the collections, but links lead to it.
     public override bool Consumes(VirtualFile file) => _name == Collections && IsMarkdown(file);
 
-    // Version 2: the urls by source path.
-    public override Hash128 CacheVersion => Hash128.Combine(_locales.Hash, Hash128.OfText(_seesEveryPage ? "2 every page" : "2"));
+    // Version 3: the urls by source path, the folders of the sidebar.
+    public override Hash128 CacheVersion => Hash128.Combine(_locales.Hash, _indexNames, Hash128.OfText(_seesEveryPage ? "3 every page" : "3"));
 
     public override ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
     {
         _locales = context.Locales;
+        _indexNames = context.Urls.IndexNames.Hash;
 
         // The pages of a permalink step that is not before this one are not given to it.
         _seesEveryPage = Definition.Match.IsEmpty
@@ -158,7 +165,19 @@ internal sealed class CollectStep : Step, IReduceStep
             values[Sources] = sources;
         }
 
-        return new StepOutput(FileList.None, new SiteScope($"step:{Name}", values));
+        IReadOnlyList<FolderScope>? folders = null;
+
+        if (_sidebar)
+        {
+            (var sidebar, folders) = SidebarBuilder.Expand(files, context);
+
+            if (sidebar != null)
+            {
+                values[SidebarBuilder.Key] = sidebar;
+            }
+        }
+
+        return new StepOutput(FileList.None, new SiteScope($"step:{Name}", values), folders);
     }
 
     private static bool IsMarkdown(VirtualFile file) => file.SourcePath?.FullName.EndsWith(".md", StringComparison.Ordinal) == true;
@@ -276,6 +295,11 @@ internal sealed class CollectStep : Step, IReduceStep
         {
             return (false, null);
         }
+    }
+
+    public SiteScope? Derive(IReadOnlyList<VirtualFile> files, ScopeSet scopes, BuildContext build)
+    {
+        return _sidebar ? SidebarBuilder.Generate(files, scopes, build, Name) : null;
     }
 
     /// <summary>

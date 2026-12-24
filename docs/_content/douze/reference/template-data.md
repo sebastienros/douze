@@ -19,7 +19,8 @@ A name in a page, its layouts and the includes and shortcodes they use resolves 
 3. the site data (the files of the data folder, from a `data` step with `scope: site`) and the values that reduce steps
    publish (`collections`, `images`);
 4. the `site` and `vars` sections of `douze.yml` (`site.url`, `site.locales`, `vars.<name>`);
-5. in a layout, the front matter of the layouts, the innermost first.
+5. in a layout, the front matter of the layouts, the innermost first;
+6. the `sidebar` that `collect` [generates from the folders](#sidebar).
 
 The first scope that defines a name wins, with one exception: when site data defines `site` as an object
 (`_data/site.json`), its keys are layered over the `site` values of `douze.yml`, so `site.title` comes from the data
@@ -86,6 +87,15 @@ or `page.date`), then by source path. A paginated page is in the collections onc
 {% for post in collections.post reversed %}
   <a href="{{ post.data.url | replace: 'index.html', '' }}">{{ post.data.title }}</a>
 {% endfor %}
+```
+
+## sidebar
+
+The sidebar of the site data or of the folder of the page, else the pages by folder, which the
+[collect step](steps/collect.md#sidebar) generates. The [navigation filters](liquid.md#nav_active) read it:
+
+```liquid
+{% assign nav = sidebar | nav_active: url %}
 ```
 
 ## pagination
@@ -220,12 +230,14 @@ Command steps render `run` and `env` with their own values (`step`, `site`, `cwd
 | `permalink` | [permalink](steps/permalink.md), [paginate](steps/paginate.md) | The output path, a template; `false` drops the file. |
 | `tags` | [collect](steps/collect.md) | The collections of the page. |
 | `date` | [collect](steps/collect.md) | The sort date; `page.date` otherwise. |
+| `sidebar` | [collect](steps/collect.md#include-folders-in-a-written-sidebar) | Its `folder` items are replaced by the pages of the folder. |
 | `pagination` | [paginate](steps/paginate.md) | Paginates the page. |
 | `layout` | [layout](steps/layout.md) | The layout file of the includes folder. |
 | `aliases` | [redirects](steps/redirects.md) | The old addresses of the page, redirected to it. |
 | `liquid` | [liquid](steps/liquid.md) | `false` leaves the page out of Liquid. |
 | `markdown` | [markdown](steps/markdown.md) | `false` leaves the page as Markdown. |
 | `localize` | [localize](steps/localize.md) | `false` leaves the page as it is. |
+| `nav` | [collect](steps/collect.md#describe-an-item) | The `label`, `order`, `hidden` and other keys of the page in the sidebar; in folder data, of the folder. |
 
-Each one resolves like any name, so folder or site data can set it for many pages: a `blog/blog.yml` with
+Except `nav`, each one resolves like any name, so folder or site data can set it for many pages: a `blog/blog.yml` with
 `layout: post` and `tags: post` applies to every page of `blog/`.

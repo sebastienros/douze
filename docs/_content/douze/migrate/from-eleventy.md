@@ -28,7 +28,7 @@ rewritten.
 | `layout: layouts/post.njk` | `layout: layouts/post.liquid`, or `layouts/post` (tries `.liquid`, then `.html`) |
 | `addLayoutAlias` | none: name the file |
 | `{{ content \| safe }}` (Nunjucks) | `{{ content }}` |
-| `{% include "x.liquid" %}`, `{% render "x.liquid", a: 1 %}` | the same, from the includes folder |
+| `{% include "x.liquid" %}`, `{% render "x.liquid", a: 1 %}` | the same, from the includes folder; a list with the name of the file does not repeat it either |
 | `addShortcode`, `addPairedShortcode` | a Liquid file in `_includes/shortcodes/` ([Includes and shortcodes](../guide/shortcodes.md)) |
 | `addFilter` | none: a shortcode, a computation in Liquid, or a [command step](../guide/command-steps.md) |
 | Global data `_data/site.json` | the same, `site.title` |
@@ -56,7 +56,7 @@ rewritten.
 | Image plugin | the `image` tag and the image steps ([Images](../guide/images.md)) |
 | Redirect pages (a template paginated over a data file) | the [`redirects` step](../recipes/redirects.md) |
 | RSS plugin | a `feed.xml.liquid` template ([Add an RSS feed](../recipes/rss.md)) |
-| Navigation plugin (`eleventyNavigation`) | a sidebar data file and the `nav_*` filters ([Navigation](../guide/navigation.md)) |
+| Navigation plugin (`eleventyNavigation`) | `sidebar`, generated from the folders, with `nav.label` and `nav.order` in front matter (the parent is the folder, there is no `parent` key), or a sidebar data file, and the `nav_*` filters ([Navigation](../guide/navigation.md)) |
 | i18n plugin | `site.locales` and the `localize` step ([Internationalization](../guide/internationalization.md)) |
 | `--serve`, `--watch`, `--incremental` | `douze serve`, `douze watch`; every build is incremental ([Cache](../guide/cache.md)) |
 

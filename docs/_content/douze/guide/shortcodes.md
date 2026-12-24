@@ -27,7 +27,8 @@ without an extension gets `.liquid`:
 ```
 
 Named arguments are variables of the include. An include sees, and changes, the variables of the page: a variable it
-assigns is visible after the tag.
+assigns is visible after the tag. The file is rendered once, even when a variable has its name: write
+`{% include "card" for cards as card %}` to render it for each item of a list.
 
 `{% render %}` works the same, but what it assigns stays inside it:
 

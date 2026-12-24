@@ -959,7 +959,7 @@ internal sealed class Scheduler
                 // Restored when this method returns: the tracker flows into what the unit awaits only.
                 DependencyTracker.Current = deps;
                 output = WithAddedOutputs(await body(context, ct), context, inputs);
-                contributions = Contribute(output);
+                contributions = Contribute(output, inputFiles);
                 CheckContents(output, inputFiles);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -1142,9 +1142,10 @@ internal sealed class Scheduler
         }
 
         /// <summary>
-        /// The contribution of a reduce unit, published as the step's; a group unit cannot contribute.
+        /// The contribution of a reduce unit, published as the step's with what the step derives from its inputs; a group
+        /// unit cannot contribute. Returns what the cache stores: not the derived scope.
         /// </summary>
-        private ScopeSet? Contribute(StepOutput output)
+        private ScopeSet? Contribute(StepOutput output, IReadOnlyList<VirtualFile> inputFiles)
         {
             if (Node.Step.EffectiveShape != StepShape.Reduce)
             {
@@ -1163,8 +1164,13 @@ internal sealed class Scheduler
                 contributions = contributions.WithSite(output.Scope);
             }
 
-            Run.Contributions = contributions;
+            Run.Contributions = WithDerived(contributions, inputFiles);
             return contributions;
+        }
+
+        private ScopeSet WithDerived(ScopeSet contributions, IReadOnlyList<VirtualFile> inputFiles)
+        {
+            return (Node.Step as IDerivedScope)?.Derive(inputFiles, Run.Scopes, Context) is { } derived ? contributions.WithDefault(derived) : contributions;
         }
 
         /// <summary>
@@ -1202,7 +1208,7 @@ internal sealed class Scheduler
             {
                 if (cached.Scope is { } scope && Node.Step.EffectiveShape == StepShape.Reduce)
                 {
-                    Run.Contributions = replay.Cache.RestoreScope(scope, inputFiles);
+                    Run.Contributions = WithDerived(replay.Cache.RestoreScope(scope, inputFiles), inputFiles);
                 }
 
                 (Node.Step as IReplayObserver)?.Replayed(inputFiles, outputs);

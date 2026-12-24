@@ -349,6 +349,13 @@ kbd {
 .prose blockquote { padding: 4px 18px; border-left: 3px solid var(--line-strong); color: var(--ink-2); }
 .prose hr { margin: 40px 0; border: 0; border-top: 1px solid var(--line); }
 .prose img { max-width: 100%; height: auto; border-radius: 8px; }
+
+/* A screenshot in both color schemes: the one of the page's theme is shown. */
+.prose .shot { margin: 20px 0; }
+.prose .shot img { display: block; border: 1px solid var(--line-strong); }
+:root[data-theme="light"] .shot__dark, :root[data-theme="dark"] .shot__light { display: none !important; }
+@media (prefers-color-scheme: light) { :root:not([data-theme]) .shot__dark { display: none !important; } }
+@media (prefers-color-scheme: dark) { :root:not([data-theme]) .shot__light { display: none !important; } }
 .prose dt { font-weight: 600; }
 .prose dd { margin: 0 0 12px 18px; }
 

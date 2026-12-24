@@ -42,7 +42,7 @@ aliases); in Douze some of them are templates or command steps, and some are mis
 | Page bundles (`posts/x/index.md` and its images) | the same: the page is `/posts/x/` and its files are copied next to it; an image next to `x.md` works too ([Markdown](../guide/markdown.md#images-and-files-next-to-a-page)) |
 | `range .Pages`, sections | `collections.<tag>`: a data file in the folder sets `tags` |
 | Taxonomies, term pages | `tags` and `collections.<tag>`; term pages with pagination over a list of tags |
-| `weight` ordering | `sort_by: "data.weight"` |
+| `weight` ordering | `sort_by: "data.weight"`; `nav.order` in a sidebar |
 | `.Paginate` | `pagination` front matter ([Pagination](../guide/pagination.md)) |
 | `[permalinks]` | a `permalink` template in the folder's data file ([Routing](../guide/routing.md)) |
 | `slug`, `url` front matter | `permalink` |
@@ -55,6 +55,7 @@ aliases); in Douze some of them are templates or command steps, and some are mis
 | `ref`, `relref` | relative links to `.md` files, rewritten to the page's url, `permalink` included; `broken-links: fail` for `refLinksErrorLevel` |
 | `relURL`, `absURL` | `relative_url`, `absolute_url` |
 | Menus | a sidebar data file and the `nav_*` filters ([Navigation](../guide/navigation.md)) |
+| `sectionPagesMenu`, menus built from sections | `sidebar`, generated from the folders ([Navigation](../guide/navigation.md#generated-from-the-folders)) |
 | Image processing (`.Resize`, `.Fill`) | the `image` tag, `image_url` ([Images](../guide/images.md)) |
 | Chroma highlighting | the [`highlight` step](../guide/syntax-highlighting.md) (TextMate grammars) |
 | Goldmark (GFM extensions on) | Markdig: enable them in `markdown` |
@@ -73,8 +74,8 @@ aliases); in Douze some of them are templates or command steps, and some are mis
   names. Set `layout` once per folder in a data file (`content/posts/posts.yml`).
 - **Drafts are published.** Douze has no `draft` key: a draft page needs `permalink: false`, which also leaves it out
   of the collections.
-- **Lists are built from tags.** A section has no list of its pages: tag them with the folder's data file and loop over
-  `collections.<tag>`.
+- **Lists are built from tags.** Outside [sidebars](../guide/navigation.md), a section has no list of its pages: tag
+  them with the folder's data file and loop over `collections.<tag>`.
 - **Encoding.** Hugo's `html/template` escapes values for their context. Douze encodes Liquid output for the type
   of the file: HTML in pages, XML in feeds, JSON strings in `.json` files. In a page, a value that holds HTML needs
   `raw`. See [Liquid output is encoded](index.md#liquid-output-is-encoded).

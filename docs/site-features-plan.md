@@ -790,7 +790,13 @@ millisecond.
 Front matter `prev: false`, `next: false`, or `prev: { label, link }` are read by the layout, not by the filter
 (`{% assign nav = sidebar | nav_prev_next: page.url %}{% if prev == false %}...`), as today's site does.
 
-**Tests** (`Douze.Tests/Liquid/Filters/NavigationFiltersTests.cs`): active and open flags; prev and next within a
+**Generated from the folders.** Without a written sidebar, `sidebar` is the tree of the content folder, and an item with a
+`folder` in a written one stands for the pages of that folder (`Douze/Workflow/SidebarBuilder.cs`, an option of `collect`,
+which already has every page). It is a default, below the front matter of layouts: `sidebar: false` turns it off. The
+tree is derived from the inputs of `collect` when a unit reads it, so a site without a sidebar does not build it, and its
+hash is a memo of the cache, so a build without changes does not either.
+
+**Tests** (`Douze.Tests/Liquid/Filters/NavigationFiltersTests.cs`, `Douze.Tests/Workflow/SidebarTests.cs`): active and open flags; prev and next within a
 group, none across groups, none at the ends; breadcrumbs; flatten order; bare url resolution through collections
 with a recorded dependency on that url only; locale prefix stripping; labels by locale with fallback; input tree
 unchanged (identity of nodes); a page that reads only `nav_section` of its topic re-renders when another topic
