@@ -263,7 +263,7 @@ internal sealed class Scheduler
             // Only reduce steps contribute scopes; the others never make their descendants wait.
             if (node.Step.EffectiveShape != StepShape.Reduce)
             {
-                ContributionReady.SetResult();
+                ContributionReady.SetResult(true);
             }
         }
 
@@ -274,9 +274,10 @@ internal sealed class Scheduler
         public FileChannel Output { get; }
 
         /// <summary>
-        /// Completed once <see cref="StepRun.Contributions"/> is final, before the channel completes.
+        /// Completed once <see cref="StepRun.Contributions"/> is final, before the channel completes: whether the step
+        /// published it, false for a reduce step that failed or was skipped.
         /// </summary>
-        public TaskCompletionSource ContributionReady { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<bool> ContributionReady { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         /// <summary>
         /// Completed once the node's state is final and its channel is complete.
@@ -286,6 +287,8 @@ internal sealed class Scheduler
         private BuildContext Context => _scheduler._context;
 
         private string Name => Node.Definition.Name;
+
+        private bool KeepGoing => Context.Options.Failure == FailurePolicy.KeepGoing;
 
         /// <summary>
         /// Runs the node and always publishes its outcome: whatever happens, its contribution, its channel and
@@ -305,7 +308,7 @@ internal sealed class Scheduler
             {
                 ReleaseSources(sources);
                 DrainInputs();
-                ContributionReady.TrySetResult();
+                ContributionReady.TrySetResult(false);
                 Output.Complete(Run.State == StepState.Succeeded ? null : new StepUnavailableException(Name, Run.State));
                 Completed.TrySetResult();
             }
@@ -397,6 +400,15 @@ internal sealed class Scheduler
                 initialized = true;
                 await Node.Step.InitializeAsync(Context, token);
 
+                // The step would see the scopes without the contribution of a reduce step that failed or was skipped (a
+                // page without its collections): it is skipped before its first unit. The other policies cancel it once
+                // it reaches the end of its input.
+                if (KeepGoing && ancestors.Any(x => !x.ContributionReady.Task.Result))
+                {
+                    _upstreamUnavailable = true;
+                    return;
+                }
+
                 if (Node.Definition.Incremental && _scheduler._replay is { } replay)
                 {
                     _replay = replay;
@@ -425,7 +437,7 @@ internal sealed class Scheduler
             }
             finally
             {
-                ContributionReady.TrySetResult();
+                ContributionReady.TrySetResult(false);
 
                 if (initialized)
                 {
@@ -545,6 +557,9 @@ internal sealed class Scheduler
         /// <summary>
         /// Reads the entering files (matching source files and the outputs of every need), detects paths coming from two
         /// producers, passes through files the step does not match, and hands the others to <paramref name="consume"/>.
+        /// When a need did not succeed, the step is cancelled; with <see cref="FailurePolicy.KeepGoing"/>, it reads
+        /// everything its needs give instead, so that what it does never depends on when they failed: a map step processes
+        /// those files, a barrier does not run (<see cref="IsInputIncomplete"/>).
         /// </summary>
         private async Task ReadInputsAsync(SourceFiles sources, Func<VirtualFile, ValueTask> consume, CancellationToken token)
         {
@@ -578,9 +593,14 @@ internal sealed class Scheduler
                     }
                     catch (Exception e) when (e is StepUnavailableException or ChannelClosedException { InnerException: StepUnavailableException })
                     {
-                        // A need did not succeed: stop now, the final state is decided from the needs' states.
+                        // A need did not succeed: the final state is decided from the needs' states. Its channel gave
+                        // every file it had before the exception.
                         _upstreamUnavailable = true;
-                        _stepCts.Cancel();
+
+                        if (!KeepGoing)
+                        {
+                            _stepCts.Cancel();
+                        }
                     }
                 }, token));
             }
@@ -588,6 +608,32 @@ internal sealed class Scheduler
             await Task.WhenAll(pumps);
 
             token.ThrowIfCancellationRequested();
+        }
+
+        /// <summary>
+        /// Whether a barrier (reduce, group) that read its inputs must not run: files are missing because a need did not
+        /// succeed, or because of an error on a file (it cannot be read, two producers have its path, it has no group).
+        /// Only with <see cref="FailurePolicy.KeepGoing"/>: the step is already cancelled otherwise.
+        /// </summary>
+        private bool IsInputIncomplete => _upstreamUnavailable || Run.Errors.Count > 0;
+
+        /// <summary>
+        /// Loads the content of <paramref name="file"/> when its hash is not known. With
+        /// <see cref="FailurePolicy.KeepGoing"/>, a content that cannot be read is an error of that file only, and the
+        /// result is false; it stops the step otherwise.
+        /// </summary>
+        private async ValueTask<bool> TryLoadAsync(VirtualFile file, CancellationToken ct)
+        {
+            try
+            {
+                await file.Content.EnsureHashAsync(ct);
+                return true;
+            }
+            catch (Exception e) when (KeepGoing && e is not OperationCanceledException)
+            {
+                ReportFailure(BuildError.FromException(Name, file.Path, e));
+                return false;
+            }
         }
 
         /// <summary>
@@ -642,7 +688,11 @@ internal sealed class Scheduler
         /// </summary>
         private async ValueTask<bool> EnterOnceAsync(VirtualFile file, string producer, CancellationToken token)
         {
-            await file.Content.EnsureHashAsync(token);
+            if (!await TryLoadAsync(file, token))
+            {
+                return false;
+            }
+
             var reference = file.Ref;
             (string Producer, FileRef Ref) existing;
 
@@ -695,7 +745,12 @@ internal sealed class Scheduler
                 // Loaded before the slot is taken when its hash is not known: the read overlaps with the units that
                 // run, and the hash of the input ref never blocks a thread. Content whose hash is known (from the
                 // cache) is read only if the unit runs.
-                await file.Content.EnsureHashAsync(ct);
+                if (!await TryLoadAsync(file, ct))
+                {
+                    Run.AddUnitDone();
+                    Context.View.StepProgress(Run);
+                    return;
+                }
 
                 if (variants != null && file.Variant != null && VariantSharing.KeyOf(file) is { } variantKey)
                 {
@@ -737,6 +792,11 @@ internal sealed class Scheduler
             var step = (IReduceStep)Node.Step;
             var files = await ReadAllInputsAsync(sources, token);
 
+            if (IsInputIncomplete)
+            {
+                return;
+            }
+
             Run.AddUnits(1);
             Run.UnitsFinal = true;
 
@@ -748,6 +808,11 @@ internal sealed class Scheduler
         {
             var step = (IGroupStep)Node.Step;
             var files = await ReadAllInputsAsync(sources, token);
+
+            if (IsInputIncomplete)
+            {
+                return;
+            }
 
             // Files are sorted, so every group's files are sorted too.
             var resolver = new GroupKeyResolver(Node.Definition.GroupBy!, Context, Name);
@@ -788,6 +853,12 @@ internal sealed class Scheduler
 
             var ordered = groups.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => new FileGroup(x.Key, x.Value)).ToArray();
             DependencyTracker.Current = null;
+
+            // A file without a key is missing from a group, and nobody knows which.
+            if (IsInputIncomplete)
+            {
+                return;
+            }
 
             Run.AddUnits(ordered.Length);
             Run.UnitsFinal = true;
@@ -839,7 +910,11 @@ internal sealed class Scheduler
                 }
                 else
                 {
-                    await file.Content.EnsureHashAsync(token);
+                    if (!await TryLoadAsync(file, token))
+                    {
+                        return;
+                    }
+
                     file = file.WithoutBytes();
                 }
 
@@ -858,7 +933,7 @@ internal sealed class Scheduler
             if (unread.Length > 0)
             {
                 var options = new ParallelOptions { MaxDegreeOfParallelism = Context.MaxDegreeOfParallelism, CancellationToken = token };
-                await Parallel.ForEachAsync(unread, options, static (file, ct) => file.Content.EnsureHashAsync(ct));
+                await Parallel.ForEachAsync(unread, options, async (file, ct) => await TryLoadAsync(file, ct));
             }
 
             return files;
@@ -939,7 +1014,7 @@ internal sealed class Scheduler
             // dependent may have to read them to make room in its channel.
             if (Node.Step.EffectiveShape == StepShape.Reduce)
             {
-                ContributionReady.TrySetResult();
+                ContributionReady.TrySetResult(true);
             }
 
             // Without the slot: a full channel waits for its consumer, whose units need slots to empty it.

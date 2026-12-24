@@ -4,6 +4,7 @@ using Douze.FileSystems;
 using Douze.Nodes;
 using Douze.Progress;
 using Douze.Workflow;
+using Douze.Workflow.Scheduling;
 using Xunit;
 
 namespace Douze.Tests.Workflow.Commands;
@@ -111,6 +112,31 @@ public class WorkerCommandStepTests : CommandTestBase
         Assert.Equal("/a.txt", error.File?.FullName);
         Assert.Equal("TS2304: Cannot find name 'foo' (line 12, column 3)", error.Message);
         Assert.Equal("B", await OutputTextAsync(result["work"], "/b.txt"));
+    }
+
+    [Fact]
+    public async Task CommandsAfterAFailureProcessTheFilesTheyReceive()
+    {
+        // The processes start long after 'work' failed. A batch command gets its whole input at once: it does not run.
+        await Source.WriteTextFileAsync("/a.txt", "ERROR");
+        await Source.WriteTextFileAsync("/b.txt", "b");
+
+        var workflow = Workflow(
+            Step("pages", "frontmatter", inputs: ["**"]),
+            Command("work", Tool("worker-echo", "1"), CommandMode.Worker, needs: ["pages"]),
+            Command("filter", Tool("filter-upper"), CommandMode.Filter, needs: ["work"]),
+            Command("again", Tool("worker-echo", "1"), CommandMode.Worker, needs: ["filter"]),
+            Command("batch", Tool("batch-copy", "{{ inputs }}", "{{ outputs }}"), CommandMode.Batch, needs: ["again"]),
+            Step("write", "write", needs: ["again", "batch"]));
+
+        var result = await RunAsync(workflow, failure: FailurePolicy.KeepGoing);
+
+        Assert.Equal("/a.txt", Assert.Single(result.Errors).File?.FullName);
+        Assert.Equal(StepState.Skipped, result["again"].State);
+        Assert.Equal("B", await OutputTextAsync(result["again"], "/b.txt"));
+        Assert.Equal(StepState.Skipped, result["batch"].State);
+        Assert.Empty(result["batch"].Results);
+        Assert.Equal("B", await Output.ReadAllTextAsync("/b.txt"));
     }
 
     [Fact]

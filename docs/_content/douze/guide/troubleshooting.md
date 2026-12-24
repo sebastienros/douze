@@ -69,8 +69,8 @@ douze.yml(4,3): error: unknown built-in step 'writ'; did you mean 'write'?
 ```
 
 By default, a failing step stops, the steps that need it are skipped, and the other steps finish, so you see every
-error of the build. `--keep-going` makes the failing step process its other files too. `--fail-fast` stops everything
-on the first error.
+error of the build. `--keep-going` makes the failing step process its other files too, and
+[writes the pages that did not fail](../reference/cli.md#failures). `--fail-fast` stops everything on the first error.
 
 `-v` (`--verbose`) adds stack traces, a line per unit in the plain view, and the output of batch commands, whose working
 folders under `.douze/tmp/` it keeps. `--print-workflow` prints the workflow the build runs, the default steps

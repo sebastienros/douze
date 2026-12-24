@@ -665,8 +665,26 @@ A map step whose processing loop fails outside a unit also stops reading its inp
 `StepUnavailableException`; every dependent stops when it reaches it, is marked `Skipped`, drains its other inputs,
 completes its own channel the same way, and the rest of the graph continues. Independent nodes finish
 normally. A streaming dependent may have processed files before the failure and emitted outputs
-downstream: it is `Skipped` all the same, and its `Results` are not reused (section 7.5 replays
-succeeded steps only).
+downstream: it is `Skipped` all the same. With `KeepGoing`, dependents do not stop there: see below.
+
+**After a failure with `KeepGoing`.** Nothing is cancelled, so what a failed build writes and reports
+does not depend on timing. The dependents are still `Skipped` (or `Failed`, when a unit of their own
+fails), but:
+
+- a map node reads every need to the end and processes the files it receives, including those a need
+  gave before it failed;
+- a reduce or group node reads every need to the end too, and passes through the files it does not
+  match, but does not run when files are missing from its input: a need did not succeed, or a file has an
+  error (it cannot be read, two needs give its path, its group key fails);
+- a node that reads scopes does not start when a reduce node among its ancestors did not publish its
+  contribution (`ContributionReady` is false): `layout` would otherwise render pages without their
+  collections. A node that reads none (`Step.ReadsScopes`, such as `write`) has nothing to miss;
+- a file whose content cannot be read is an error of that file, not of the step.
+
+The alternative is to write nothing after a failure. `write` would then hold every file until all its
+ancestors are done, in every build with the option, failed or not, which gives up streaming and keeps the
+site in memory. Skipping every node after any barrier that did not run has the same cost: `write` would wait
+for the search index before writing a page.
 
 **Failure policy** (`Douze/Workflow/FailurePolicy.cs`, `enum FailurePolicy { Default, FailFast, KeepGoing }`):
 
@@ -674,7 +692,7 @@ succeeded steps only).
 |---|---|---|---|
 | `Default` | S stops at once: its remaining units are cancelled through a per-step linked `CancellationTokenSource`; the first error is reported with the file | Skipped | Finish |
 | `FailFast` (`--fail-fast`) | The build's `CancellationTokenSource` is cancelled; every running step stops | Skipped | Cancelled |
-| `KeepGoing` (`--keep-going`) | S keeps processing its other units and reports every error | Skipped | Finish |
+| `KeepGoing` (`--keep-going`) | S keeps processing its other units and reports every error | Skipped; map steps finish the files they receive, as described above | Finish |
 
 A unit failure is any exception thrown by the step for that unit, converted to a `BuildError`
 (`Douze/Workflow/BuildError.cs`):
