@@ -14,7 +14,7 @@ aliases); in Douze some of them are templates or command steps, and some are mis
 | Hugo | Douze |
 |---|---|
 | `hugo.toml` / `hugo.yaml` | `douze.yml` ([Configuration](../guide/configuration.md)) and `_data/site.yml` for values |
-| `baseURL` | `site.url` |
+| `baseURL` | `site.url` in `douze.yml` |
 | `params` | any data file: `data/site.yml` with `params:` is `site.params` |
 | `content/` | `site.content: content` |
 | `layouts/` | `site.includes: layouts`, with Liquid files |
@@ -39,27 +39,30 @@ aliases); in Douze some of them are templates or command steps, and some are mis
 | `{{< figure src="x.png" >}}`, `{{% note %}}` | `{% figure src: "x.png" %}`, `{% note %}...{% endnote %}` with shortcode files |
 | Template lookup (`_default/single.html`, `posts/list.html`) | `layout` in front matter or in the folder's data file |
 | `_index.md` (a section's list page) | `index.md`; its front matter overrides the folder's data |
-| Page bundles (`posts/x/index.md` and its images) | the same: the page is `/posts/x/` and its files are copied next to it |
+| Page bundles (`posts/x/index.md` and its images) | the same: the page is `/posts/x/` and its files are copied next to it; an image next to `x.md` works too ([Markdown](../guide/markdown.md#images-and-files-next-to-a-page)) |
 | `range .Pages`, sections | `collections.<tag>`: a data file in the folder sets `tags` |
 | Taxonomies, term pages | `tags` and `collections.<tag>`; term pages with pagination over a list of tags |
 | `weight` ordering | `sort_by: "data.weight"`; `nav.order` in a sidebar |
 | `.Paginate` | `pagination` front matter ([Pagination](../guide/pagination.md)) |
 | `[permalinks]` | a `permalink` template in the folder's data file ([Routing](../guide/routing.md)) |
 | `slug`, `url` front matter | `permalink` |
-| `aliases` | none |
+| `aliases` | the same, with the [`redirects` step](../reference/steps/redirects.md); an address that starts with `/` is from the root of the site, so a translated page writes its locale (`/ja/old/`) |
 | `draft: true` (skipped unless `-D`) | `permalink: false` |
 | `.Summary`, `<!--more-->` | `{{ content \| excerpt }}` |
+| Tabs shortcodes of a theme | `::::tabs` and `:::tab[Label]` in Markdown, with `customcontainers` ([Tabs](../guide/markdown.md#tabs)) |
 | `.TableOfContents` | the `headings` step and the `toc` filter |
 | `.WordCount`, `.ReadingTime` | Liquid ([reading time](../recipes/reading-time.md)) |
-| `ref`, `relref` | relative links to `.md` files, rewritten to the page's url |
+| `ref`, `relref` | relative links to `.md` files, rewritten to the page's url, `permalink` included; `broken-links: fail` for `refLinksErrorLevel` |
 | `relURL`, `absURL` | `relative_url`, `absolute_url` |
 | Menus | a sidebar data file and the `nav_*` filters ([Navigation](../guide/navigation.md)) |
 | `sectionPagesMenu`, menus built from sections | `sidebar`, generated from the folders ([Navigation](../guide/navigation.md#generated-from-the-folders)) |
 | Image processing (`.Resize`, `.Fill`) | the `image` tag, `image_url` ([Images](../guide/images.md)) |
 | Chroma highlighting | the [`highlight` step](../guide/syntax-highlighting.md) (TextMate grammars) |
 | Goldmark (GFM extensions on) | Markdig: enable them in `markdown` |
-| Built-in RSS, sitemap, robots.txt | templates ([RSS](../recipes/rss.md), [sitemap](../recipes/sitemap.md)) |
+| Built-in sitemap and robots.txt | written when `site.url` is set in `douze.yml` ([sitemap](../recipes/sitemap.md)); a `sitemap.xml.liquid` replaces it |
+| Built-in RSS | a template ([RSS](../recipes/rss.md)) |
 | Multilingual sites | `site.locales` and the `localize` step |
+| Versioned docs (`params.versions` and a branch or a site per version) | a folder per version and the `versions` step ([Versioned docs](../guide/versions.md)) |
 | `getJSON`, `resources.GetRemote` | data written before the build ([Data files](../guide/data.md)) |
 
 ## Differences to watch for
@@ -94,6 +97,10 @@ site:
 markdown:
   extensions: [pipetables, strikethrough, tasklists, autolinks, footnotes, definitionlists, attributes]
 ```
+
+`attributes` reads Hugo's `## Title {#id .class}`. Attributes of another block go
+[before it](../reference/configuration.md#attributes), not on the line after it, and a name needs a value
+(`{hidden=""}`).
 
 ```yaml title="data/site.yml"
 title: My Hugo site
@@ -208,8 +215,8 @@ douze -o public --plain
 diff -r old public
 ```
 
-Hugo writes feeds, a sitemap and taxonomy pages that Douze does not: add the templates you need, and set redirects for
-`aliases` on the web server.
+Hugo writes feeds and taxonomy pages that Douze does not: add the templates you need. The
+[`redirects` step](../recipes/redirects.md) writes the pages of `aliases`, or the redirects of your web server.
 
 ## See also
 

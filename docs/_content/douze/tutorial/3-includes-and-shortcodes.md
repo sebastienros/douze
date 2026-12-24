@@ -44,9 +44,9 @@ Douze sets on every page: the date the page's file was last changed. So the foot
 
 Add the header at the top of the home, about and projects pages, and the footer at the bottom:
 
-{% tabs %}
+::::tabs[Files]
 
-{% tab "index.md" %}
+:::tab[index.md]
 
 ```md title="_content/index.md" ins={4,17}
 ---
@@ -68,9 +68,9 @@ This is where I write about learning Douze.
 {% include "footer.html" %}
 ```
 
-{% endtab %}
+:::
 
-{% tab "about.md" %}
+:::tab[about.md]
 
 ````md title="_content/about.md" ins={11,29}
 ---
@@ -104,9 +104,9 @@ I am still learning Liquid, so expect a few mistakes.
 {% include "footer.html" %}
 ````
 
-{% endtab %}
+:::
 
-{% tab "projects.html" %}
+:::tab[projects.html]
 
 ```html title="_content/projects.html" ins={4,12}
 ---
@@ -123,9 +123,9 @@ title: My projects
 {% include "footer.html" %}
 ```
 
-{% endtab %}
+:::
 
-{% endtabs %}
+::::
 
 Open `http://localhost:8080/about/`: the navigation is at the top and the footer at the bottom. Change a link in
 `_includes/header.html` and save: Douze renders the three pages again, because they use the include.

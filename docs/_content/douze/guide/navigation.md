@@ -109,7 +109,7 @@ Without a `_data/sidebar.yml`, `sidebar` is the tree of the content folder:
 <img src="/douze/assets/sidebar-generated-dark.png" class="shot__dark" width="720" height="400" loading="lazy" alt="The same page and sidebar with a dark color scheme.">
 </figure>
 
-A folder is a group, linked to its index page if it has one, and a page is a link labeled with its title. Items are
+A folder is a group, linked to its index page (`index.md` or `README.md`) if it has one, and a page is a link labeled with its title. Items are
 sorted by file name, with numbers compared as numbers: `2-first-site.md` is before `10-next-steps.md`.
 
 Front matter changes the item of a page:
@@ -274,6 +274,21 @@ page.
 
 Each other menu is its own data file, such as `_data/topnav.yml` or `_data/footer.yml`. The filters work on any of them;
 only `sidebar` can include folders.
+
+## A sidebar shared by versions
+
+On a site with [several versions](versions.md), the links of a sidebar start at the version folder (`/install/`). The
+named argument `prefix` of `nav_active`, `nav_prev_next`, `nav_breadcrumbs`, `nav_section` and `nav_flatten` is the
+prefix of the page's version and locale. It is removed from the URL, and used to find the titles of items that are only
+a URL. The layout writes it in front of the links:
+
+```liquid
+{%- assign v = page_versions[url] -%}
+{%- assign nav = sidebar | nav_active: url, prefix: v.prefix -%}
+{%- for group in nav %}{% for item in group.items %}
+<a href="{{ v.prefix }}{{ item.link }}">{{ item | nav_label }}</a>
+{%- endfor %}{% endfor %}
+```
 
 ## See also
 

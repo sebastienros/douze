@@ -182,11 +182,12 @@ internal sealed partial class SidebarBuilder
     /// </summary>
     private static Hash128 MemoKey(Source[] sources, ScopeSet scopes, BuildContext build)
     {
-        var hashes = new List<Hash128>(sources.Length * 2 + scopes.Folders.Count * 2 + 3)
+        var hashes = new List<Hash128>(sources.Length * 2 + scopes.Folders.Count * 2 + 4)
         {
-            Hash128.OfText("sidebar 1"),
+            Hash128.OfText("sidebar 2"),
             Hash128.OfText(build.Site.ContentFolder.FullName),
             build.Locales.Hash,
+            build.Urls.IndexNames.Hash,
         };
 
         foreach (var (metadata, path) in sources)
@@ -326,9 +327,7 @@ internal sealed partial class SidebarBuilder
         var folder = _lastFolder!;
 
         // A page written where the index of its folder would be is its index, whatever the name of its file.
-        var isIndex = name == "index";
-
-        if (folder.Index == null ? isIndex || url == _lastUrl : isIndex && folder.Index.Name != "index")
+        if (folder.Index == null ? Rank(name) > 0 || url == _lastUrl : Rank(name) > Rank(folder.Index.Name))
         {
             if (folder.Index is { } other)
             {
@@ -341,6 +340,15 @@ internal sealed partial class SidebarBuilder
         {
             folder.Pages.Add(page);
         }
+    }
+
+    /// <summary>
+    /// 'index' is the index page of its folder before the other names of an index page (<see cref="IndexNames"/>), such as
+    /// a README with a permalink of its own.
+    /// </summary>
+    private int Rank(string name)
+    {
+        return name.Equals("index", StringComparison.OrdinalIgnoreCase) ? 2 : _build.Urls.IndexNames.Contains(name) ? 1 : 0;
     }
 
     /// <param name="path">The folder relative to the content folder, as sidebars name it.</param>

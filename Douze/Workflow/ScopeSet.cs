@@ -15,6 +15,7 @@ internal sealed class SiteScope
     private readonly NodeObject? _values;
     private readonly Lazy<NodeObject>? _load;
     private readonly (string Key, Func<Hash128> Hash)? _derived;
+    private readonly Func<Hash128, Node?>? _loadKey;
     private readonly IReadOnlyDictionary<string, Hash128>? _keys;
     private readonly ConcurrentDictionary<string, Hash128>? _keyHashes;
     private HashSlot _hash;
@@ -32,11 +33,14 @@ internal sealed class SiteScope
     /// <summary>
     /// A scope restored from the disk cache: the hashes of its keys are known, its values are read by
     /// <paramref name="load"/> when a unit reads them. Units replayed from the cache only compare hashes.
+    /// <paramref name="loadKey"/> reads the value of one key from its hash, null when it is not stored apart, so that a
+    /// unit that reads the collections does not load the other values of their step.
     /// </summary>
-    public SiteScope(string source, Hash128 valuesHash, IReadOnlyDictionary<string, Hash128> keyHashes, Func<NodeObject> load)
+    public SiteScope(string source, Hash128 valuesHash, IReadOnlyDictionary<string, Hash128> keyHashes, Func<NodeObject> load, Func<Hash128, Node?> loadKey)
     {
         Source = source;
         _keys = keyHashes;
+        _loadKey = loadKey;
         _load = new Lazy<NodeObject>(load, LazyThreadSafetyMode.ExecutionAndPublication);
         _hash.Set(Hash128.Combine(Hash128.OfText(source), valuesHash));
     }
@@ -59,10 +63,25 @@ internal sealed class SiteScope
 
     public bool TryGetValue(string key, out Node? value)
     {
-        if ((_keys != null || _derived != null) && !ContainsKey(key))
+        if (_derived != null && !ContainsKey(key))
         {
             value = null;
             return false;
+        }
+
+        if (_keys != null)
+        {
+            if (!_keys.TryGetValue(key, out var hash))
+            {
+                value = null;
+                return false;
+            }
+
+            if (_loadKey!(hash) is { } loaded)
+            {
+                value = loaded;
+                return true;
+            }
         }
 
         return Values.TryGetItem(key, out value);

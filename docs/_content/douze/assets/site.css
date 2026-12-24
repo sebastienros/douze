@@ -415,28 +415,19 @@ kbd {
 .code-copy.is-copied { color: var(--tip); border-color: var(--tip); opacity: 1 !important; }
 .code-copy:focus-visible { opacity: 1; }
 
-/* Tabs shortcode */
+/* Tabs (the stylesheet is Douze's) */
 
-.tabs { margin: 0 0 20px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
-.tabs__list { display: flex; gap: 2px; padding: 6px 6px 0; border-bottom: 1px solid var(--line); overflow-x: auto; }
-.tabs__button {
-  padding: 8px 14px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: none;
-  color: var(--muted);
-  font: 600 14px/1.2 var(--font-body);
-  cursor: pointer;
-  white-space: nowrap;
+:root {
+  --douze-tabs-accent: var(--accent);
+  --douze-tabs-active: var(--accent-ink);
+  --douze-tabs-text: var(--muted);
+  --douze-tabs-border: var(--line);
+  --douze-tabs-focus: var(--focus);
+  --douze-tabs-background: var(--surface);
+  --douze-tabs-font: 600 14px/1.2 var(--font-body);
+  --douze-tabs-margin: 0 0 20px;
+  --douze-tabs-radius: var(--radius);
 }
-.tabs__button:hover { color: var(--ink); }
-.tabs__button[aria-selected="true"] { color: var(--accent-ink); border-bottom-color: var(--accent); }
-.tab { padding: 16px 16px 0; }
-.tab > :last-child { margin-bottom: 16px; }
-.tab .code { margin-bottom: 16px; }
-.tabs.is-ready .tab__label { display: none; }
-.tabs.is-ready .tab[hidden] { display: none; }
-.tab__label { margin: 0 0 8px !important; padding: 0 !important; border: 0 !important; font-size: 14px !important; }
 
 /* Pager and footer */
 

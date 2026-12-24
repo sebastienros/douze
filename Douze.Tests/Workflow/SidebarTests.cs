@@ -95,6 +95,54 @@ public class SidebarTests : CacheTestBase
     }
 
     [Fact]
+    public async Task AReadmeIsTheIndexOfItsFolder()
+    {
+        await PageAsync("README.md", "title: Welcome");
+        await PageAsync("guide/README.md", "title: Guide");
+        await PageAsync("guide/a.md", "title: A");
+        await PageAsync("moved/README.md", "title: Moved\npermalink: /elsewhere/");
+        await PageAsync("moved/a.md", "title: A");
+        await PageAsync("both/README.md", "title: Readme\npermalink: /both/readme/");
+        await PageAsync("both/index.md", "title: Both");
+        await PageAsync("feed.md", "permalink: /feed.xml");
+
+        // Not the feed, a Markdown page that is not HTML.
+        AssertOutline("""
+            Welcome /
+            Both /both/
+              Readme /both/readme/
+            Guide /guide/
+              A /guide/a/
+            Moved /elsewhere/
+              A /moved/a/
+            """, await OutlineAsync());
+    }
+
+    [Fact]
+    public async Task TheSidebarFollowsTheIndexNamesFromTheCache()
+    {
+        await PageAsync("guide/README.md", "title: Guide\npermalink: /guide-readme/");
+        await PageAsync("guide/a.md", "title: A");
+
+        async Task<string> BuildAsync(string options)
+        {
+            var settings = WorkflowLoader.Load($$"""
+                steps:
+                  pages: { inputs: "_content/**", uses: frontmatter }
+                  permalink: { needs: pages, uses: permalink{{options}} }
+                  collections: { needs: permalink, uses: collect }
+                  render: { needs: [permalink, collections], uses: liquid }
+                  write: { needs: render, uses: write }
+                """, "douze.yml");
+            return Outline(await BuildCachedAsync(settings.Workflow!));
+        }
+
+        AssertOutline("Guide /guide-readme/\n  A /guide/a/", await BuildAsync(""));
+        AssertOutline("Guide\n  A /guide/a/\n  Guide /guide-readme/", await BuildAsync(", with: { index: [index] }"));
+        AssertOutline("Guide /guide-readme/\n  A /guide/a/", await BuildAsync(""));
+    }
+
+    [Fact]
     public async Task FrontMatterAndFolderDataDescribeTheItems()
     {
         await PageAsync("guide/guide.md", "title: The long title\nnav: { label: Guide, badge: New, order: 2 }");
@@ -426,7 +474,7 @@ public class SidebarTests : CacheTestBase
 
         var result = await BuildSuccessfullyAsync();
         var contributions = result["collections"].Contributions;
-        Assert.Equal("collections", contributions.Site.Single().Values.Single().Key);
+        Assert.False(contributions.Site.Single().Values.ContainsKey("sidebar"));
         Assert.Null(contributions.Default);
     }
 

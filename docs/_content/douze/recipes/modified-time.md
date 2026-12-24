@@ -73,7 +73,8 @@ from one CI build to the next, so the pages that show them are reused too.
 
 ## Set the date by hand
 
-A page can also carry its own date in front matter, under another name, and the layout prefer it:
+A page can also carry its own date in front matter, under another name, and the layout prefer it. The
+[sitemap](sitemap.md#give-the-last-change) reads `updated` too, and never `page.date`:
 
 ```md
 ---

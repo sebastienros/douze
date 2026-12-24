@@ -11,8 +11,10 @@ Douze renders templates with [Fluid](https://github.com/sebastienros/fluid), a .
 This page lists what Douze adds or changes.
 
 The values templates see are on the [template data](template-data.md) page. `include` and `render` load files from
-the includes folder, with `.liquid` as the default extension. `include` renders the file once, unless it has `for`: unlike Shopify's, it
-does not look for a variable named like the file.
+the includes folder, with `.liquid` as the default extension. `include` renders the file once, unless it has `for`:
+unlike Shopify's, it does not look for a variable named like the file. `version-head`, `version-picker` and
+`version-banner` come with Douze, for [versioned docs](steps/versions.md#includes), unless the folder has a file with
+that name.
 
 ## Filters
 
@@ -77,6 +79,7 @@ scripts are kept.
 
 Renders a string as Markdown to HTML with the site's pipeline (the `markdown` section of `douze.yml`). With
 `inline: true`, a single paragraph is returned without its `<p>`: `<strong>a</strong> b`. Nil is an empty string.
+Relative links and images start from the folder of the page.
 
 ### strip_markdown
 
@@ -84,7 +87,7 @@ Renders a string as Markdown to HTML with the site's pipeline (the `markdown` se
 {{ "**a** &amp; [b](c)" | strip_markdown }}
 ```
 
-`a & b`: the Markdown rendered, then its tags removed and entities decoded, trimmed.
+`a & b`: the Markdown rendered, then its tags removed and entities decoded, trimmed. Broken links are not reported.
 
 ### excerpt
 
@@ -274,7 +277,7 @@ The key of the locale whose prefix starts the url (`/ja/x/` is `ja`), the defaul
 Every page the site serves in every locale, as `{ locale, lang, url, fallback, data }` with the url normalized: each
 collection item with its locale, and with `site.locales.fallback`, for a page of the default locale under the locale
 root, one entry per locale that has no page at that url (`fallback: true`, with the default locale page's data). In the
-order of the items, each followed by its fallbacks. For sitemaps.
+order of the items, each followed by its fallbacks.
 
 ### previous_item and next_item
 
@@ -305,6 +308,10 @@ group), and anything a layout reads (`icon`, `badge`, `collapsed`, `external`). 
 Every navigation filter compares links and urls without `index.html`, and removes the url's locale prefix when no link
 of the sidebar has one. A page that uses one depends on the whole sidebar. See
 [Navigation and sidebars](../guide/navigation.md).
+
+The named argument `prefix` of the navigation filters (`nav_active: url, prefix: "/ja/3.0"`) is removed from the url
+instead of the locale prefix, and gives the titles of bare urls, for a
+[sidebar shared by versions](../guide/navigation.md#a-sidebar-shared-by-versions). Links stay as written.
 
 ### nav_prev_next
 
@@ -444,7 +451,8 @@ Some *Markdown* in a layout.
 ```
 
 Renders its body as Markdown to HTML with the site's pipeline, in layouts and HTML pages. In a Markdown page its output
-is a raw region that the page's Markdown pass keeps as it is.
+is a raw region that the page's Markdown pass keeps as it is. Relative links and images start from the folder of the
+page, in a layout too.
 
 ### include_markdown
 
@@ -456,7 +464,8 @@ is a raw region that the page's Markdown pass keeps as it is.
 Renders a Markdown file as a Liquid template with the page's variables. The path is relative to the content folder, or
 with `./` and `../` to the including file. The file's front matter values are variables that the page's names hide,
 and the named arguments hide both. In a Markdown page, the output is Markdown source that the page renders, every line
-indented like the tag so that it stays in its list item; elsewhere it is rendered to HTML. Its fences are not Liquid.
+indented like the tag so that it stays in its list item; elsewhere it is rendered to HTML. Its relative links and
+images start from the folder of the page, not of the included file. Its fences are not Liquid.
 Includes nest up to 16 deep, and the page renders again when the file changes. A partial that is not a page sets
 `permalink: false`.
 
@@ -501,12 +510,12 @@ display: block
 args: [label]
 params: [variant]
 ---
-<div class="tabs" data-label="{{ label }}" data-variant="{{ variant }}">{{ body }}</div>
+<div class="card" data-label="{{ label }}" data-variant="{{ variant }}">{{ body }}</div>
 ```
 
 | Front matter | Default | Meaning |
 |---|---|---|
-| `block` | `false` | `true`: a paired tag, `{% tabs %}...{% endtabs %}`. |
+| `block` | `false` | `true`: a paired tag, `{% card %}...{% endcard %}`. |
 | `display` | `block` when paired, `inline` otherwise | `block`: in a Markdown page, the output is a raw region at the column of the tag. `inline`: the output is written in the text, and a paired body has no `<p>`. |
 | `args` | none | Names of the positional arguments, which become variables. |
 | `params` | none | Names of the named arguments the template reads: one a call does not pass is nil instead of the page's value of that name. |
@@ -541,6 +550,6 @@ build before it starts (exit code 2), with their position:
 | `unknown key '<key>' in the front matter of shortcode '<name>'; expected 'block', 'display', 'args' or 'params'` |
 
 An error while rendering names the shortcode and the page:
-`error: render: /docs/a.md: shortcode 'tabs' (/_includes/shortcodes/tabs.liquid(3,12)): ...`, and an unknown tag
-suggests a shortcode: `Unknown tag 'tabss'; did you mean 'tabs'?`. See
+`error: render: /docs/a.md: shortcode 'card' (/_includes/shortcodes/card.liquid(3,12)): ...`, and an unknown tag
+suggests a shortcode: `Unknown tag 'cardd'; did you mean 'card'?`. See
 [Includes and shortcodes](../guide/shortcodes.md).

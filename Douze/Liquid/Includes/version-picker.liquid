@@ -1,0 +1,21 @@
+{%- assign v = page_versions[url] %}
+{%- if v %}
+<details class="version-picker">
+  <summary>{{ v.version.label }}</summary>
+  <ul>
+  {%- for link in v.links %}
+    <li><a href="{{ link.url }}"{% if link.current %} aria-current="true"{% endif %}{% if link.exact %} data-same-page{% endif %}>{{ link.version.label }}
+      {%- if link.version.status != "maintained" %} <small>{{ i18n[locale].versions.status[link.version.status] | default: link.version.status }}</small>{% endif %}</a></li>
+  {%- endfor %}
+  </ul>
+</details>
+<script>
+  // The same page keeps the query and the anchor.
+  document.currentScript.previousElementSibling.addEventListener("toggle", e => {
+    for (const link of e.target.querySelectorAll("a[data-same-page]")) {
+      link.search = location.search;
+      link.hash = location.hash;
+    }
+  });
+</script>
+{%- endif %}

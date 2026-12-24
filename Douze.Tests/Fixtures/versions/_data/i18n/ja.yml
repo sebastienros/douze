@@ -1,0 +1,6 @@
+versions:
+  unreleased: 開発中のバージョンのドキュメントです。
+  unmaintained: バージョン {version} はメンテナンスされていません。
+  same_page: 現在のバージョン {version} のこのページを見る
+  other_page: 現在のバージョン {version} のドキュメントを見る
+  status: { unreleased: 開発中, stable: 安定版, unmaintained: 終了 }

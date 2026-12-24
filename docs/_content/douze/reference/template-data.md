@@ -173,6 +173,16 @@ Set by the [localize step](steps/localize.md) on every page under the locale roo
 The `t` filter reads the page's `locale` and the strings of `site.locales.strings`
 (`i18n.<locale>`). See [Internationalization](../guide/internationalization.md).
 
+## Version values
+
+Published by the [versions step](steps/versions.md) as site data, for a site with
+[versioned docs](../guide/versions.md):
+
+| Name | Value |
+|---|---|
+| `page_versions[url]` | `{ version, prefix, path, url, canonical, links, aliases }` of the page |
+| `versions` | The list of versions, as `_data/versions.yml` has it |
+
 ## Image data
 
 | Name | Set by | Value |
@@ -223,6 +233,7 @@ Command steps render `run` and `env` with their own values (`step`, `site`, `cwd
 | `sidebar` | [collect](steps/collect.md#include-folders-in-a-written-sidebar) | Its `folder` items are replaced by the pages of the folder. |
 | `pagination` | [paginate](steps/paginate.md) | Paginates the page. |
 | `layout` | [layout](steps/layout.md) | The layout file of the includes folder. |
+| `aliases` | [redirects](steps/redirects.md) | The old addresses of the page, redirected to it. |
 | `liquid` | [liquid](steps/liquid.md) | `false` leaves the page out of Liquid. |
 | `markdown` | [markdown](steps/markdown.md) | `false` leaves the page as Markdown. |
 | `localize` | [localize](steps/localize.md) | `false` leaves the page as it is. |

@@ -98,7 +98,8 @@ Use **Markdown** here.
   `<p>`: `Press {% kbd %}**Ctrl**{% endkbd %}`.
 
 The output of a block shortcode in a Markdown page is kept as it is by the page's Markdown pass, blank lines included,
-even inside a list item or a block quote.
+even inside a list item or a block quote. Only its relative urls change: `{% figure src: "pic.png" %}` whose template
+writes `<img src="{{ src }}">` shows the `pic.png` next to the page's source file.
 
 ### Slots
 
@@ -117,23 +118,27 @@ Run the install script.
 A shortcode can use another one, and a body can contain shortcodes:
 
 ```md
-{% tabs %}
-{% tab "macOS" %}
-Run the shell script.
-{% endtab %}
-{% tab "Windows" %}
-Run the PowerShell script.
-{% endtab %}
-{% endtabs %}
+{% cards %}
+{% card "Install" %}
+Run the install script.
+{% endcard %}
+{% card "Configure" %}
+Write a `douze.yml`.
+{% endcard %}
+{% endcards %}
 ```
+
+:::tip
+Tabs need no shortcode: Markdown has [`::::tabs`](markdown.md#tabs).
+:::
 
 ### Errors
 
 An error in a shortcode names the shortcode, its position and the page, and an unknown tag suggests a shortcode:
 
 ```txt
-error: render: /docs/a.md: shortcode 'tabs' (/_includes/shortcodes/tabs.liquid(3,12)): ...
-Unknown tag 'tabss'; did you mean 'tabs'?
+error: render: /docs/a.md: shortcode 'cards' (/_includes/shortcodes/cards.liquid(3,12)): ...
+Unknown tag 'cardss'; did you mean 'cards'?
 ```
 
 An invalid shortcode file stops the build before it starts, with its position. A page renders again when a shortcode
@@ -165,6 +170,7 @@ permalink: false
 - In a Markdown page, the included file's output is Markdown that the page renders: its `## Requirements` is a
   heading of the page, in its table of contents. Every line is indented like the tag, so an include stays in its list
   item.
+- Its relative links and images start from the folder of the page, not of the included file.
 - In an HTML page or a layout, it is rendered to HTML.
 - The front matter of the included file provides variables, which the page's names hide; named arguments hide both.
 - `permalink: false` keeps the partial from being a page of its own.
