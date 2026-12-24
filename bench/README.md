@@ -908,3 +908,19 @@ time.
    read from the cache are created at their size: 940 MB. 4 cores, Linux, medians of 5 alternating runs, synthetic
    32,000: warm 1.88 to 1.65 s, clean 10.98 to 8.90 s. The peak RSS of a clean build went from 1.9 to 2.2 GB with
    Satori, which collects less often when less is allocated; with the standard GC it is the same (1.1 GB).
+
+21. *Fixed: `Scheduler.ReadAllInputsAsync`, `ResultKey`, `Utf8Blocks.Encode`.* **A barrier over a site of cached files
+   worked for nothing.** Before a reduce step replayed, the scheduler "loaded" 32,000 files whose hashes were known
+   (28 ms of `Parallel.ForEachAsync`), and the result key sorted inputs that were in order. `collect` paid it on every
+   site. A text waiting at a barrier was also encoded through 64 KB buffers, whatever its size. Synthetic sites, 4 cores,
+   Linux, native binary, runs of main (with 20) and of the change alternated (medians):
+
+   | Build | Runs | Wall (s) | CPU (s) | Peak RSS (MB) |
+   |---|---:|---:|---:|---:|
+   | 32,000 pages, edit | 11 | 1.32 to 1.23 | 2.69 to 2.32 | 771 to 863 |
+   | 32,000 pages, warm | 11 | 0.95 to 0.89 | 2.17 to 1.95 | 627 to 700 |
+   | 32,000 pages, clean | 9 | 5.33 to 4.97 | 15.52 to 14.49 | 2298 to 2431 |
+   | 4,000 pages, clean | 11 | 0.66 to 0.60 | 1.88 to 1.75 | 384 to 306 |
+
+   The peak memory of a large site is higher with Satori, as in 20. Nothing more is kept: with the standard GC the peak
+   goes down (5 runs, not native: warm 743 to 638 MB, edit 856 to 747 MB).

@@ -208,7 +208,8 @@ internal abstract class FileContent
                 }
 
                 // Known before the string goes.
-                _length = Encoding.UTF8.GetByteCount(text);
+                var length = Encoding.UTF8.GetByteCount(text);
+                _length = length;
 
                 if (!_hashed)
                 {
@@ -216,7 +217,7 @@ internal abstract class FileContent
                     _hashed = true;
                 }
 
-                _state = Utf8Blocks.Encode(text);
+                _state = Utf8Blocks.Encode(text, length);
                 _bytes = null;
             }
         }
@@ -466,31 +467,27 @@ internal abstract class FileContent
 
         public int Length { get; }
 
-        public static Utf8Blocks Encode(string text)
+        /// <param name="text">The text to encode.</param>
+        /// <param name="length">The number of UTF-8 bytes of <paramref name="text"/>: most files fit in one block of that size.</param>
+        public static Utf8Blocks Encode(string text, int length)
         {
             var encoder = Encoding.UTF8.GetEncoder();
-            var blocks = new List<byte[]>();
+            var blocks = new List<byte[]>(length / BlockSize + 1);
             var chars = text.AsSpan();
-            var length = 0;
-            var buffer = new byte[BlockSize];
+            var remaining = length;
 
-            while (true)
+            while (remaining > 0)
             {
-                encoder.Convert(chars, buffer, flush: true, out var used, out var written, out var completed);
+                var buffer = GC.AllocateUninitializedArray<byte>(Math.Min(remaining, BlockSize));
+                encoder.Convert(chars, buffer, flush: true, out var used, out var written, out _);
                 chars = chars[used..];
 
-                if (written > 0)
-                {
-                    blocks.Add(written == buffer.Length ? buffer : buffer[..written]);
-                    length += written;
-                    buffer = new byte[BlockSize];
-                }
-
-                if (completed)
-                {
-                    return new Utf8Blocks([.. blocks], length);
-                }
+                // A character is not split between two blocks.
+                blocks.Add(written == buffer.Length ? buffer : buffer[..written]);
+                remaining -= written;
             }
+
+            return new Utf8Blocks([.. blocks], length);
         }
 
         public string Decode()
