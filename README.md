@@ -95,6 +95,7 @@ Options:
       --no-cache                 ignore and do not write the disk cache
       --cache-dir <dir>          cache location (default: <source>/.douze)
       --port <n>                 dev server port (serve, default 8080)
+      --host <name>              host name or address of the dev server, * for all (serve, default localhost)
   -h, --help                     show the help
       --version                  show the version
 ```
@@ -151,7 +152,7 @@ menu for phones, a search box, several languages (from right to left too), a hom
 # watch and serve
 
 `douze watch` builds the site, then again after every change of its sources, until Ctrl+C. `douze serve` does the same
-and serves the output folder on `http://localhost:8080/` (`--port`), with live reload. Both take the options of
+and serves the output folder on `http://localhost:8080/` (`--port`, `--host`), with live reload. Both take the options of
 `douze build`.
 
 ```
