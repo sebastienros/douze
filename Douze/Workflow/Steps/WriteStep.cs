@@ -32,9 +32,7 @@ internal sealed class WriteStep : Step, IMapStep, IReplayObserver, ICompletionOb
     private bool _keepGoing;
     private bool _records;
 
-    /// <param name="Written">
-    /// Completes once the file is written, with its length and time as written, null when they are not known.
-    /// </param>
+    // Written completes once the file is written, with its length and time as written, null when they are not known.
     private sealed record Registration(string Producer, FPath? Source, FileRef Ref, Task<FileMetadata?> Written);
 
     private enum Turn
