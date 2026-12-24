@@ -44,9 +44,9 @@ internal static class HeadingScanner
 
             // An element with one of the skipped classes (a component whose headings are not the page's) is skipped
             // whole, nested elements of the same name included.
-            if (skipClasses is { Count: > 0 } && SkippedByClass(html, i, skipClasses) is var (skippedName, afterOpen))
+            if (skipClasses is { Count: > 0 } && SkippedByClass(html, i, skipClasses) is { } afterElement)
             {
-                i = SkipElement(html, skippedName, afterOpen);
+                i = afterElement;
                 continue;
             }
 
@@ -306,9 +306,9 @@ internal static class HeadingScanner
 
     /// <summary>
     /// When the tag at <paramref name="i"/> opens an element whose <c>class</c> attribute has one of
-    /// <paramref name="classes"/>: its name and the offset after its <c>&gt;</c>.
+    /// <paramref name="classes"/>: the offset after that element.
     /// </summary>
-    private static (string Name, int AfterOpen)? SkippedByClass(string html, int i, IReadOnlyCollection<string> classes)
+    private static int? SkippedByClass(string html, int i, IReadOnlyCollection<string> classes)
     {
         if (i + 1 >= html.Length || !char.IsLetter(html[i + 1]))
         {
@@ -322,9 +322,7 @@ internal static class HeadingScanner
             nameEnd++;
         }
 
-        // A void element has no closing tag, and no text to skip.
-        if (ReadOpenTag(html, nameEnd, "class", out var value, out var selfClosing) is not { } afterOpen || value == null || selfClosing
-            || HtmlSearchExtractor.VoidElements.Contains(html[(i + 1)..nameEnd]))
+        if (ReadOpenTag(html, nameEnd, "class", out var value, out var selfClosing) is not { } afterOpen || value == null)
         {
             return null;
         }
@@ -333,7 +331,10 @@ internal static class HeadingScanner
         {
             if (classes.Contains(name))
             {
-                return (html[(i + 1)..nameEnd], afterOpen);
+                var element = html[(i + 1)..nameEnd];
+
+                // A void element (img) has no closing tag.
+                return selfClosing || HtmlSearchExtractor.VoidElements.Contains(element) ? afterOpen : SkipElement(html, element, afterOpen);
             }
         }
 
@@ -351,10 +352,10 @@ internal static class HeadingScanner
 
         while ((i = html.IndexOf('<', i)) >= 0)
         {
-            if (SkippedByClass(html, i, classes) is var (name, afterOpen))
+            if (SkippedByClass(html, i, classes) is { } afterElement)
             {
                 builder.Append(html.AsSpan(start, i - start));
-                start = i = SkipElement(html, name, afterOpen);
+                start = i = afterElement;
             }
             else
             {
