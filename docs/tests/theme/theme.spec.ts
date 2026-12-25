@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 const starter = "http://localhost:4174";
 const site = "http://localhost:4175/project";
@@ -30,6 +30,7 @@ const pages: Record<string, string> = {
   "own sidebar": `${site}/api/types/`,
   untranslated: `${site}/ar/guide/long/`,
   names: `${site}/guide/names/`,
+  "type information": `${site}/guide/hovers/`,
   "right to left": `${site}/ar/guide/`,
   "404": `${site}/nowhere/`
 };
@@ -448,6 +449,63 @@ test("the scripts of a site keep their names", async ({ page }) => {
   await page.goto(`${site}/guide/`);
   expect(await page.evaluate(() => (window as any).own)).toBe("site site site");
   expect(errors).toEqual([]);
+});
+
+test.describe("type information of code", () => {
+  // The points of a popup, inside its rounded corners, that the reader does not see: out of the window, cut off by the
+  // code block, or under another element.
+  const hiddenPoints = (popup: Locator) => popup.evaluate((e) => {
+    const { left, right, top, bottom } = e.getBoundingClientRect();
+    const middle = (left + right) / 2;
+    return [[left + 6, top + 6], [middle, top + 6], [right - 6, top + 6], [left + 6, bottom - 6], [middle, bottom - 6], [right - 6, bottom - 6]]
+      .filter(([x, y]) => !e.contains(document.elementFromPoint(x, y)))
+      .map(([x, y]) => `${Math.round(x)},${Math.round(y)}`);
+  });
+
+  // The blocks of a popup whose text goes past their edge.
+  const cutTexts = (popup: Locator) => popup.evaluate((e) => [e, ...e.querySelectorAll("*")]
+    .filter((x) => getComputedStyle(x).display !== "inline" && x.scrollWidth > x.clientWidth)
+    .map((x) => x.tagName));
+
+  test.beforeEach(async ({ page }) => {
+    if (isMobile(page)) await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${site}/guide/hovers/`);
+    // Room to have each block at the top and at the bottom of the window.
+    await page.addStyleTag({ content: ".prose { padding-block: 100vh; }" });
+  });
+
+  for (const block of ["center", "end"] as const) {
+    test(`a popup is shown whole, its block at the ${block} of the window`, async ({ page }) => {
+      const symbols = page.locator(".twoslash-hover");
+      await expect(symbols).toHaveCount(3);
+      for (const symbol of await symbols.all()) {
+        const popup = symbol.locator(".twoslash-popup");
+        await symbol.evaluate((e, block) => e.scrollIntoView({ block, inline: "end" }), block);
+        await symbol.hover();
+        await expect(popup).toBeVisible();
+        expect(await hiddenPoints(popup), await popup.innerText()).toEqual([]);
+        expect(await cutTexts(popup), await popup.innerText()).toEqual([]);
+        expect(await overflow(page)).toBeLessThanOrEqual(0);
+        // The pointer can go into it.
+        await popup.hover();
+        await expect(popup).toBeVisible();
+        await page.mouse.move(0, 0);
+        await expect(popup).toBeHidden();
+      }
+    });
+  }
+
+  test("a popup is shown whole with the keyboard, one at a time", async ({ page }) => {
+    const [first, second] = await page.locator(".twoslash-hover").all();
+    await first.focus();
+    await expect(first.locator(".twoslash-popup")).toBeVisible();
+    expect(await hiddenPoints(first.locator(".twoslash-popup"))).toEqual([]);
+    await page.keyboard.press("Tab");
+    await expect(second).toBeFocused();
+    await expect(first.locator(".twoslash-popup")).toBeHidden();
+    await expect(second.locator(".twoslash-popup")).toBeVisible();
+    expect(await hiddenPoints(second.locator(".twoslash-popup"))).toEqual([]);
+  });
 });
 
 test("the copy button copies the code", async ({ page }) => {
