@@ -123,7 +123,8 @@ console.log("hello");
 ````
 
 Without `title`, a file name in a comment on one of the first lines becomes the title, and the comment is removed
-(`// Program.cs`, `# config.yml`). `title-from-comment: false` on the step turns that off.
+(`// Program.cs`, `# config.yml`). A name without the extension of a file, such as `// Shop.Orders`, stays a comment.
+`title-from-comment: false` on the step turns that off.
 
 `frame=code`, `frame=terminal` or `frame=none` picks the frame. Shell languages (`sh`, `bash`, `powershell`, `console`
 and the like) get a terminal frame by default. The text a terminal frame's copy button copies leaves comment lines out,
