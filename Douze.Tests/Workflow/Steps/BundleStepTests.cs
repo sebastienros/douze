@@ -93,21 +93,25 @@ public sealed class BundleStepTests : CacheTestBase
     [Fact]
     public void ParsesEsbuildStderrDiagnostics()
     {
-        var stderr = """
+        var siteRoot = Path.Combine(Path.GetTempPath(), "douze-diag-site");
+        var editorNative = Path.Combine(siteRoot, "js", "editor.js");
+        var editorSlash = editorNative.Replace('\\', '/');
+
+        var stderr = $$"""
             ✘ [ERROR] Could not resolve "missing-pkg"
 
-                /tmp/site/js/editor.js:3:20:
+                {{editorNative}}:3:20:
                   3 │ import { x } from "missing-pkg";
                     ╵                    ~~~~~~~~~~~~~
 
             ▲ [WARNING] Unused import
 
-                /tmp/site/js/editor.js:1:9:
+                {{editorSlash}}:1:9:
                   1 │ import { y } from "./y.js";
                     ╵          ~
             """;
 
-        var diagnostics = EsbuildEngine.ParseDiagnostics(stderr, "/tmp/site", "/tmp/site");
+        var diagnostics = EsbuildEngine.ParseDiagnostics(stderr, siteRoot, siteRoot);
 
         Assert.Equal(2, diagnostics.Count);
         Assert.False(diagnostics[0].IsWarning);

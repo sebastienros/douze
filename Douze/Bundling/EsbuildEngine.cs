@@ -23,7 +23,13 @@ internal sealed partial class EsbuildEngine : IBundlerEngine
         ".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".svg", ".ico",
     ];
 
-    private static readonly StringComparer PathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+    private static readonly StringComparer PathComparer = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+        ? StringComparer.OrdinalIgnoreCase
+        : StringComparer.Ordinal;
+
+    private static readonly StringComparison PathComparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+        ? StringComparison.OrdinalIgnoreCase
+        : StringComparison.Ordinal;
 
     private readonly string _version;
     private readonly string? _path;
@@ -81,7 +87,7 @@ internal sealed partial class EsbuildEngine : IBundlerEngine
             ? ResolveConfiguredPath(context)
             : await Installer(context, request.StepName).InstallAsync(NpmTool.Esbuild, _version, ct);
 
-        var tempDir = request.TempDirectory;
+        var tempDir = RealPath(request.TempDirectory);
         var outDir = Path.Combine(tempDir, "out");
         var metaPath = Path.Combine(tempDir, "meta.json");
 
@@ -90,8 +96,9 @@ internal sealed partial class EsbuildEngine : IBundlerEngine
 
         try
         {
-            var (inputRoot, staged) = await PrepareInputsAsync(request, tempDir, ct);
-            var workingDir = Path.GetFullPath(request.SourceDirectory ?? inputRoot);
+            var (rawInputRoot, staged) = await PrepareInputsAsync(request, tempDir, ct);
+            var inputRoot = RealPath(rawInputRoot);
+            var workingDir = RealPath(request.SourceDirectory ?? inputRoot);
             var options = request.Options;
 
             var entryByDiskPath = new Dictionary<string, FPath>(PathComparer);
@@ -104,7 +111,7 @@ internal sealed partial class EsbuildEngine : IBundlerEngine
                     throw new DouzeException($"entry '{entry}' of step '{request.StepName}' is not inside root '{options.Root}'");
                 }
 
-                var diskPath = Path.GetFullPath(ToDiskPath(inputRoot, entry));
+                var diskPath = RealPath(ToDiskPath(inputRoot, entry));
 
                 if (!File.Exists(diskPath))
                 {
@@ -116,8 +123,8 @@ internal sealed partial class EsbuildEngine : IBundlerEngine
             }
 
             var outbase = options.Root == FPath.Root
-                ? Path.GetFullPath(inputRoot)
-                : Path.GetFullPath(Path.Combine(inputRoot, options.Root.FullName.TrimStart('/').Replace('/', Path.DirectorySeparatorChar)));
+                ? inputRoot
+                : RealPath(Path.Combine(inputRoot, options.Root.FullName.TrimStart('/').Replace('/', Path.DirectorySeparatorChar)));
 
             var startInfo = CreateStartInfo(binary, workingDir, outDir, outbase, metaPath, entryDiskPaths, options, request, staged);
 
@@ -141,7 +148,7 @@ internal sealed partial class EsbuildEngine : IBundlerEngine
                 throw new DouzeException(detail.Length > 0 ? detail : $"esbuild exited with code {run.ExitCode}");
             }
 
-            return await ReadOutputsAsync(outDir, metaPath, workingDir, inputRoot, request.TempDirectory, request.NodeModulesPath, entryByDiskPath, options, diagnostics, ct);
+            return await ReadOutputsAsync(outDir, metaPath, workingDir, inputRoot, tempDir, request.NodeModulesPath, entryByDiskPath, options, diagnostics, ct);
         }
         finally
         {
@@ -383,7 +390,7 @@ internal sealed partial class EsbuildEngine : IBundlerEngine
         IReadOnlyList<BundleDiagnostic> diagnostics,
         CancellationToken ct)
     {
-        var fullOutDir = Path.GetFullPath(outDir);
+        var fullOutDir = RealPath(outDir);
         var filePaths = Directory.EnumerateFiles(fullOutDir, "*", SearchOption.AllDirectories)
             .Order(StringComparer.Ordinal)
             .ToArray();
@@ -393,7 +400,7 @@ internal sealed partial class EsbuildEngine : IBundlerEngine
 
         for (var i = 0; i < filePaths.Length; i++)
         {
-            var diskPath = Path.GetFullPath(filePaths[i]);
+            var diskPath = RealPath(filePaths[i]);
             var rel = "/" + Path.GetRelativePath(fullOutDir, diskPath).Replace(Path.DirectorySeparatorChar, '/');
             var virtualPath = StepPaths.AddPrefix(new FPath(rel), options.Output);
             var bytes = await File.ReadAllBytesAsync(diskPath, ct);
@@ -413,21 +420,21 @@ internal sealed partial class EsbuildEngine : IBundlerEngine
             using var document = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
             var root = document.RootElement;
 
-            var inputPrefix = Path.TrimEndingDirectorySeparator(Path.GetFullPath(inputRoot)) + Path.DirectorySeparatorChar;
-            var tempPrefix = Path.TrimEndingDirectorySeparator(Path.GetFullPath(tempDir)) + Path.DirectorySeparatorChar;
+            var inputPrefix = Path.TrimEndingDirectorySeparator(RealPath(inputRoot)) + Path.DirectorySeparatorChar;
+            var tempPrefix = Path.TrimEndingDirectorySeparator(RealPath(tempDir)) + Path.DirectorySeparatorChar;
             var pkgPrefix = nodeModulesPath != null
-                ? Path.TrimEndingDirectorySeparator(Path.GetFullPath(nodeModulesPath)) + Path.DirectorySeparatorChar
+                ? Path.TrimEndingDirectorySeparator(RealPath(nodeModulesPath)) + Path.DirectorySeparatorChar
                 : null;
 
             if (root.TryGetProperty("inputs", out var inputsElement) && inputsElement.ValueKind == JsonValueKind.Object)
             {
                 foreach (var prop in inputsElement.EnumerateObject())
                 {
-                    var fullInput = Path.GetFullPath(Path.Combine(workingDir, prop.Name));
+                    var fullInput = RealPath(Path.Combine(workingDir, prop.Name));
 
-                    if (!fullInput.StartsWith(inputPrefix, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)
-                        && !fullInput.StartsWith(tempPrefix, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)
-                        && (pkgPrefix == null || !fullInput.StartsWith(pkgPrefix, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+                    if (!fullInput.StartsWith(inputPrefix, PathComparison)
+                        && !fullInput.StartsWith(tempPrefix, PathComparison)
+                        && (pkgPrefix == null || !fullInput.StartsWith(pkgPrefix, PathComparison))
                         && File.Exists(fullInput))
                     {
                         externalInputs.Add(fullInput);
@@ -446,14 +453,14 @@ internal sealed partial class EsbuildEngine : IBundlerEngine
                         continue;
                     }
 
-                    var fullEntry = Path.GetFullPath(Path.Combine(workingDir, entryPoint));
+                    var fullEntry = RealPath(Path.Combine(workingDir, entryPoint));
 
                     if (!entryByDiskPath.TryGetValue(fullEntry, out var entryVirtualPath))
                     {
                         continue;
                     }
 
-                    var fullOutput = Path.GetFullPath(Path.Combine(workingDir, prop.Name));
+                    var fullOutput = RealPath(Path.Combine(workingDir, prop.Name));
 
                     if (!outputsByDiskPath.TryGetValue(fullOutput, out var outputInfo))
                     {
@@ -464,7 +471,7 @@ internal sealed partial class EsbuildEngine : IBundlerEngine
 
                     if (obj.TryGetProperty("cssBundle", out var cssElement) && cssElement.ValueKind == JsonValueKind.String && cssElement.GetString() is { } cssRel)
                     {
-                        var fullCss = Path.GetFullPath(Path.Combine(workingDir, cssRel));
+                        var fullCss = RealPath(Path.Combine(workingDir, cssRel));
 
                         if (outputsByDiskPath.TryGetValue(fullCss, out var cssInfo))
                         {
@@ -497,9 +504,9 @@ internal sealed partial class EsbuildEngine : IBundlerEngine
 
         var result = new List<BundleDiagnostic>();
         var lines = stderr.Split('\n');
-        var inputPrefix = Path.TrimEndingDirectorySeparator(Path.GetFullPath(inputRoot)).Replace('\\', '/') + "/";
+        var inputPrefix = Path.TrimEndingDirectorySeparator(RealPath(inputRoot)).Replace('\\', '/') + "/";
         var sourcePrefix = sourceDirectory != null
-            ? Path.TrimEndingDirectorySeparator(Path.GetFullPath(sourceDirectory)).Replace('\\', '/') + "/"
+            ? Path.TrimEndingDirectorySeparator(RealPath(sourceDirectory)).Replace('\\', '/') + "/"
             : null;
 
         for (var i = 0; i < lines.Length; i++)
@@ -546,7 +553,7 @@ internal sealed partial class EsbuildEngine : IBundlerEngine
 
     private static string CleanDiagnosticPath(string raw, string inputPrefix, string? sourcePrefix)
     {
-        var normalized = raw.Replace('\\', '/');
+        var normalized = (Path.IsPathFullyQualified(raw) ? RealPath(raw) : raw).Replace('\\', '/');
 
         if (normalized.StartsWith(inputPrefix, StringComparison.OrdinalIgnoreCase))
         {
@@ -559,6 +566,20 @@ internal sealed partial class EsbuildEngine : IBundlerEngine
         }
 
         return normalized;
+    }
+
+    private static string RealPath(string path)
+    {
+        var full = Path.GetFullPath(path);
+
+        if (OperatingSystem.IsMacOS()
+            && (full.StartsWith("/var/", StringComparison.Ordinal) || full.Equals("/var", StringComparison.Ordinal)
+                || full.StartsWith("/tmp/", StringComparison.Ordinal) || full.Equals("/tmp", StringComparison.Ordinal)))
+        {
+            return "/private" + full;
+        }
+
+        return full;
     }
 
     private static string ToDiskPath(string folder, FPath path)
