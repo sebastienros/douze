@@ -76,7 +76,11 @@ internal sealed class BuildContext : IAsyncDisposable
 
         BaseScopes = ScopeSet.FromSettings(SiteValues(site));
 
-        _images = new Lazy<ImageProcessor>(() => options.Images(message => view.Message(LogLevel.Warning, null, $"libvips: {message}")), LazyThreadSafetyMode.ExecutionAndPublication);
+        _images = new Lazy<ImageProcessor>(() => options.Images(message =>
+        {
+            DependencyTracker.Current?.RecordWarning();
+            view.Message(LogLevel.Warning, null, $"libvips: {message}");
+        }), LazyThreadSafetyMode.ExecutionAndPublication);
     }
 
     private readonly Lazy<ImageProcessor> _images;
@@ -231,6 +235,9 @@ internal sealed class BuildContext : IAsyncDisposable
     /// </summary>
     public void WarnOnce(string step, string message)
     {
+        // Each unit that has it, not only the first one.
+        DependencyTracker.Current?.RecordWarning();
+
         if (_warned.TryAdd(message, true))
         {
             View.Message(LogLevel.Warning, step, message);

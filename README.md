@@ -85,6 +85,7 @@ Options:
       --date <date>              the date of the build, which decides what is in the future (default: now)
       --keep-going               report every error instead of stopping the failing step
       --fail-fast                stop everything on the first error
+      --warnings-as-errors       fail the build when it has warnings, once it reported them all
       --trace <file>             write a Chrome trace event file
       --timeline <file>          write a self-contained timeline.html
       --trace-units              include one span per file or group in the trace
@@ -101,7 +102,7 @@ Options:
 ```
 
 The exit code is 0 on success, 1 when the build has errors (each one is printed as
-`error: <step>: <file>(<line>,<col>): <message>`) or a requirement is missing (see "doctor"), 2 for an invalid command line or workflow, and 130 when the
+`error: <step>: <file>(<line>,<col>): <message>`), or warnings with `--warnings-as-errors`, or a requirement is missing (see "doctor"), 2 for an invalid command line or workflow, and 130 when the
 build is cancelled with Ctrl+C.
 
 ## memory and parallelism

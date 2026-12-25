@@ -20,7 +20,7 @@ internal sealed class TestSession : IDisposable
     private readonly string _cacheDirectory;
     private readonly bool _ownsCacheDirectory;
 
-    public TestSession(MemoryFileSystem source, bool useCache = true, Func<SiteOptions, WorkflowDefinition>? workflow = null, FailurePolicy failure = FailurePolicy.Default, string? cacheDirectory = null, Func<MemoryFileSystem, Task<(WorkflowDefinition, SiteOptions)>>? load = null, Func<SiteSettings>? settings = null)
+    public TestSession(MemoryFileSystem source, bool useCache = true, Func<SiteOptions, WorkflowDefinition>? workflow = null, FailurePolicy failure = FailurePolicy.Default, string? cacheDirectory = null, Func<MemoryFileSystem, Task<(WorkflowDefinition, SiteOptions)>>? load = null, Func<SiteSettings>? settings = null, bool warningsAsErrors = false)
     {
         Source = source;
         _ownsCacheDirectory = cacheDirectory == null;
@@ -30,6 +30,7 @@ internal sealed class TestSession : IDisposable
         {
             MaxDegreeOfParallelism = 4,
             Failure = failure,
+            WarningsAsErrors = warningsAsErrors,
             KeepFiles = true,
             CacheDirectory = _cacheDirectory,
             UseCache = useCache,

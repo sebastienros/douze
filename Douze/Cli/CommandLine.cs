@@ -41,6 +41,7 @@ internal sealed class CommandLine
               --date <date>          the date of the build, which decides what is in the future (default: now)
               --keep-going               report every error instead of stopping the failing step
               --fail-fast                stop everything on the first error
+              --warnings-as-errors       fail the build when it has warnings, once it reported them all
               --trace <file>             write a Chrome trace event file
               --timeline <file>          write a self-contained timeline.html
               --trace-units              include one span per file or group in the trace
@@ -66,6 +67,7 @@ internal sealed class CommandLine
     public int? Parallelism { get; private set; }
     public bool Drafts => _drafts ?? Command == Command.Serve;   // --drafts, --no-drafts; serve shows drafts unless told not to
     public FailurePolicy Failure { get; private set; } = FailurePolicy.Default;
+    public bool WarningsAsErrors { get; private set; }
     public string? TracePath { get; private set; }
     public string? TimelinePath { get; private set; }
     public bool TraceUnits { get; private set; }
@@ -167,6 +169,7 @@ internal sealed class CommandLine
                 case "--date": result.Date = DateValue(); break;
                 case "--keep-going": result.Failure = FailurePolicy.KeepGoing; break;
                 case "--fail-fast": result.Failure = FailurePolicy.FailFast; break;
+                case "--warnings-as-errors": result.WarningsAsErrors = true; break;
                 case "--trace": result.TracePath = Value(); break;
                 case "--timeline": result.TimelinePath = Value(); break;
                 case "--trace-units": result.TraceUnits = true; break;
@@ -268,8 +271,8 @@ internal sealed class CommandLine
     }
 
     /// <summary>
-    /// Runs the command of <paramref name="args"/> and returns the exit code: 0 success, 1 build errors (or a missing
-    /// requirement, a tool that cannot be installed), 2 usage or configuration error, 130 cancelled.
+    /// Runs the command of <paramref name="args"/> and returns the exit code: 0 success, 1 build errors (or warnings with
+    /// <c>--warnings-as-errors</c>, a missing requirement, a tool that cannot be installed), 2 usage or configuration error, 130 cancelled.
     /// </summary>
     public static async Task<int> RunAsync(string[] args)
     {

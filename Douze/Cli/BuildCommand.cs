@@ -121,6 +121,7 @@ internal static class BuildCommand
     {
         MaxDegreeOfParallelism = commandLine.Parallelism ?? site.Parallelism ?? Environment.ProcessorCount,
         Failure = commandLine.Failure,
+        WarningsAsErrors = commandLine.WarningsAsErrors,
         Verbose = commandLine.Verbose,
         TraceUnits = commandLine.TraceUnits,
         TracePath = commandLine.TracePath,

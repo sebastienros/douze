@@ -62,7 +62,8 @@ public sealed class BuildCacheTests : IDisposable
             [new Lookup("/blog/", "collections", Hash128.OfText("collections"), new ValueAccess(false, true, [], [(0, ValueAccess.Whole)])), new Lookup("/blog/", "site", Hash128.OfText("site"), null)],
             [("/a.html", 12, date)],
             [("/a.md", date)],
-            ["/b.md", "/c.md"]);
+            ["/b.md", "/c.md"],
+            Warned: true);
 
         Hash128 key;
 
