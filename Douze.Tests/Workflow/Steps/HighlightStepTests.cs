@@ -125,6 +125,24 @@ public sealed class HighlightStepTests : CacheTestBase
         Assert.Contains(Messages, x => x.Level == LogLevel.Warning && x.Message == "no grammar for 'nope' (2 fences): rendered as plain text; add one with the option 'grammars' or map the language with 'aliases'");
     }
 
+    [Theory]
+    [InlineData("c#", "C#", "var a = 1;", "")]
+    [InlineData("csharp", "CSharp", "var a = 1;", "")]
+    [InlineData("bash", "Bash", "# config.sh\necho <name>", "")]
+    [InlineData("yaml", "YAML", "---\n# app.yml\n---\na: 1", "")]
+    [InlineData("diff", "Diff", "+ var a = 1;", "lang=csharp")]
+    [InlineData("text", "Text", "var a = 1;", "")]
+    [InlineData("shop", "Shop", "var a = 1;", "")]
+    public async Task LanguagesCompareIgnoringCase(string language, string written, string code, string meta)
+    {
+        // The alias and the grammar it names are written in another case too.
+        var with = StepTestBase.With(("aliases", new NodeObject { ["SHOP"] = NodeValue.Create("CSharp") }));
+        var expected = await RenderAsync(Fence(language, code, meta), with);
+
+        Assert.Equal(expected, await RenderAsync(Fence(written, code, meta.Replace("csharp", "CSharp", StringComparison.Ordinal)), with));
+        Assert.DoesNotContain(Messages, x => x.Message.Contains("no grammar", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task AliasesGrammarsThemesAndTemplates()
     {

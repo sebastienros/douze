@@ -39,7 +39,7 @@ internal static partial class CodeValidators
     /// <summary>
     /// The fence languages and file extensions that a validator checks without an <c>aliases</c> option.
     /// </summary>
-    public static readonly FrozenDictionary<string, string> BuiltInAliases = new Dictionary<string, string>(StringComparer.Ordinal)
+    public static readonly FrozenDictionary<string, string> BuiltInAliases = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
     {
         ["yaml"] = Yaml,
         ["yml"] = Yaml,
@@ -55,7 +55,7 @@ internal static partial class CodeValidators
         ["rss"] = Xml,
         ["atom"] = Xml,
         ["liquid"] = Liquid,
-    }.ToFrozenDictionary(StringComparer.Ordinal);
+    }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
     private static readonly JsonDocumentOptions JsonStrictOptions = new()
     {

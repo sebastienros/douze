@@ -184,7 +184,7 @@ internal sealed partial class TwoslashStep : CodeFenceStep<List<SharedFile>>
 
     private ToolInstaller Installer(string root, Action<LogLevel, string> log) => new(root, _registry, log);
 
-    [GeneratedRegex(@"\btwoslash\b")]
+    [GeneratedRegex(@"\btwoslash\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Trigger();
 
     protected override bool Selects(string meta) => Trigger().IsMatch(meta);

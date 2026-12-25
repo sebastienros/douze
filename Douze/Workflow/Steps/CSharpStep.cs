@@ -121,17 +121,17 @@ internal sealed partial class CSharpStep : CodeFenceStep<IReadOnlyDictionary<str
             : FileRequirement(_tool.Name, ResolvePath(context, _path), $"set the option 'path' of step '{Name}' to the language server, or remove it to download {_tool.Name} {_version}");
     }
 
-    protected override bool Selects(string meta) => _trigger == null || Regex.IsMatch(meta, $@"(?<![\w-]){Regex.Escape(_trigger)}(?![\w-])");
+    protected override bool Selects(string meta) => _trigger == null || Regex.IsMatch(meta, $@"(?<![\w-]){Regex.Escape(_trigger)}(?![\w-])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     /// <summary>
     /// The language, the code and the project of a fence.
     /// </summary>
     protected override IEnumerable<string> FenceKeyParts(string language, string meta, string code) => [language, code, ProjectOf(meta, code)];
 
-    [GeneratedRegex(@"(?<![\w-])project=(?:""([^""]*)""|'([^']*)'|(\S+))")]
+    [GeneratedRegex(@"(?<![\w-])project=(?:""([^""]*)""|'([^']*)'|(\S+))", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ProjectAttribute();
 
-    [GeneratedRegex(@"(?<![\w-])title=(?:""([^""]*)""|'([^']*)'|(\S+))")]
+    [GeneratedRegex(@"(?<![\w-])title=(?:""([^""]*)""|'([^']*)'|(\S+))", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex TitleAttribute();
 
     private static string? Attribute(Regex regex, string meta) =>

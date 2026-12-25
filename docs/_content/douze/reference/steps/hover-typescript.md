@@ -64,7 +64,7 @@ TypeScript 5 prints it.
 | `files` | mapping of paths to paths | none | files placed next to every snippet (`"modules/sdk.d.ts": types/sdk.d.ts`): a relative path without `.` or `..`, to a file of the source folder |
 | `tags` | string or list | `[annotate, log, warn, error]` | the custom tags (`// @log: text`) |
 | `handbook` | mapping | none | handbook options for every snippet: `errors`, `noErrors`, `noErrorsCutted`, `noErrorValidation`, `noStaticSemanticInfo`, `keepNotations` |
-| `languages` | string or list | `[ts, tsx, typescript]` | the fence languages the step checks |
+| `languages` | string or list | `[ts, tsx, typescript]` | the fence languages the step checks, in any case |
 | `errors` | string | `fail` | `fail`: a rejected snippet fails the build; `warn`: it is a warning |
 | `tab-width` | integer, 0 to 16 | `0` | replace tabs with that many spaces first; `0` keeps them |
 | `trim` | boolean | `true` | remove the spaces at the end of lines and the blank lines around the code first |

@@ -95,12 +95,25 @@ public class CheckCodeStepTests : CacheTestBase
     }
 
     [Fact]
+    public async Task LanguagesAndWordsCompareIgnoringCase()
+    {
+        await Source.WriteTextFileAsync("/docs/a.md", Fence("a: [", "YAML") + Fence("b: [", "Compose") + Fence("c: [", "YML", "NoCheck"));
+
+        var errors = await ErrorsAsync(Check(StepTestBase.With(("aliases", new NodeObject { ["COMPOSE"] = NodeValue.Create("yaml") }))));
+
+        Assert.Equal(2, errors.Length);
+        Assert.StartsWith("/docs/a.md: yaml fence 1 ('a: ['): ", errors[0], StringComparison.Ordinal);
+        Assert.StartsWith("/docs/a.md: compose fence 2 ('b: ['): ", errors[1], StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void InvalidOptionsAreWorkflowErrors()
     {
         static void Create(params (string Key, Node? Value)[] options) => _ = new CheckCodeStep(StepTestBase.Step("check", "check-code", with: StepTestBase.With(options)));
 
         Assert.Contains("unknown language 'yml'", Assert.Throws<WorkflowValidationException>(() => Create(("languages", NodeValue.Create("yml")))).Message, StringComparison.Ordinal);
         Assert.Contains("'svg' of step 'check' is checked by 'xml'", Assert.Throws<WorkflowValidationException>(() => Create(("aliases", new NodeObject { ["svg"] = NodeValue.Create("json") }))).Message, StringComparison.Ordinal);
+        Assert.Contains("'SVG' of step 'check' is checked by 'xml'", Assert.Throws<WorkflowValidationException>(() => Create(("aliases", new NodeObject { ["SVG"] = NodeValue.Create("json") }))).Message, StringComparison.Ordinal);
         Assert.Contains("unknown validator 'toml'", Assert.Throws<WorkflowValidationException>(() => Create(("aliases", new NodeObject { ["toml"] = NodeValue.Create("toml") }))).Message, StringComparison.Ordinal);
         Assert.Throws<WorkflowValidationException>(() => Create(("errors", NodeValue.Create("ignore"))));
         Assert.Throws<WorkflowValidationException>(() => Create(("languagues", NodeValue.Create("yaml"))));

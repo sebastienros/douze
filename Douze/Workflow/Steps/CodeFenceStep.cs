@@ -58,7 +58,7 @@ internal abstract class CodeFenceStep<TState> : Step, IReduceStep
             "warn" => true,
             var other => throw Error($"option 'errors' of step '{Name}' must be 'fail' or 'warn', not '{other}'"),
         };
-        _languages = new HashSet<string>(Options.Has("languages") ? Options.GetStrings("languages") : defaultLanguages, StringComparer.Ordinal);
+        _languages = new HashSet<string>(Options.Has("languages") ? Options.GetStrings("languages") : defaultLanguages, StringComparer.OrdinalIgnoreCase);
         TabWidth = Options.GetInt("tab-width", 0);
         Trim = Options.GetBool("trim", true);
         Processes = Options.GetInt("processes", Math.Min(4, Environment.ProcessorCount));

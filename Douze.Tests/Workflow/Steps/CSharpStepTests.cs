@@ -151,6 +151,16 @@ public sealed partial class CSharpStepTests : CacheTestBase
     }
 
     [Fact]
+    public async Task LanguagesAndWordsCompareIgnoringCase()
+    {
+        await Source.WriteTextFileAsync("/docs/a.md", "```C# Check Project=web\nvar a = 1;\n```\n\n```CSharp\nvar b = 1;\n```\n");
+
+        await BuildCachedAsync(await WorkflowAsync(("trigger", NodeValue.Create("check")), ("projects", new NodeObject { ["web"] = new NodeObject() })));
+
+        Assert.Equal("var a = 1;", Assert.Single(await ResultsAsync("/docs/a.html")).GetProperty("code").GetString());
+    }
+
+    [Fact]
     public async Task SnippetsDoNotSeeEachOther()
     {
         // The same names in two snippets, and a snippet that uses a type of another one.

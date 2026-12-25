@@ -29,9 +29,10 @@ is a `<span style="--0:#color;--1:#color">`, one CSS variable per theme by its i
   [tm-grammars](https://github.com/shikijs/textmate-grammars-themes) are bundled, and `grammars` adds files of the
   source folder (they win over bundled grammars of the same name). A language VS Code has (C#, TypeScript, JSON,
   shell...) is tokenized with VS Code's grammar, the others (Bicep, TOML, HTTP...) with tm-grammars'; fence names are
-  those of tm-grammars (`cs`, `bash`, `ts`...) and VS Code's language ids. `aliases` maps fence
-  languages to grammar names. `text`, `txt`, `plain` and `plaintext` are plain text. A fence whose language no
-  grammar knows is plain text too, with one warning per build that lists the languages and their fence counts.
+  those of tm-grammars (`cs`, `bash`, `ts`...) and VS Code's language ids. `aliases` maps fence languages to grammar
+  names. Names compare case insensitively (`C#`, `JSON`). `text`, `txt`, `plain` and `plaintext` are plain text. A
+  fence whose language no grammar knows is plain text too, with one warning per build that lists the languages and
+  their fence counts.
 - Code: lines are trimmed at their end and blank lines around the code are removed; `tab-width` replaces tabs first.
 - Twoslash: a fence with a `data-twoslash` attribute (from [hover-typescript](hover-typescript.md),
   [hover-csharp](hover-csharp.md) or [hover-go](hover-go.md)) gets its hovers, errors,
@@ -68,7 +69,7 @@ with a copy button, and the twoslash classes of other renderers (`twoslash-hover
 
 | Value | Meaning |
 |---|---|
-| `code.language`, `code.grammar` | the fence's language, and the grammar that highlighted it |
+| `code.language`, `code.grammar` | the fence's language in lower case, and the grammar that highlighted it |
 | `code.meta`, `code.options` | the meta as written, and its options by key |
 | `code.title`, `code.frame`, `code.terminal` | the title, the frame (`code`, `terminal`, `none`), whether it is a terminal |
 | `code.copy` | the code to copy (without the comment lines of a terminal, unless `copy-terminal-comments`) |
