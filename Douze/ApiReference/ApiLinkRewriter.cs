@@ -24,7 +24,7 @@ internal static class ApiLinkRewriter
 
         (string Url, string Text)? Resolve(string url, MarkdownObject link)
         {
-            var resolved = ApiLinks.Resolve(url[ApiLinks.Scheme.Length..], context.Metadata, context.Scopes, context.Dependencies, out var error);
+            var resolved = ApiLinks.Resolve(url[ApiLinks.Scheme.Length..], context, out var error);
 
             if (resolved == null)
             {

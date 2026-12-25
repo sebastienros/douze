@@ -111,7 +111,8 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
   it shows, so that a change renders few pages again. `Templates/` has the default templates and stylesheet
   (`ApiAssets`), which `TemplateLoader` falls back to when no includes folder has `api/<name>`. An include sets a
   variable of its own name: a template's parameter must not be named like its file. `ApiLinks` is the table of names
-  of the `api:` links that `ApiLinkRewriter` resolves in Markdown.
+  of the `api:` links that `ApiLinkRewriter` resolves in Markdown. A site can have several references: `apiReference` is
+  only read through `ApiReferences`, which finds the one of the page.
 - `Douze/Markdown/`: Markdown rendering. `MarkdownOptions` is the `markdown:` section of `douze.yml`;
   `MarkdownPipelineFactory` builds the one Markdig pipeline of a build, which `MarkdownRenderer` (`BuildContext.Markdown`)
   renders with pooled renderers: anything that renders Markdown uses it, never a second configuration. Douze's own
