@@ -1,4 +1,5 @@
 using System.Net;
+using Douze.CodeHover;
 using Douze.FileSystems;
 using Douze.Nodes;
 using Douze.Progress;
@@ -59,6 +60,37 @@ public sealed class HighlightStepTests : CacheTestBase
         Assert.Contains("<figure class=\"code code-none\" data-language=\"bash\"><pre>", html);
     }
 
+    [Theory]
+    [InlineData("csharp", "// Program.cs", "Program.cs")]
+    [InlineData("csharp", "// Shop.Orders.cs", "Shop.Orders.cs")]
+    [InlineData("csharp", "// File: src/Orders.razor", "src/Orders.razor")]
+    [InlineData("csharp", "// appsettings.json", "appsettings.json")]
+    [InlineData("csharp", "// .editorconfig", ".editorconfig")]
+    [InlineData("go", "// go.mod", "go.mod")]
+    [InlineData("r", "# analysis.R", "analysis.R")]
+    [InlineData("odin", "// main.odin", "main.odin")]
+    [InlineData("csharp", "// Shop.Orders", null)]
+    [InlineData("csharp", "// System.Text.Json", null)]
+    [InlineData("csharp", "// .NET", null)]
+    [InlineData("csharp", "// See: Shop.Orders", null)]
+    [InlineData("csharp", "// Output: 3.14", null)]
+    [InlineData("python", "# os.path", null)]
+    public async Task TitleCommentHasTheNameOfAFile(string language, string comment, string? title)
+    {
+        var html = await RenderAsync(Fence(language, $"{comment}\nx"));
+
+        if (title != null)
+        {
+            Assert.Contains($"<figcaption class=\"code-title\">{title}</figcaption>", html);
+            Assert.Contains("data-code=\"x\"", html);
+        }
+        else
+        {
+            Assert.DoesNotContain("<figcaption", html);
+            Assert.Contains($"data-code=\"{comment}&#xA;x\"", html);
+        }
+    }
+
     [Fact]
     public async Task LineAndInlineMarkers()
     {
@@ -114,6 +146,34 @@ public sealed class HighlightStepTests : CacheTestBase
         Assert.Contains("<p class=\"twoslash-tag\"><b>@see</b> the question</p>", html);
         Assert.Contains("<span class=\"twoslash-error-underline\"><span style=", html);
         Assert.Contains("<span class=\"twoslash-error twoslash-error-error\">2339: Nope.</span>", html);
+    }
+
+    /// <summary>
+    /// The title comment leaves an annotated block too, and the popups (in brackets) and markers stay on their lines.
+    /// <c>shown</c> is the code of the annotations: without the notations that <c>hover-typescript</c> removes.
+    /// </summary>
+    [Theory]
+    [InlineData("cs", "", "// Program.cs\nvar app = Create();\napp.Run();", null, "Program.cs|- var [app] = Create();|- app.[Run]();|")]
+    [InlineData("cs", "{3} ins={4}", "// Program.cs\n\nvar app = Create();\napp.Run();", null, "Program.cs|mark var [app] = Create();|ins app.[Run]();|")]
+    [InlineData("cs", "{1} ins={4}", "using Web;\n// Program.cs\nvar app = Create();\napp.Run();", null, "Program.cs|mark using Web;|- var [app] = Create();|ins app.[Run]();|")]
+    [InlineData("cs", "title=\"App\" {2}", "// Program.cs\nvar app = Create();\napp.Run();", null, "App|- // Program.cs|mark var [app] = Create();|- app.[Run]();|")]
+    [InlineData("ts", "", "// @errors: 2339\n// src/main.ts\nconst app = create();\n//    ^?\napp.Run();", "// src/main.ts\nconst app = create();\napp.Run();", "src/main.ts|- const [app] = create();|- app.[Run]();|")]
+    [InlineData("ts", "", "// src/main.ts\nimport { create } from './web';\n// ---cut---\nconst app = create();\napp.Run();", "const app = create();\napp.Run();", "src/main.ts|- const [app] = create();|- app.[Run]();|")]
+    public async Task TitleCommentOfAnAnnotatedBlock(string language, string meta, string code, string? shown, string expected)
+    {
+        await Source.WriteTextFileAsync("/_includes/block.liquid", "{{ code.title }}|{% for line in code.lines %}{{ line.marker | default: '-' }} {{ line.html | strip_html }}|{% endfor %}");
+        await Source.WriteTextFileAsync("/_includes/popup.liquid", "[{{ node.content }}]");
+        shown ??= code;
+
+        var twoslash = TwoslashResult.Resolve(shown, new[] { "app", "Run" }
+            .Select(x => new TwoslashNode(TwoslashNodeType.Hover, shown.IndexOf(x, StringComparison.Ordinal), x.Length) { Text = "App" })).ToJson();
+
+        var html = await RenderAsync(
+            $"<pre data-lang=\"{language}\" data-meta=\"{WebUtility.HtmlEncode(meta)}\" data-twoslash=\"{WebUtility.HtmlEncode(twoslash)}\"><code>{WebUtility.HtmlEncode(code)}</code></pre>",
+            StepTestBase.With(("templates", new NodeObject { ["block"] = NodeValue.Create("block.liquid"), ["popup"] = NodeValue.Create("popup.liquid") })),
+            path: "/docs/a.html");
+
+        Assert.Equal(expected, html);
     }
 
     [Fact]

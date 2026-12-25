@@ -48,7 +48,7 @@ Keys compare case insensitively, and the last option of a key wins.
 
 | Option | Meaning |
 |---|---|
-| `title="Program.cs"` | the title; without one, a file name in a comment on one of the first four lines is the title and its line is removed (`title-from-comment`) |
+| `title="Program.cs"` | the title; without one, a file name in a comment on one of the first four lines is the title and its line is removed (`title-from-comment`). A name with a dot needs the extension of a file: `// Program.cs`, not `// Shop.Orders` |
 | `frame=` `code`, `terminal`, `none` or `auto` | the frame; `auto` (default) gives a terminal frame to terminal languages (`bash`, `sh`, `shell`, `powershell`, `console`...) unless the title is a file name or the code starts with `#!` |
 | `{1,3-5}` or `mark={...}` | marked lines; `ins={2}` (or `add=`) and `del={3}` (or `rem=`) inserted and deleted lines; `{"Label":2-3}` labels them |
 | `"text"`, `/regex/` | inline markers, keyed the same way (`ins="text"`); a regex with groups marks its groups |
