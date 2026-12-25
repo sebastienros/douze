@@ -1,0 +1,53 @@
+# The sites of the showcase page (_content/douze/showcase.md), sorted by name. The README has the same list.
+# Each one has a screenshot of its home page, _content/douze/assets/showcase/<image>.webp (1280 x 800, light theme).
+
+- name: ActionsToolkit.Sdk
+  url: https://ievangelist.github.io/actions-toolkit-csharp/
+  source: https://github.com/IEvangelist/actions-toolkit-csharp/tree/HEAD/site
+  image: actions-toolkit
+  description: Write the steps of GitHub Actions workflows in C#.
+- name: Fluid
+  url: https://sebastienros.github.io/fluid/
+  source: https://github.com/sebastienros/fluid/tree/HEAD/docs
+  image: fluid
+  description: A Liquid template engine for .NET, the one Douze renders templates with.
+- name: GregsEx
+  url: https://sebastienros.github.io/gregsex/
+  source: https://github.com/sebastienros/gregsex/tree/HEAD/docs
+  image: gregsex
+  description: A regular expression library for .NET, with ECMAScript, PCRE2, Oniguruma, XML and POSIX profiles.
+- name: Jint
+  url: https://sebastienros.github.io/jint/
+  source: https://github.com/sebastienros/jint/tree/HEAD/docs
+  image: jint
+  description: A JavaScript interpreter for .NET.
+- name: MicroJit
+  url: https://sebastienros.github.io/microjit/
+  source: https://github.com/sebastienros/microjit/tree/HEAD/docs
+  image: microjit
+  description: An embeddable compiler backend for .NET, written in C#.
+- name: NetCalc
+  url: https://sebastienros.github.io/netcalc/
+  source: https://github.com/sebastienros/netcalc/tree/HEAD/docs
+  image: netcalc
+  description: An evaluator of mathematical and business rule expressions for .NET.
+- name: Quartz.NET
+  url: https://www.quartz-scheduler.net/
+  source: https://github.com/quartznet/quartznet/tree/HEAD/docs
+  image: quartznet
+  description: A job scheduler for .NET.
+- name: SharpFlare
+  url: https://sebastienros.github.io/SharpFlare/
+  source: https://github.com/sebastienros/SharpFlare/tree/HEAD/docs
+  image: sharpflare
+  description: Build Cloudflare Workers in C#, compiled to WebAssembly.
+- name: Spring.NET
+  url: https://springframework.net/
+  source: https://github.com/spring-projects/spring-net/tree/HEAD/docs
+  image: springnet
+  description: A community-maintained port of the ideas of the Java Spring Framework to .NET.
+- name: Styml
+  url: https://sebastienros.github.io/styml/
+  source: https://github.com/sebastienros/styml/tree/HEAD/docs
+  image: styml
+  description: A YAML reader, writer and serializer for .NET with the API of System.Text.Json, the one Douze reads YAML with.

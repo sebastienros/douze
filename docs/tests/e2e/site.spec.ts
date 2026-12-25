@@ -85,6 +85,18 @@ test.describe("every page of the sidebar", () => {
   });
 });
 
+test("the showcase has a screenshot and the source of every site", async ({ page }) => {
+  await page.goto("/douze/showcase/");
+  const items = page.locator(".gallery__item");
+  expect(await items.count()).toBeGreaterThan(0);
+  for (const item of await items.all()) {
+    const image = item.locator("img");
+    await image.scrollIntoViewIfNeeded();
+    await expect.poll(() => image.evaluate((e: HTMLImageElement) => e.naturalWidth), await item.innerText()).toBe(1280);
+    await expect(item.getByRole("link", { name: /^Source of / })).toHaveAttribute("href", /^https:\/\//);
+  }
+});
+
 test.describe("documentation layout", () => {
   test("has previous and next links inside a group", async ({ page }) => {
     await page.goto("/douze/tutorial/2-pages/");
