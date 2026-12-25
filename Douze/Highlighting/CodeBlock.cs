@@ -171,7 +171,7 @@ internal sealed partial class CodeBlockBuilder(CodeBlockSettings settings, Func<
         {
             if (language == "diff" && options.GetString("lang") is { } diffLanguage)
             {
-                language = diffLanguage;
+                language = diffLanguage.ToLowerInvariant();
                 useDiff = true;
             }
 

@@ -24,12 +24,12 @@ internal sealed class CodeTokenizer
     /// </summary>
     internal static readonly TimeSpan DefaultLineTimeLimit = TimeSpan.FromSeconds(30);
 
-    private static readonly HashSet<string> PlainLanguages = new(["", "plaintext", "txt", "text", "plain", "ansi"], StringComparer.Ordinal);
+    private static readonly HashSet<string> PlainLanguages = new(["", "plaintext", "txt", "text", "plain", "ansi"], StringComparer.OrdinalIgnoreCase);
     private static readonly List<Token> EmptyLine = [];
 
-    private readonly Dictionary<string, string> _scopeByName = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _scopeByName = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, CodeGrammar> _byScope = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, List<string>> _embeddedByName = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, List<string>> _embeddedByName = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, Lazy<Language>> _languages = new(StringComparer.Ordinal);
     private readonly IReadOnlyList<CodeTheme> _themes;
     private readonly TimeSpan _lineTimeLimit;

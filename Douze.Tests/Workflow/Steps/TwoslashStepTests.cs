@@ -92,6 +92,18 @@ public sealed partial class TwoslashStepTests : CacheTestBase
     private static (int Line, int Character) Position(JsonElement node) => (node.GetProperty("line").GetInt32(), node.GetProperty("character").GetInt32());
 
     [Fact]
+    public async Task LanguagesAndWordsCompareIgnoringCase()
+    {
+        await Source.WriteTextFileAsync("/docs/a.md", Fence("const a = 1;", "TypeScript", "Twoslash") + Fence("const b = 1;", "ts", "title=\"With Twoslash\""));
+
+        await BuildCachedAsync(await WorkflowAsync());
+
+        Assert.Equal("a", Hover(Assert.Single(await ResultsAsync("/docs/a.html"))));
+
+        static string? Hover(JsonElement result) => Assert.Single(Nodes(result, "hover")).GetProperty("target").GetString();
+    }
+
+    [Fact]
     public async Task HoversEveryIdentifier()
     {
         await Source.WriteTextFileAsync("/docs/a.md", Fence("""

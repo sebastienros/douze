@@ -184,10 +184,7 @@ internal sealed partial class TwoslashStep : CodeFenceStep<List<SharedFile>>
 
     private ToolInstaller Installer(string root, Action<LogLevel, string> log) => new(root, _registry, log);
 
-    [GeneratedRegex(@"\btwoslash\b")]
-    private static partial Regex Trigger();
-
-    protected override bool Selects(string meta) => Trigger().IsMatch(meta);
+    protected override bool Selects(string meta) => HasWord(meta, "twoslash");
 
     /// <summary>
     /// The shared files, and what a result depends on besides its code and language.

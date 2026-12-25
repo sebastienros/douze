@@ -123,17 +123,17 @@ internal sealed partial class GoStep : CodeFenceStep<GoStep.GoState>
         yield return new GoToolRequirement(_tool, _version, new ToolInstaller(context.ToolsRoot, null, (level, message) => context.View.Message(level, Name, message)), go, $"install Go from https://go.dev/dl to build gopls, or set the option 'path' of step '{Name}' to a gopls binary");
     }
 
-    protected override bool Selects(string meta) => _trigger == null || Regex.IsMatch(meta, $@"(?<![\w-]){Regex.Escape(_trigger)}(?![\w-])");
+    protected override bool Selects(string meta) => _trigger == null || HasWord(meta, _trigger);
 
     /// <summary>
     /// The language, the code, the module and the file name of a fence.
     /// </summary>
     protected override IEnumerable<string> FenceKeyParts(string language, string meta, string code) => [language, code, ModuleOf(meta, code), FileNameOf(meta)];
 
-    [GeneratedRegex(@"(?<![\w-])module=(?:""([^""]*)""|'([^']*)'|(\S+))")]
+    [GeneratedRegex(@"(?<![\w-])module=(?:""([^""]*)""|'([^']*)'|(\S+))", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ModuleAttribute();
 
-    [GeneratedRegex(@"(?<![\w-])title=(?:""([^""]*)""|'([^']*)'|(\S+))")]
+    [GeneratedRegex(@"(?<![\w-])title=(?:""([^""]*)""|'([^']*)'|(\S+))", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex TitleAttribute();
 
     private static string? Attribute(Regex regex, string meta) =>

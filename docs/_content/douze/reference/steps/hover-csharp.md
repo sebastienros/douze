@@ -35,13 +35,13 @@ errors. `ignore` lists diagnostic codes that are neither reported nor rendered.
 | Option | Type | Default | Meaning |
 |---|---|---|---|
 | `projects` | mapping of names to projects | `default`, an empty project | the generated projects, see below |
-| `trigger` | string | none | a word the meta of a fence must have to be checked; every fence of `languages` when not set |
+| `trigger` | string | none | a word, in any case, that the meta of a fence must have to be checked, on its own and not in a value such as `title="..."`; every fence of `languages` when not set |
 | `ignore` | string or list | none | diagnostic codes neither reported nor rendered (`CS8321`) |
 | `version` | string | `5.13.0-1.26514.10` | the version of the language server to download (`roslyn-language-server.<rid>`) |
 | `path` | string | none | the language server's `Microsoft.CodeAnalysis.LanguageServer.dll`, relative to the source folder, instead of downloading it |
 | `registry` | string | `https://api.nuget.org/v3-flatcontainer/` | the NuGet package content url (an http or https url) the server is downloaded from |
 | `dotnet` | string | `DOTNET_HOST_PATH`, else `dotnet` on the `PATH` | the `dotnet` of the .NET SDK that restores the projects and runs the server, relative to the source folder |
-| `languages` | string or list | `[csharp, cs, "c#"]` | the fence languages the step checks |
+| `languages` | string or list | `[csharp, cs, "c#"]` | the fence languages the step checks, in any case |
 | `errors` | string | `fail` | `fail`: a snippet with errors fails the build; `warn`: it is a warning |
 | `tab-width` | integer, 0 to 16 | `0` | replace tabs with that many spaces first; `0` keeps them |
 | `trim` | boolean | `true` | remove the spaces at the end of lines and the blank lines around the code first |

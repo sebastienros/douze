@@ -51,8 +51,8 @@ internal sealed class HighlightStep : Step, IMapStep
     private readonly double _minContrast;
     private readonly FPath? _blockTemplate;
     private readonly FPath? _popupTemplate;
-    private readonly Dictionary<string, string> _aliases = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, FPath> _grammarFiles = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _aliases = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, FPath> _grammarFiles = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string[]> _markerColors = new(StringComparer.Ordinal);
     private readonly bool _titleFromComment;
     private readonly bool _copyTerminalComments;
@@ -807,7 +807,8 @@ internal sealed class HighlightStep : Step, IMapStep
     /// <summary>
     /// The fences of a page, as the <c>markdown</c> step writes them: a <c>&lt;pre&gt;</c> with only <c>data-lang</c>,
     /// <c>data-meta</c> and <c>data-twoslash</c> attributes (or none) whose only child is a <c>&lt;code&gt;</c> holding
-    /// escaped text. Other <c>&lt;pre&gt;</c> elements (<c>class="mermaid"</c>, highlighted code) are left alone.
+    /// escaped text. Other <c>&lt;pre&gt;</c> elements (<c>class="mermaid"</c>, highlighted code) are left alone. The
+    /// language is in lower case: names compare ignoring case.
     /// </summary>
     private static List<Fence> FindFences(string html)
     {
@@ -932,7 +933,7 @@ internal sealed class HighlightStep : Step, IMapStep
                 continue;
             }
 
-            var language = langStart >= 0 ? DecodeSlice(html, langStart, langLen) : "";
+            var language = langStart >= 0 ? DecodeSlice(html, langStart, langLen).ToLowerInvariant() : "";
             var meta = metaStart >= 0 ? DecodeSlice(html, metaStart, metaLen) : "";
             var twoslash = twoStart >= 0 ? DecodeSlice(html, twoStart, twoLen) : null;
             var code = DecodeSlice(html, contentStart, end - contentStart);

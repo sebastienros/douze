@@ -16,8 +16,9 @@ internal static class CodeFenceScanner
     /// The fences of a page that <paramref name="select"/> selects (by language and meta), as the <c>markdown</c> step
     /// writes fences: a <c>&lt;pre&gt;</c> with only <c>data-lang</c> and <c>data-meta</c> attributes whose only child
     /// is a <c>&lt;code&gt;</c> holding escaped text. Returns where the <c>&lt;pre</c> tag's attributes end, the
-    /// language, the meta and the decoded code (without the last line end, tabs replaced by <paramref name="tabWidth"/>
-    /// spaces unless it is 0, trimmed when <paramref name="trim"/> is true).
+    /// language (in lower case: names compare ignoring case), the meta and the decoded code (without the last line end,
+    /// tabs replaced by <paramref name="tabWidth"/> spaces unless it is 0, trimmed when <paramref name="trim"/> is
+    /// true).
     /// </summary>
     public static IEnumerable<(int TagEnd, string Language, string Meta, string Code)> FindFences(string html, Func<string, string, bool> select, int tabWidth, bool trim)
     {
@@ -139,7 +140,7 @@ internal static class CodeFenceScanner
                 continue;
             }
 
-            var language = DecodeSlice(html, langStart, langLen);
+            var language = DecodeSlice(html, langStart, langLen).ToLowerInvariant();
             var meta = DecodeSlice(html, metaStart, metaLen);
 
             index = end;

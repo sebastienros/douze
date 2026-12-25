@@ -24,6 +24,8 @@ What the step checks depends on the file:
   these files with `match`, after [layout](layout.md) for generated files. A file whose extension has no validator
   passes through unchecked.
 
+The names of languages and extensions compare case insensitively (`JSON`).
+
 | Language | Checks | Fence languages and extensions |
 |---|---|---|
 | `yaml` | every document of the stream, and no key defined twice in a mapping; tabs in indentation are errors | `yaml`, `yml` |

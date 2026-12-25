@@ -277,6 +277,23 @@ public sealed partial class GoStepTests : CacheTestBase
     }
 
     [Fact]
+    public async Task LanguagesAndWordsCompareIgnoringCase()
+    {
+        await Source.WriteTextFileAsync("/stubs/api.go", "package api\n\ntype Client struct{}\n");
+        await Source.WriteTextFileAsync("/docs/a.md",
+            "```Go Check Module=shared\nimport \"snippets/api\"\n\nvar client api.Client\n```\n\n```GoLang\nvar b = 1\n```\n\n```go title=\"Check the result\"\nvar c = 1\n```\n");
+
+        var modules = new NodeObject
+        {
+            ["shared"] = new NodeObject { ["files"] = new NodeObject { ["api/api.go"] = NodeValue.Create("stubs/api.go") } },
+        };
+
+        await BuildCachedAsync(await WorkflowAsync(("trigger", NodeValue.Create("check")), ("modules", modules)));
+
+        Assert.Equal("type Client struct{}", Text(Hover(Assert.Single(await ResultsAsync("/docs/a.html")), "Client")));
+    }
+
+    [Fact]
     public async Task UnchangedSnippetsAreNotCheckedAgain()
     {
         var workflow = await WorkflowAsync();

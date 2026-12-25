@@ -1011,9 +1011,9 @@ grammars and themes (the grammars of VS Code and of most highlighters for the we
   `grammars: { mylang: syntax/mylang.json }`), which win over the bundled ones. A fence's language is looked up by the
   names and aliases of tm-grammars (`cs`, `bash`, `ts`...) and the language ids of VS Code; the first grammar of its
   scope tokenizes it, so a language VS Code has (C#, TypeScript, JSON, shell...) uses VS Code's grammar and the others
-  (Bicep, TOML, HTTP...) use tm-grammars'. `aliases` maps fence languages to grammar names. A fence whose language no
-  grammar knows is plain text, with one warning per build listing the languages and their fences. `text`, `txt`,
-  `plain` and `plaintext` are plain text.
+  (Bicep, TOML, HTTP...) use tm-grammars'. `aliases` maps fence languages to grammar names, and names compare case
+  insensitively. A fence whose language no grammar knows is plain text, with one warning per build listing the
+  languages and their fences. `text`, `txt`, `plain` and `plaintext` are plain text.
 - Themes: `themes` lists bundled names or theme files (VS Code's JSON); the first is the default, the others are
   selected by CSS. Each token is a `<span style="--0:#color;--1:#color">`, a variable per theme (with `--0fs`, `--0fw`
   and `--0td` for italic, bold and decorations), so that a stylesheet switches themes without another render.

@@ -25,7 +25,7 @@ internal sealed class CheckCodeStep : Step, IMapStep, IReplayObserver
 {
     private static readonly GlobSet Pages = GlobSet.Parse(["**/*.html"]);
 
-    private readonly Dictionary<string, string> _validators = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _validators = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _workflowNames;
     private readonly string _skip;
     private readonly GlobSet? _ignore;
