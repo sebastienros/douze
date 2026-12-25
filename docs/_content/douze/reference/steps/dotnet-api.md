@@ -57,6 +57,20 @@ a `<remarks>` keeps the remarks.
 A namespace is documented by a `NamespaceDoc` class in it, as with Sandcastle and DocFX: the class is internal, and its
 `<summary>` is the namespace's.
 
+### Faults in the comments
+
+The step warns about what the comments lose, with the file and the member to correct:
+
+- A comment that is not well-formed XML. The compiler leaves it out of the file.
+- A `cref` that leads nowhere, whose name is written without a link: the compiler could not resolve it, or it is a
+  documentation comment ID (`cref="T:Contoso.Widgets.Gone"`), which the compiler does not check, of a type or a member
+  that the assemblies do not have.
+- An `<inheritdoc cref="..."/>` of a member without a comment in the XML documentation files.
+
+A comment that several members inherit is reported once, where it is written. A `cref` to a type or a member that is not
+public, or that is another library's, is not a fault. The comments of the other `.xml` files are not checked: they are
+not the comments of these assemblies.
+
 ### Links to the source code
 
 When the symbols of an assembly have Source Link data, its types and members have a `sourceUrl`: the file of a type,
@@ -218,7 +232,11 @@ Warnings:
 ```text
 warning: api: '/_api/Contoso.Widgets.dll' has no XML documentation file next to it ('/_api/Contoso.Widgets.xml'): its API is listed without documentation
 warning: api: '/_api/Contoso.Widgets.pdb' is not of the same build as the assembly: its API has no links to source code
-warning: api: the documentation references 'Gone', which the compiler could not resolve: it is written without a link
+warning: api: '/_api/Contoso.Widgets.xml': the comment of 'Contoso.Widgets.Widget.Grow' is not well-formed XML, and the compiler left it out
+warning: api: '/_api/Contoso.Widgets.xml': the comment of 'Contoso.Widgets.Widget.Tag' references 'Gone', which the compiler could not resolve: it is written without a link
+warning: api: '/_api/Contoso.Widgets.xml': the comment of 'Contoso.Widgets.Widget.Tag' references 'Contoso.Widgets.Gone', which is not in the assemblies: it is written without a link
+warning: api: '/_api/Contoso.Widgets.xml': the comment of 'Contoso.Widgets.Widget.Tag' references 'Gone', which is not a documentation comment ID: it is written without a link
+warning: api: '/_api/Contoso.Widgets.xml': the comment of 'Contoso.Widgets.Widget.Name' inherits the comment of 'Contoso.Widgets.Widget.Gone', which no XML documentation file has
 ```
 
 ## Example

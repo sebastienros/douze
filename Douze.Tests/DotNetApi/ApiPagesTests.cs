@@ -393,7 +393,7 @@ public sealed partial class ApiPagesTests : DotNetApiTestBase
 
         await BuildCachedAsync(DotNetSite());
         Assert.Contains("Draws a <code>Gone</code>.", await PageAsync("/api/contoso.widgets.drawing.canvas/index.html"));
-        Assert.Single(Messages, x => x.Message.Contains("the documentation references 'Gone', which the compiler could not resolve"));
+        Assert.Single(Messages, x => x.Message.Contains("references 'Gone', which the compiler could not resolve"));
     }
 
     [Fact]

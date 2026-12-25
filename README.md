@@ -1140,7 +1140,8 @@ metadata of the assemblies without loading them, so a reference assembly works t
 - Documentation: `summary`, `remarks`, `example`, `returns`, the descriptions of parameters, `exceptions` and `seeAlso`
   are HTML (`raw`): `<see cref>` links to the page of its type or member, `<code>` is a fence the `highlight` step
   colors, `<inheritdoc/>` is resolved from the base types, the interfaces or its `cref`. Other `.xml` files the step
-  consumes document what the assemblies inherit (the `System.Runtime.xml` of .NET).
+  consumes document what the assemblies inherit (the `System.Runtime.xml` of .NET). A comment that is not well-formed
+  XML and a `cref` that leads nowhere are warnings that name the file and the member.
 - Urls: `/api/contoso.widgets.widget/` (`url`), members as anchors of their type's page, or of a page per member name
   with `member-pages: true` (`api.members`). Types of `System` and `Microsoft` link to learn.microsoft.com, and
   `external` maps other namespaces to url patterns.

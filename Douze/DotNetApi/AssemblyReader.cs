@@ -142,6 +142,19 @@ internal sealed class AssemblyReader
                 Path = path,
             };
 
+            var used = new HashSet<(EntityHandle, StringHandle)>();
+
+            foreach (var handle in reader.TypeReferences)
+            {
+                var type = reader.GetTypeReference(handle);
+
+                if (type.ResolutionScope.Kind == HandleKind.AssemblyReference && used.Add((type.ResolutionScope, type.Namespace)))
+                {
+                    var from = reader.GetAssemblyReference((AssemblyReferenceHandle)type.ResolutionScope);
+                    assembly.UsedNamespaces.Add((reader.GetString(from.Name), reader.GetString(type.Namespace)));
+                }
+            }
+
             using var sources = SourceLinks.Open(pe, symbols);
             assembly.SymbolsWarning = sources.Warning;
             var assemblyReader = new AssemblyReader(reader, includeProtected, assembly, sources);
@@ -466,10 +479,7 @@ internal sealed class AssemblyReader
             var methods = property.GetAccessors();
             AddAccessors(accessors, methods.Getter, methods.Setter, methods.Others);
 
-            if (ReadProperty(property, methods, type, context, implementations, sealedType, isInterface) is { } member)
-            {
-                type.Members.Add(member);
-            }
+            Add(ReadProperty(property, methods, type, context, implementations, sealedType, isInterface), property.Name);
         }
 
         foreach (var handle in definition.GetEvents())
@@ -479,23 +489,23 @@ internal sealed class AssemblyReader
             AddAccessors(accessors, methods.Adder, methods.Remover, methods.Others);
             AddAccessors(accessors, methods.Raiser, default, []);
 
-            if (ReadEvent(@event, methods, type, context, implementations, sealedType, isInterface) is { } member)
-            {
-                type.Members.Add(member);
-            }
+            Add(ReadEvent(@event, methods, type, context, implementations, sealedType, isInterface), @event.Name);
         }
 
         foreach (var handle in definition.GetMethods())
         {
+            var method = _reader.GetMethodDefinition(handle);
+
             if (accessors.Contains(handle))
             {
+                Hide(method.Name);
                 continue;
             }
 
-            var method = _reader.GetMethodDefinition(handle);
-
             if (type.Kind == "delegate")
             {
+                Hide(method.Name);
+
                 if (_reader.GetString(method.Name) == "Invoke")
                 {
                     var signature = method.DecodeSignature(_provider, context);
@@ -506,19 +516,28 @@ internal sealed class AssemblyReader
                 continue;
             }
 
-            if (ReadMethod(handle, method, type, context, implementations, sealedType, isInterface) is { } member)
-            {
-                type.Members.Add(member);
-            }
+            Add(ReadMethod(handle, method, type, context, implementations, sealedType, isInterface), method.Name);
         }
 
         foreach (var handle in definition.GetFields())
         {
-            if (ReadField(_reader.GetFieldDefinition(handle), type, context, sealedType) is { } member)
+            var field = _reader.GetFieldDefinition(handle);
+            Add(ReadField(field, type, context, sealedType), field.Name);
+        }
+
+        void Add(ApiMember? member, StringHandle name)
+        {
+            if (member != null)
             {
                 type.Members.Add(member);
             }
+            else
+            {
+                Hide(name);
+            }
         }
+
+        void Hide(StringHandle name) => type.HiddenMembers.Add(EncodeName(_reader.GetString(name)));
     }
 
     private static void AddAccessors(HashSet<MethodDefinitionHandle> accessors, MethodDefinitionHandle first, MethodDefinitionHandle second, ImmutableArray<MethodDefinitionHandle> others)

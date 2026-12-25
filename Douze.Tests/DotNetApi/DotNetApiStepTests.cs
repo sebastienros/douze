@@ -1,4 +1,7 @@
-﻿using System.Xml.Linq;
+﻿using System.Reflection;
+using System.Reflection.Emit;
+using System.Text;
+using System.Xml.Linq;
 using Douze.FileSystems;
 using Douze.Nodes;
 using Douze.Progress;
@@ -407,6 +410,193 @@ public sealed class DotNetApiStepTests : DotNetApiTestBase
         Assert.Empty(Executed(result, "api"));
         Assert.Contains(Messages, x => x.Level == LogLevel.Warning && x.Message == Warning);
     }
+
+    [Theory]
+    // The compiler writes a cref it cannot bind with !:, and one with a prefix as it is.
+    [InlineData("<see cref=\"!:Gone\"/>", "references 'Gone', which the compiler could not resolve: it is written without a link")]
+    [InlineData("<see cref=\"T:Contoso.Widgets.Gone\"/>", "references 'Contoso.Widgets.Gone', which is not in the assemblies: it is written without a link")]
+    [InlineData("<see cref=\"T:Contoso.Widgets.Widget.Gone\"/>", "references 'Contoso.Widgets.Widget.Gone', which is not in the assemblies: it is written without a link")]
+    [InlineData("<see cref=\"M:Contoso.Widgets.Gone.Run\"/>", "references 'Contoso.Widgets.Gone.Run', which is not in the assemblies: it is written without a link")]
+    [InlineData("<see cref=\"P:Contoso.Widgets.Widget.Gone\"/>", "references 'Contoso.Widgets.Widget.Gone', which is not in the assemblies: it is written without a link")]
+    [InlineData("<see cref=\"M:Contoso.Widgets.Widget.Resize(System.String)\"/>", "references 'Contoso.Widgets.Widget.Resize(System.String)', which is not in the assemblies: it is written without a link")]
+    [InlineData("<see cref=\"N:Contoso.Widgets.Gone\"/>", "references 'Contoso.Widgets.Gone', which is not in the assemblies: it is written without a link")]
+    [InlineData("<see cref=\"Widget\"/>", "references 'Widget', which is not a documentation comment ID: it is written without a link")]
+    [InlineData("<see cref=\"!:Gone\">text</see>, <see cref=\"!:Gone\"/> again", "references 'Gone', which the compiler could not resolve: it is written without a link")]
+    // What exists and has no page: not public, or implicit.
+    [InlineData("<see cref=\"T:Contoso.Widgets.InternalThing\"/> <see cref=\"M:Contoso.Widgets.InternalThing.Anything\"/>", null)]
+    [InlineData("<see cref=\"M:Contoso.Widgets.Widget.Hidden\"/> <see cref=\"F:Contoso.Widgets.Widget._width\"/>", null)]
+    [InlineData("<see cref=\"F:Contoso.Widgets.Bag`1._items\"/>", null)]
+    [InlineData("<see cref=\"M:Contoso.Widgets.Gadget.OnChanged\"/> <see cref=\"T:Contoso.Widgets.Gadget.Part\"/>", null)]
+    [InlineData("<see cref=\"P:Contoso.Widgets.Person.EqualityContract\"/> <see cref=\"M:Contoso.Widgets.Widget.get_Name\"/>", null)]
+    [InlineData("<see cref=\"M:Contoso.Widgets.Size.#ctor\"/> <see cref=\"M:Contoso.Widgets.WidgetHandler`2.Invoke(`0)\"/>", null)]
+    // A namespace above the ones of the assemblies, the overloads of a method, another library.
+    [InlineData("<see cref=\"N:Contoso\"/> <see cref=\"O:Contoso.Widgets.Widget.Resize\"/>", null)]
+    [InlineData("<see cref=\"T:System.String\"/> <see cref=\"T:Fabrikam.Thing\"/> <see cref=\"M:Fabrikam.Thing.Run\"/> <see cref=\"N:Fabrikam\"/>", null)]
+    public async Task AReferenceThatLeadsNowhereIsAWarning(string comment, string? warning)
+    {
+        const string Member = "Contoso.Widgets.Drawing.Canvas.Draw(Contoso.Widgets.Widget,Contoso.Widgets.Color)";
+        var warnings = await WarningsAsync(("Draws a widget.", comment));
+        Assert.Equal(warning == null ? [] : [$"'/lib/Contoso.Widgets.xml': the comment of '{Member}' {warning}"], warnings);
+    }
+
+    [Fact]
+    public async Task ReferencesOutsideTheSummaryAreChecked()
+    {
+        var warnings = await WarningsAsync(
+            ("<exception cref=\"T:System.ArgumentOutOfRangeException\">", "<exception cref=\"!:NoException\">"),
+            ("<seealso cref=\"T:Contoso.Widgets.IShape\"/>", "<seealso cref=\"!:NoShape\"/>"));
+
+        // A type, then its members.
+        Assert.Equal(
+        [
+            "'/lib/Contoso.Widgets.xml': the comment of 'Contoso.Widgets.Widget' references 'NoShape', which the compiler could not resolve: it is written without a link",
+            "'/lib/Contoso.Widgets.xml': the comment of 'Contoso.Widgets.Widget.Resize(System.Int32,System.Int32)' references 'NoException', which the compiler could not resolve: it is written without a link",
+        ], warnings);
+    }
+
+    [Fact]
+    public async Task AnInheritedCommentIsWarnedAboutWhereItIsWritten()
+    {
+        await Source.WriteTextFileAsync("/lib/System.Runtime.xml", """
+            <?xml version="1.0"?>
+            <doc>
+              <members>
+                <member name="M:System.Object.Equals(System.Object)"><summary>Compares with <see cref="Overload:System.Object.Equals"/>.</summary></member>
+                <!-- Badly formed XML comment ignored for member "M:Contoso.Widgets.Widget.Equals(Contoso.Widgets.Widget)" -->
+              </members>
+            </doc>
+            """);
+
+        // Widget.Area() has the comment of IShape.Area(). Widget.Equals(object) has the one of Object, which the authors
+        // of the library cannot correct.
+        var warnings = await WarningsAsync(("Computes the area.", "Computes the <see cref=\"!:Gone\"/>."));
+        Assert.Equal(["'/lib/Contoso.Widgets.xml': the comment of 'Contoso.Widgets.IShape.Area' references 'Gone', which the compiler could not resolve: it is written without a link"], warnings);
+    }
+
+    [Fact]
+    public async Task ATypeOfANamespaceOfSeveralLibrariesIsNotMissing()
+    {
+        // The library has a type in a namespace that it also uses from another one.
+        await WriteAssemblyAsync("Contoso.Extensions", "System.Text.WidgetText", "Builder");
+
+        await Source.WriteTextFileAsync("/lib/Contoso.Extensions.xml", """
+            <doc><members>
+              <member name="T:System.Text.WidgetText"><summary>
+                <see cref="T:System.Text.Rune"/> <see cref="M:System.Text.Rune.ToString"/> <see cref="N:System.Text"/> <see cref="N:System.Text.Json"/>
+                <see cref="F:System.Text.WidgetText.Gone"/>
+              </summary></member>
+            </members></doc>
+            """);
+
+        await BuildCachedAsync(StepTestBase.Workflow(Api(StepTestBase.With(("external", new NodeObject())))));
+        Assert.Equal(["'/lib/Contoso.Extensions.xml': the comment of 'System.Text.WidgetText' references 'System.Text.WidgetText.Gone', which is not in the assemblies: it is written without a link"], Warnings());
+    }
+
+    [Fact]
+    public async Task AMemberOfATypeThatTwoAssembliesDefineIsNotMissing()
+    {
+        await WriteAssemblyAsync("A", "Contoso.Shared", "First");
+        await WriteAssemblyAsync("B", "Contoso.Shared", "Second");
+        await Source.WriteTextFileAsync("/lib/B.xml", "<doc><members/></doc>");
+        await Source.WriteTextFileAsync("/lib/A.xml", """
+            <doc><members>
+              <member name="T:Contoso.Shared"><summary><see cref="F:Contoso.Shared.First"/> <see cref="F:Contoso.Shared.Second"/> <see cref="F:Contoso.Shared.Third"/></summary></member>
+            </members></doc>
+            """);
+
+        await BuildCachedAsync(StepTestBase.Workflow(Api()));
+
+        Assert.Equal(
+        [
+            "the type 'Contoso.Shared' is defined by both '/lib/A.dll' and '/lib/B.dll': the first one is documented",
+            "'/lib/A.xml': the comment of 'Contoso.Shared' references 'Contoso.Shared.Third', which is not in the assemblies: it is written without a link",
+        ], Warnings());
+    }
+
+    [Theory]
+    [InlineData("!:Gone", "'Gone', which the compiler could not resolve")]
+    [InlineData("M:Contoso.Widgets.Widget.Gone", "'Contoso.Widgets.Widget.Gone', which no XML documentation file has")]
+    [InlineData("M:System.Object.ToString", "'System.Object.ToString', which no XML documentation file has")]
+    [InlineData("M:Contoso.Widgets.Widget.Hidden", null)]
+    public async Task AnInheritdocWithoutACommentToInheritIsAWarning(string cref, string? reason)
+    {
+        var warnings = await WarningsAsync(("<inheritdoc cref=\"M:Contoso.Widgets.Widget.Resize(System.Int32,System.Int32)\"/>", $"<inheritdoc cref=\"{cref}\"/>"));
+        Assert.Equal(reason == null ? [] : [$"'/lib/Contoso.Widgets.xml': the comment of 'Contoso.Widgets.Widget.TryResize(System.Int32,System.Int32)' inherits the comment of {reason}"], warnings);
+    }
+
+    [Fact]
+    public async Task ACommentTheCompilerLeftOutIsAWarning()
+    {
+        // What the compiler writes for a comment that is not well-formed XML, in place of the member.
+        (string, string) Malformed(string id, string summary) =>
+            ($"""
+                    <member name="{id}">
+                        <summary>{summary}</summary>
+                    </member>
+            """, $"""        <!-- Badly formed XML comment ignored for member "{id}" -->""");
+
+        var changes = new[]
+        {
+            Malformed("M:Contoso.Widgets.Widget.Grow", "Grows the widget."),
+            Malformed("T:Contoso.Widgets.Widget.Part", "A part of a widget."),
+            // Not in the reference.
+            Malformed("M:Contoso.Widgets.Widget.Hidden", "Not part of the API."),
+        };
+
+        string[] expected =
+        [
+            "'/lib/Contoso.Widgets.xml': the comment of 'Contoso.Widgets.Widget.Grow' is not well-formed XML, and the compiler left it out",
+            "'/lib/Contoso.Widgets.xml': the comment of 'Contoso.Widgets.Widget.Part' is not well-formed XML, and the compiler left it out",
+        ];
+
+        Assert.Equal(expected, await WarningsAsync(changes));
+
+        // A replayed build still says so.
+        Messages.Clear();
+        var result = await BuildCachedAsync(StepTestBase.Workflow(Api()));
+        Assert.Empty(Executed(result, "api"));
+        Assert.Equal(expected, Warnings());
+    }
+
+    [Fact]
+    public async Task TheCommentsOfTheSampleHaveNoWarning() => Assert.Empty(await WarningsAsync());
+
+    /// <summary>
+    /// The warnings of a build of the sample with changes to its XML documentation file, each a text it has once.
+    /// </summary>
+    private async Task<string[]> WarningsAsync(params (string Text, string Replacement)[] changes)
+    {
+        await CopySampleAsync();
+        var xml = (await File.ReadAllTextAsync(SampleXml, TestContext.Current.CancellationToken)).ReplaceLineEndings("\n");
+
+        foreach (var (text, replacement) in changes)
+        {
+            Assert.Equal(2, xml.Split(text.ReplaceLineEndings("\n")).Length);
+            xml = xml.Replace(text.ReplaceLineEndings("\n"), replacement);
+        }
+
+        await Source.WriteTextFileAsync("/lib/Contoso.Widgets.xml", xml);
+        var result = await BuildCachedAsync(StepTestBase.Workflow(Api()));
+        Assert.True(result.Succeeded);
+        return Warnings();
+    }
+
+    /// <summary>
+    /// Writes an assembly to <c>/lib/</c> with one public class, which has one field, a <see cref="StringBuilder"/>.
+    /// </summary>
+    private async Task WriteAssemblyAsync(string name, string typeName, string field)
+    {
+        var assembly = new PersistedAssemblyBuilder(new AssemblyName(name), typeof(object).Assembly);
+        var type = assembly.DefineDynamicModule(name).DefineType(typeName, TypeAttributes.Public | TypeAttributes.Class, typeof(object));
+        type.DefineField(field, typeof(StringBuilder), FieldAttributes.Public);
+        type.CreateType();
+        using var stream = new MemoryStream();
+        assembly.Save(stream);
+        await WriteBytesAsync($"/lib/{name}.dll", stream.ToArray());
+    }
+
+    // The builds of these tests write nothing, which is a warning too.
+    private string[] Warnings() => [.. Messages.Where(x => x.Level == LogLevel.Warning && !x.Message.StartsWith("no 'write' step", StringComparison.Ordinal)).Select(x => x.Message)];
 
     [Fact]
     public async Task Errors()

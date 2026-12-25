@@ -1,4 +1,5 @@
 ﻿using System.Text;
+using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
 
@@ -8,24 +9,24 @@ namespace Douze.DotNetApi;
 /// The documentation comments of XML documentation files, by documentation comment ID, with
 /// <c>&lt;inheritdoc/&gt;</c> resolved: from its <c>cref</c>, or from the member it overrides or implements.
 /// </summary>
-internal sealed class DocSet
+internal sealed partial class DocSet
 {
     private const int MaxInheritance = 16;
 
-    private readonly Dictionary<string, XElement> _members = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (XElement Comment, string? Path)> _members = new(StringComparer.Ordinal);
 
     // The IDs by their part before the parameters (M:N.T.Join``1), to find the member a member inherits from when
     // their parameters are written differently (a generic base type).
     private readonly Dictionary<string, List<string>> _byName = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// Reads an XML documentation file; a member documented by an earlier file keeps that file's comment.
+    /// The members whose comment is not well-formed XML, and the file that says so: the compiler writes only that it
+    /// ignored it.
     /// </summary>
-    /// <exception cref="DouzeException">The file is not an XML documentation file.</exception>
-    public void Add(Stream stream, string path) => Add(Load(stream, path));
+    public List<(string Id, string Path)> Malformed { get; } = [];
 
     /// <summary>
-    /// Parses an XML documentation file, apart from <see cref="Add(XElement)"/>: files are parsed in parallel and added
+    /// Parses an XML documentation file, apart from <see cref="Add"/>: files are parsed in parallel and added
     /// in order.
     /// </summary>
     /// <exception cref="DouzeException">The file is not an XML documentation file.</exception>
@@ -51,13 +52,23 @@ internal sealed class DocSet
     }
 
     /// <summary>
-    /// Adds the comments of a file.
+    /// Adds the comments of a file; a member documented by an earlier file keeps that file's comment.
     /// </summary>
-    public void Add(XElement root)
+    /// <param name="root">The file, as <see cref="Load"/> gives it.</param>
+    /// <param name="path">
+    /// Its path, or null for the file of another library: its comments are inherited, and its faults are not of the
+    /// assemblies to document.
+    /// </param>
+    public void Add(XElement root, string? path)
     {
-        foreach (var member in root.Element("members")?.Elements("member") ?? [])
+        foreach (var node in root.Element("members")?.Nodes() ?? [])
         {
-            if (member.Attribute("name")?.Value is { Length: > 0 } name && Normalize(name) is var id && _members.TryAdd(id, member))
+            if (path != null && node is XComment comment && MalformedComment.Match(comment.Value) is { Success: true } match)
+            {
+                Malformed.Add((Normalize(match.Groups[1].Value), path));
+            }
+
+            if (node is XElement { Name.LocalName: "member" } member && member.Attribute("name")?.Value is { Length: > 0 } name && Normalize(name) is var id && _members.TryAdd(id, (member, path)))
             {
                 var key = NameOf(id);
 
@@ -71,6 +82,10 @@ internal sealed class DocSet
         }
     }
 
+    // The text is the same in every language of the compiler.
+    [GeneratedRegex("^ Badly formed XML comment ignored for member \"(.+)\" $")]
+    private static partial Regex MalformedComment { get; }
+
     public int Count => _members.Count;
 
     public bool Contains(string id) => _members.ContainsKey(Normalize(id));
@@ -78,7 +93,12 @@ internal sealed class DocSet
     /// <summary>
     /// The comment of a member as written, without resolving <c>&lt;inheritdoc/&gt;</c>.
     /// </summary>
-    public XElement? Find(string id) => _members.GetValueOrDefault(Normalize(id));
+    public XElement? Find(string id) => _members.GetValueOrDefault(Normalize(id)).Comment;
+
+    /// <summary>
+    /// The path of the file with the comment of a member, or null when it is of another library.
+    /// </summary>
+    public string? PathOf(string id) => _members.GetValueOrDefault(Normalize(id)).Path;
 
     /// <summary>
     /// An ID with the type arguments of an explicit implementation's name in <c>{}</c> and separated by <c>,</c>, as
@@ -130,19 +150,24 @@ internal sealed class DocSet
     /// <summary>
     /// The comment of <paramref name="id"/> with <c>&lt;inheritdoc/&gt;</c> resolved. <paramref name="inherited"/> gives
     /// the members a member without a <c>cref</c> inherits from, in order: each is a documentation comment ID before
-    /// its parameters, and the parameters to prefer.
+    /// its parameters, and the parameters to prefer. <paramref name="read"/> is told the ID of each comment the result is
+    /// made of.
     /// </summary>
-    public XElement? Resolve(string id, Func<string, IEnumerable<(string Name, string Parameters)>> inherited)
+    public XElement? Resolve(string id, Func<string, IEnumerable<(string Name, string Parameters)>> inherited, Action<string> read)
     {
-        return Resolve(id, inherited, 0);
+        return Resolve(id, inherited, read, 0);
     }
 
-    private XElement? Resolve(string id, Func<string, IEnumerable<(string Name, string Parameters)>> inherited, int depth)
+    private XElement? Resolve(string id, Func<string, IEnumerable<(string Name, string Parameters)>> inherited, Action<string> read, int depth)
     {
+        id = Normalize(id);
+
         if (Find(id) is not { } element)
         {
             return null;
         }
+
+        read(id);
 
         if (element.Element("inheritdoc") is not { } inheritdoc || depth >= MaxInheritance)
         {
@@ -151,11 +176,9 @@ internal sealed class DocSet
 
         XElement? source = null;
 
-        id = Normalize(id);
-
         if (inheritdoc.Attribute("cref")?.Value is { Length: > 0 } cref)
         {
-            source = Resolve(cref, inherited, depth + 1);
+            source = Resolve(cref, inherited, read, depth + 1);
         }
         else
         {
@@ -166,7 +189,7 @@ internal sealed class DocSet
             {
                 foreach (var (name, parameters) in candidates)
                 {
-                    if (Match(name, parameters, exact) is { } match && match != id && Resolve(match, inherited, depth + 1) is { } found)
+                    if (Match(name, parameters, exact) is { } match && match != id && Resolve(match, inherited, read, depth + 1) is { } found)
                     {
                         source = found;
                         break;
