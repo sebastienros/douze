@@ -18,14 +18,36 @@ HTML. It emits no files: the [api-pages](api-pages.md) step makes the pages from
 
 The step reads the metadata of each assembly, without loading or running it: a reference assembly works as well as
 the assembly of a build. The API is what another assembly can use: the public types and their public and protected
-members (`protected: false` leaves the protected ones out). Internal and private members, compiler-generated members
-and the protected members and nested types of a sealed class or a struct are left out.
+members (`protected: false` leaves the protected ones out, and [`exclude`](#leave-types-out) the types you name).
+Internal and private members, compiler-generated members and the protected members and nested types of a sealed class or
+a struct are left out.
 
 From the metadata, the step reads what the XML documentation file does not have: the kind of each type, its
 modifiers, base type and interfaces, type parameters and their constraints, parameters with their modifiers and default
 values, constants and enum values, `[Obsolete]`, extension methods, explicit interface implementations and nullable
 reference types. It joins them to the comments of the documentation by their documentation comment ID
 (`M:Contoso.Widgets.Widget.Resize(System.Int32,System.Int32)`).
+
+### Leave types out
+
+`exclude` leaves public types out of the API: those that are only public for another assembly, or that a tool generates.
+
+```yaml
+  api:
+    inputs: "_api/*.{dll,xml,pdb}"
+    uses: dotnet-api
+    with:
+      exclude: ["*.Internal", "Contoso.Widgets.Generated*", "Contoso.Widgets.Bag<T>"]
+```
+
+A pattern is the full name of a namespace or a type, where `*` matches any text, whatever the case. What it matches is
+left out with all that is under it: `*.Internal` leaves out the types of `Contoso.Widgets.Internal` and of
+`Contoso.Widgets.Internal.Parsing`, and a type goes with its nested types. A generic type is named with its type
+parameters (`Contoso.Widgets.Bag<T>`), or without, for every type with the name.
+
+A type that is left out has no url: where a declaration or a comment names it, it is text. The types that derive from it
+keep the comments they inherit from it, but not its members among their `inheritedMembers`. Its extension methods are
+left out too.
 
 ### Documentation files
 
@@ -111,6 +133,7 @@ and `Microsoft` link to `https://learn.microsoft.com/dotnet/api/{slug}`, the url
 | `url` | string | `/api/` | The url the urls of the items start with |
 | `member-pages` | boolean | `false` | Members are anchors of the page of their name (`api.members`) instead of the page of their type |
 | `protected` | boolean | `true` | Whether protected members are part of the API |
+| `exclude` | string or list of strings | none | Full names of the namespaces and types to [leave out](#leave-types-out), where `*` matches any text |
 | `external` | mapping | `System` and `Microsoft` to learn.microsoft.com | Namespaces of other libraries and the url of their items: `{slug}` is the item's slug (`system.string.join`), `{name}` its name (`System.String.Join`). A namespace is the key or under it; the longest key wins. `{}` links nothing |
 
 ## Data

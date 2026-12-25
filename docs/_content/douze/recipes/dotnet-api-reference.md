@@ -111,6 +111,17 @@ With `member-pages: true` on the `dotnet-api` step, each member name has a page 
   api: { inputs: "_api/*.{dll,xml,pdb}", uses: dotnet-api, with: { member-pages: true } }
 ```
 
+## Leave internal types out
+
+Types can be public and not be for the users of the library. `exclude` leaves them out, by the names of their
+namespaces or their own:
+
+```yaml
+  api: { inputs: "_api/*.{dll,xml,pdb}", uses: dotnet-api, with: { exclude: ["*.Internal"] } }
+```
+
+[dotnet-api](../reference/steps/dotnet-api.md#leave-types-out) says what a pattern can be.
+
 ## Document what the library inherits
 
 `<inheritdoc/>` on an override of a .NET member (`ToString`, `Equals`) needs the documentation of .NET. Copy the XML

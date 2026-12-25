@@ -104,9 +104,10 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
   `SignatureProvider`, whose `ApiTypeRef`s format as documentation comment IDs (the join key with the XML file, checked
   against the SDK's reference assemblies by `FrameworkDocIdTests`) and as C# (`CSharpWriter`); nullable metadata is
   decoded by `AssemblyReader.Annotate`. `DocSet` holds the XML documentation and resolves `<inheritdoc/>`, `DocHtml`
-  turns comments into HTML, `ApiNodeBuilder` assigns urls and builds the `api` site value. `Douze.Tests.ApiSample` is
-  the library its tests read, from its output folder. The types are made into nodes in parallel, which share what is
-  the same (type references, member references, empty lists).
+  turns comments into HTML, `ApiNodeBuilder` assigns urls and builds the `api` site value; the types of `exclude`
+  (`ExcludedNames`) have no url, but stay known: what derives from them has their bases and comments.
+  `Douze.Tests.ApiSample` is the library its tests read, from its output folder. The types are made into nodes in
+  parallel, which share what is the same (type references, member references, empty lists).
 - `Douze/ApiReference/`: the pages of an API reference, whatever its language (`Workflow/Steps/ApiPagesStep.cs`). The
   step reads the data of `dotnet-api`, or a data file with its shape, and emits a page per item that carries only what
   it shows, so that a change renders few pages again. `Templates/` has the default templates and stylesheet

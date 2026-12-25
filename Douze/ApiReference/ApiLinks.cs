@@ -221,7 +221,10 @@ internal sealed class ApiLinks
         return end < 0 ? builder.ToString() : builder.Append(text, end, text.Length - end).ToString();
     }
 
-    private static string WithoutArity(string key)
+    /// <summary>
+    /// A key without the number of type arguments of its types: <c>Contoso.Bag`1.Entry`1</c> is <c>Contoso.Bag.Entry</c>.
+    /// </summary>
+    internal static string WithoutArity(string key)
     {
         if (!key.Contains('`'))
         {
