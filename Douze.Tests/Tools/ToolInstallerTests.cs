@@ -114,6 +114,44 @@ public sealed class ToolInstallerTests : IDisposable
         Assert.Empty(Requests);
     }
 
+    [Theory]
+    [InlineData("linux-x64", "package/bin/tool")]
+    [InlineData("win-x64", "package/tool.exe")]
+    public async Task TheBinaryCanHaveItsOwnPathOnWindows(string platform, string expected)
+    {
+        var tool = new NpmTool("fake", "1.0.0", new Dictionary<string, string> { [platform] = "@fake/" + platform }, "package/bin/tool", new Dictionary<string, string>())
+        {
+            WindowsExecutable = "package/tool.exe",
+        };
+        _registry.Publish("@fake/" + platform, "2.0.0", FakeRegistry.Tarball((expected, "binary")));
+
+        var executable = await Installer().InstallAsync(tool, "2.0.0", Ct, platform);
+
+        Assert.Equal(Path.Combine([_root, "fake", "2.0.0", platform, .. expected.Split('/')]), executable);
+        Assert.Equal("binary", await File.ReadAllTextAsync(executable, Ct));
+        Assert.Equal(executable, Installer().FindInstalled(tool, "2.0.0", platform));
+    }
+
+    [Fact]
+    public void TheIntegrityOfEveryPackageIsKnown()
+    {
+        Assert.All(NpmTool.Known, x => Assert.Equal(x.Key, x.Value.Name));
+
+        Assert.All([NpmTool.TypeScript, NpmTool.Tsrs, .. NpmTool.Known.Values], tool =>
+        {
+            Assert.Equal(tool.Packages.Keys.Order(), tool.KnownIntegrity.Keys.Order());
+
+            foreach (var platforms in tool.Packages.GroupBy(x => x.Value, x => x.Key))
+            {
+                // The platforms that share a package share its integrity.
+                var integrity = Assert.Single(platforms.Select(x => tool.KnownIntegrity[x]).Distinct());
+                var (algorithm, hash) = Integrity.Parse(integrity);
+
+                Assert.Equal((HashAlgorithmName.SHA512, SHA512.HashSizeInBytes), (algorithm, hash.Length));
+            }
+        });
+    }
+
     [Fact]
     public async Task ConcurrentInstallsDownloadOnce()
     {

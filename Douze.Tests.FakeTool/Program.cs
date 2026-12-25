@@ -18,6 +18,7 @@ switch (args[0])
     case "batch-copy": return BatchCopy(rest[0], rest[1]);
     case "batch-manifest": return BatchManifest(rest[0], rest[1]);
     case "fail": return Fail(int.Parse(rest[0]));
+    case "report": return Report(rest[0], int.Parse(rest[1]));
     case "stderr": return Stderr();
     case "hang": return Hang(rest[0]);
     case "sleep": Thread.Sleep(Timeout.Infinite); return 0;
@@ -106,6 +107,17 @@ static int Fail(int code)
 {
     Console.Error.WriteLine("first line");
     Console.Error.WriteLine("it failed");
+    return code;
+}
+
+// Reports every input file on stderr by its full path, like a compiler: '<path>(1,2): broken'.
+static int Report(string inputs, int code)
+{
+    foreach (var file in Directory.EnumerateFiles(inputs, "*.html", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+    {
+        Console.Error.WriteLine($"{file}(1,2): broken");
+    }
+
     return code;
 }
 

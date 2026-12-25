@@ -76,15 +76,16 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
   changed files) and the source snapshot; `DevServer` serves the output folder (`HttpListener`) and `LiveReload` sends
   the changed URLs to `livereload.js` over a WebSocket (`/__douze/socket`; an event stream would hold one of the browser's 6 connections per host for each open page).
 - `Douze/Workflow/Yaml/`: `douze.yml` loading. `YamlSource` keeps the position of every node, `WorkflowLoader` reads `site` (`SiteSettings`) and `steps` and reports every error with its line and column, `WorkflowSchema` is the field table shared by the loader and `--print-workflow`.
-- `Douze/Workflow/Commands/`: `run:` steps in the modes `filter` (a process per file), `batch` (a process per input or group) and `worker` (one process, JSON lines over stdin and stdout, `WorkerProtocol`). `ProcessRunner` starts processes and kills their tree on timeout (`ProcessTree`, which avoids `Process.Kill(entireProcessTree: true)` on Unix: it can hang forever on macOS); `douze-worker.mjs` is the Node helper printed by `douze worker-helper`.
+- `Douze/Workflow/Commands/`: `run:` steps in the modes `filter` (a process per file), `batch` (a process per input or group) and `worker` (one process, JSON lines over stdin and stdout, `WorkerProtocol`). `ProcessRunner` starts processes and kills their tree on timeout (`ProcessTree`, which avoids `Process.Kill(entireProcessTree: true)` on Unix: it can hang forever on macOS); `douze-worker.mjs` is the Node helper printed by `douze worker-helper`. A batch unit works in a temporary folder deleted after its run: `SitePaths` turns the paths a tool writes to stderr into those of the site, unless `--verbose` keeps the folder.
 - `Douze/Twoslash/`: the `hover-typescript` step's engine (`Workflow/Steps/TwoslashStep.cs`): twoslash's notations
   (`TwoslashMarkup`, a port of twoslash's parsing, positions in UTF-16 code units like JavaScript), the words to hover
   (`IdentifierScanner`), and `TwoslashChecker`, which checks every snippet of a build with a TypeScript 7 language
   server (`tsc --lsp --stdio`, or tsrs, its Rust port: `engine`; `LspConnection`): one project and one language server per set of compiler options, hovers read back from the
   Markdown of the hover (`QuickInfo`), results in twoslash's shape (`TwoslashResult`). Results are memoized in the disk
   cache (`BuildCache.TryGetMemo`/`PutMemo`, kept per step).
-- `Douze/Tools/`: the language servers of the code hover steps: native tools published on npm as per-platform
-  packages (`NpmTool`: TypeScript 7, tsrs), NuGet packages (`NuGetTool`: the Roslyn language server) and Go modules
+- `Douze/Tools/`: the language servers of the code hover steps and the tools of command steps (`tool:`): native tools
+  published on npm as per-platform packages (`NpmTool`: TypeScript 7, tsrs; `NpmTool.Known`: Pagefind, Lightning CSS,
+  esbuild), NuGet packages (`NuGetTool`: the Roslyn language server) and Go modules
   (`GoTool`: gopls, built with `go install`), installed once into `<cache>/tools/<name>/<version>/[<platform>/]` by
   `ToolInstaller` (integrity verified, pinned for the default version, a lock file for concurrent builds). A step that
   downloads a tool declares a `ToolRequirement` (`NpmToolRequirement`, `NuGetToolRequirement`, `GoToolRequirement`),

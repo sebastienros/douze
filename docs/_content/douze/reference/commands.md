@@ -86,7 +86,7 @@ relative to `cwd` when it is a path (`./scripts/build.sh`). Shell commands (`ech
 starts with a template or a variable is `unchecked`. A missing program fails the build at once:
 
 ```text
-error: minify: esbuild is not on PATH: install esbuild and add its folder to PATH, or change the 'run' line of step 'minify'
+error: minify: terser is not on PATH: install terser and add its folder to PATH, or change the 'run' line of step 'minify'
 ```
 
 `douze doctor` lists these checks without building, see [Command line](cli.md#doctor).
@@ -174,7 +174,9 @@ One process for every file the step consumes, or one per group with `group-by`.
 - stdout is shown with `--verbose`.
 
 The folders are `<cache>/tmp/<build>/<step>/<unit>/in` and `out` (the cache folder being `<source>/.douze` or
-`--cache-dir`), and are deleted after the run unless `--verbose`.
+`--cache-dir`), and are deleted after the run. In the errors and warnings of the command, a path in them is written as
+the path of the file in the site: `/js/main.js:2:2`. `--verbose` keeps the folders, and the paths as the command wrote
+them.
 
 ### douze-inputs.json
 
@@ -316,6 +318,7 @@ path of its binary.
 |---|---|---|
 | `pagefind` | 1.5.2 | Pagefind's extended binary, `@pagefind/<os>-<arch>` |
 | `lightningcss` | 1.33.0 | The Lightning CSS command line, `lightningcss-cli-<os>-<arch>` |
+| `esbuild` | 0.28.2 | The esbuild bundler, `@esbuild/<os>-<arch>` |
 
 `pagefind@<version>` picks another version. The package of the platform is downloaded from the npm registry on first use,
 verified against the integrity Douze pins for the default version (or the one the registry gives for another), into
@@ -324,7 +327,7 @@ unknown tool is an error of the workflow file, reported with its position when t
 `douze tools install`, `--print-workflow` and builds exit with code 2:
 
 ```text
-douze.yml(3,63): error: unknown tool 'pagefnd' on step 'search'; Douze knows 'lightningcss' or 'pagefind'
+douze.yml(3,63): error: unknown tool 'pagefnd' on step 'search'; Douze knows 'esbuild', 'lightningcss' or 'pagefind'
 ```
 
 ## Caching

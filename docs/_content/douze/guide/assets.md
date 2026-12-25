@@ -1,6 +1,6 @@
 ---
 title: Styles, scripts and assets
-description: How Douze publishes stylesheets, scripts, fonts and other files, and how to bundle and minify CSS with a tool step.
+description: How Douze publishes stylesheets, scripts, fonts and other files, and how to bundle and minify CSS, JavaScript and TypeScript with a tool step.
 liquid: false
 ---
 
@@ -99,26 +99,61 @@ steps:
 `douze tools install` downloads the tool ahead of time, for CI or offline builds. See
 [Command steps](command-steps.md).
 
-## Scripts
+## Bundle scripts with esbuild
 
-Scripts are copied as they are. To bundle or minify them, run a tool with a command step, such as esbuild as a batch
-step:
+A script that imports nothing needs no bundler: it is copied as it is. For the others, the `esbuild` tool runs
+[esbuild](https://esbuild.github.io), which Douze downloads on first use, without Node or npm. It bundles the imports
+of a script, minifies it, and compiles TypeScript:
+
+```ts title="_content/js/main.ts"
+import { initMenu } from './menu';
+
+initMenu(document.querySelector<HTMLElement>('#menu')!);
+```
 
 ```yaml title="douze.yml"
 js:
   needs: permalink
-  match: "js/**/*.js"
-  run: "npx esbuild {{ inputs }}/js/main.js --bundle --minify --log-level=warning --outfile={{ outputs }}/js/main.js"
+  match: "js/**/*.{js,ts}"
+  tool: esbuild
+  run: "{{ tool }} {{ inputs }}/js/main.ts --bundle --minify --log-level=warning --outfile={{ outputs }}/js/main.js"
 render:
   needs: js
   uses: liquid
 ```
 
-esbuild prints its summary on stderr, which fails a command step by default: `--log-level=warning` keeps it quiet,
-and `stderr: warn` would show it as a warning instead.
+- The step is in the chain and replaces the scripts it consumes, like the `css` step above: the site gets one
+  `js/main.js`, and not the files it imports.
+- esbuild prints a summary on stderr, which fails a command step by default. `--log-level=warning` keeps it quiet.
+- esbuild removes the types of TypeScript and does not check them. It compiles JSX too: add `jsx` and `tsx` to `match`.
+- `.json` files are not among the inputs, since the default workflow reads them as folder data. Export the data that a
+  script imports from a `.js` or `.ts` file.
+- An error names the file of the site and its line: `/js/main.ts:3:9`.
 
-The program of a `run` line must be on the `PATH`: here `npx`, from Node. Douze checks it before the build, and
-`douze doctor` reports it when it is missing.
+For stylesheets, prefer [Lightning CSS](#bundle-and-minify-css-with-lightning-css), even though esbuild can bundle them.
+
+### Packages from npm
+
+Douze runs esbuild, but it does not install packages: that stays the work of a package manager, such as `npm ci` before
+the build. esbuild finds the `node_modules` folder in the source folder, or in a folder above it. Add the lock file to
+`sources`, so that a new version of a package bundles the scripts again:
+
+```yaml title="douze.yml"
+js:
+  needs: permalink
+  match: "js/**/*.{js,ts}"
+  tool: esbuild
+  run: "{{ tool }} {{ inputs }}/js/main.ts --bundle --minify --log-level=warning --outfile={{ outputs }}/js/main.js"
+  sources: package-lock.json
+```
+
+esbuild reads copies of the scripts in the cache folder. With a `--cache-dir` outside the source folder, it no longer
+finds `node_modules` from there, so give it the path:
+
+```yaml
+env:
+  NODE_PATH: "{{ cwd }}/node_modules"
+```
 
 ## Fonts
 

@@ -9,7 +9,8 @@ namespace Douze.Tools;
 /// <param name="Name">The tool's name, its folder under the tools folder.</param>
 /// <param name="DefaultVersion">The version used when none is configured.</param>
 /// <param name="Packages">The npm package of each platform (<see cref="CurrentPlatform"/>).</param>
-/// <param name="Executable">The path of the binary in the tarball, without <c>.exe</c> (added on Windows).</param>
+/// <param name="Executable">The path of the binary in the tarball, without <c>.exe</c> (added on Windows, see
+/// <see cref="WindowsExecutable"/>).</param>
 /// <param name="KnownIntegrity">The integrity (<c>sha512-...</c>) of the packages of <paramref name="DefaultVersion"/>
 /// by platform: they are verified against these, with no registry request. Other versions are verified against the
 /// integrity the registry gives.</param>
@@ -20,6 +21,17 @@ internal sealed record NpmTool(
     string Executable,
     IReadOnlyDictionary<string, string> KnownIntegrity)
 {
+    /// <summary>
+    /// The path of the binary in the tarballs of Windows, when it is not <see cref="Executable"/> with <c>.exe</c>.
+    /// </summary>
+    public string? WindowsExecutable { get; init; }
+
+    /// <summary>
+    /// The path of the binary in the tarball of <paramref name="platform"/>.
+    /// </summary>
+    public string GetExecutable(string platform) =>
+        platform.StartsWith("win-", StringComparison.Ordinal) ? WindowsExecutable ?? Executable + ".exe" : Executable;
+
     /// <summary>
     /// TypeScript 7, Microsoft's native compiler and language server (<c>tsc --lsp --stdio</c>), published as
     /// <c>@typescript/typescript-&lt;os&gt;-&lt;arch&gt;</c> for every platform Douze ships on. Its Linux binaries are
@@ -139,10 +151,46 @@ internal sealed record NpmTool(
         });
 
     /// <summary>
+    /// esbuild (https://esbuild.github.io), the JavaScript and TypeScript bundler, published as
+    /// <c>@esbuild/&lt;os&gt;-&lt;arch&gt;</c>. Its Linux binaries are static: the musl platforms use them too. A command
+    /// step runs it with <c>tool: esbuild</c>.
+    /// </summary>
+    public static NpmTool Esbuild { get; } = new(
+        "esbuild",
+        "0.28.2",
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["osx-arm64"] = "@esbuild/darwin-arm64",
+            ["osx-x64"] = "@esbuild/darwin-x64",
+            ["linux-x64"] = "@esbuild/linux-x64",
+            ["linux-musl-x64"] = "@esbuild/linux-x64",
+            ["linux-arm64"] = "@esbuild/linux-arm64",
+            ["linux-musl-arm64"] = "@esbuild/linux-arm64",
+            ["win-x64"] = "@esbuild/win32-x64",
+            ["win-arm64"] = "@esbuild/win32-arm64",
+        },
+        "package/bin/esbuild",
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["osx-arm64"] = "sha512-n4KqkOQrraxHJcgjM1RvwbigfQKIKJVpM7xp+KsxiyUSrRdIXnt73VhrPAx0fV44hgfmIVKjxMN9J1t5jySVkw==",
+            ["osx-x64"] = "sha512-uq6suIWYP37qzGddBKPw5QEQPi6HiLGsO7UmkpfyaYNQ3D+rN6w6WfwH+nuqcGXWvawGwxOEroO4YGnFh95azw==",
+            ["linux-x64"] = "sha512-4xTZr1FUmSoQW4XIWmit3tzQrUTZM+N3P0XV8xROKYF50XfI7xeO90+1bZvNwxIufQ9hDQVRJH5YhgPVF8A/HQ==",
+            ["linux-musl-x64"] = "sha512-4xTZr1FUmSoQW4XIWmit3tzQrUTZM+N3P0XV8xROKYF50XfI7xeO90+1bZvNwxIufQ9hDQVRJH5YhgPVF8A/HQ==",
+            ["linux-arm64"] = "sha512-pW4AC0P3it8c7do9MVM4p51FzHzdM/TZrerurgRcHJ2WTa1VQ1CIq18xncfpBJw4ojkiZZrKW2yIBWBP92j6Ug==",
+            ["linux-musl-arm64"] = "sha512-pW4AC0P3it8c7do9MVM4p51FzHzdM/TZrerurgRcHJ2WTa1VQ1CIq18xncfpBJw4ojkiZZrKW2yIBWBP92j6Ug==",
+            ["win-x64"] = "sha512-5ebpxr3nWMzrL/rnUI755Jkuee0bHL/Gq0WTF9lvcpv73wAp5eu8MfBUgWK9bhWvZjj7yX8etf/8tI8Ney695g==",
+            ["win-arm64"] = "sha512-PIhhEkE9uPBleRBrQEJpUn7MBnibZzbGzYWPmY3x+YoVg/95zbjB4CxPPOQ8l5tYYM4mMaCthF8/1DIfBQQyWQ==",
+        })
+    {
+        WindowsExecutable = "package/esbuild.exe",
+    };
+
+    /// <summary>
     /// The tools a command step can run with <c>tool:</c>, by name.
     /// </summary>
     public static IReadOnlyDictionary<string, NpmTool> Known { get; } = new Dictionary<string, NpmTool>(StringComparer.Ordinal)
     {
+        ["esbuild"] = Esbuild,
         ["lightningcss"] = LightningCss,
         ["pagefind"] = Pagefind,
     };

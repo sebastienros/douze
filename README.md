@@ -202,7 +202,7 @@ line starts with. Every build checks them before any unit runs, and fails at onc
 missing, with what to install or configure:
 
 ```
-error: minify: esbuild is not on PATH: install esbuild and add its folder to PATH, or change the 'run' line of step 'minify'
+error: minify: terser is not on PATH: install terser and add its folder to PATH, or change the 'run' line of step 'minify'
 ```
 
 `douze doctor` (with `-s`, `-w`, `--cache-dir`) loads the workflow and checks every requirement without building:
@@ -211,7 +211,7 @@ error: minify: esbuild is not on PATH: install esbuild and add its folder to PAT
 STEP      REQUIREMENT       STATUS    DETAILS
 images    libvips           ok        8.18.7
 twoslash  typescript 7.0.2  download  is not installed: it is downloaded for linux-x64 on first use, or now by 'douze tools install'
-minify    esbuild           missing   is not on PATH: install esbuild and add its folder to PATH, or change the 'run' line of step 'minify'
+minify    terser            missing   is not on PATH: install terser and add its folder to PATH, or change the 'run' line of step 'minify'
 og        node              ok        /usr/bin/node
 
 1 requirement missing: builds fail until it is fixed
@@ -1254,10 +1254,11 @@ Before the build, the program the line starts with is looked up on the PATH, or 
 a missing one fails the build at once (see "doctor").
 
 `tool` runs a native tool that Douze downloads, as it does the language servers of the hover steps, so that a site
-needs no package manager for it: `pagefind` (Pagefind's extended binary, 1.5.2 by default) or `lightningcss` (the
-Lightning CSS command line, 1.33.0), from their npm packages for the platform, verified against the integrity Douze
-pins for the default version (`pagefind@<version>` for another), installed into the tools folder on first use (or by
-`douze tools install`). `{{ tool }}` is the path of its binary:
+needs no package manager for it: `pagefind` (Pagefind's extended binary, 1.5.2 by default), `lightningcss` (the
+Lightning CSS command line, 1.33.0) or `esbuild` (the JavaScript and TypeScript bundler, 0.28.2), from their npm
+packages for the platform, verified against the integrity Douze pins for the default version (`pagefind@<version>` for
+another), installed into the tools folder on first use (or by `douze tools install`). `{{ tool }}` is the path of its
+binary:
 
 ````yaml
   search: { needs: layout, tool: pagefind, run: "{{ tool }} --site {{ inputs }} --output-path {{ outputs }}/pagefind", mode: batch }
@@ -1288,7 +1289,8 @@ When it references `{{ outputs }}`, that folder starts empty, and once the comma
 outputs: a step that should keep them uses `match` to consume only what it needs. A command that uses neither (the
 Pagefind example) gets nothing on disk, and its step emits no files. stdout is shown with `--verbose`.
 
-The folders are under `<source>/.douze/tmp/` (`--cache-dir`), and are deleted after the run unless `--verbose`.
+The folders are under `<source>/.douze/tmp/` (`--cache-dir`), and are deleted after the run unless `--verbose`. The errors
+and warnings of the command name the files of the site (`/js/main.js:2:2`) instead of their copies in a deleted folder.
 
 ## worker
 

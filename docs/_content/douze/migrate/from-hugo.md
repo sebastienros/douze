@@ -21,7 +21,7 @@ them are templates or command steps, and some are missing. Term pages and feeds 
 | `layouts/shortcodes/` | `layouts/shortcodes/` when `site.includes` is `layouts` (or `site.shortcodes`) |
 | `static/` | move its files into the content folder: files no step claims are copied |
 | `data/` | `site.data: data` (JSON, YAML, XML; not TOML or CSV) |
-| `assets/`, Hugo Pipes | files in the content folder; processing with [command steps](../guide/command-steps.md), `tool: lightningcss` |
+| `assets/`, Hugo Pipes | files in the content folder; processing with [command steps](../guide/command-steps.md), `tool: lightningcss` and `tool: esbuild` ([Styles, scripts and assets](../guide/assets.md)) |
 | `i18n/en.toml` | `_data/i18n/en.yml` and the `t` filter ([Internationalization](../guide/internationalization.md)) |
 | `archetypes/`, `hugo new` | none |
 | `themes/`, modules | `site.theme: docs`, the [documentation theme](../guide/documentation-site.md) that comes with Douze; for another one, copy its files into the site |

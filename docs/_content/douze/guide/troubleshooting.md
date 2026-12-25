@@ -21,7 +21,7 @@ douze doctor
 STEP        REQUIREMENT       STATUS    DETAILS
 images      libvips           ok        8.18.7
 typescript  typescript 7.0.2  download  is not installed: it is downloaded for osx-arm64 on first use, or now by 'douze tools install'
-minify      esbuild           missing   is not on PATH: install esbuild and add its folder to PATH, or change the 'run' line of step 'minify'
+minify      terser            missing   is not on PATH: install terser and add its folder to PATH, or change the 'run' line of step 'minify'
 
 1 requirement missing: builds fail until it is fixed
 ```
@@ -73,9 +73,10 @@ error of the build. `--keep-going` makes the failing step process its other file
 [writes the pages that did not fail](../reference/cli.md#failures). `--fail-fast` stops everything on the first error.
 [`--warnings-as-errors`](../reference/cli.md#warnings-as-errors) makes warnings fail the build too.
 
-`-v` (`--verbose`) adds stack traces, a line per unit in the plain view, and the output of batch commands, whose working
-folders under `.douze/tmp/` it keeps. `--print-workflow` prints the workflow the build runs, the default steps
-included, to check what a `douze.yml` really does.
+`-v` (`--verbose`) adds stack traces, a line per unit in the plain view, and the output of batch commands. It keeps
+their working folders under `.douze/tmp/`, and their messages then name the files there instead of the files of the
+site. `--print-workflow` prints the workflow the build runs, the default steps included, to check what a `douze.yml`
+really does.
 
 ## Exit codes
 
@@ -111,7 +112,7 @@ The link is in a sidebar of a site with the [documentation theme](../reference/t
 ### Unknown tool
 
 ```
-douze.yml(3,63): error: unknown tool 'pagefnd' on step 'search'; Douze knows 'lightningcss' or 'pagefind'
+douze.yml(3,63): error: unknown tool 'pagefnd' on step 'search'; Douze knows 'esbuild', 'lightningcss' or 'pagefind'
 ```
 
 `tool` takes the name of a tool Douze downloads, optionally with a version (`pagefind@1.5.2`). Any other program goes
@@ -130,12 +131,12 @@ site you build there. See [Environment variables](environment-variables.md#workf
 ### A command is not on the PATH
 
 ```
-error: minify: esbuild is not on PATH: install esbuild and add its folder to PATH, or change the 'run' line of step 'minify'
+error: minify: terser is not on PATH: install terser and add its folder to PATH, or change the 'run' line of step 'minify'
 ```
 
-Install the program, or start the `run` line with its path. On Windows, run `npx` and other `.cmd` scripts through
-the shell (the default, `shell: true`). A tool that Douze can download, such as Pagefind, can use `tool:` instead and
-needs nothing installed (see [Command steps](command-steps.md)).
+Install the program, or start the `run` line with its path. On Windows, run `npx` and other `.cmd` scripts through the
+shell (the default, `shell: true`). Pagefind, Lightning CSS and esbuild need nothing installed: Douze downloads them
+with `tool:` (see [Command steps](command-steps.md#tools-that-douze-downloads)).
 
 ### A fork permalink has an empty file name
 

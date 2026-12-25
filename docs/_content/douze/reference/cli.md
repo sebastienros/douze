@@ -108,7 +108,7 @@ Prints one row per requirement of the workflow's steps, then a summary:
 STEP      REQUIREMENT       STATUS    DETAILS
 images    libvips           ok        8.18.7
 twoslash  typescript 7.0.2  download  is not installed: it is downloaded for linux-x64 on first use, or now by 'douze tools install'
-minify    esbuild           missing   is not on PATH: install esbuild and add its folder to PATH, or change the 'run' line of step 'minify'
+minify    terser            missing   is not on PATH: install terser and add its folder to PATH, or change the 'run' line of step 'minify'
 
 1 requirement missing: builds fail until it is fixed
 ```

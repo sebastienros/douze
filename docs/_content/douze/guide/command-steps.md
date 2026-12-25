@@ -127,6 +127,7 @@ is the path of its binary:
 |---|---|---|
 | `pagefind` | Pagefind's extended binary | 1.5.2 |
 | `lightningcss` | The Lightning CSS command line | 1.33.0 |
+| `esbuild` | The esbuild bundler for JavaScript and TypeScript | 0.28.2 |
 
 The packages come from npm for the platform, are verified against the integrity Douze pins for the default version,
 and are installed into the cache folder (`.douze/tools/`). `pagefind@1.4.0` picks another version, verified
@@ -165,7 +166,7 @@ Before the build starts, the program the line starts with is looked up on the `P
 a path. A missing program fails the build at once, with what to install:
 
 ```txt
-error: minify: esbuild is not on PATH: install esbuild and add its folder to PATH, or change the 'run' line of step 'minify'
+error: minify: terser is not on PATH: install terser and add its folder to PATH, or change the 'run' line of step 'minify'
 ```
 
 `douze doctor` runs the same checks without building.
@@ -197,6 +198,8 @@ validate-html:
   match: "**/*.html"
   run: "npx html-validate {{ inputs }}"
 ```
+
+The command reads copies in a temporary folder, but its messages name the files of the site, such as `/css/site.css`.
 
 For the syntax of code samples (YAML, JSON, XML, Liquid, `douze.yml`) and of generated feeds, the built-in
 [check-code](../reference/steps/check-code.md) step needs no tool. Neither does
