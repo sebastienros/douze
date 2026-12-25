@@ -7,6 +7,7 @@ using Douze.Nodes;
 using Douze.Tests.Workflow.Steps;
 using Douze.Workflow;
 using Douze.Workflow.Steps;
+using Douze.Workflow.Yaml;
 using Xunit;
 
 namespace Douze.Tests.DotNetApi;
@@ -364,6 +365,171 @@ public sealed partial class ApiPagesTests : DotNetApiTestBase
         await Source.WriteTextFileAsync("/_content/guide.md", "[](api:Contoso.Widget)");
         var error = Assert.Single((await BuildAsync()).Errors);
         Assert.Equal("error: markdown: /_content/guide.md(1,4): 'api:Contoso.Widget' needs an API reference: the step that renders the page must need an 'api-pages' step", error.ToString());
+    }
+
+    /// <summary>
+    /// A site with an API reference for each version, made by two pairs of steps, from data files: <c>v3</c> has
+    /// <c>Lib.Old</c> and <c>v4</c> has <c>Lib.New</c>, both have <c>Lib.Widget</c>.
+    /// </summary>
+    private async Task<WorkflowDefinition> TwoReferencesAsync(string url3 = "/docs/3.x/api/", string url4 = "/docs/4.x/api/")
+    {
+        static string Data(string url, string other) => $$"""
+            {"url": "{{url}}", "namespaces": [{"name": "Lib", "url": "{{url}}lib/", "types": [
+              {"kind": "class", "name": "Widget", "url": "{{url}}lib.widget/"},
+              {"kind": "class", "name": "{{other}}", "url": "{{url}}lib.{{other.ToLowerInvariant()}}/"}]}]}
+            """;
+
+        await Source.WriteTextFileAsync("/_data/v3.json", Data(url3, "Old"));
+        await Source.WriteTextFileAsync("/_data/v4.json", Data(url4, "New"));
+
+        var site = SiteOf(StepTestBase.Step("data", "data", inputs: ["_data/**"], with: StepTestBase.With(("scope", "site"))));
+
+        return StepTestBase.Workflow([.. site.Steps.SelectMany(x => x.Name switch
+        {
+            "reference" =>
+            [
+                StepTestBase.Step("reference-3", "api-pages", needs: ["data"], with: StepTestBase.With(("data", "v3"), ("title", "Lib 3"))),
+                StepTestBase.Step("reference-4", "api-pages", needs: ["data"], with: StepTestBase.With(("data", "v4"), ("title", "Lib 4"))),
+            ],
+            "pages" => [StepTestBase.Step("folders", "data", inputs: ["_content/**/*.yml"], with: StepTestBase.With(("scope", "folder"))), StepTestBase.Step("pages", "frontmatter", inputs: ["_content/**", "!**/*.yml"])],
+            "render" => [StepTestBase.Step("render", "liquid", needs: ["permalink", "folders", "reference-3", "reference-4"])],
+            _ => new[] { x },
+        })]);
+    }
+
+    [Fact]
+    public async Task EachPageHasItsOwnReference()
+    {
+        await Source.WriteTextFileAsync("/_includes/page.html", "{{ apiReference.title }}|{{ content | raw }}");
+        await Source.WriteTextFileAsync("/_content/docs/3.x/guide/start.md", "---\nlayout: page.html\n---\n[](api:Lib.Widget)");
+        await Source.WriteTextFileAsync("/_content/docs/4.x/guide/start.md", "---\nlayout: page.html\n---\n[](api:Lib.Widget)");
+        await BuildSuccessfullyAsync(await TwoReferencesAsync());
+
+        foreach (var version in new[] { "3", "4" })
+        {
+            var widget = await PageAsync($"/docs/{version}.x/api/lib.widget/index.html");
+            Assert.Contains($"<title>Widget class | Lib {version}</title>", widget);
+            Assert.Contains($"<a class=\"api-brand\" href=\"/docs/{version}.x/api/\">Lib {version}</a>", widget);
+            Assert.Contains($"<a href=\"/docs/{version}.x/api/\">Lib {version}</a>", widget);
+            Assert.Contains($"<a href=\"/docs/{version}.x/api/lib.widget/\" aria-current=\"page\">Widget</a>", widget);
+            Assert.DoesNotContain($"/docs/{(version == "3" ? "4" : "3")}.x/", widget);
+
+            // The link of a page, and what its layout reads, are of the version of the page.
+            Assert.Equal($"Lib {version}|<p><a href=\"/docs/{version}.x/api/lib.widget/\"><code>Widget</code></a></p>\n", await PageAsync($"/docs/{version}.x/guide/start/index.html"));
+        }
+    }
+
+    [Theory]
+    // Of the version of the page only: a link to another version is never what the page gets silently.
+    [InlineData("/docs/4.x/guide", "", "Lib.Old", null, "'api:Lib.Old' is not in the API reference '/docs/4.x/api/'; it is in '/docs/3.x/api/'")]
+    [InlineData("/docs/4.x/guide", "", "Lib.Ne", null, "'api:Lib.Ne' is not in the API reference '/docs/4.x/api/'; did you mean 'Lib.New'?")]
+    [InlineData("/docs/4.x/guide", "api_reference: /docs/3.x/api/", "Lib.Old", "/docs/3.x/api/lib.old/", null)]
+    // A page of no version: a name that a single reference has, or the reference that the page names.
+    [InlineData("/blog/news", "", "Lib.New", "/docs/4.x/api/lib.new/", null)]
+    [InlineData("/blog/news", "", "Lib.Widget", null, "'api:Lib.Widget' is in several API references, '/docs/3.x/api/' and '/docs/4.x/api/': name one with 'api_reference' in the data of the page")]
+    [InlineData("/blog/news", "", "Lib.Gone", null, "'api:Lib.Gone' is not in the API references '/docs/3.x/api/' and '/docs/4.x/api/'")]
+    [InlineData("/blog/news", "api_reference: /docs/3.x/api/", "Lib.Widget", "/docs/3.x/api/lib.widget/", null)]
+    [InlineData("/blog/news", "api_reference: docs/4.x/api", "Lib.Widget", "/docs/4.x/api/lib.widget/", null)]
+    [InlineData("/blog/news", "api_reference: /docs/2.x/api/", "Lib.Widget", null, "'api:Lib.Widget' has no API reference: the 'api_reference' of the page is not '/docs/3.x/api/' or '/docs/4.x/api/'")]
+    // From the data of the folder.
+    [InlineData("/recipes/jobs", "", "Lib.Widget", "/docs/4.x/api/lib.widget/", null)]
+    public async Task LinksOfASiteWithTwoReferences(string page, string frontMatter, string name, string? url, string? error)
+    {
+        await Source.WriteTextFileAsync("/_content/recipes/recipes.yml", "api_reference: /docs/4.x/api/");
+        await Source.WriteTextFileAsync($"/_content{page}.md", $"---\n{(frontMatter.Length == 0 ? "title: A page" : frontMatter)}\n---\n[](api:{name})");
+        var result = await BuildAsync(await TwoReferencesAsync());
+
+        if (error != null)
+        {
+            Assert.Equal($"error: markdown: /_content{page}.md(4,4): {error}", Assert.Single(result.Errors).ToString());
+            return;
+        }
+
+        Assert.Empty(result.Errors);
+        Assert.Contains($"<a href=\"{url}\"><code>{name[4..]}</code></a>", await PageAsync(page + "/index.html"));
+    }
+
+    [Theory]
+    // The current version at the root of the site, or of the docs, and an older one in a folder.
+    [InlineData("/3.x/api/", "/api/", "/guide", "4")]
+    [InlineData("/3.x/api/", "/api/", "/3.x/guide", "3")]
+    [InlineData("/docs/3.x/api/", "/docs/api/", "/docs/guide", "4")]
+    [InlineData("/docs/3.x/api/", "/docs/api/", "/docs/3.x/guide", "3")]
+    // One below the other.
+    [InlineData("/api/3.x/", "/api/", "/api/notes", "4")]
+    [InlineData("/api/3.x/", "/api/", "/api/3.x/notes", "3")]
+    // No reference is closer: none, rather than one of them.
+    [InlineData("/widgets/api/", "/gadgets/api/", "/guide", "")]
+    [InlineData("/api/widgets/", "/api/gadgets/", "/api/notes", "")]
+    [InlineData("/api/widgets/", "/api/gadgets/", "/api/gadgets/notes", "4")]
+    public async Task TheClosestReference(string url3, string url4, string page, string version)
+    {
+        await Source.WriteTextFileAsync("/_includes/page.html", "[{{ apiReference.title }}]");
+        await Source.WriteTextFileAsync($"/_content{page}.md", "---\nlayout: page.html\n---\n");
+        await BuildSuccessfullyAsync(await TwoReferencesAsync(url3, url4));
+
+        Assert.Equal(version.Length == 0 ? "[]" : $"[Lib {version}]", await PageAsync(page + "/index.html"));
+
+        // The pages of a reference are its own, wherever the other is.
+        Assert.Contains("| Lib 3</title>", await PageAsync(url3 + "lib.widget/index.html"));
+        Assert.Contains("| Lib 4</title>", await PageAsync(url4 + "lib.widget/index.html"));
+    }
+
+    [Fact]
+    public async Task TwoReferencesWithOneUrlAreAnError()
+    {
+        // Their pages are not at the same places, or the step that receives both would say it.
+        var workflow = await TwoReferencesAsync("/api/", "/api/");
+        await Source.WriteTextFileAsync("/_data/v4.json", """{"url": "/api/", "namespaces": [{"name": "Other", "url": "/api/other/"}]}""");
+        var result = await BuildAsync(StepTestBase.Workflow([.. workflow.Steps.Select(x => x.Name == "reference-4"
+            ? StepTestBase.Step("reference-4", "api-pages", needs: ["data"], with: StepTestBase.With(("data", "v4"), ("index", false), ("stylesheet", false)))
+            : x)]));
+
+        Assert.Contains(result.Errors, x => x.Message.Contains("the steps 'reference-3' and 'reference-4' make API references with the same url, '/api/': give each its own, or make one of both with the 'data' of one step"));
+    }
+
+    [Fact]
+    public async Task AReferenceThatIsAddedOrChangedRendersThePagesThatReadIt()
+    {
+        await Source.WriteTextFileAsync("/_content/docs/3.x/guide.md", "[](api:Lib.Widget)");
+        await Source.WriteTextFileAsync("/_content/docs/4.x/guide.md", "[](api:Lib.Widget)");
+        var both = await TwoReferencesAsync();
+        await BuildCachedAsync(both);
+        Assert.Empty(StepsThatRan(await BuildCachedAsync(both)));
+
+        // Another item of one reference: the pages of that one only.
+        var data = await Source.ReadAllTextAsync("/_data/v3.json");
+        await Source.WriteTextFileAsync("/_data/v3.json", data.Replace("Old", "Older"));
+        var result = await BuildCachedAsync(both);
+        Assert.Empty(Executed(result, "markdown"));
+        Assert.All(Executed(result, "layout"), x => Assert.StartsWith("/docs/3.x/api/", x));
+
+        // Without the reference of 3.x, its page has the only one left, and gets its own again when it is back.
+        var one = StepTestBase.Workflow([.. both.Steps.Where(x => x.Name != "reference-3").Select(x => x.Name == "render" ? StepTestBase.Step("render", "liquid", needs: ["permalink", "folders", "reference-4"]) : x)]);
+        await BuildCachedAsync(one);
+        Assert.Contains("/docs/4.x/api/lib.widget/", await PageAsync("/docs/3.x/guide/index.html"));
+        await BuildCachedAsync(both);
+        Assert.Contains("/docs/3.x/api/lib.widget/", await PageAsync("/docs/3.x/guide/index.html"));
+    }
+
+    [Fact]
+    public async Task ACopyInAnotherLocaleHasTheReferenceOfItsVersion()
+    {
+        await Source.WriteTextFileAsync("/_content/docs/3.x/guide.md", "[](api:Lib.Widget)");
+        var workflow = await TwoReferencesAsync();
+        Site = await SiteOptions.DetectAsync(Source, Output, null, null, WorkflowLoader.Load("""
+            site:
+              locales:
+                default: en
+                fallback: true
+                languages: { en: { label: English }, ja: { label: 日本語 } }
+            """, "douze.yml").Site);
+
+        await BuildSuccessfullyAsync(StepTestBase.Workflow([.. workflow.Steps.SelectMany(x => x.Name == "render"
+            ? new[] { StepTestBase.Step("localize", "localize", needs: ["permalink"]), StepTestBase.Step("render", "liquid", needs: ["localize", "reference-3", "reference-4"]) }
+            : [x])]));
+
+        Assert.Contains("<a href=\"/docs/3.x/api/lib.widget/\">", await PageAsync("/ja/docs/3.x/guide/index.html"));
     }
 
     [Fact]

@@ -295,6 +295,9 @@ itself. For an image or a download, which has no copy in the other locales, use 
 [Download the sample](/{{ page_versions[url].version.folder }}/files/sample.txt)
 ```
 
+An `api:` link goes to the [API reference](../reference/steps/api-pages.md#several-references) of the version of the
+page, when each version has its own.
+
 An absolute link such as `/next/install/` keeps opening `next` after a copy; `douze versions add` prints a warning for
 each one.
 

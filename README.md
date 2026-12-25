@@ -1167,6 +1167,8 @@ inherited members and extension methods.
 - Links: in a Markdown page, `[](api:Contoso.Widgets.Widget)` links to an item by its name or its documentation
   comment ID, and an unknown name is an error with its file and line.
 - `apiReference.sidebar` is the navigation, for `nav_active` and the other navigation filters.
+- Several references: with a pair of steps for each version of a library, a page has the reference of its version (the
+  closest one by url), or the one whose url its `api_reference` names.
 - `data` names the site values to read (`api` by default): a JSON file of another language with the same shape gets the
   same pages.
 - Type references (parameter types, base types) have `name`, `fullName`, `url` and `html`, which links each type of

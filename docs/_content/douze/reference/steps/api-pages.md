@@ -45,7 +45,7 @@ each member name its own.
 
 | Option | Type | Default | Meaning |
 |---|---|---|---|
-| `data` | string or list of strings | `api` | The site values with the data. Several make one reference |
+| `data` | string or list of strings | `api` | The site values with the data. Several make one reference; a step each makes [several](#several-references) |
 | `title` | string | `API reference` | The title of the index, and of the reference in the breadcrumbs |
 | `layout` | string | `api/layout` | The [layout](layout.md) of the pages. The default one is part of Douze |
 | `index` | boolean | `true` | Whether to make the index, at the `url` of the data. `false` to write your own |
@@ -64,6 +64,7 @@ A page has these values, next to `item`:
 | `keywords` | The full name, for the search |
 | `symbols` | `true`: [minisearch](minisearch.md#symbols) ranks the names of the page first |
 | `url`, `permalink`, `layout` | Its url, and the `layout` option |
+| `api_reference` | The `url` of its [reference](#several-references) |
 | `item` | What the page shows |
 
 `item` by kind of page:
@@ -77,7 +78,8 @@ A page has these values, next to `item`:
 
 `item.language` is the `language` of the data, when it has one.
 
-The step also publishes a site value, `apiReference`:
+The step also publishes a site value, `apiReference`. In a site with [several references](#several-references), a page
+reads its own:
 
 | Name | Value |
 |---|---|
@@ -106,6 +108,33 @@ Create a [](api:Contoso.Widgets.Widget), or see <api:Contoso.Widgets.Widget.Resi
 Spaces do not count: write a name without them, since a url in Markdown has none. Write a generic type with `<T>` or
 `{T}` rather than with the backtick of an ID: two of them in a paragraph are inline code in Markdown. The links of the
 `markdown` and `include_markdown` tags work too.
+
+## Several references
+
+A site can have several references, such as one for each version of a library: a `dotnet-api` step and an `api-pages`
+step for each, with their own `as`, `url` and `data`. The step that renders the pages needs them all.
+[Write an API reference for a .NET library](../../recipes/dotnet-api-reference.md#document-several-versions) has the
+workflow.
+
+`apiReference` and the `api:` links of a page are those of its reference:
+
+- A page that `api-pages` makes has the reference it is part of.
+- A page with an `api_reference` has the reference with that `url`.
+- Any other page has the closest one: the reference in the deepest folder above the page. `/docs/3.x/guide/` has
+  `/docs/3.x/api/`, and not `/docs/4.x/api/`.
+
+A name that the reference of the page does not have is an error, also when another reference has it.
+
+A page can be as close to several references: a blog post next to two versions of the docs. `apiReference` is then not
+set, and an `api:` link works when one reference only has the name. Otherwise it is an error, until the page names its
+reference in its front matter, or its folder does in the [folder data](../../guide/data.md):
+
+```yaml title="_content/blog/blog.yml"
+api_reference: /docs/4.x/api/
+```
+
+To link to another reference than the one of the page, write the url of the item:
+`[Widget in 3.x](/docs/3.x/api/contoso.widgets.widget/)`.
 
 ## Data of another language
 
@@ -158,6 +187,10 @@ error: api-pages: 'api.namespaces[0].types[3].url' is missing: an item of an API
 error: markdown: /_content/guide.md(8,18): 'api:Contoso.Widgets.Wigdet' is not in the API reference; did you mean 'Contoso.Widgets.Widget'?
 error: markdown: /_content/guide.md(8,18): 'api:Contoso.Func' is ambiguous: 'Contoso.Func<T>', 'Contoso.Func<T1, T2>'
 error: markdown: /_content/guide.md(8,18): 'api:Contoso.Widgets.Widget' needs an API reference: the step that renders the page must need an 'api-pages' step
+error: markdown: /_content/docs/4.x/guide.md(8,18): 'api:Contoso.Widgets.Gear' is not in the API reference '/docs/4.x/api/'; it is in '/docs/3.x/api/'
+error: markdown: /_content/blog/news.md(8,18): 'api:Contoso.Widgets.Widget' is in several API references, '/docs/3.x/api/' and '/docs/4.x/api/': name one with 'api_reference' in the data of the page
+error: markdown: /_content/blog/news.md(8,18): 'api:Contoso.Widgets.Widget' has no API reference: the 'api_reference' of the page is not '/docs/3.x/api/' or '/docs/4.x/api/'
+error: render: /api/contoso.widgets/index.html: the steps 'api-pages-3' and 'api-pages-4' make API references with the same url, '/api/': give each its own, or make one of both with the 'data' of one step
 ```
 
 A link that a shortcode or an include writes has no line in the page: the error names the page.

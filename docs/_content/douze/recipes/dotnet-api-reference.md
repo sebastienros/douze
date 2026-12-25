@@ -102,6 +102,22 @@ Copy the other assemblies to `_api/` too: they are one reference, whose index li
 other. The types of a library that is not part of it link to its documentation with the
 [external](../reference/steps/dotnet-api.md#options) option.
 
+## Document several versions
+
+Each version is a reference of its own, with its files in a folder, two steps, and a `url` in the folder of the
+[version](../guide/versions.md):
+
+```yaml
+  api-4:       { inputs: "_api/4.x/*.{dll,xml,pdb}", uses: dotnet-api, with: { as: api4, url: /docs/4.x/api/ } }
+  api-3:       { inputs: "_api/3.x/*.{dll,xml,pdb}", uses: dotnet-api, with: { as: api3, url: /docs/3.x/api/ } }
+  api-pages-4: { needs: api-4, uses: api-pages, with: { data: api4, title: Contoso.Widgets 4.x } }
+  api-pages-3: { needs: api-3, uses: api-pages, with: { data: api3, title: Contoso.Widgets 3.x } }
+  render:      { needs: [permalink, api-pages-4, api-pages-3], uses: liquid }
+```
+
+An `api:` link in a page of `/docs/3.x/` goes to the reference of 3.x. A page outside the versions
+[names its reference](../reference/steps/api-pages.md#several-references).
+
 ## Give each member a page
 
 With `member-pages: true` on the `dotnet-api` step, each member name has a page with its overloads
