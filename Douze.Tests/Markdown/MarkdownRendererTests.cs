@@ -124,6 +124,32 @@ public class MarkdownRendererTests
         Assert.StartsWith($"<aside aria-label=\"{title}\" class=\"aside aside--tip\"><p class=\"aside__title\" aria-hidden=\"true\">{title}</p>", html);
     }
 
+    [Theory]
+    [InlineData("[Use `Refresh`]", "Use Refresh", "Use <code>Refresh</code>")]
+    [InlineData(" Use `Refresh`", "Use Refresh", "Use <code>Refresh</code>")]
+    [InlineData("[**Bold** and *soft*]", "Bold and soft", "<strong>Bold</strong> and <em>soft</em>")]
+    [InlineData("[`List<T>` & \"x\"]", "List&lt;T&gt; &amp; &quot;x&quot;", "<code>List&lt;T&gt;</code> &amp; &quot;x&quot;")]
+    [InlineData("[A \\*star\\*, `[0]`]", "A *star*, [0]", "A *star*, <code>[0]</code>")]
+    [InlineData("[![The logo](/logo.png)]", "The logo", "<img src=\"/logo.png\" alt=\"The logo\" />")]
+    [InlineData("[![](/logo.png)]", "Tip", "<img src=\"/logo.png\" alt=\"\" />")]
+    public async Task MarkdownInATitle(string title, string label, string html)
+    {
+        Assert.StartsWith($"<aside aria-label=\"{label}\" class=\"aside aside--tip\"><p class=\"aside__title\" aria-hidden=\"true\">{html}</p>\n<div class=\"aside__content\">\n<p>Text</p>\n</div>", await RenderAsync($":::tip{title}\nText\n:::"));
+        Assert.Contains($"<blockquote>\n<aside aria-label=\"{label}\" class=\"aside aside--tip\"><p class=\"aside__title\" aria-hidden=\"true\">{html}</p>", await RenderAsync($"> :::tip{title}\n> Text\n> :::"));
+    }
+
+    /// <summary>
+    /// What takes the focus cannot be hidden from screen readers.
+    /// </summary>
+    [Fact]
+    public async Task TitleWithALinkIsNotHidden()
+    {
+        await _source.WriteTextFileAsync("/_content/docs/other.md", "");
+
+        Assert.StartsWith("<aside aria-label=\"See the other page\" class=\"aside aside--note\"><p class=\"aside__title\">See <a href=\"/docs/other/\">the <em>other</em> page</a></p>", await RenderAsync(":::note[See [the *other* page](other.md)]\nText\n:::"));
+        Assert.StartsWith("<aside aria-label=\"See https://example.com\" class=\"aside aside--note\"><p class=\"aside__title\">See <a href=\"https://example.com\">https://example.com</a></p>", await RenderAsync(":::note[See https://example.com]\nText\n:::"));
+    }
+
     [Fact]
     public async Task UnknownKindIsANoteWithAWarning()
     {

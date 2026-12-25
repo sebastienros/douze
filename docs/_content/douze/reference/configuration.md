@@ -308,8 +308,9 @@ A `:::note` container renders as:
 <aside aria-label="Note" class="aside aside--note"><p class="aside__title" aria-hidden="true">Note</p><div class="aside__content">...</div></aside>
 ```
 
-`:::tip[Before you start]` sets the title. The alerts `IMPORTANT` and `WARNING` are `note` and `caution`. `titles` and
-`icons` keys must be kinds of `kinds`.
+`:::tip[Before you start]` sets the title. It is Markdown (`` :::tip[Use `serve`] ``), but HTML in it is text. `aria-label`
+has its text without the markup, and a title with a link has no `aria-hidden`. The alerts `IMPORTANT` and `WARNING` are
+`note` and `caution`. `titles` and `icons` keys must be kinds of `kinds`.
 
 ### tabs
 
