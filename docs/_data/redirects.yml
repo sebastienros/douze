@@ -1,4 +1,9 @@
 # Short addresses, and the old addresses of the pages that moved (the redirects step).
-/douze/install/: /douze/guide/install/
-/douze/cli/: /douze/reference/cli/
-/douze/steps/*: /douze/reference/steps/*
+- { from: /douze/install/, to: /douze/guide/install/ }
+- { from: /douze/cli/, to: /douze/reference/cli/ }
+- { from: /douze/steps/*, to: /douze/reference/steps/* }
+- from: /douze/images/
+  to: /douze/guide/images/
+  fragments:
+    social: /douze/guide/social-images/
+    options: /douze/reference/steps/images/#options

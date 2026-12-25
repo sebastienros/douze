@@ -238,13 +238,6 @@ internal static class DataFilters
             return json is StringValue { Encode: true } ? StringValue.Create(json.ToStringValue(context), encode: false) : json;
         }
 
-        var buffer = new System.Buffers.ArrayBufferWriter<byte>();
-
-        using (var writer = new System.Text.Json.Utf8JsonWriter(buffer))
-        {
-            NodeJson.Write(writer, node);
-        }
-
-        return StringValue.Create(System.Text.Encoding.UTF8.GetString(buffer.WrittenSpan), encode: false);
+        return StringValue.Create(NodeJson.ToText(node), encode: false);
     }
 }

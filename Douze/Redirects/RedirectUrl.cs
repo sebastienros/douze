@@ -174,6 +174,11 @@ internal static class RedirectUrl
     }
 
     /// <summary>
+    /// The file that serves the encoded url <paramref name="to"/>, or null for an external one.
+    /// </summary>
+    public static string? TargetFile(string to) => IsExternal(to) ? null : FileOf(Uri.UnescapeDataString(PathOf(to)));
+
+    /// <summary>
     /// Whether a page can be written at <paramref name="file"/>: a server would send one written at <c>/feed.xml</c> with
     /// another type.
     /// </summary>

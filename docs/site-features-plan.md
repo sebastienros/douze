@@ -1381,7 +1381,7 @@ write:       { needs: [links, redirects], uses: write }
 ```
 
 The data file is a mapping `from: to` (`to` may be a Liquid template over the site data: `"/whats-new/{{ releases |
-last | map: 'slug' | first }}/"`) or a list of `{ from, to, status }`; the front matter key `aliases` (`with.key`) lists
+last | map: 'slug' | first }}/"`) or a list of `{ from, to, status, fragments }`; the front matter key `aliases` (`with.key`) lists
 the old addresses of a page. `/*` at the end of both redirects a folder. The step emits a stub per entry (`/old/` ->
 `/old/index.html`; per page under the target for a folder), `redirects.json` (`with.manifest`), and `with.lists`: a
 template per output path over `redirects`, `_redirects: true` being built in. `stubs: false` leaves the stubs out.
@@ -1403,6 +1403,8 @@ template per output path over `redirects`, `_redirects: true` being built in. `s
   inserted at the top of the data file would change the metadata of every stub after it, and write them all again.
 - The refresh is in a `noscript`, beside a script that keeps the query and the fragment. The script is constant and reads
   the target from an attribute: only HTML escaping matters, and one hash allows it in a content security policy.
+- `fragments` gives a target to each heading of a page that was split. Only the script of the stub sees a fragment: such an
+  address has its stub even with `stubs: false`, and no rule in the lists.
 - Stubs link to their target relatively: they work under the path of `site.url` and in `douze serve`, which serves the
   output at the root.
 - Fallback copies (`localize`) get the old addresses of their page under their prefix, where they are free.
