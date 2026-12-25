@@ -27,7 +27,7 @@ extensions of your [`markdown` section](../configuration.md#markdown).
 | `heading-level` | `####` after `##` | `###`: readers and screen readers follow the levels |
 | `repeated-heading` | two headings with the same text in the same section | two texts, or an id of your own: `## Options {#build-options}` |
 | `heading-space` | `##Title` | `## Title` |
-| `table-cells` | a row with fewer or more cells than the header, and a table shown as text | the missing cells, empty or not, or `\|` for the character |
+| `table-cells` | a row with fewer or more cells than the header, and a table shown as text | the missing cells, empty or not, or `\\|` for the character |
 | `emphasis-spaces` | `** bold **` | `**bold**` |
 
 Code, formulas and comments are never mistakes, and of the HTML of a page, only the `<img>` tags are checked.

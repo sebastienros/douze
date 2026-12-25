@@ -236,6 +236,8 @@ without subscript, superscript, inserted and marked text. [`attributes`](#attrib
 heading ids are the [headings step](steps/headings.md)'s. `mathematics` and `diagrams` write markup for a script of the site,
 and are not needed for `math` and `mermaid`.
 
+In a cell of a table, `\|` is a `|` that does not end the cell, in a code span too: ``| `a \| b` |`` shows `a | b`.
+
 | Error | Cause |
 |---|---|
 | `unknown Markdown extension 'tabels'; did you mean 'pipetables'?` | An unknown name; common other spellings (`tables`, `admonitions`, `math`) suggest the right one. |
