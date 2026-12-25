@@ -21,6 +21,7 @@
       items:
         - /douze/guide/why-douze/
         - /douze/guide/workflow-architecture/
+        - /douze/showcase/
     - label: Start a new project
       items:
         - /douze/guide/install/

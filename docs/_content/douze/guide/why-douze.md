@@ -58,7 +58,8 @@ can replace it: add a step, remove one, run an external tool on some files, or g
 [Workflow architecture](workflow-architecture.md).
 
 This documentation site is built with Douze and a workflow of its own: its sources and its `douze.yml` are in the
-[`docs` folder](https://github.com/sebastienros/douze/tree/main/docs) of the repository.
+[`docs` folder](https://github.com/sebastienros/douze/tree/main/docs) of the repository. See the
+[other sites built with Douze](../showcase.md).
 
 ### One binary
 

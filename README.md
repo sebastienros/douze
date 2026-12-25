@@ -27,6 +27,23 @@ benchmark, Douze and Hugo build the same blog, page by page. These figures are f
 and the other sizes are in the [benchmarks](https://sebastienros.github.io/douze/guide/benchmarks/) page;
 `bench/ssg-comparison/run.sh` and `run-docs-heavy.sh` run them again.
 
+# sites built with douze
+
+| Site | What it is about |
+|---|---|
+| [ActionsToolkit.Sdk](https://ievangelist.github.io/actions-toolkit-csharp/) | Write the steps of GitHub Actions workflows in C#. |
+| [Fluid](https://sebastienros.github.io/fluid/) | A Liquid template engine for .NET, the one Douze renders templates with. |
+| [GregsEx](https://sebastienros.github.io/gregsex/) | A regular expression library for .NET, with ECMAScript, PCRE2, Oniguruma, XML and POSIX profiles. |
+| [Jint](https://sebastienros.github.io/jint/) | A JavaScript interpreter for .NET. |
+| [MicroJit](https://sebastienros.github.io/microjit/) | An embeddable compiler backend for .NET, written in C#. |
+| [NetCalc](https://sebastienros.github.io/netcalc/) | An evaluator of mathematical and business rule expressions for .NET. |
+| [Quartz.NET](https://www.quartz-scheduler.net/) | A job scheduler for .NET. |
+| [SharpFlare](https://sebastienros.github.io/SharpFlare/) | Build Cloudflare Workers in C#, compiled to WebAssembly. |
+| [Spring.NET](https://springframework.net/) | A community-maintained port of the ideas of the Java Spring Framework to .NET. |
+| [Styml](https://sebastienros.github.io/styml/) | A YAML reader, writer and serializer for .NET with the API of System.Text.Json, the one Douze reads YAML with. |
+
+The [showcase](https://sebastienros.github.io/douze/showcase/) has their screenshots and their sources.
+
 # installation
 
 Douze is a native executable for Windows, Linux and macOS (x64 and arm64), with libvips for the image features (see
