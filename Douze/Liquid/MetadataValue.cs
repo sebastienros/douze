@@ -1,4 +1,5 @@
 using System.Text.Encodings.Web;
+using Douze.ApiReference;
 using Douze.Nodes;
 using Douze.Workflow;
 using Fluid;
@@ -49,6 +50,13 @@ internal sealed class MetadataValue : FluidValue
     {
         var scopes = context.AmbientValues.TryGetValue(AmbientKeys.Scopes, out var s) && s is ScopeSet scopeSet ? scopeSet : ScopeSet.Empty;
         var deps = context.AmbientValues.TryGetValue(AmbientKeys.Dependencies, out var d) ? d as DependencyTracker : null;
+
+        // Each step that makes an API reference publishes its own: the page reads the one it has, or none when it could be
+        // any of them.
+        if (name == ApiReferences.SiteKey && !Metadata.Own.ContainsKey(name) && ApiReferences.Of(Metadata, scopes, deps, out var all) is var references && all.Count > 0)
+        {
+            return references.Count == 1 ? NodeValues.ToFluidValue(references[0].Value, references[0].Recorder) : NilValue.Instance;
+        }
 
         // The unit depends on what the template reads of a value from the scopes, not on all of it.
         if (scopes.TryResolveTracked(Metadata, name, _fallback, deps, out var node, out var recorder))

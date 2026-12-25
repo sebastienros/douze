@@ -572,7 +572,7 @@ internal sealed class AttributesExtension : IMarkdownExtension
         /// </summary>
         private static Block? GetElement(Block? block) => block switch
         {
-            HtmlBlock or RawRegionExtension.RawRegionBlock or FootnoteGroup => null,
+            HtmlBlock or RawRegionExtension.RawRegionBlock or FootnoteGroup or AsideExtension.AsideTitle => null,
 
             // These render without a <p>: the attributes are of the <table>, the <footer>, the <li> or the <dd>.
             ParagraphBlock { Parent: TableCell { Parent.Parent: Table table } } => table,

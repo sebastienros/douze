@@ -9,7 +9,9 @@ namespace Douze.Highlighting;
 /// </summary>
 internal static class CodeStylesheet
 {
-    public static string Write(IReadOnlyList<CodeTheme> themes)
+    /// <param name="themes">The themes of the step.</param>
+    /// <param name="markerBackgrounds">The backgrounds of <c>mark</c>, <c>ins</c> and <c>del</c>, a color per theme.</param>
+    public static string Write(IReadOnlyList<CodeTheme> themes, IReadOnlyDictionary<string, Color[]> markerBackgrounds)
     {
         var css = new StringBuilder();
         var first = themes[0];
@@ -32,35 +34,40 @@ internal static class CodeStylesheet
             .code:not(:hover) .code-copy { opacity: 0; }
             .code-section summary { cursor: pointer; opacity: 0.7; }
             .twoslash-hover { position: relative; border-bottom: 1px dotted currentColor; }
-            .twoslash-popup { display: none; position: absolute; left: 0; top: 100%; z-index: 10; min-width: max-content; max-width: 40rem; padding: 0.5rem; border-radius: 0.3rem; background: var(--code-background); box-shadow: 0 2px 8px rgb(0 0 0 / 30%); white-space: normal; }
+            .twoslash-popup { display: none; position: absolute; left: 0; top: 100%; z-index: 10; width: max-content; max-width: min(40rem, 100vw - 1rem); padding: 0.5rem; border-radius: 0.3rem; background: var(--code-background); box-shadow: 0 2px 8px rgb(0 0 0 / 30%); white-space: normal; overflow-wrap: anywhere; }
             .twoslash-popup .code { margin: 0; }
+            .twoslash-popup pre { white-space: pre-wrap; }
+            /* Fixed, under or over its symbol, and against the edge of the window when it has no room to its right: the code block, which scrolls, does not cut the popup off. */
+            @supports (anchor-scope: all) {
+              .twoslash-hover { anchor-name: --twoslash-hover; anchor-scope: --twoslash-hover; }
+              .twoslash-popup { position: fixed; position-anchor: --twoslash-hover; inset: anchor(bottom) auto auto max(0px, anchor(left)); position-try-fallbacks: flip-block, --twoslash-edge, --twoslash-edge flip-block; }
+              @position-try --twoslash-edge { left: auto; right: 0; }
+            }
             .twoslash-hover:hover > .twoslash-popup, .twoslash-hover:focus > .twoslash-popup { display: block; }
             .twoslash-error-underline { text-decoration: underline wavy red; }
             .twoslash-error, .twoslash-query { display: block; margin: 0.25rem 0; padding: 0.25rem 0.5rem; white-space: normal; }
 
             """);
 
-        AppendTheme(css, ":root", first, 0);
+        AppendTheme(css, ":root", first, 0, markerBackgrounds);
 
         if (themes.Skip(1).FirstOrDefault(x => x.Type != first.Type) is { } other)
         {
             var index = themes.ToList().IndexOf(other);
             css.Append($"@media (prefers-color-scheme: {other.Type}) {{\n");
-            AppendTheme(css, ":root:not([data-theme])", other, index);
+            AppendTheme(css, ":root:not([data-theme])", other, index, markerBackgrounds);
             css.Append("}\n");
-            AppendTheme(css, $":root[data-theme='{other.Type}']", other, index);
+            AppendTheme(css, $":root[data-theme='{other.Type}']", other, index, markerBackgrounds);
         }
 
         return css.ToString();
     }
 
-    private static void AppendTheme(StringBuilder css, string root, CodeTheme theme, int index)
+    private static void AppendTheme(StringBuilder css, string root, CodeTheme theme, int index, IReadOnlyDictionary<string, Color[]> markerBackgrounds)
     {
         var title = theme.Colors.GetValueOrDefault("editorGroupHeader.tabsBackground") ?? theme.Background;
         css.Append($"{root} .code {{ --code-background: {theme.Background}; --code-foreground: {theme.Foreground}; --code-title-background: {title}; ");
-        css.Append(theme.Type == "dark"
-            ? "--code-mark: #174a9080; --code-ins: #1e571580; --code-del: #862d2780; }\n"
-            : "--code-mark: #9ab6ff80; --code-ins: #8ec77d80; --code-del: #ff9c8e80; }\n");
+        css.Append($"--code-mark: {markerBackgrounds["mark"][index]}; --code-ins: {markerBackgrounds["ins"][index]}; --code-del: {markerBackgrounds["del"][index]}; }}\n");
         css.Append($"{root} .code span[style^='--'] {{ color: var(--{index}, inherit); font-style: var(--{index}fs, inherit); font-weight: var(--{index}fw, inherit); text-decoration: var(--{index}td, inherit); }}\n");
     }
 }

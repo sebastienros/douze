@@ -96,7 +96,8 @@ replaces one.
 | `version-picker` | A `<details class="version-picker">` with a link to each version, and a script that adds the query and the fragment of the page to the links of the same page. Nothing on a page outside the versions |
 | `version-banner` | An `<aside class="version-banner version-banner--<status>">` with a link to the stable version. Nothing on the stable version and outside the versions |
 
-Their texts are those of `i18n.<locale>.versions`, else in English:
+Their texts are those of `i18n.<locale>.versions`, else those of the parameter `texts`
+(`{% include 'version-banner', texts: my_texts %}`), else in English:
 
 | Key | Default |
 |---|---|
@@ -110,12 +111,13 @@ Their texts are those of `i18n.<locale>.versions`, else in English:
 ```liquid title="version-picker.liquid"
 {%- assign v = page_versions[url] %}
 {%- if v %}
+{%- assign version_text = i18n[locale].versions | default: texts %}
 <details class="version-picker">
   <summary>{{ v.version.label }}</summary>
   <ul>
   {%- for link in v.links %}
     <li><a href="{{ link.url }}"{% if link.current %} aria-current="true"{% endif %}{% if link.exact %} data-same-page{% endif %}>{{ link.version.label }}
-      {%- if link.version.status != "maintained" %} <small>{{ i18n[locale].versions.status[link.version.status] | default: link.version.status }}</small>{% endif %}</a></li>
+      {%- if link.version.status != "maintained" %} <small>{{ version_text.status[link.version.status] | default: link.version.status }}</small>{% endif %}</a></li>
   {%- endfor %}
   </ul>
 </details>
@@ -134,7 +136,7 @@ Their texts are those of `i18n.<locale>.versions`, else in English:
 ```liquid title="version-banner.liquid"
 {%- assign v = page_versions[url] %}
 {%- if v and v.version.status != "stable" %}
-{%- assign version_text = i18n[locale].versions %}
+{%- assign version_text = i18n[locale].versions | default: texts %}
 {%- for link in v.links %}{% if link.version.status == "stable" %}{% assign version_stable = link %}{% endif %}{% endfor %}
 <aside class="version-banner version-banner--{{ v.version.status }}" data-search-ignore>
   {%- case v.version.status %}

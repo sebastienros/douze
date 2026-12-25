@@ -20,12 +20,14 @@ npm run check-links   # every internal link and anchor of docs/_site/douze
 npm run test:e2e      # Playwright, against docs/_site served by a small static server
 ```
 
-The documentation theme (`Douze/Theme/`) has its own tests, on the site of `douze new docs` and on `tests/theme/site`:
+The documentation theme (`Douze/Theme/`) has its own tests, on the site of `douze new docs`, on `tests/theme/site` and on
+`tests/theme/versions`:
 
 ```bash
 dotnet run --project Douze -- new docs docs/tests/theme/_starter   # from the repository root
 dotnet run --project Douze -- -s docs/tests/theme/_starter
 dotnet run --project Douze -- -s docs/tests/theme/site
+dotnet run --project Douze -- -s docs/tests/theme/versions
 cd docs && npm run test:theme
 ```
 

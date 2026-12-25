@@ -145,14 +145,18 @@ internal static class DefaultWorkflow
         steps.Add(new StepDefinition { Name = "theme-nav-links", Needs = ["theme-nav-check"], Uses = "links" });
         steps.Add(new StepDefinition { Name = "check-links", Needs = ["links", "theme-nav-links"], Uses = "check-links" });
 
+        // An index per version, for a site that adds a 'versions' step, then per locale: 'theme/search.html' loads the one of
+        // the page.
+        var group = "data.page_versions[data.url].prefix | remove_first: '/'";
+
         steps.Add(new StepDefinition
         {
             // The text of the pages, without the layout around it.
             Name = "search",
             Needs = ["headings"],
             Uses = "minisearch",
-            GroupBy = site.Locales.IsEnabled ? $"{{{{ data.locale | default: '{site.Locales.Default.Key}' }}}}" : null,
-            With = new NodeObject { ["output"] = NodeValue.Create(site.Locales.IsEnabled ? "search/{group}" : "search") },
+            GroupBy = $"{{{{ {group}{(site.Locales.IsEnabled ? $" | default: data.locale | default: '{site.Locales.Default.Key}'" : "")} }}}}",
+            With = new NodeObject { ["output"] = NodeValue.Create("search/{group}") },
         });
 
         steps.Add(new StepDefinition { Name = "write", Needs = ["links", "search", .. AddSitemap(steps, site)], Uses = "write" });

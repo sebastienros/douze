@@ -60,6 +60,22 @@ public class IncrementalBuilderTests
     }
 
     [Fact]
+    public async Task WarningsAsErrorsFailEveryBuildUntilTheyAreFixed()
+    {
+        await _source.WriteTextFileAsync("/a.md", "{% warn 'careful' %}A");
+        await _source.WriteTextFileAsync("/b.md", "B");
+        using var session = new TestSession(_source, warningsAsErrors: true);
+
+        Assert.Equal("/a/index.md(1,1): careful", Assert.Single((await session.BuildAsync()).Build.Errors).Message);
+
+        await _source.WriteTextFileAsync("/b.md", "Changed");
+        Assert.Equal("/a/index.md(1,1): careful", Assert.Single((await session.BuildAsync(Changes(("/b.md", ChangeKind.Modified)))).Build.Errors).Message);
+
+        await _source.WriteTextFileAsync("/a.md", "A");
+        await session.BuildSuccessfullyAsync(Changes(("/a.md", ChangeKind.Modified)));
+    }
+
+    [Fact]
     public async Task ChangesAreWhatTheSourceFolderSays()
     {
         await WriteSiteAsync();

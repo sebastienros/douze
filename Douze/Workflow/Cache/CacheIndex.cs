@@ -55,7 +55,7 @@ internal readonly record struct SourceStat(long Length, DateTime LastWriteTimeUt
 /// </summary>
 internal sealed class CacheIndex
 {
-    public const int FormatVersion = 4;
+    public const int FormatVersion = 5;
 
     private static readonly byte[] Magic = "DOUZE-CACHE\n"u8.ToArray();
 
@@ -208,6 +208,8 @@ internal sealed class CacheIndex
                 {
                     String(path.FullName);
                 }
+
+                writer.Write(set.Warned);
             }
 
             writer.Write7BitEncodedInt(Units.Count);
@@ -550,7 +552,7 @@ internal sealed class CacheIndex
                 present = ImmutableCollectionsMarshal.AsImmutableArray(arr);
             }
 
-            index.Dependencies[hash] = DependencySet.Restore(new DependencySet(templates, lookups, written, dates, present), hash);
+            index.Dependencies[hash] = DependencySet.Restore(new DependencySet(templates, lookups, written, dates, present, reader.ReadBoolean()), hash);
         }
 
         var units = reader.Read7BitEncodedInt();

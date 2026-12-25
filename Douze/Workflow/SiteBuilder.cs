@@ -22,6 +22,8 @@ internal static class SiteBuilder
     {
         var stopwatch = Stopwatch.StartNew();
         var view = options.View ?? SilentProgressView.Discard;
+        var warnings = options.WarningsAsErrors ? new WarningsAsErrorsView(view) : null;
+        view = warnings ?? view;
         var trace = options.Trace ?? new TraceRecorder(options.TraceUnits);
 
         await using var context = await BuildContext.CreateAsync(site, options, view, trace, graph, options.Cancellation);
@@ -44,7 +46,7 @@ internal static class SiteBuilder
         if (requirements.Any(x => x.IsMissing))
         {
             var errors = requirements.Where(x => x.IsMissing).Select(x => new BuildError(x.Step, null, x.Requirement.Message(x.Status), null, null)).ToArray();
-            var failed = new BuildResult([.. graph.Nodes.Select(x => new StepRun(x) { State = StepState.Skipped })], errors, [], context.BaseScopes, trace.Session, stopwatch.Elapsed, cancelled: false);
+            var failed = new BuildResult([.. graph.Nodes.Select(x => new StepRun(x) { State = StepState.Skipped })], WithWarnings(errors), [], context.BaseScopes, trace.Session, stopwatch.Elapsed, cancelled: false);
             view.BuildCompleted(failed);
             return failed;
         }
@@ -56,7 +58,7 @@ internal static class SiteBuilder
             result = await new Scheduler(graph, context).RunAsync(options.Cancellation);
         }
 
-        var succeeded = result.Errors.Count == 0 && !result.Cancelled;
+        var succeeded = WithWarnings(result.Errors).Count == 0 && !result.Cancelled;
         var written = Written(result.Runs);
         IReadOnlyList<FPath> deleted = [];
 
@@ -92,7 +94,7 @@ internal static class SiteBuilder
             .OrderBy(x => x.Path)
             .ToArray();
 
-        var buildResult = new BuildResult(result.Runs, result.Errors, outputs, result.FinalScopes, trace.Session, stopwatch.Elapsed, result.Cancelled)
+        var buildResult = new BuildResult(result.Runs, WithWarnings(result.Errors), outputs, result.FinalScopes, trace.Session, stopwatch.Elapsed, result.Cancelled)
         {
             Written = written,
             Deleted = deleted,
@@ -103,6 +105,9 @@ internal static class SiteBuilder
         view.BuildCompleted(buildResult);
 
         return buildResult;
+
+        // Read again for the result: saving the cache can warn too.
+        IReadOnlyList<BuildError> WithWarnings(IReadOnlyList<BuildError> errors) => warnings == null ? errors : [.. errors, .. warnings.Errors(graph)];
     }
 
     /// <summary>

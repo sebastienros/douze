@@ -1,0 +1,5 @@
+title: Version tests
+logo: /assets/mark.svg
+nav:
+  - { label: Docs, link: /3.0/ }
+repo: https://example.org/repository

@@ -119,7 +119,8 @@ For each link of each page, the step resolves the url like a static file server:
 - Links with another scheme (`mailto:`, `tel:`, `data:`, `javascript:`) are not checked.
 - External links (`https://`, `http://`, `//host/`) are checked only with `external: true`, over the network: once per
   url, 8 at a time, 10 seconds each, with a `HEAD` request (then `GET` when the server refuses `HEAD`). A failure is a
-  warning, never an error, since the network changes from one build to the next.
+  warning, never an error, since the network changes from one build to the next. Only
+  [`--warnings-as-errors`](../cli.md#warnings-as-errors) makes it fail the build.
 
 Relative links between `.md` files are resolved [when the Markdown is rendered](markdown.md#links). With `check-links`
 in the workflow, a broken one is reported here only, not as a warning of the `markdown` step too, unless

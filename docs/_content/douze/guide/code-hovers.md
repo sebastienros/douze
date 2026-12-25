@@ -61,7 +61,9 @@ steps:
 ```
 
 The stylesheet of `highlight` styles the popups (`twoslash-hover`, `twoslash-popup`, `twoslash-error`,
-`twoslash-query`), which show on hover and on keyboard focus with CSS only.
+`twoslash-query`), which show on hover and on keyboard focus with CSS only. A popup stays in the window, whatever the
+size of its code block, and a long signature wraps. A browser without CSS anchor positioning shows the popup inside the
+block, which can cut it off.
 
 ## TypeScript
 

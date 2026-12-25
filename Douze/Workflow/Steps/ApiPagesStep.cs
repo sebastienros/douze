@@ -22,7 +22,7 @@ namespace Douze.Workflow.Steps;
 /// </remarks>
 internal sealed class ApiPagesStep : Step, IReduceStep
 {
-    private const string Version = "1";
+    private const string Version = "2";
     private const int MaxDescription = 200;
 
     private static readonly string[] MemberLists = ["constructors", "properties", "methods", "events", "fields", "operators"];
@@ -118,6 +118,12 @@ internal sealed class ApiPagesStep : Step, IReduceStep
             }));
         }
 
+        // Its pages have this reference, wherever they and those of other steps are.
+        foreach (var page in pages)
+        {
+            page.Metadata.Own[ApiReferences.PageKey] = root;
+        }
+
         var reference = new NodeObject
         {
             ["title"] = _title,
@@ -155,7 +161,7 @@ internal sealed class ApiPagesStep : Step, IReduceStep
             reference["search"] = _search;
         }
 
-        return new(new StepOutput(FileList.Of(pages), new SiteScope($"step:{Name}", new NodeObject { [ApiLinks.SiteKey] = reference })));
+        return new(new StepOutput(FileList.Of(pages), new SiteScope($"step:{Name}", new NodeObject { [ApiReferences.SiteKey] = reference })));
     }
 
     private void AddNamespace(NodeObject ns, string path, string? language, List<VirtualFile> pages, ApiLinks links, NodeArray sidebar, NodeArray indexNamespaces)

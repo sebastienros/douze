@@ -259,6 +259,138 @@ public class RedirectsStepTests : CacheTestBase
         static int LineOf(string error) => int.Parse(error[(error.IndexOf('(', StringComparison.Ordinal) + 1)..error.IndexOf(',', StringComparison.Ordinal)], System.Globalization.CultureInfo.InvariantCulture);
     }
 
+    private const string Guide = """
+        - from: /guide.html
+          to: /new/
+          fragments:
+            cron: /new/#section
+            "it's \"a\" <b>": /other/?a=1&b=2
+            caf%C3%A9: https://example.com/#x
+        """;
+
+    [Fact]
+    public async Task FragmentsOfAnAddressHaveTheirOwnTargets()
+    {
+        await SiteAsync(Guide + "\n- { from: /old/, to: /other/ }");
+        UseSite("https://example.org/docs");
+        await BuildCachedAsync(Docs(DataOption(("lists", StepTestBase.With(("_redirects", NodeValue.Create(true)))))));
+
+        // The script reads them, relative to the page like its target; the rest of the page leads to the whole target.
+        var stub = await OutputAsync("/guide.html");
+        Assert.Contains($$"""
+            <script data-to="./new/" data-fragments='{"cron":"./new/#section","it\u0027s \u0022a\u0022 \u003Cb\u003E":"./other/?a=1\u0026b=2","caf\u00E9":"https://example.com/#x"}'>{{RedirectStub.Script}}</script>
+            """, stub, StringComparison.Ordinal);
+        Assert.Contains("content=\"0; url=./new/\"", stub, StringComparison.Ordinal);
+        Assert.DoesNotContain("data-fragments=", await OutputAsync("/old/index.html"), StringComparison.Ordinal);
+
+        // A server never sees a fragment: a rule would hide the page that reads it.
+        Assert.Equal("/docs/old/ /docs/other/ 301\n", await OutputAsync("/_redirects"));
+        Assert.Contains(
+            """{"from":"/docs/guide.html","to":"/docs/new/","status":301,"prefix":false,"fragments":{"cron":"/docs/new/#section","it's \"a\" <b>":"/docs/other/?a=1&b=2","café":"https://example.com/#x"}},""",
+            await OutputAsync("/redirects.json"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AnAddressWithFragmentsHasItsPageWithoutStubs()
+    {
+        await SiteAsync(Guide + "\n- { from: /old/, to: /other/ }\n- { from: /moved/a/, to: /new/, fragments: { x: /other/ } }\n- { from: /moved/*, to: /r/* }");
+        await Source.WriteTextFileAsync("/_content/r/x.md", "x");
+        await BuildCachedAsync(Docs(DataOption(("stubs", NodeValue.Create(false)), ("lists", StepTestBase.With(("_redirects", NodeValue.Create(true)))))));
+
+        Assert.True(await ExistsAsync("/guide.html"));
+        Assert.True(await ExistsAsync("/moved/a/index.html"));
+        Assert.False(await ExistsAsync("/old/index.html"));
+        Assert.False(await ExistsAsync("/moved/x/index.html"));
+        // Without a rule of its own, '/moved/a/' would take the one of its folder.
+        Assert.Equal("/moved/a/ /new/ 301\n/old/ /other/ 301\n/moved/* /r/:splat 301\n", await OutputAsync("/_redirects"));
+    }
+
+    [Fact]
+    public async Task AnAddressWithFragmentsKeepsThemUnderARedirectedFolder()
+    {
+        await VersionsAsync("- { from: /en/stable/*, to: /en/3.0/* }\n- { from: /en/3.0/all/, to: /en/3.0/, fragments: { a: /en/3.0/guide/a/ } }");
+        await BuildCachedAsync(Docs());
+
+        Assert.Contains("data-to=\"../../3.0/\" data-fragments='{\"a\":\"../../3.0/guide/a/\"}'", await OutputAsync("/en/stable/all/index.html"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TheTargetOfAFragmentIsATemplateAndItsLinkIsChecked()
+    {
+        await SiteAsync("""
+            - from: /guide.html
+              to: /new/
+              fragments:
+                cron: "/{{ latest }}/#section"
+                gone: /missing/
+                jobs: /new/#nope
+            """);
+        await Source.WriteTextFileAsync("/_data/latest.yml", "new");
+
+        Assert.Equal(
+            [
+                "/redirects.json (/_data/redirects.yml): broken link '/missing/' (line 5)",
+                "/redirects.json (/_data/redirects.yml): missing anchor '#nope' in '/new/' (line 6)",
+            ],
+            await ErrorsAsync());
+    }
+
+    [Fact]
+    public async Task FragmentsAreCheckedLikeAddresses()
+    {
+        await SiteAsync("""
+            - from: /guide.html
+              to: /new/
+              fragments:
+                a: /moved/
+                b: /guide.html#c
+                c: /guide.html#b
+                d: /guide.html
+            - { from: /moved/, to: /other/ }
+            - { from: /short/, to: /guide.html#a }
+            """);
+
+        Assert.Equal(
+            [
+                "/_data/redirects.yml(4,5): '/guide.html#a' is redirected to '/moved/', which is redirected too: redirect it to '/other/'",
+                "/_data/redirects.yml(5,5): redirects form a loop: '/guide.html#b' -> '/guide.html#c' -> '/guide.html#b'",
+                "/_data/redirects.yml(7,5): '/guide.html#d' is redirected to '/guide.html', which is redirected too: redirect it to '/new/'",
+                "/_data/redirects.yml(9,3): '/short/' is redirected to '/guide.html#a', which is redirected too: redirect it to '/other/'",
+            ],
+            await ErrorsAsync());
+
+        await Source.WriteTextFileAsync(Data, """
+            - from: /guide.html
+              to: /new/
+              fragments:
+                "#a": /new/
+                "": /new/
+                é: /new/
+                "%C3%A9": /new/
+                b: new/
+                c: "{{ x | "
+            - { from: /feed.xml, to: /new/, fragments: { a: /new/ } }
+            - { from: /r/*, to: /new/*, fragments: { a: /new/ } }
+            - { from: /old/, to: /new/, fragments: [a] }
+            - { from: /old/, to: /new/, fragments: { a: [b] } }
+            """);
+
+        var errors = await ErrorsAsync();
+        Assert.Equal(
+            [
+                "/_data/redirects.yml(4,5): a fragment is written without its '#': '#a'",
+                "/_data/redirects.yml(5,5): a fragment cannot be empty: 'to' is the target of the address without one",
+                "/_data/redirects.yml(7,5): '#é' is redirected twice: /_data/redirects.yml(6,5) redirects it too",
+                "/_data/redirects.yml(8,5): the target of '#b' must start with one '/', 'https://' or 'http://': 'new/'",
+                "/_data/redirects.yml(10,3): 'fragments' needs the address of a page, not '/feed.xml'",
+                "/_data/redirects.yml(11,3): 'fragments' needs the address of a page, not '/r/*'",
+                "/_data/redirects.yml(12,40): 'fragments' must be a mapping of fragments to their targets",
+                "/_data/redirects.yml(13,45): the target of '#a' must be a single value",
+            ],
+            errors.Where(x => !x.Contains("valid template", StringComparison.Ordinal)));
+        Assert.Contains(errors, x => x.StartsWith("/_data/redirects.yml(9,5): the target of '#c' is not a valid template: ", StringComparison.Ordinal));
+    }
+
     /// <summary>
     /// Pages published as Markdown too, next to their HTML: a copy has the front matter of its page.
     /// </summary>
@@ -427,10 +559,10 @@ public class RedirectsStepTests : CacheTestBase
     [Fact]
     public async Task TheTemplateCanBeReplacedAndTheDocumentedOneIsTheDefault()
     {
-        await SiteAsync("/old/: /new/?a=1&b=2#section\n/away/: https://example.com/");
+        await SiteAsync("- { from: /old/, to: /new/?a=1&b=2#section }\n- { from: /away/, to: https://example.com/ }\n" + Guide);
         UseSite("https://example.com/docs");
         await BuildCachedAsync(Docs());
-        var expected = (await OutputAsync("/old/index.html"), await OutputAsync("/away/index.html"));
+        var expected = (await OutputAsync("/old/index.html"), await OutputAsync("/away/index.html"), await OutputAsync("/guide.html"));
 
         // As in reference/steps/redirects.md.
         await Source.WriteTextFileAsync("/_includes/redirect.html", $$$"""
@@ -442,7 +574,7 @@ public class RedirectsStepTests : CacheTestBase
             <meta name="robots" content="noindex">
             <meta name="color-scheme" content="light dark">
             <link rel="canonical" href="{{ canonical }}">
-            <script data-to="{{ url }}">{{{RedirectStub.Script}}}</script>
+            <script data-to="{{ url }}"{% if fragments %} data-fragments='{{ fragments | json }}'{% endif %}>{{{RedirectStub.Script}}}</script>
             <noscript><meta http-equiv="refresh" content="0; url={{ url }}"></noscript>
             </head>
             <body>
@@ -453,7 +585,7 @@ public class RedirectsStepTests : CacheTestBase
             """.ReplaceLineEndings("\n"));
         var workflow = Docs(DataOption(("template", NodeValue.Create("redirect.html"))));
         await BuildCachedAsync(workflow);
-        Assert.Equal(expected, (await OutputAsync("/old/index.html"), await OutputAsync("/away/index.html")));
+        Assert.Equal(expected, (await OutputAsync("/old/index.html"), await OutputAsync("/away/index.html"), await OutputAsync("/guide.html")));
 
         // A template that changes writes the pages again, from the cache too.
         await Source.WriteTextFileAsync("/_includes/redirect.html", "{{ from }} {{ to }} {{ status }}");

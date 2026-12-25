@@ -266,7 +266,7 @@ internal sealed class HighlightStep : Step, IMapStep
 
         if (_stylesheet != null)
         {
-            _stylesheetText = CodeStylesheet.Write(themes);
+            _stylesheetText = CodeStylesheet.Write(themes, markers);
         }
 
         _settingsKey = Hash128.OfStrings(keyParts);
@@ -485,6 +485,7 @@ internal sealed class HighlightStep : Step, IMapStep
             if (!CodeTokenizer.IsPlain(grammar) && tokenizer.Find(grammar) == null)
             {
                 step._unknownLanguages.AddOrUpdate(language, 1, (_, count) => count + 1);
+                context.Dependencies.RecordWarning();
                 grammar = "";
             }
 

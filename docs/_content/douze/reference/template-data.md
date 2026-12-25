@@ -206,7 +206,7 @@ Published by the [versions step](steps/versions.md) as site data, for a site wit
 | Name | Set by | Value |
 |---|---|---|
 | `api` | [dotnet-api](steps/dotnet-api.md), as site data | The assemblies, namespaces, types and members of .NET assemblies, with their urls, signatures and documentation: see [its data](steps/dotnet-api.md#data). |
-| `apiReference` | [api-pages](steps/api-pages.md#pages), as site data | The title, urls and `sidebar` of an API reference. |
+| `apiReference` | [api-pages](steps/api-pages.md#pages), as site data | The title, urls and `sidebar` of the API reference; of [the one of the page](steps/api-pages.md#several-references) when the site has several. |
 | `item` | [api-pages](steps/api-pages.md#pages), in the pages it makes | What the page shows: an index, a namespace, a type or a member. |
 
 ## Shortcode values
@@ -252,6 +252,7 @@ Command steps render `run` and `env` with their own values (`step`, `site`, `cwd
 | `liquid` | [liquid](steps/liquid.md) | `false` leaves the page out of Liquid. |
 | `markdown` | [markdown](steps/markdown.md) | `false` leaves the page as Markdown. |
 | `localize` | [localize](steps/localize.md) | `false` leaves the page as it is. |
+| `api_reference` | [markdown](steps/markdown.md), templates | The `url` of the [API reference](steps/api-pages.md#several-references) of the page, in a site with several. |
 | `title`, `description`, `updated`, `guid`, `authors`, `author` | the [`feed`](liquid.md#feed) filter | The entry of the page in a feed. |
 | `nav` | [collect](steps/collect.md#describe-an-item) | The `label`, `order`, `hidden` and other keys of the page in the sidebar; in folder data, of the folder. |
 

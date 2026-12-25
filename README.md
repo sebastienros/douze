@@ -85,6 +85,7 @@ Options:
       --date <date>              the date of the build, which decides what is in the future (default: now)
       --keep-going               report every error instead of stopping the failing step
       --fail-fast                stop everything on the first error
+      --warnings-as-errors       fail the build when it has warnings, once it reported them all
       --trace <file>             write a Chrome trace event file
       --timeline <file>          write a self-contained timeline.html
       --trace-units              include one span per file or group in the trace
@@ -101,7 +102,7 @@ Options:
 ```
 
 The exit code is 0 on success, 1 when the build has errors (each one is printed as
-`error: <step>: <file>(<line>,<col>): <message>`) or a requirement is missing (see "doctor"), 2 for an invalid command line or workflow, and 130 when the
+`error: <step>: <file>(<line>,<col>): <message>`), or warnings with `--warnings-as-errors`, or a requirement is missing (see "doctor"), 2 for an invalid command line or workflow, and 130 when the
 build is cancelled with Ctrl+C.
 
 ## memory and parallelism
@@ -143,9 +144,9 @@ site:
 ![A page of a new site: the sidebar, the text and the outline](docs/_content/douze/assets/theme/page-light.webp)
 
 The theme has a sidebar, breadcrumbs, previous and next links, an outline that follows the scroll, light and dark colors, a
-menu for phones, a search box, several languages (from right to left too), a home page and a 404 page. It is made for WCAG
-2.2 AA and loads nothing from another host. `_data/theme.yml` sets the title, the links, the colors and the fonts, a file in
-`_includes/theme/` replaces one template, and the rest is updated with Douze. See
+menu for phones, a search box, several languages (from right to left too), several versions, a home page and a 404 page. It
+is made for WCAG 2.2 AA and loads nothing from another host. `_data/theme.yml` sets the title, the links, the colors and
+the fonts, a file in `_includes/theme/` replaces one template, and the rest is updated with Douze. See
 [Create a documentation site](https://sebastienros.github.io/douze/guide/documentation-site/) and the
 [theme reference](https://sebastienros.github.io/douze/reference/theme/).
 
@@ -474,8 +475,8 @@ step's). An unknown name is an error (`unknown Markdown extension 'tabels'; did 
 - Asides: `:::note` ... `:::` containers (`customcontainers`) and `> [!NOTE]` alerts (`alerts`) render as
   `<aside aria-label="Note" class="aside aside--note"><p class="aside__title" aria-hidden="true">Note</p><div class="aside__content">...</div></aside>`,
   with the classes derived from `class` and the icon of the kind before the title. `:::tip[Before you start]` sets
-  the title. The alerts `IMPORTANT` and `WARNING` are `note` and `caution`, and any other kind renders as the first
-  of `kinds` with a warning.
+  the title, which is Markdown. The alerts `IMPORTANT` and `WARNING` are `note` and `caution`, and any other kind
+  renders as the first of `kinds` with a warning.
 - Tabs: `::::tabs[Group]` around `:::tab[Label]` ... `:::` blocks (`customcontainers`), with any Markdown in a tab.
   Choosing a tab selects its label in every group of the same name (the name is optional), on every page, and is
   remembered. Without JavaScript and in print, every panel shows under its label. The first tabs of a page load
@@ -720,8 +721,8 @@ closest one when it does not exist there. A page that moved names its earlier pa
 `douze versions add 3.1` copies the first version of the list to a new one and registers it.
 
 A layout uses the includes that come with Douze, `{% include 'version-head' %}`, `version-picker` and `version-banner`; a
-file with the same name in `_includes` replaces one. `uses: version-aliases`, after `layout`, serves the `aliases`: pages
-that redirect, copies of the other files.
+file with the same name in `_includes` replaces one. The documentation theme shows them by itself. `uses: version-aliases`,
+after `layout`, serves the `aliases`: pages that redirect, copies of the other files.
 
 The [guide](https://sebastienros.github.io/douze/guide/versions/) has the workflow of a complete site, with a sidebar and
 a search index per version, and one version only while writing.
@@ -1092,7 +1093,8 @@ replace them, and writes a page at each one, which leads to the new address with
   Pages) is built in, and [the recipe](docs/_content/douze/recipes/redirects.md) has templates for nginx, Apache and Azure
   Static Web Apps. `stubs: false` leaves the pages out. Images and downloads under a redirected folder need such a host: a
   page cannot replace them on GitHub Pages.
-- A list of `{ from, to, status }` sets a status: `301`, `302`, `307` or `308`.
+- A list of `{ from, to, status, fragments }` sets a status (`301`, `302`, `307` or `308`), and `fragments` leads the
+  headings of a page that was split to different pages: `{ cron: /guide/triggers/#cron }`.
 - Duplicates, addresses in use, loops and redirects to redirects are errors with their file and line; `check-links` checks
   the targets.
 
@@ -1133,14 +1135,16 @@ The `dotnet-api` step reads .NET assemblies and their XML documentation files (`
 metadata of the assemblies without loading them, so a reference assembly works too, and emits no files: the
 `api-pages` step makes the pages.
 
-- Types and members: the public types and their public and protected members (`protected: false` leaves those out),
-  with their kind, modifiers, C# `signature`, base types, interfaces, type parameters and constraints, parameters
-  (modifiers, default values), constants, `[Obsolete]`, extension methods, explicit implementations and nullable
-  reference types, from the metadata; the documentation joins them by documentation comment ID.
+- Types and members: the public types and their public and protected members (`protected: false` leaves the protected
+  ones out, `exclude: ["*.Internal"]` the namespaces and types with these names), with their kind, modifiers, C#
+  `signature`, base types, interfaces, type parameters and constraints, parameters (modifiers, default values),
+  constants, `[Obsolete]`, extension methods, explicit implementations and nullable reference types, from the metadata;
+  the documentation joins them by documentation comment ID.
 - Documentation: `summary`, `remarks`, `example`, `returns`, the descriptions of parameters, `exceptions` and `seeAlso`
   are HTML (`raw`): `<see cref>` links to the page of its type or member, `<code>` is a fence the `highlight` step
   colors, `<inheritdoc/>` is resolved from the base types, the interfaces or its `cref`. Other `.xml` files the step
-  consumes document what the assemblies inherit (the `System.Runtime.xml` of .NET).
+  consumes document what the assemblies inherit (the `System.Runtime.xml` of .NET). A comment that is not well-formed
+  XML and a `cref` that leads nowhere are warnings that name the file and the member.
 - Urls: `/api/contoso.widgets.widget/` (`url`), members as anchors of their type's page, or of a page per member name
   with `member-pages: true` (`api.members`). Types of `System` and `Microsoft` link to learn.microsoft.com, and
   `external` maps other namespaces to url patterns.
@@ -1164,6 +1168,8 @@ inherited members and extension methods.
 - Links: in a Markdown page, `[](api:Contoso.Widgets.Widget)` links to an item by its name or its documentation
   comment ID, and an unknown name is an error with its file and line.
 - `apiReference.sidebar` is the navigation, for `nav_active` and the other navigation filters.
+- Several references: with a pair of steps for each version of a library, a page has the reference of its version (the
+  closest one by url), or the one whose url its `api_reference` names.
 - `data` names the site values to read (`api` by default): a JSON file of another language with the same shape gets the
   same pages.
 - Type references (parameter types, base types) have `name`, `fullName`, `url` and `html`, which links each type of

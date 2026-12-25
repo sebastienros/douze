@@ -99,19 +99,22 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
   `CodeMeta` parses fence metas, `CodeBlockBuilder` builds the block model (frames, markers, sections, twoslash nodes)
   that the Liquid templates render (`Templates/`, the defaults).
 - `Douze/DotNetApi/`: the `dotnet-api` step's engine (`Workflow/Steps/DotNetApiStep.cs`). `AssemblyReader` reads the
-  public API of an assembly from its metadata (`System.Reflection.Metadata`, nothing is loaded: AOT safe) with
+  public API of an assembly from its metadata (`System.Reflection.Metadata`, nothing is loaded: AOT safe; it keeps only
+  the names of what is not public, which `ApiNodeBuilder.CheckComments` does not report as missing) with
   `SignatureProvider`, whose `ApiTypeRef`s format as documentation comment IDs (the join key with the XML file, checked
   against the SDK's reference assemblies by `FrameworkDocIdTests`) and as C# (`CSharpWriter`); nullable metadata is
   decoded by `AssemblyReader.Annotate`. `DocSet` holds the XML documentation and resolves `<inheritdoc/>`, `DocHtml`
-  turns comments into HTML, `ApiNodeBuilder` assigns urls and builds the `api` site value. `Douze.Tests.ApiSample` is
-  the library its tests read, from its output folder. The types are made into nodes in parallel, which share what is
-  the same (type references, member references, empty lists).
+  turns comments into HTML, `ApiNodeBuilder` assigns urls and builds the `api` site value; the types of `exclude`
+  (`ExcludedNames`) have no url, but stay known: what derives from them has their bases and comments.
+  `Douze.Tests.ApiSample` is the library its tests read, from its output folder. The types are made into nodes in
+  parallel, which share what is the same (type references, member references, empty lists).
 - `Douze/ApiReference/`: the pages of an API reference, whatever its language (`Workflow/Steps/ApiPagesStep.cs`). The
   step reads the data of `dotnet-api`, or a data file with its shape, and emits a page per item that carries only what
   it shows, so that a change renders few pages again. `Templates/` has the default templates and stylesheet
   (`ApiAssets`), which `TemplateLoader` falls back to when no includes folder has `api/<name>`. An include sets a
   variable of its own name: a template's parameter must not be named like its file. `ApiLinks` is the table of names
-  of the `api:` links that `ApiLinkRewriter` resolves in Markdown.
+  of the `api:` links that `ApiLinkRewriter` resolves in Markdown. A site can have several references: `apiReference` is
+  only read through `ApiReferences`, which finds the one of the page.
 - `Douze/Markdown/`: Markdown rendering. `MarkdownOptions` is the `markdown:` section of `douze.yml`;
   `MarkdownPipelineFactory` builds the one Markdig pipeline of a build, which `MarkdownRenderer` (`BuildContext.Markdown`)
   renders with pooled renderers: anything that renders Markdown uses it, never a second configuration. Douze's own
@@ -170,6 +173,9 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
   its complete input, and of two different files with one path, `write` keeps the one that sorts first, not the first to
   arrive (`NodeRunner`, `WriteStep`, `KeepGoingTests`). Never cancel a step because of when its need failed. With every
   policy, a step that reads scopes starts only when every reduce step upstream published its contribution.
+- The warnings of a unit are logged with `StepContext.Log` or `BuildContext.WarnOnce`, which mark its result (`DependencySet.Warned`):
+  a build with `--warnings-as-errors` runs it again instead of replaying it without its warning. A warning that a unit causes
+  and that is logged another way (at the end of the step, by a worker) calls `DependencyTracker.RecordWarning`.
 - `VirtualFile` is immutable: a step returns new files (`With`, `Derived`) or the same instance. Metadata nodes are shared between files and never mutated once published: shallow clone (`Metadata.With`) and replace.
 - A reduce step that does not read contents declares it (`ReadsContent`): it then receives files without their bytes, and
   the site does not stay in memory behind the barrier.

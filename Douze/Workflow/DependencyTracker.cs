@@ -24,6 +24,7 @@ internal sealed class DependencyTracker
     private Dictionary<FPath, (long Length, DateTime LastWriteTimeUtc)>? _written;
     private Dictionary<FPath, DateTime>? _dates;
     private List<FPath>? _present;
+    private volatile bool _warned;
 
     public DependencyTracker() : this(enabled: true)
     {
@@ -273,6 +274,18 @@ internal sealed class DependencyTracker
     }
 
     /// <summary>
+    /// Records that the unit reported a warning, which a build that replays its result does not report again: with
+    /// <c>--warnings-as-errors</c>, the result is not reused.
+    /// </summary>
+    public void RecordWarning()
+    {
+        if (_enabled)
+        {
+            _warned = true;
+        }
+    }
+
+    /// <summary>
     /// Records a file the unit wrote to the output folder, as it was once written: a result is reused only while the
     /// file is still there, unchanged.
     /// </summary>
@@ -297,6 +310,11 @@ internal sealed class DependencyTracker
         if (!_enabled || set.IsEmpty)
         {
             return;
+        }
+
+        if (set.Warned)
+        {
+            RecordWarning();
         }
 
         lock (_lock)
@@ -377,7 +395,8 @@ internal sealed class DependencyTracker
                 && (_lookups == null || _lookups.Count == 0)
                 && (_written == null || _written.Count == 0)
                 && (_dates == null || _dates.Count == 0)
-                && _present == null)
+                && _present == null
+                && !_warned)
             {
                 return DependencySet.Empty;
             }
@@ -388,7 +407,8 @@ internal sealed class DependencyTracker
                 _lookups == null || _lookups.Count == 0 ? [] : [.. _lookups.SelectMany(x => x.Value.ToLookups(x.Key.Directory, x.Key.Key)).OrderBy(x => x.Directory).ThenBy(x => x.Key, StringComparer.Ordinal).ThenBy(x => x.Access?.Shape ?? default)],
                 _written == null || _written.Count == 0 ? [] : [.. _written.Select(x => (x.Key, x.Value.Length, x.Value.LastWriteTimeUtc)).OrderBy(x => x.Key)],
                 _dates == null || _dates.Count == 0 ? [] : [.. _dates.Select(x => (x.Key, x.Value)).OrderBy(x => x.Key)],
-                PresentSet());
+                PresentSet(),
+                _warned);
         }
     }
 
@@ -496,19 +516,21 @@ internal readonly record struct Lookup(FPath Directory, string Key, Hash128 Hash
 /// <param name="Written">Files written to the output folder, with their length and modification time once written.</param>
 /// <param name="Dates">Source files whose modification time was read (<c>page.date</c>), with that time.</param>
 /// <param name="Present">Source files that existed and whose content was not read (<see cref="DependencyTracker.RecordExistence"/>): a page has one per link to a file, so they are kept without a hash.</param>
+/// <param name="Warned">Whether the unit reported a warning (<see cref="DependencyTracker.RecordWarning"/>).</param>
 internal sealed record DependencySet(
     ImmutableArray<(FPath Path, Hash128 Hash)> Templates,
     ImmutableArray<Lookup> Lookups,
     ImmutableArray<(FPath Path, long Length, DateTime LastWriteTimeUtc)> Written,
     ImmutableArray<(FPath Path, DateTime Date)> Dates,
-    ImmutableArray<FPath> Present)
+    ImmutableArray<FPath> Present,
+    bool Warned)
 {
     /// <summary>
     /// The hash of a dependency that does not exist: a template that is not there, a key no scope defines.
     /// </summary>
     public static readonly Hash128 Absent = default;
 
-    public static readonly DependencySet Empty = new([], [], [], [], []);
+    public static readonly DependencySet Empty = new([], [], [], [], [], Warned: false);
 
     private HashSlot _hash;
 
@@ -520,9 +542,10 @@ internal sealed record DependencySet(
         Written = original.Written;
         Dates = original.Dates;
         Present = original.Present;
+        Warned = original.Warned;
     }
 
-    public bool IsEmpty => Templates.IsEmpty && Lookups.IsEmpty && Written.IsEmpty && Dates.IsEmpty && Present.IsEmpty;
+    public bool IsEmpty => Templates.IsEmpty && Lookups.IsEmpty && Written.IsEmpty && Dates.IsEmpty && Present.IsEmpty && !Warned;
 
     /// <summary>
     /// A hash of every dependency, to share equal sets between units and to check a set once per step.
@@ -547,7 +570,7 @@ internal sealed record DependencySet(
 
     private Hash128 ComputeHash()
     {
-        var hashes = new List<Hash128>(Templates.Length * 2 + Lookups.Length * 4 + Written.Length * 2 + Dates.Length * 2 + Present.Length + 4);
+        var hashes = new List<Hash128>(Templates.Length * 2 + Lookups.Length * 4 + Written.Length * 2 + Dates.Length * 2 + Present.Length + 5);
 
         foreach (var (path, hash) in Templates)
         {
@@ -586,6 +609,11 @@ internal sealed record DependencySet(
         foreach (var path in Present)
         {
             hashes.Add(Hash128.OfText(path.FullName));
+        }
+
+        if (Warned)
+        {
+            hashes.Add(Hash128.Empty);
         }
 
         return Hash128.Combine([.. hashes]);

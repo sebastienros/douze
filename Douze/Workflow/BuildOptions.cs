@@ -10,6 +10,7 @@ internal sealed class BuildOptions
 {
     public int MaxDegreeOfParallelism { get; init; } = Environment.ProcessorCount;
     public FailurePolicy Failure { get; init; } = FailurePolicy.Default;
+    public bool WarningsAsErrors { get; init; }      // --warnings-as-errors: a build with warnings fails, once every step ran
     public bool Verbose { get; init; }
     public bool TraceUnits { get; init; }
     public string? TracePath { get; init; }          // --trace <file.json>

@@ -152,6 +152,7 @@ internal sealed class ScopeSet
     private readonly SiteScope? _default;
     private readonly Lazy<Hash128> _hash;
     private readonly ConcurrentDictionary<FPath, FolderScope[]> _chains = new();
+    private readonly ConcurrentDictionary<string, NodeObject> _each = new(StringComparer.Ordinal);
 
     // An object found for a key the settings also define, completed with the settings' properties. Built once per
     // object, since the same folder or site object is resolved for many files.
@@ -365,6 +366,39 @@ internal sealed class ScopeSet
         return _folders.TryGetValue(directory, out var folder) && folder.Values.TryGetItem(key, out value);
     }
 
+    // Starts the key of a lookup in every site scope: '*/apiReference' is what each step contributes with that name.
+    private const string EachPrefix = "*/";
+
+    /// <summary>
+    /// Finds every value the site scopes have for a key, when several steps contribute one of their own and a lookup
+    /// (<see cref="TryResolve"/>) only finds the one with the highest precedence: an object of the values by the source of
+    /// their scope. The unit depends on what <paramref name="recorder"/> records of it.
+    /// </summary>
+    public bool TryResolveEach(string key, DependencyTracker? deps, out NodeObject values, out AccessRecorder? recorder)
+    {
+        recorder = deps?.TrackLookup(this, FPath.Root, EachPrefix + key);
+        values = Each(key);
+        return values.Count > 0;
+    }
+
+    private NodeObject Each(string key)
+    {
+        return _each.GetOrAdd(key, static (key, site) =>
+        {
+            var values = new NodeObject();
+
+            foreach (var scope in site)
+            {
+                if (scope.TryGetValue(key, out var value))
+                {
+                    values.TryAdd(scope.Source, value);
+                }
+            }
+
+            return values;
+        }, _site);
+    }
+
     /// <summary>
     /// The hash of what <paramref name="key"/> resolves to for a file of <paramref name="directory"/> whose own metadata
     /// does not define it, or <see cref="DependencySet.Absent"/> when no scope defines it. A unit that read the key can
@@ -376,6 +410,11 @@ internal sealed class ScopeSet
         if (key.StartsWith(FolderPrefix, StringComparison.Ordinal))
         {
             return TryResolveFolder(directory, key[FolderPrefix.Length..], null, out var value) ? Hash128.Combine(Present, NodeHash.Of(value)) : DependencySet.Absent;
+        }
+
+        if (key.StartsWith(EachPrefix, StringComparison.Ordinal))
+        {
+            return Each(key[EachPrefix.Length..]) is { Count: > 0 } each ? NodeHash.Of(each) : DependencySet.Absent;
         }
 
         Hash128 hash;
@@ -401,6 +440,11 @@ internal sealed class ScopeSet
     /// </summary>
     public Hash128 ProjectHash(FPath directory, string key, ValueAccess access)
     {
+        if (key.StartsWith(EachPrefix, StringComparison.Ordinal))
+        {
+            return Each(key[EachPrefix.Length..]) is { Count: > 0 } each ? Hash128.Combine(Present, access.Project(each)) : DependencySet.Absent;
+        }
+
         if (TryResolveBeyondOwn(directory, key, out var value, out _))
         {
             return Hash128.Combine(Present, access.Project(value));

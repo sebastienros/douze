@@ -25,11 +25,12 @@ internal sealed class DotNetApiStep : Step, IReduceStep, IReplayObserver
     private readonly bool _memberPages;
     private readonly bool _protected;
     private readonly IReadOnlyList<ApiNodeBuilder.ExternalDocs> _external;
+    private readonly ExcludedNames _exclude;
     private BuildContext? _build;
 
     public DotNetApiStep(StepDefinition definition) : base(definition)
     {
-        var options = new WithOptions(definition, "as", "url", "member-pages", "protected", "external");
+        var options = new WithOptions(definition, "as", "url", "member-pages", "protected", "exclude", "external");
         _as = options.GetString("as", "api")!;
 
         if (_as.Length == 0)
@@ -41,6 +42,7 @@ internal sealed class DotNetApiStep : Step, IReduceStep, IReplayObserver
         _url = "/" + url.Trim('/') + (url.Trim('/').Length == 0 ? "" : "/");
         _memberPages = options.GetBool("member-pages");
         _protected = options.GetBool("protected", defaultValue: true);
+        _exclude = new ExcludedNames(options.GetStrings("exclude"));
 
         if (definition.With["external"] is { } external)
         {
@@ -64,6 +66,9 @@ internal sealed class DotNetApiStep : Step, IReduceStep, IReplayObserver
 
     // The API depends on the assemblies and their documentation only.
     public override bool ReadsScopes => false;
+
+    // The version of what the step makes of the same files, warnings included.
+    public override Hash128 CacheVersion { get; } = Hash128.OfText("2");
 
     public override ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
     {
@@ -140,7 +145,7 @@ internal sealed class DotNetApiStep : Step, IReduceStep, IReplayObserver
 
             if (xmlByPath.TryGetValue(xmlPath, out var xml))
             {
-                docs.Add(documents[xml]);
+                docs.Add(documents[xml], xml.Path.FullName);
                 paired.Add(xml);
             }
             else
@@ -153,11 +158,11 @@ internal sealed class DotNetApiStep : Step, IReduceStep, IReplayObserver
         {
             if (!paired.Contains(xml))
             {
-                docs.Add(documents[xml]);
+                docs.Add(documents[xml], path: null);
             }
         }
 
-        var builder = new ApiNodeBuilder(_url, _memberPages, _external, docs);
+        var builder = new ApiNodeBuilder(_url, _memberPages, _external, _exclude, docs);
         var api = builder.Build([.. assemblies.OrderBy(x => x.Name, StringComparer.Ordinal)], context.Build.MaxDegreeOfParallelism, ct);
 
         warnings.AddRange(builder.Warnings);
@@ -194,7 +199,7 @@ internal sealed class DotNetApiStep : Step, IReduceStep, IReplayObserver
     private Hash128 WarningsKey(IReadOnlyList<VirtualFile> files)
     {
         var hashes = new Hash128[files.Count * 2 + 1];
-        hashes[0] = Definition.ConfigHash;
+        hashes[0] = Hash128.Combine(Definition.ConfigHash, CacheVersion);
 
         for (var i = 0; i < files.Count; i++)
         {

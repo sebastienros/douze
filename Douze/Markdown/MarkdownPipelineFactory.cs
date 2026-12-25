@@ -118,6 +118,10 @@ internal static class MarkdownPipelineFactory
             {
                 builder.Extensions.Add(new TaskListMarkerExtension());
             }
+            else if (name == "pipetables")
+            {
+                builder.Extensions.Add(new TableCodeExtension());
+            }
         }
 
         builder.Extensions.Add(new RawRegionExtension());

@@ -28,3 +28,10 @@ not_found: Page not found
 not_found_text: There is no page at this address. It may have moved.
 not_found_link: Go to the home page
 untranslated: This page is not translated yet.
+versions:
+  unreleased: These are the docs of a version in development.
+  unmaintained: Version {version} is no longer maintained.
+  maintained: These are the docs of version {version}.
+  same_page: See this page in {version}, the current version
+  other_page: See the docs of {version}, the current version
+  status: { unreleased: unreleased, stable: stable, unmaintained: unmaintained }

@@ -23,6 +23,7 @@ internal sealed class WorkerCommandStep : CommandStep, IMapStep
     private Func<Task<WorkerProcess>>? _start;
     private long _nextId;
     private volatile bool _startReported;
+    private volatile bool _warned;
 
     public WorkerCommandStep(StepDefinition definition) : base(definition)
     {
@@ -41,6 +42,7 @@ internal sealed class WorkerCommandStep : CommandStep, IMapStep
         // of a step stopped by a failure see the same worker until it shuts down.
         _worker = null;
         _startReported = false;
+        _warned = false;
         _start = () => StartAsync(info, hello, context.MaxDegreeOfParallelism, context.Cancellation);
 
         if (context.Cache == null || !Definition.Incremental)
@@ -84,6 +86,12 @@ internal sealed class WorkerCommandStep : CommandStep, IMapStep
         var request = await WorkerProtocol.FileAsync(id, file, ct);
 
         var response = await worker.RequestAsync(id, request, Definition.Timeout, what, ct);
+
+        // A worker does not say which file a warning is about: it counts for every file since.
+        if (_warned)
+        {
+            context.Dependencies.RecordWarning();
+        }
 
         if (response is ErrorMessage error)
         {
@@ -144,10 +152,20 @@ internal sealed class WorkerCommandStep : CommandStep, IMapStep
         span.AddArg("step", Name);
         span.AddArg("worker", "start");
 
-        var worker = await WorkerProcess.StartAsync(info, hello, concurrency, Definition.Stderr, (level, message) => Build.View.Message(level, Name, message), ct);
+        var worker = await WorkerProcess.StartAsync(info, hello, concurrency, Definition.Stderr, Log, ct);
 
         Build.View.Message(LogLevel.Debug, Name, $"worker{(worker.Name is { } name ? $" '{name}'" : "")} ready, {worker.Concurrency} request(s) at once");
         return worker;
+
+        void Log(LogLevel level, string message)
+        {
+            if (level == LogLevel.Warning)
+            {
+                _warned = true;
+            }
+
+            Build.View.Message(level, Name, message);
+        }
     }
 
     private VirtualFile ToOutput(VirtualFile input, WorkerFile output)

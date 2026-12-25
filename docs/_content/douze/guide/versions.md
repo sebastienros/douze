@@ -11,6 +11,9 @@ page in every version, and three includes that come with Douze show a picker, a 
 This page takes a site from one version to three, in two languages. A site in one language leaves out what is about
 locales. The files below are a complete site: Douze's own tests build it.
 
+With the [documentation theme](../reference/theme.md#versions), add the `versions` step only: the theme has the layout,
+the includes and the search of this page.
+
 ![A page of version 2.1 with the version picker open: Development, 3.0 and 2.1, and a banner that links to the same page in 3.0](/douze/assets/versions/picker-light.png)
 
 ## From one version to three
@@ -294,6 +297,9 @@ itself. For an image or a download, which has no copy in the other locales, use 
 ```md
 [Download the sample](/{{ page_versions[url].version.folder }}/files/sample.txt)
 ```
+
+An `api:` link goes to the [API reference](../reference/steps/api-pages.md#several-references) of the version of the
+page, when each version has its own.
 
 An absolute link such as `/next/install/` keeps opening `next` after a copy; `douze versions add` prints a warning for
 each one.

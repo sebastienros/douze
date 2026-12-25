@@ -119,6 +119,7 @@ internal sealed class IncrementalBuilder : IDisposable
         {
             MaxDegreeOfParallelism = _options.MaxDegreeOfParallelism,
             Failure = _options.Failure,
+            WarningsAsErrors = _options.WarningsAsErrors,
             Verbose = _options.Verbose,
             TraceUnits = _options.TraceUnits,
             TracePath = _options.TracePath,

@@ -72,7 +72,7 @@ A mapping of old addresses to new ones, in YAML or JSON:
 /en/stable/*: /en/3.0/*
 ```
 
-or a list, to set a status:
+or a list, to set a status or [fragments](#fragments):
 
 ```yaml title="_data/redirects.yml"
 - { from: /old/, to: /new/ }
@@ -92,6 +92,30 @@ or a list, to set a status:
   pages are not known. An address of its own wins over a folder, and the longest folder wins.
 
 Characters that a url cannot have are percent-encoded: write `/café/` or `/caf%C3%A9/`.
+
+## Fragments
+
+A page that was split into several has one old address, but the links to its headings lead to different pages now.
+`fragments` gives a target of their own to the fragments of an address:
+
+```yaml title="_data/redirects.yml"
+- from: /guide.html
+  to: /guide/
+  fragments:
+    install: /guide/install/
+    cron: /guide/triggers/#cron
+```
+
+`/guide.html#cron` leads to `/guide/triggers/#cron`, and `/guide.html` to `/guide/`. A fragment that is not in the list
+follows the address, as without `fragments`: `/guide.html#other` leads to `/guide/#other`.
+
+A fragment is written without its `#`, as the `id` of the heading. Its target is written like `to`, is used as it is
+(`/guide.html#install` leads to `/guide/install/`), and is checked like `to`, anchor included.
+
+A browser does not send the fragment to the server, so only the page at the old address can apply them, with its script.
+Without JavaScript, every link leads to `to`. The page is written even with `stubs: false`, and the
+[lists](#lists) have no rule for the address, which would hide the page. An address under a redirected folder keeps its
+rule, since the rule of the folder would hide the page anyway.
 
 ## Old addresses in front matter
 
@@ -137,7 +161,7 @@ folder: a stub served at `/old` itself would look for the target one folder too 
 <meta name="robots" content="noindex">
 <meta name="color-scheme" content="light dark">
 <link rel="canonical" href="{{ canonical }}">
-<script data-to="{{ url }}">var l=location,u=new URL(document.currentScript.dataset.to,l.href);if(l.search)u.search+=(u.search?"&":"?")+l.search.slice(1);if(l.hash)u.hash=l.hash;l.replace(u)</script>
+<script data-to="{{ url }}"{% if fragments %} data-fragments='{{ fragments | json }}'{% endif %}>var l=location,d=document.currentScript.dataset,f=l.hash.slice(1);try{f=decodeURIComponent(f)}catch{}f=new Map(Object.entries(JSON.parse(d.fragments||"{}"))).get(f);var u=new URL(f||d.to,l.href);if(l.search)u.search+=(u.search?"&":"?")+l.search.slice(1);if(l.hash&&!f)u.hash=l.hash;l.replace(u)</script>
 <noscript><meta http-equiv="refresh" content="0; url={{ url }}"></noscript>
 </head>
 <body>
@@ -153,12 +177,13 @@ folder: a stub served at `/old` itself would look for the target one folder too 
 | `url` | the target from the page, `../new/#usage` |
 | `canonical` | the target without its fragment, after `site.url` when it is set: `https://example.com/new/` |
 | `status` | the status, a number |
+| `fragments` | the targets of the [fragments](#fragments) from the page, by fragment; nothing when the address has none |
 
 Site data is available too. Keep the `meta refresh` in a `noscript`: next to the script, it would be a second
 navigation, without the query and the fragment.
 
 The script is the same in every stub, so one hash allows it in a content security policy:
-`script-src 'sha256-SGdnfx+YQSmVWohYT6iGHe22sKdLIjFiSNwh23iyQFs='`. A policy that blocks it leaves the link only.
+`script-src 'sha256-Ol53DD0F9pVFmbEdI0zOTv3HOt6LcYo9dxT803kKkCA='`. A policy that blocks it leaves the link only.
 
 ## Lists
 
@@ -170,6 +195,9 @@ The script is the same in every stub, so one hash allows it in a content securit
 {"from":"/en/stable/","to":"/en/3.0/","status":301,"prefix":true}
 ]
 ```
+
+An address with [fragments](#fragments) has them too, `"fragments":{"cron":"/guide/triggers/#cron"}`: a server that sends
+a redirect for it loses them, so let it send the page.
 
 `_redirects: true` writes the format of Netlify and Cloudflare Pages:
 
@@ -208,7 +236,7 @@ error: redirects: /_content/docs/install.md(5,5): '/setup/' is redirected twice:
 /_data/redirects.yml(10,1): '/en/old/*' is redirected to '/en/4.0/*', but the site has no file there
 ```
 
-[check-links](check-links.md) checks the targets, fragments included, when it needs `redirects`:
+[check-links](check-links.md) checks the targets, those of `fragments` and their anchors included, when it needs `redirects`:
 
 ```txt
 error: check-links: /redirects.json (/_data/redirects.yml): broken link '/missing/' (line 5)

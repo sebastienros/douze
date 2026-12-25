@@ -111,6 +111,7 @@ douze build -s site -o public
 | `-p`, `--parallelism <n>` | The maximum number of units that run at once (default: the processor count) |
 | `--keep-going` | Report every error of a failing step instead of stopping it |
 | `--fail-fast` | Stop the whole build on the first error |
+| `--warnings-as-errors` | Fail the build when it has warnings, once it reported them all |
 | `--no-cache` | Build without reading or writing the cache |
 | `--plain` | One line per step instead of the live view |
 | `-q`, `--quiet` / `-v`, `--verbose` | Errors only / one line per file and stack traces |
@@ -150,7 +151,7 @@ either. See [Failures](../reference/cli.md#failures).
 | Exit code | Meaning |
 |---|---|
 | `0` | The build succeeded |
-| `1` | The build has errors, or a requirement of a step is missing (see `douze doctor`) |
+| `1` | The build has errors, or warnings with `--warnings-as-errors`, or a requirement of a step is missing (see `douze doctor`) |
 | `2` | Invalid command line or workflow file |
 | `130` | The build was cancelled with Ctrl+C |
 
@@ -182,6 +183,8 @@ jobs:
 
 - Caching the `.douze` folder between runs makes CI builds incremental, and keeps the tools that steps download.
   Without it, every CI build is a full build, which is correct, only slower.
+- `douze --warnings-as-errors` fails the build when it has [warnings](../reference/cli.md#warnings-as-errors), such as a
+  broken link or a code sample checked with `errors: warn`.
 - `douze doctor` checks what the steps need (libvips, tools, commands) without building, and exits with `1` when
   something is missing.
 - `douze tools install` downloads the tools of the workflow ahead of time, for a cached or offline build.

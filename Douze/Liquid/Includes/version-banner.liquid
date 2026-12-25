@@ -1,6 +1,6 @@
 {%- assign v = page_versions[url] %}
 {%- if v and v.version.status != "stable" %}
-{%- assign version_text = i18n[locale].versions %}
+{%- assign version_text = i18n[locale].versions | default: texts %}
 {%- for link in v.links %}{% if link.version.status == "stable" %}{% assign version_stable = link %}{% endif %}{% endfor %}
 <aside class="version-banner version-banner--{{ v.version.status }}" data-search-ignore>
   {%- case v.version.status %}

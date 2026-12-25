@@ -147,6 +147,13 @@ languages, each language has its own search, and Arabic pages are laid out from 
 page that is not translated is shown in English, with a notice. The texts of the theme are in English, French and Arabic:
 [add yours](../reference/theme.md#texts) for another language.
 
+## Publish several versions
+
+Put the docs of each version in a folder, list the versions in `_data/versions.yml`, and add the `versions` step. The
+header then gets a version picker, the pages of an older version a banner that links to the current one, and each version
+its own search. The [theme reference](../reference/theme.md#versions) has the two lines to change in the steps, and
+[Versioned docs](versions.md) the rest.
+
 ## Update it
 
 The theme is part of Douze: a new version of Douze brings a new version of the theme, and there is nothing to merge. Two
@@ -169,3 +176,4 @@ To keep a site as it is, install a given version of Douze where you build it.
 - [Navigation and sidebars](navigation.md)
 - [Markdown](markdown.md)
 - [Internationalization](internationalization.md)
+- [Versioned docs](versions.md)

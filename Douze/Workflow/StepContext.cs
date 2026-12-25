@@ -41,7 +41,15 @@ internal sealed class StepContext
     /// </summary>
     public TraceSpan Span { get; }
 
-    public void Log(LogLevel level, string message) => Build.View.Message(level, StepName, message);
+    public void Log(LogLevel level, string message)
+    {
+        if (level == LogLevel.Warning)
+        {
+            Dependencies.RecordWarning();
+        }
+
+        Build.View.Message(level, StepName, message);
+    }
 
     /// <summary>
     /// Set by a unit whose result is only right for this build (it depends on the current time): it is not stored in the

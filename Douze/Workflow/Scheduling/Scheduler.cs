@@ -1491,6 +1491,12 @@ internal sealed class Scheduler
 
             var dependencies = replay.Cache.GetDependencies(cached);
 
+            // The unit runs again to report its warnings, which fail this build.
+            if (dependencies.Warned && Context.Options.WarningsAsErrors)
+            {
+                return (false, null);
+            }
+
             if (!await replay.IsUnchangedAsync(Name, Run.Scopes, cached.Dependencies, dependencies, ct))
             {
                 return (false, null);

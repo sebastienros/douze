@@ -32,12 +32,20 @@ internal sealed class ApiNodeBuilder
     private readonly string _url;
     private readonly bool _memberPages;
     private readonly IReadOnlyList<ExternalDocs> _external;
+    private readonly ExcludedNames _excluded;
     private readonly DocSet _docs;
     private readonly DocHtml _html;
 
     private readonly Dictionary<string, ApiType> _types = new(StringComparer.Ordinal);
+
+    // The types that are left out: they and their members have no url, and what derives from them still has their bases and
+    // comments.
+    private readonly Dictionary<string, ApiType> _excludedTypes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ApiMember> _members = new(StringComparer.Ordinal);
     private readonly HashSet<string> _defined = new(StringComparer.Ordinal);
+
+    // The namespaces that the assemblies use from others.
+    private readonly HashSet<string> _otherNamespaces = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _urls = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _anchors = new(StringComparer.Ordinal);
     private readonly HashSet<string> _slugs = new(StringComparer.Ordinal);
@@ -47,7 +55,9 @@ internal sealed class ApiNodeBuilder
     private readonly ConcurrentDictionary<ApiMember, NodeObject> _memberRefs = new();
     private readonly ConcurrentDictionary<string, NodeArray> _modifiers = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<ApiMember, NodeObject> _extensionRefs = new();
-    private readonly ConcurrentDictionary<string, bool> _unresolved = new(StringComparer.Ordinal);
+
+    // The IDs of the comments that are shown: of a type or a member, and what it inherits.
+    private readonly ConcurrentDictionary<string, bool> _comments = new(StringComparer.Ordinal);
 
     // Most lists are empty: nodes are not changed once published, so one serves them all.
     private static readonly NodeArray Empty = new();
@@ -56,17 +66,18 @@ internal sealed class ApiNodeBuilder
     private readonly Dictionary<string, List<ApiMember>> _extensions = new(StringComparer.Ordinal);
     private ILookup<string, ApiType> _implementations = Enumerable.Empty<ApiType>().ToLookup(x => x.Id);
 
-    public ApiNodeBuilder(string url, bool memberPages, IReadOnlyList<ExternalDocs> external, DocSet docs)
+    public ApiNodeBuilder(string url, bool memberPages, IReadOnlyList<ExternalDocs> external, ExcludedNames excluded, DocSet docs)
     {
         _url = url;
         _memberPages = memberPages;
         _external = external;
+        _excluded = excluded;
         _docs = docs;
         _html = new DocHtml(ResolveCref);
     }
 
     /// <summary>
-    /// What happened that the build should say: a type defined twice, a reference the compiler could not resolve.
+    /// What happened that the build should say: a type defined twice, a comment that is lost or that references nothing.
     /// </summary>
     public List<string> Warnings { get; } = [];
 
@@ -81,12 +92,27 @@ internal sealed class ApiNodeBuilder
 
             foreach (var type in assembly.Types)
             {
-                if (!_types.TryAdd(type.Id, type))
+                if (_excluded.Contains(type.Ref.MetadataName))
+                {
+                    _excludedTypes.TryAdd(type.Id, type);
+
+                    foreach (var member in type.Members)
+                    {
+                        _members.TryAdd(member.Id, member);
+                    }
+                }
+                else if (!_types.TryAdd(type.Id, type))
                 {
                     Warnings.Add($"the type '{type.FullName}' is defined by both '{_types[type.Id].Assembly.Path}' and '{assembly.Path}': the first one is documented");
+
+                    // The members of the second one exist, without a page.
+                    _types[type.Id].HiddenMembers.UnionWith(type.HiddenMembers.Concat(type.Members.Select(x => MemberName(x.Id))));
                 }
             }
         }
+
+        var names = assemblies.Select(x => x.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        _otherNamespaces.UnionWith(assemblies.SelectMany(x => x.UsedNamespaces).Where(x => !names.Contains(x.Assembly)).Select(x => x.Namespace));
 
         var types = _types.Values.OrderBy(x => x.Id, StringComparer.Ordinal).ToList();
         var namespaces = types.GroupBy(x => x.Namespace, StringComparer.Ordinal).OrderBy(x => x.Key, StringComparer.Ordinal).ToList();
@@ -183,11 +209,6 @@ internal sealed class ApiNodeBuilder
             }
         }
 
-        foreach (var cref in _unresolved.Keys.Order(StringComparer.Ordinal))
-        {
-            Warnings.Add($"the documentation references '{cref[2..]}', which the compiler could not resolve: it is written without a link");
-        }
-
         var namespaceNodes = new NodeArray();
 
         foreach (var ns in namespaces)
@@ -212,12 +233,14 @@ internal sealed class ApiNodeBuilder
             };
 
             // A namespace is documented by a comment of its own, or by the class NamespaceDoc in it.
-            var doc = _docs.Find("N:" + name) ?? _docs.Find("T:" + (name.Length == 0 ? "" : name + ".") + "NamespaceDoc");
+            var doc = Comment("N:" + name) ?? Comment("T:" + (name.Length == 0 ? "" : name + ".") + "NamespaceDoc");
             Set(node, "summary", _html.Render(doc?.Element("summary")));
             Set(node, "remarks", _html.Render(doc?.Element("remarks")));
             namespaceNodes.Add(node);
             ids["N:" + name] = node;
         }
+
+        CheckComments();
 
         var assemblyNodes = new NodeArray();
 
@@ -227,7 +250,7 @@ internal sealed class ApiNodeBuilder
             {
                 ["name"] = assembly.Name,
                 ["version"] = assembly.Version,
-                ["namespaces"] = Strings(assembly.Types.Select(x => x.Namespace).Distinct().Order(StringComparer.Ordinal)),
+                ["namespaces"] = Strings(assembly.Types.Where(x => !_excludedTypes.ContainsKey(x.Id)).Select(x => x.Namespace).Distinct().Order(StringComparer.Ordinal)),
             };
 
             Set(node, "informationalVersion", assembly.InformationalVersion);
@@ -264,7 +287,7 @@ internal sealed class ApiNodeBuilder
     {
         var allGroups = new List<NodeObject>();
         var members = new List<(string Id, NodeObject Node)>(type.Members.Count);
-        var doc = _docs.Resolve(type.Id, Inherited);
+        var doc = Comment(type.Id);
 
         var node = new NodeObject(capacity: 40)
         {
@@ -285,7 +308,7 @@ internal sealed class ApiNodeBuilder
             ["interfaces"] = TypeRefs(type.Interfaces),
             ["inheritance"] = TypeRefs(Inheritance(type)),
             ["derivedTypes"] = TypeRefs(derivedTypes.Select(x => DeclaredRef(x))),
-            ["nestedTypes"] = TypeRefs(type.NestedTypes.OrderBy(x => x.Name, StringComparer.Ordinal).Select(x => DeclaredRef(x))),
+            ["nestedTypes"] = TypeRefs(type.NestedTypes.Where(x => !_excludedTypes.ContainsKey(x.Id)).OrderBy(x => x.Name, StringComparer.Ordinal).Select(x => DeclaredRef(x))),
             ["typeParameters"] = TypeParameters(type.TypeParameters, doc),
         };
 
@@ -369,7 +392,7 @@ internal sealed class ApiNodeBuilder
 
     private NodeObject MemberNode(ApiMember member, string title)
     {
-        var doc = _docs.Resolve(member.Id, Inherited);
+        var doc = Comment(member.Id);
 
         var node = new NodeObject(capacity: 22)
         {
@@ -631,7 +654,7 @@ internal sealed class ApiNodeBuilder
             {
                 var node = MemberRef(x).ShallowClone();
                 node["declaringType"] = TypeRef(x.DeclaringType.Ref);
-                Set(node, "summary", _html.Render(_docs.Resolve(x.Id, Inherited)?.Element("summary")));
+                Set(node, "summary", _html.Render(Comment(x.Id)?.Element("summary")));
                 return node;
             }));
         }
@@ -714,7 +737,7 @@ internal sealed class ApiNodeBuilder
         {
             chain.Insert(0, current);
 
-            if (current.LinkTarget is not { } target || !visited.Add(target.DefinitionId) || !_types.TryGetValue(target.DefinitionId, out var local))
+            if (current.LinkTarget is not { } target || !visited.Add(target.DefinitionId) || FindType(target.DefinitionId) is not { } local)
             {
                 break;
             }
@@ -731,12 +754,126 @@ internal sealed class ApiNodeBuilder
     }
 
     /// <summary>
+    /// The comment of a type or a member with <c>&lt;inheritdoc/&gt;</c> resolved, to be shown.
+    /// </summary>
+    private XElement? Comment(string id) => _docs.Resolve(id, Inherited, x => _comments.TryAdd(x, true));
+
+    /// <summary>
+    /// Warns about the comments that are lost, and about the references of the shown ones that lead nowhere, with the file
+    /// and the member to correct: a comment that others inherit is reported once, where it is written, and one of another
+    /// library is not.
+    /// </summary>
+    private void CheckComments()
+    {
+        var warnings = new List<(string Id, string Text)>();
+
+        foreach (var (id, path) in _docs.Malformed)
+        {
+            if (_urls.ContainsKey(id) && !_docs.Contains(id))
+            {
+                warnings.Add((id, $"'{path}': the comment of '{id[2..]}' is not well-formed XML, and the compiler left it out"));
+            }
+        }
+
+        foreach (var id in _comments.Keys)
+        {
+            if (_docs.PathOf(id) is not { } path)
+            {
+                continue;
+            }
+
+            var comment = _docs.Find(id)!;
+
+            void Warn(string text) => warnings.Add((id, $"'{path}': the comment of '{id[2..]}' {text}"));
+
+            if ((string?)comment.Element("inheritdoc")?.Attribute("cref") is { Length: > 0 } source && !_docs.Contains(source))
+            {
+                Warn(source.StartsWith("!:", StringComparison.Ordinal)
+                    ? $"inherits the comment of '{source[2..]}', which the compiler could not resolve"
+                    : $"inherits the comment of '{WithoutKind(source)}', which no XML documentation file has");
+            }
+
+            var crefs = comment.Descendants().Where(x => x.Name.LocalName is "see" or "seealso" or "exception").Select(x => (string?)x.Attribute("cref"));
+
+            foreach (var cref in crefs.OfType<string>().Where(x => x.Length > 0).Distinct(StringComparer.Ordinal))
+            {
+                if (WhyNowhere(cref) is { } reason)
+                {
+                    Warn($"references '{WithoutKind(cref)}', {reason}: it is written without a link");
+                }
+            }
+        }
+
+        // A type, then its members.
+        Warnings.AddRange(warnings.OrderBy(x => x.Id[2..], StringComparer.Ordinal).ThenBy(x => x.Id, StringComparer.Ordinal).Select(x => x.Text));
+
+        static string WithoutKind(string cref) => cref.Length > 2 && cref[1] == ':' ? cref[2..] : cref;
+    }
+
+    /// <summary>
+    /// Why a reference leads nowhere, or null when it links to a page or names what has none.
+    /// </summary>
+    private string? WhyNowhere(string cref)
+    {
+        if (cref.StartsWith("!:", StringComparison.Ordinal))
+        {
+            return "which the compiler could not resolve";
+        }
+
+        if (cref.Length < 3 || cref[1] != ':')
+        {
+            return "which is not a documentation comment ID";
+        }
+
+        return Url(cref) == null && IsMissing(cref) ? "which is not in the assemblies" : null;
+    }
+
+    /// <summary>
+    /// Whether the assemblies have the namespace or the type that an ID without a url is under, and not what it names.
+    /// What they have but do not make public is not missing, nor is anything of another library, which can have types in
+    /// the same namespace.
+    /// </summary>
+    private bool IsMissing(string id)
+    {
+        var name = DocSet.NameOf(id[2..]);
+        var owner = name[..Math.Max(0, name.LastIndexOf('.'))];
+
+        if (id[0] == 'N' && (_otherNamespaces.Contains(name) || _defined.Any(x => x.StartsWith("T:" + name + ".", StringComparison.Ordinal))))
+        {
+            return false;
+        }
+
+        if (id[0] is 'T' or 'N')
+        {
+            return !_defined.Contains("T:" + name) && (_defined.Contains("T:" + owner) || _urls.ContainsKey("N:" + owner) && !_otherNamespaces.Contains(owner));
+        }
+
+        if (_types.TryGetValue("T:" + owner, out var type))
+        {
+            // The compiler writes the constructor of a struct that declares none, which is not in the metadata.
+            var member = MemberName(id);
+            return !type.HiddenMembers.Contains(member) && !(member == "#ctor" && type.Kind is "struct" or "record struct");
+        }
+
+        return !_defined.Contains("T:" + owner) && IsMissing("T:" + owner);
+    }
+
+    /// <summary>
+    /// The name of a member in its ID, which its overloads share: <c>Map</c> in <c>M:Contoso.Bag`1.Map``1(...)</c>.
+    /// </summary>
+    private static string MemberName(string id)
+    {
+        var name = DocSet.NameOf(id);
+        return StripArity(name[(name.LastIndexOf('.') + 1)..]);
+    }
+
+    /// <summary>
     /// The members a member or a type without a <c>cref</c> in its <c>&lt;inheritdoc/&gt;</c> inherits from: the
     /// interface member of an explicit implementation, then the same member in the base types and the interfaces.
     /// </summary>
     private IEnumerable<(string Name, string Parameters)> Inherited(string id)
     {
-        if (_types.TryGetValue(id, out var type))
+        if (FindType(id) is { } type)
         {
             var (bases, interfaces) = Ancestors(type);
 
@@ -775,6 +912,11 @@ internal sealed class ApiNodeBuilder
     }
 
     /// <summary>
+    /// A type of the assemblies by its ID, left out or not.
+    /// </summary>
+    private ApiType? FindType(string id) => _types.GetValueOrDefault(id) ?? _excludedTypes.GetValueOrDefault(id);
+
+    /// <summary>
     /// The base types of a type, and its interfaces and theirs, as definitions.
     /// </summary>
     private (List<NamedTypeRef> Bases, List<NamedTypeRef> Interfaces) Ancestors(ApiType type)
@@ -791,7 +933,7 @@ internal sealed class ApiNodeBuilder
             {
                 bases.Add(baseType.Definition);
 
-                if (_types.TryGetValue(baseType.DefinitionId, out var local))
+                if (FindType(baseType.DefinitionId) is { } local)
                 {
                     pending.Enqueue(local);
                 }
@@ -803,7 +945,7 @@ internal sealed class ApiNodeBuilder
                 {
                     interfaces.Add(target.Definition);
 
-                    if (_types.TryGetValue(target.DefinitionId, out var local))
+                    if (FindType(target.DefinitionId) is { } local)
                     {
                         pending.Enqueue(local);
                     }
@@ -892,8 +1034,9 @@ internal sealed class ApiNodeBuilder
         var name = DocSet.NameOf(id[2..]);
         var typeName = id[0] is 'T' or 'N' ? name : name[..Math.Max(0, name.LastIndexOf('.'))];
 
-        // A type of the assemblies, or a member of one, that has no page (not public): no other library documents it.
-        if (_defined.Contains("T:" + typeName))
+        // A type of the assemblies, or a member of one, that has no page (not public, or left out), and a namespace that is
+        // left out: no other library documents it.
+        if (_defined.Contains("T:" + typeName) || id[0] == 'N' && _excluded.Contains(name))
         {
             return null;
         }
@@ -914,19 +1057,17 @@ internal sealed class ApiNodeBuilder
     {
         if (cref.StartsWith("!:", StringComparison.Ordinal))
         {
-            _unresolved.TryAdd(cref, true);
-
             return (cref[2..], null);
         }
 
-        if (_types.TryGetValue(cref, out var type))
+        if (FindType(cref) is { } type)
         {
-            return (type.DisplayName, _urls[cref]);
+            return (type.DisplayName, Url(cref));
         }
 
         if (_members.TryGetValue(cref, out var member))
         {
-            return (member.Kind == "constructor" ? member.DisplayName : member.DeclaringType.Name + "." + member.Name, _urls[cref]);
+            return (member.Kind == "constructor" ? member.DisplayName : member.DeclaringType.Name + "." + member.Name, Url(cref));
         }
 
         if (cref.StartsWith("N:", StringComparison.Ordinal))

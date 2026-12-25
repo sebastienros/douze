@@ -2,8 +2,8 @@
 layout: theme/base.html
 ---
 {%- comment -%}
-  The home page: `hero` (title, text, image, actions) and `features` (title, text, link) from the front matter, then the
-  Markdown of the page.
+  The home page: `hero` (title, text, image, image_dark, actions) and `features` (title, text, link) from the front
+  matter, then the Markdown of the page. With two images, `loading="lazy"` downloads only the one that is shown.
 {%- endcomment -%}
 {%- assign language = lang | default: theme.lang | default: "en" -%}
 {%- assign text = theme_text[language] | default: theme_text[locale] -%}
@@ -16,6 +16,8 @@ layout: theme/base.html
 <div class="shell shell--wide">
   {% include "theme/sidebar.html", menu_only: true %}
   <main class="home" id="theme:content" tabindex="-1">
+    {%- assign version_texts = text.versions | default: en.versions %}
+    {%- include "version-banner", texts: version_texts %}
     <div class="hero">
       <div>
         <h1>{{ hero.title | default: title }}</h1>
@@ -31,7 +33,10 @@ layout: theme/base.html
         {%- endif %}
       </div>
       {%- if hero.image %}
-      <img src="{{ hero.image }}" alt="">
+      <img{% if hero.image_dark %} class="only-light"{% endif %} src="{{ hero.image }}" alt=""{% if hero.image_dark %} loading="lazy"{% endif %}>
+      {%- endif %}
+      {%- if hero.image_dark %}
+      <img class="only-dark" src="{{ hero.image_dark }}" alt="" loading="lazy">
       {%- endif %}
     </div>
     {%- if features %}

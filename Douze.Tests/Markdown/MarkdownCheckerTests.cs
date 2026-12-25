@@ -109,6 +109,14 @@ public class MarkdownCheckerTests
     [InlineData("| a |\n|---|\n| 1 |")]
     public void NotMistakes(string markdown) => Assert.Empty(Check(markdown));
 
+    [Theory]
+    [InlineData(":::tip[See [a][b]]\nText\n:::", "1,12")]
+    [InlineData("Text\n\n> :::tip{.x}   See [a][b]\n> Text\n> :::", "3,20")]
+    public void TheTitleOfAnAsideIsChecked(string markdown, string position)
+    {
+        Assert.Equal([$"{position} undefined-reference: '[a][b]' is not a link: nothing defines [b]"], Check(markdown));
+    }
+
     [Fact]
     public void MistakesAreInTheOrderOfTheText()
     {

@@ -1,8 +1,9 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 const starter = "http://localhost:4174";
 const site = "http://localhost:4175/project";
+const versions = "http://localhost:4176";
 
 const isMobile = (page: Page) => page.viewportSize()!.width < 960;
 const currentSection = (page: Page) => page.locator(isMobile(page) ? ".outline-menu a[aria-current]" : ".outline a[aria-current]");
@@ -30,8 +31,13 @@ const pages: Record<string, string> = {
   "own sidebar": `${site}/api/types/`,
   untranslated: `${site}/ar/guide/long/`,
   names: `${site}/guide/names/`,
+  "type information": `${site}/guide/hovers/`,
   "right to left": `${site}/ar/guide/`,
-  "404": `${site}/nowhere/`
+  "404": `${site}/nowhere/`,
+  "old version": `${versions}/2.1/setup/`,
+  "home of an old version": `${versions}/2.1/`,
+  "version in development": `${versions}/next/install/`,
+  "version from right to left": `${versions}/ar/2.1/setup/`
 };
 
 for (const scheme of ["light", "dark"] as const) {
@@ -234,6 +240,30 @@ test.describe("outline", () => {
 });
 
 test.describe("colors", () => {
+  test("the image of the home page follows the colors", async ({ page }) => {
+    const requests: string[] = [];
+    page.on("request", (request) => requests.push(new URL(request.url()).pathname));
+    const image = page.locator(".hero img:visible");
+
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.goto(`${site}/`);
+    await expect(image).toHaveCount(1);
+    await expect(image).toHaveAttribute("src", "/project/assets/hero.svg");
+    await expect.poll(() => image.evaluate((e: HTMLImageElement) => e.complete && e.naturalWidth > 0)).toBe(true);
+    expect(requests).toContain("/project/assets/hero.svg");
+    expect(requests).not.toContain("/project/assets/hero-dark.svg");
+
+    // The button of the header, then the system.
+    await page.locator(".theme-button").click();
+    await expect(image).toHaveCount(1);
+    await expect(image).toHaveAttribute("src", "/project/assets/hero-dark.svg");
+    await expect.poll(() => image.evaluate((e: HTMLImageElement) => e.complete && e.naturalWidth > 0)).toBe(true);
+    await page.locator(".theme-button").click();
+    await expect(image).toHaveAttribute("src", "/project/assets/hero.svg");
+    await page.emulateMedia({ colorScheme: "dark" });
+    await expect(image).toHaveAttribute("src", "/project/assets/hero-dark.svg");
+  });
+
   test("follow the system, without a choice", async ({ page }) => {
     await page.emulateMedia({ colorScheme: "light" });
     await page.goto(`${starter}/reference/markdown/code/`);
@@ -364,6 +394,65 @@ test.describe("languages", () => {
   });
 });
 
+test.describe("versions", () => {
+  test("the picker opens the same page of another version, and closes with Escape", async ({ page }) => {
+    await page.goto(`${versions}/2.1/setup/?q=1#on-linux`);
+    const picker = page.locator(".version-picker");
+    await picker.locator("summary").click();
+    await expect(picker.locator("a")).toHaveText(["Development unreleased", "3.0 stable", "2.1 unmaintained"]);
+    await expect(picker.locator("[aria-current]")).toHaveText("2.1 unmaintained");
+    await page.keyboard.press("Escape");
+    await expect(picker.locator("ul")).toBeHidden();
+    await picker.locator("summary").click();
+    // The menu is not cut by an edge of the window.
+    const box = (await picker.locator("ul").boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+    await picker.getByRole("link", { name: "3.0" }).click();
+    await expect(page).toHaveURL(`${versions}/3.0/install/?q=1#on-linux`);
+    await expect(page.locator(".version-banner")).toHaveCount(0);
+  });
+
+  test("the header keeps its buttons and the version in a narrow window", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto(`${versions}/3.0/install/`);
+    // The name is whole: the picker is as wide as it would be with all the space it wants.
+    const picker = page.locator(".version-picker");
+    const width = (await picker.boundingBox())!.width;
+    const wanted = await picker.evaluate((e: HTMLElement) => {
+      e.style.flex = "none";
+      const width = e.getBoundingClientRect().width;
+      e.style.flex = "";
+      return width;
+    });
+    expect(width).toBeCloseTo(wanted, 1);
+    for (const button of await page.locator(".header .icon-button:visible, .header .search-button").all()) {
+      expect((await button.boundingBox())!.width).toBe(40);
+    }
+    await picker.locator("summary").click();
+    const box = (await page.locator(".version-picker ul").boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(320);
+  });
+
+  test("the banner leads to the current version", async ({ page }) => {
+    await page.goto(`${versions}/2.1/setup/`);
+    await page.locator(".version-banner a").click();
+    await expect(page).toHaveURL(`${versions}/3.0/install/`);
+  });
+
+  test("the search finds the pages of the version", async ({ page }) => {
+    for (const [url, title] of [["/2.1/setup/", "Setup"], ["/3.0/install/", "Install"], ["/", null]] as const) {
+      await page.goto(versions + url);
+      await page.locator("[data-search-open]").click();
+      await page.locator(".search input").fill("pelicans");
+      await expect(page.locator(".douze-search__status")).toContainText("pelicans");
+      await expect(page.locator(".douze-search__title")).toHaveText(title ? [title] : []);
+      if (title) await expect(page.locator(".douze-search__title")).toHaveAttribute("href", url);
+    }
+  });
+});
+
 test.describe("keyboard and focus", () => {
   test("the first stop skips to the content", async ({ page }) => {
     await page.goto(`${site}/guide/long/`);
@@ -402,10 +491,10 @@ test.describe("keyboard and focus", () => {
   });
 
   test("targets are at least 24 pixels, but for links in a sentence", async ({ page }) => {
-    for (const url of [`${site}/guide/long/`, `${site}/guide/`, `${site}/`]) {
+    for (const url of [`${site}/guide/long/`, `${site}/guide/`, `${site}/`, `${versions}/2.1/setup/`]) {
       await page.goto(url);
       const small = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>("a, button, summary, input:not([disabled])")]
-        .filter((e) => e.checkVisibility({ visibilityProperty: true }) && !e.closest(".prose p") && !e.matches(".skip-link"))
+        .filter((e) => e.checkVisibility({ visibilityProperty: true }) && !e.closest(".prose p, .version-banner") && !e.matches(".skip-link"))
         .map((e) => ({ e, box: e.getBoundingClientRect() }))
         .filter(({ box }) => box.width > 0 && (box.width < 24 || box.height < 23.9))
         .map(({ e, box }) => `${e.className} ${e.textContent!.trim()} ${box.width}x${box.height}`));
@@ -423,7 +512,7 @@ test.describe("keyboard and focus", () => {
   test("text can be spaced and enlarged without a loss", async ({ page }) => {
     // WCAG 1.4.10 and 1.4.12: a 320 pixel wide window, which is 400% of 1280, and wider spaces.
     await page.setViewportSize({ width: 320, height: 640 });
-    for (const url of [`${site}/`, `${site}/guide/long/`, `${site}/ar/guide/`, `${site}/nowhere/`]) {
+    for (const url of [`${site}/`, `${site}/guide/long/`, `${site}/ar/guide/`, `${site}/nowhere/`, `${versions}/next/install/`]) {
       await page.goto(url);
       await page.addStyleTag({ content: "* { line-height: 1.5 !important; letter-spacing: .12em !important; word-spacing: .16em !important; }" });
       expect(await overflow(page), url).toBeLessThanOrEqual(0);
@@ -448,6 +537,78 @@ test("the scripts of a site keep their names", async ({ page }) => {
   await page.goto(`${site}/guide/`);
   expect(await page.evaluate(() => (window as any).own)).toBe("site site site");
   expect(errors).toEqual([]);
+});
+
+test.describe("type information of code", () => {
+  // The points of a popup, inside its rounded corners, that the reader does not see: out of the window, cut off by the
+  // code block, or under another element.
+  const hiddenPoints = (popup: Locator) => popup.evaluate((e) => {
+    const { left, right, top, bottom } = e.getBoundingClientRect();
+    const middle = (left + right) / 2;
+    return [[left + 6, top + 6], [middle, top + 6], [right - 6, top + 6], [left + 6, bottom - 6], [middle, bottom - 6], [right - 6, bottom - 6]]
+      .filter(([x, y]) => !e.contains(document.elementFromPoint(x, y)))
+      .map(([x, y]) => `${Math.round(x)},${Math.round(y)}`);
+  });
+
+  // The blocks of a popup whose text goes past their edge.
+  const cutTexts = (popup: Locator) => popup.evaluate((e) => [e, ...e.querySelectorAll("*")]
+    .filter((x) => getComputedStyle(x).display !== "inline" && x.scrollWidth > x.clientWidth)
+    .map((x) => x.tagName));
+
+  test.beforeEach(async ({ page }) => {
+    if (isMobile(page)) await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${site}/guide/hovers/`);
+    // Room to have each block at the top and at the bottom of the window.
+    await page.addStyleTag({ content: ".prose { padding-block: 100vh; }" });
+  });
+
+  for (const block of ["center", "end"] as const) {
+    test(`a popup is shown whole, its block at the ${block} of the window`, async ({ page }) => {
+      const symbols = page.locator(".twoslash-hover");
+      await expect(symbols).toHaveCount(3);
+      for (const symbol of await symbols.all()) {
+        const popup = symbol.locator(".twoslash-popup");
+        await symbol.evaluate((e, block) => e.scrollIntoView({ block, inline: "end" }), block);
+        await symbol.hover();
+        await expect(popup).toBeVisible();
+        expect(await hiddenPoints(popup), await popup.innerText()).toEqual([]);
+        expect(await cutTexts(popup), await popup.innerText()).toEqual([]);
+        expect(await overflow(page)).toBeLessThanOrEqual(0);
+        // The pointer can go into it.
+        await popup.hover();
+        await expect(popup).toBeVisible();
+        await page.mouse.move(0, 0);
+        await expect(popup).toBeHidden();
+      }
+    });
+  }
+
+  for (const side of ["left", "right"] as const) {
+    test(`a popup is shown whole, its symbol cut off on the ${side}`, async ({ page }) => {
+      const symbol = page.locator(".twoslash-hover").last();
+      await symbol.evaluate((e, side) => {
+        e.scrollIntoView({ block: "center" });
+        const [code, text] = [e.closest("pre")!, e.getBoundingClientRect()];
+        code.scrollLeft += (text.left + text.right) / 2 - code.getBoundingClientRect()[side];
+        (e as HTMLElement).focus({ preventScroll: true });
+      }, side);
+      const popup = symbol.locator(".twoslash-popup");
+      await expect(popup).toBeVisible();
+      expect(await hiddenPoints(popup)).toEqual([]);
+    });
+  }
+
+  test("a popup is shown whole with the keyboard, one at a time", async ({ page }) => {
+    const [first, second] = await page.locator(".twoslash-hover").all();
+    await first.focus();
+    await expect(first.locator(".twoslash-popup")).toBeVisible();
+    expect(await hiddenPoints(first.locator(".twoslash-popup"))).toEqual([]);
+    await page.keyboard.press("Tab");
+    await expect(second).toBeFocused();
+    await expect(first.locator(".twoslash-popup")).toBeHidden();
+    await expect(second.locator(".twoslash-popup")).toBeVisible();
+    expect(await hiddenPoints(second.locator(".twoslash-popup"))).toEqual([]);
+  });
 });
 
 test("the copy button copies the code", async ({ page }) => {

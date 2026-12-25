@@ -236,6 +236,8 @@ without subscript, superscript, inserted and marked text. [`attributes`](#attrib
 heading ids are the [headings step](steps/headings.md)'s. `mathematics` and `diagrams` write markup for a script of the site,
 and are not needed for `math` and `mermaid`.
 
+In a cell of a table, `\|` is a `|` that does not end the cell, in a code span too: ``| `a \| b` |`` shows `a | b`.
+
 | Error | Cause |
 |---|---|
 | `unknown Markdown extension 'tabels'; did you mean 'pipetables'?` | An unknown name; common other spellings (`tables`, `admonitions`, `math`) suggest the right one. |
@@ -306,8 +308,9 @@ A `:::note` container renders as:
 <aside aria-label="Note" class="aside aside--note"><p class="aside__title" aria-hidden="true">Note</p><div class="aside__content">...</div></aside>
 ```
 
-`:::tip[Before you start]` sets the title. The alerts `IMPORTANT` and `WARNING` are `note` and `caution`. `titles` and
-`icons` keys must be kinds of `kinds`.
+`:::tip[Before you start]` sets the title. It is Markdown (`` :::tip[Use `serve`] ``), but HTML in it is text. `aria-label`
+has its text without the markup, and a title with a link has no `aria-hidden`. The alerts `IMPORTANT` and `WARNING` are
+`note` and `caution`. `titles` and `icons` keys must be kinds of `kinds`.
 
 ### tabs
 

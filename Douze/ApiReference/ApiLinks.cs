@@ -13,9 +13,6 @@ namespace Douze.ApiReference;
 /// </summary>
 internal sealed class ApiLinks
 {
-    /// <summary>The site value of the <c>api-pages</c> step.</summary>
-    public const string SiteKey = "apiReference";
-
     /// <summary>The key of the table in the site value.</summary>
     public const string LinksKey = "links";
 
@@ -94,36 +91,42 @@ internal sealed class ApiLinks
     }
 
     /// <summary>
-    /// The url and the text of the item <paramref name="name"/> names. The unit depends on this entry of the table only.
+    /// The url and the text of the item <paramref name="name"/> names in the reference of the page
+    /// (<see cref="ApiReferences"/>), or, when the page could have several, in the only one that has the name. The unit
+    /// depends on this entry of their tables only.
     /// </summary>
     /// <param name="name">What follows <c>api:</c> in the link.</param>
-    /// <param name="metadata">The page.</param>
-    /// <param name="scopes">The scopes of the step that renders it.</param>
-    /// <param name="deps">The tracker of the unit.</param>
+    /// <param name="page">The page, with the scopes of the step that renders it.</param>
     /// <param name="error">Why there is no item, when the result is null.</param>
-    public static (string Url, string Text)? Resolve(string name, Metadata metadata, ScopeSet scopes, DependencyTracker? deps, out string error)
+    public static (string Url, string Text)? Resolve(string name, ApiLinkContext page, out string error)
     {
         error = "";
+        var references = ApiReferences.Of(page.Metadata, page.Scopes, page.Dependencies, out var all);
 
-        if (!scopes.TryResolveTracked(metadata, SiteKey, null, deps, out var node, out var recorder) || node is not NodeObject reference || reference[LinksKey] is not NodeObject table)
+        if (all.Count == 0)
         {
             error = $"'{Scheme}{name}' needs an API reference: the step that renders the page must need an 'api-pages' step";
             return null;
         }
 
-        var links = recorder?.Member(LinksKey);
-        var id = Uri.UnescapeDataString(name).Trim();
-
-        foreach (var key in (string[])[id, Key(id)])
+        if (references.Count == 0)
         {
-            links?.Member(key).ReadWhole();
+            error = $"'{Scheme}{name}' has no API reference: the '{ApiReferences.PageKey}' of the page is not {Urls(all, "or")}";
+            return null;
+        }
 
-            if (table[key] is not NodeObject target)
-            {
-                continue;
-            }
+        var id = Uri.UnescapeDataString(name).Trim();
+        var found = references.Select(x => (Reference: x, Target: Find(x, id))).Where(x => x.Target != null).ToList();
 
-            if (target["ambiguous"] is NodeArray names)
+        if (found.Count > 1)
+        {
+            error = $"'{Scheme}{name}' is in several API references, {Urls(found.Select(x => x.Reference), "and")}: name one with '{ApiReferences.PageKey}' in the data of the page";
+            return null;
+        }
+
+        if (found is [var (_, target)])
+        {
+            if (target!["ambiguous"] is NodeArray names)
             {
                 error = $"'{Scheme}{name}' is ambiguous: {string.Join(", ", names.Select(x => $"'{((NodeValue<string>)x!).Value}'"))}";
                 return null;
@@ -132,8 +135,40 @@ internal sealed class ApiLinks
             return (((NodeValue<string>)target["url"]!).Value, ((NodeValue<string>)target["text"]!).Value);
         }
 
-        error = $"'{Scheme}{name}' is not in the API reference{Suggest(Key(id), table)}";
+        // With several references, which one was looked in: that of another version may have the name.
+        var others = all.Except(references).Where(x => Find(x, id) != null).ToList();
+        var where = all.Count == 1 ? "the API reference" : $"the API reference{(references.Count == 1 ? "" : "s")} {Urls(references, "and")}";
+        error = $"'{Scheme}{name}' is not in {where}"
+            + (others.Count > 0 ? $"; it is in {Urls(others, "and")}" : references.Select(x => x.Value[LinksKey] is NodeObject table ? Suggest(Key(id), table) : "").FirstOrDefault(x => x.Length > 0));
         return null;
+    }
+
+    private static NodeObject? Find(ApiReference reference, string id)
+    {
+        if (reference.Value[LinksKey] is not NodeObject table)
+        {
+            return null;
+        }
+
+        var links = reference.Recorder?.Member(LinksKey);
+
+        foreach (var key in (string[])[id, Key(id)])
+        {
+            links?.Member(key).ReadWhole();
+
+            if (table[key] is NodeObject target)
+            {
+                return target;
+            }
+        }
+
+        return null;
+    }
+
+    private static string Urls(IEnumerable<ApiReference> references, string conjunction)
+    {
+        var urls = references.Select(x => $"'{x.Url}'").ToList();
+        return urls.Count == 1 ? urls[0] : $"{string.Join(", ", urls.SkipLast(1))} {conjunction} {urls[^1]}";
     }
 
     /// <summary>
@@ -221,7 +256,10 @@ internal sealed class ApiLinks
         return end < 0 ? builder.ToString() : builder.Append(text, end, text.Length - end).ToString();
     }
 
-    private static string WithoutArity(string key)
+    /// <summary>
+    /// A key without the number of type arguments of its types: <c>Contoso.Bag`1.Entry`1</c> is <c>Contoso.Bag.Entry</c>.
+    /// </summary>
+    internal static string WithoutArity(string key)
     {
         if (!key.Contains('`'))
         {

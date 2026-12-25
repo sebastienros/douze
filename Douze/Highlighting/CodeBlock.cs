@@ -276,10 +276,45 @@ internal sealed partial class CodeBlockBuilder(CodeBlockSettings settings, Func<
             }
         }
 
-        // The title from a comment of the first lines.
-        if (title == null && frame != "none" && settings.TitleFromComment && !popup)
+        var titleFromComment = title == null && frame != "none" && settings.TitleFromComment && !popup;
+
+        // Twoslash: the code without its notations replaces the lines, and the nodes annotate them: by line object, as
+        // the markers, so that they follow lines removed above them.
+        using var twoslashDocument = twoslash != null ? JsonDocument.Parse(twoslash) : null;
+
+        if (twoslashDocument != null)
         {
-            title = ExtractFileName(lineObjects, language);
+            if (titleFromComment)
+            {
+                // The comment can be in the part of the code that a notation cuts.
+                title = FindFileName(lineObjects, language)?.Name;
+            }
+
+            var twoslashLines = twoslashDocument.RootElement.GetProperty("code").GetString()!.Split('\n');
+
+            for (var i = 0; i < twoslashLines.Length && i < lineObjects.Count; i++)
+            {
+                lineObjects[i].Text = twoslashLines[i];
+            }
+
+            if (twoslashLines.Length < lineObjects.Count)
+            {
+                lineObjects.RemoveRange(twoslashLines.Length, lineObjects.Count - twoslashLines.Length);
+            }
+
+            foreach (var node in twoslashDocument.RootElement.GetProperty("nodes").EnumerateArray())
+            {
+                if (node.GetProperty("line").GetInt32() is >= 0 and var index && index < lineObjects.Count)
+                {
+                    (lineObjects[index].Nodes ??= []).Add(node);
+                }
+            }
+        }
+
+        // The title from a comment of the first lines.
+        if (titleFromComment)
+        {
+            title = ExtractFileName(lineObjects, language) ?? title;
         }
 
         if (frame == "auto" && CodeBlockSettings.TerminalLanguages.Contains(language))
@@ -302,41 +337,6 @@ internal sealed partial class CodeBlockBuilder(CodeBlockSettings settings, Func<
                 }
             }
         }
-
-        // Twoslash: the code without its notations replaces the lines, and the nodes annotate them.
-        Dictionary<int, List<JsonElement>>? nodesByLine = null;
-        JsonDocument? twoslashDocument = null;
-
-        if (twoslash != null)
-        {
-            twoslashDocument = JsonDocument.Parse(twoslash);
-            var twoslashLines = twoslashDocument.RootElement.GetProperty("code").GetString()!.Split('\n');
-
-            for (var i = 0; i < twoslashLines.Length && i < lineObjects.Count; i++)
-            {
-                lineObjects[i].Text = twoslashLines[i];
-            }
-
-            if (twoslashLines.Length < lineObjects.Count)
-            {
-                lineObjects.RemoveRange(twoslashLines.Length, lineObjects.Count - twoslashLines.Length);
-            }
-
-            foreach (var node in twoslashDocument.RootElement.GetProperty("nodes").EnumerateArray())
-            {
-                var lineIndex = node.GetProperty("line").GetInt32();
-                nodesByLine ??= [];
-
-                if (!nodesByLine.TryGetValue(lineIndex, out var list))
-                {
-                    nodesByLine[lineIndex] = list = [];
-                }
-
-                list.Add(node);
-            }
-        }
-
-        using var _ = twoslashDocument;
 
         // Tokens, of the code as it now is.
         string text;
@@ -422,18 +422,15 @@ internal sealed partial class CodeBlockBuilder(CodeBlockSettings settings, Func<
                 }
             }
 
-            List<JsonElement>? lineNodes = null;
-            nodesByLine?.TryGetValue(i, out lineNodes);
-
             string html;
 
-            if (inlineDefinitions == null && lineNodes == null)
+            if (inlineDefinitions == null && line.Nodes == null)
             {
                 html = RenderLineFast(lineBuilder, line.Text, tokens[i], markerType);
             }
             else
             {
-                html = await RenderLineAsync(line.Text, tokens[i], markerType, inlineDefinitions, lineNodes ?? EmptyNodes, language);
+                html = await RenderLineAsync(line.Text, tokens[i], markerType, inlineDefinitions, line.Nodes ?? EmptyNodes, language);
             }
 
             var indent = wrap && (preserveIndent || hangingIndent > 0) ? (preserveIndent ? LeadingSpaces(line.Text) : 0) + hangingIndent : 0;
@@ -495,6 +492,7 @@ internal sealed partial class CodeBlockBuilder(CodeBlockSettings settings, Func<
     {
         public string Text { get; set; } = text;
         public List<(string Type, string? Label)>? Markers { get; set; }
+        public List<JsonElement>? Nodes { get; set; }    // the twoslash annotations
     }
 
     /// <summary>
@@ -1259,16 +1257,7 @@ internal sealed partial class CodeBlockBuilder(CodeBlockSettings settings, Func<
     /// </summary>
     private static string? ExtractFileName(List<LineState> lines, string language)
     {
-        string? name = null;
-        var index = -1;
-
-        for (var i = 0; i < Math.Min(4, lines.Count) && name == null; i++)
-        {
-            name = FileNameFromComment(lines[i].Text, language);
-            index = i;
-        }
-
-        if (name == null)
+        if (FindFileName(lines, language) is not var (name, index))
         {
             return null;
         }
@@ -1296,6 +1285,19 @@ internal sealed partial class CodeBlockBuilder(CodeBlockSettings settings, Func<
         return name;
     }
 
+    private static (string Name, int Index)? FindFileName(List<LineState> lines, string language)
+    {
+        for (var i = 0; i < Math.Min(4, lines.Count); i++)
+        {
+            if (FileNameFromComment(lines[i].Text, language) is { } name)
+            {
+                return (name, i);
+            }
+        }
+
+        return null;
+    }
+
     private static readonly Dictionary<string, string[]> LanguageGroups = new(StringComparer.Ordinal)
     {
         ["code"] = ["astro", "cjs", "htm", "html", "js", "jsx", "mjs", "svelte", "ts", "tsx", "typescript", "vb", "vue", "vue-html"],
@@ -1304,6 +1306,29 @@ internal sealed partial class CodeBlockBuilder(CodeBlockSettings settings, Func<
         ["styles"] = ["css", "less", "sass", "scss", "styl", "stylus", "xsl"],
         ["textContent"] = ["markdown", "md", "mdx"],
     };
+
+    /// <summary>
+    /// The extensions of the files that samples come from, for the languages without a group. In the case that files have:
+    /// <c>app.json</c> is a file, and <c>System.Text.Json</c> a namespace.
+    /// </summary>
+    private static readonly HashSet<string> FileExtensions = new(
+        [
+            // Source code.
+            "asm", "astro", "bat", "c", "cc", "cjs", "clj", "cmd", "cpp", "cs", "cshtml", "css", "csx", "cts", "cu", "cxx", "dart", "elm",
+            "erl", "ex", "exs", "fs", "fsi", "fsx", "glsl", "go", "graphql", "groovy", "h", "hh", "hlsl", "hpp", "hs", "htm", "html", "java", "jl",
+            "js", "jsx", "kt", "kts", "less", "liquid", "lua", "m", "mjs", "ml", "mm", "mts", "nim", "pas", "php", "pl", "proto", "ps1",
+            "psd1", "psm1", "py", "pyi", "pyx", "r", "R", "razor", "rb", "rs", "sass", "scala", "scss", "sh", "sol", "sql", "svelte", "swift",
+            "ts", "tsx", "vb", "vue", "wgsl", "xaml", "zig",
+
+            // Projects, configuration and data.
+            "bicep", "cfg", "cmake", "conf", "config", "csproj", "csv", "env", "fsproj", "gradle", "hcl", "http", "ini", "ipynb", "json", "json5",
+            "jsonc", "jsonl", "lock", "mk", "mod", "nix", "nuspec", "properties", "props", "resx", "ruleset", "sln", "slnx", "sum", "svg", "targets",
+            "tf", "tfvars", "toml", "vbproj", "xml", "xsd", "xsl", "xslt", "yaml", "yml",
+
+            // Text.
+            "adoc", "log", "markdown", "md", "mdx", "rst", "tex", "txt",
+        ],
+        StringComparer.Ordinal);
 
     [GeneratedRegex(
         @"^\s*(?://|#(?!!)|<!--|/\*)\s*(?:((?![a-z]:).*?)(?:：|:(?!//)))?\s*((?:[a-z]:)?[\w./~%[\]+\\-]*(?:\.(?:ansi|astro|bash|bat|batch|cjs|cmd|console|css|csv|env|fish|htm|html|ini|js|json|jsx|less|markdown|md|mdx|mjs|nu|nushell|powershell|ps|ps1|psd1|psm1|sass|scss|sh|shell|shellscript|shellsession|styl|stylus|svelte|toml|ts|tsx|typescript|vb|vue|vue-html|xml|xsl|yaml|yml|zsh))?)\s*(?:-->|\*/)?\s*$",
@@ -1346,7 +1371,7 @@ internal sealed partial class CodeBlockBuilder(CodeBlockSettings settings, Func<
         var withoutPath = PathPrefix().Replace(name, "");
         var extension = Extension().Match(withoutPath) is { Success: true } e ? e.Groups[1].Value : null;
         var typicalStart = TypicalStart().IsMatch(name);
-        var dotFile = withoutPath.StartsWith('.');
+        var dotFile = withoutPath.StartsWith('.') && withoutPath.AsSpan().ContainsAnyInRange('a', 'z');    // not .NET
         var separatedPath = Separator().IsMatch(name) && NotPathOrNumbers().IsMatch(name) && !Whitespace().IsMatch(name) && name == name.ToLowerInvariant();
 
         if ((typicalStart || dotFile || separatedPath) && (prefix.Length == 0 || group == LanguageGroups["terminal"]))
@@ -1354,7 +1379,8 @@ internal sealed partial class CodeBlockBuilder(CodeBlockSettings settings, Func<
             return name;
         }
 
-        if (extension == null || (group != null && !group.Contains(extension)))
+        // The files of the language's group, else any file extension, or the name of the language (main.odin).
+        if (extension == null || !(group?.Contains(extension) ?? (extension == language || FileExtensions.Contains(extension))))
         {
             return null;
         }

@@ -63,6 +63,32 @@ public class MarkdownRendererTests
         Assert.Contains("<table>", html);
     }
 
+    // Tables.
+
+    [Theory]
+    [InlineData("`a \\| b`", "<code>a | b</code>")]
+    [InlineData("`a \\| b \\| c` and **`d \\| e`**", "<code>a | b | c</code> and <strong><code>d | e</code></strong>")]
+    [InlineData("a \\| b", "a | b")]
+    [InlineData("`a \\\\| b`", "<code>a \\| b</code>")]
+    [InlineData("`a \\ b \\n`", "<code>a \\ b \\n</code>")]
+    public async Task EscapedPipeInACellIsAPipe(string cell, string expected)
+    {
+        foreach (var extension in new[] { "pipetables", "gfm-pipetables" })
+        {
+            var html = await RenderAsync($"| {cell} | c |\n|---|---|\n| {cell} | text |", new MarkdownOptions { Extensions = [extension] });
+
+            Assert.Contains($"<th>{expected}</th>\n<th>c</th>", html);
+            Assert.Contains($"<td>{expected}</td>\n<td>text</td>", html);
+        }
+    }
+
+    [Fact]
+    public async Task BackslashBeforeAPipeStaysInCodeOutsidePipeTables()
+    {
+        Assert.Contains("<p><code>a \\| b</code></p>", await RenderAsync("`a \\| b`"));
+        Assert.Contains("<code>a \\| b</code>", await RenderAsync("+----------+\n| `a \\| b` |\n+----------+", new MarkdownOptions { Extensions = ["gridtables", "pipetables"] }));
+    }
+
     // Asides.
 
     [Fact]
@@ -96,6 +122,32 @@ public class MarkdownRendererTests
         var html = await RenderAsync($"{opening}\nText\n:::");
 
         Assert.StartsWith($"<aside aria-label=\"{title}\" class=\"aside aside--tip\"><p class=\"aside__title\" aria-hidden=\"true\">{title}</p>", html);
+    }
+
+    [Theory]
+    [InlineData("[Use `Refresh`]", "Use Refresh", "Use <code>Refresh</code>")]
+    [InlineData(" Use `Refresh`", "Use Refresh", "Use <code>Refresh</code>")]
+    [InlineData("[**Bold** and *soft*]", "Bold and soft", "<strong>Bold</strong> and <em>soft</em>")]
+    [InlineData("[`List<T>` & \"x\"]", "List&lt;T&gt; &amp; &quot;x&quot;", "<code>List&lt;T&gt;</code> &amp; &quot;x&quot;")]
+    [InlineData("[A \\*star\\*, `[0]`]", "A *star*, [0]", "A *star*, <code>[0]</code>")]
+    [InlineData("[![The logo](/logo.png)]", "The logo", "<img src=\"/logo.png\" alt=\"The logo\" />")]
+    [InlineData("[![](/logo.png)]", "Tip", "<img src=\"/logo.png\" alt=\"\" />")]
+    public async Task MarkdownInATitle(string title, string label, string html)
+    {
+        Assert.StartsWith($"<aside aria-label=\"{label}\" class=\"aside aside--tip\"><p class=\"aside__title\" aria-hidden=\"true\">{html}</p>\n<div class=\"aside__content\">\n<p>Text</p>\n</div>", await RenderAsync($":::tip{title}\nText\n:::"));
+        Assert.Contains($"<blockquote>\n<aside aria-label=\"{label}\" class=\"aside aside--tip\"><p class=\"aside__title\" aria-hidden=\"true\">{html}</p>", await RenderAsync($"> :::tip{title}\n> Text\n> :::"));
+    }
+
+    /// <summary>
+    /// What takes the focus cannot be hidden from screen readers.
+    /// </summary>
+    [Fact]
+    public async Task TitleWithALinkIsNotHidden()
+    {
+        await _source.WriteTextFileAsync("/_content/docs/other.md", "");
+
+        Assert.StartsWith("<aside aria-label=\"See the other page\" class=\"aside aside--note\"><p class=\"aside__title\">See <a href=\"/docs/other/\">the <em>other</em> page</a></p>", await RenderAsync(":::note[See [the *other* page](other.md)]\nText\n:::"));
+        Assert.StartsWith("<aside aria-label=\"See https://example.com\" class=\"aside aside--note\"><p class=\"aside__title\">See <a href=\"https://example.com\">https://example.com</a></p>", await RenderAsync(":::note[See https://example.com]\nText\n:::"));
     }
 
     [Fact]

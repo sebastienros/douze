@@ -70,6 +70,35 @@ public class ScopeSetTests
     }
 
     [Fact]
+    public void EveryValueOfAKeyThatSeveralStepsContribute()
+    {
+        static NodeObject Reference(string title, string text) => new() { ["reference"] = new NodeObject { ["title"] = NodeValue.Create(title), ["text"] = NodeValue.Create(text) } };
+
+        var one = ScopeSet.Empty.WithSite(new SiteScope("step:one", Reference("One", "a")));
+        var both = one.WithSite(new SiteScope("step:two", Reference("Two", "a")));
+
+        var deps = new DependencyTracker();
+        Assert.True(both.TryResolveEach("reference", deps, out var values, out var recorder));
+        Assert.Equal(["step:one", "step:two"], values.Select(x => x.Key).Order(StringComparer.Ordinal));
+        recorder!.ReadCount();
+        recorder.Member("step:one").Member("title").ReadWhole();
+        var lookup = Assert.Single(deps.ToSet().Lookups);
+
+        // The unit depends on what it read: not on another member or another value, but on how many there are.
+        Hash128 Read(ScopeSet scopes) => scopes.ProjectHash(lookup.Directory, lookup.Key, lookup.Access!);
+        Assert.Equal(lookup.Hash, Read(one.WithSite(new SiteScope("step:two", Reference("Other", "b")))));
+        Assert.Equal(lookup.Hash, Read(ScopeSet.Empty.WithSite(new SiteScope("step:one", Reference("One", "b"))).WithSite(new SiteScope("step:two", Reference("Two", "a")))));
+        Assert.NotEqual(lookup.Hash, Read(one));
+        Assert.NotEqual(lookup.Hash, Read(ScopeSet.Empty.WithSite(new SiteScope("step:one", Reference("Uno", "a"))).WithSite(new SiteScope("step:two", Reference("Two", "a")))));
+
+        // Read whole, and in no scope.
+        Assert.NotEqual(both.ResolveHash(lookup.Directory, lookup.Key), one.ResolveHash(lookup.Directory, lookup.Key));
+        Assert.False(ScopeSet.Empty.TryResolveEach("reference", null, out _, out _));
+        Assert.Equal(DependencySet.Absent, ScopeSet.Empty.ResolveHash(lookup.Directory, lookup.Key));
+        Assert.Equal(DependencySet.Absent, Read(ScopeSet.Empty));
+    }
+
+    [Fact]
     public void FallbackIsLast()
     {
         var scopes = ScopeSet.Empty.WithSite(new SiteScope("data", Values("title", "site")));

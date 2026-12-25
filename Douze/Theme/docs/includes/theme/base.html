@@ -20,13 +20,13 @@
   {%- if summary %}
   <meta name="description" content="{{ summary }}">
   {%- endif %}
-  {%- if site.url %}
+  {%- if site.url or page_versions[url].version.noindex %}
   {% include "theme/canonical.html" %}
-  {%- if alternates.size > 1 %}
+  {%- endif %}
+  {%- if site.url and alternates.size > 1 %}
   {%- for alternate in alternates %}
   <link rel="alternate" hreflang="{{ alternate.lang }}" href="{{ alternate.url | absolute_url }}">
   {%- endfor %}
-  {%- endif %}
   {%- endif %}
   <meta property="og:title" content="{{ heading | default: site_title }}">
   <meta property="og:site_name" content="{{ site_title }}">
