@@ -162,6 +162,23 @@ public sealed class HighlightStepTests : CacheTestBase
         Assert.Contains(":root .code { --code-background: #24292e;", css);
         Assert.Contains("@media (prefers-color-scheme: light)", css);
         Assert.Contains("color: var(--1, inherit)", css);
+
+        // The marked lines: the backgrounds that the colors of their text are made readable on.
+        Assert.Contains("--code-mark: #264a8980; --code-ins: #26561c80; --code-del: #81322b80; }", css);
+        Assert.Contains("--code-mark: #9fb6ff80; --code-ins: #94c68480; --code-del: #fea09280; }", css);
+    }
+
+    [Fact]
+    public async Task StylesheetHasTheColorsOfTheMarkers()
+    {
+        await Source.WriteTextFileAsync("/docs/a.md", Fence("js", "let a;", "ins={1}"));
+        var result = await BuildCachedAsync(Highlight(StepTestBase.With(
+            ("stylesheet", NodeValue.Create("assets/code.css")),
+            ("markers", new NodeObject { ["ins"] = new NodeArray { NodeValue.Create("#003300"), NodeValue.Create("#ccffcc80") } }))));
+        var css = await StepTestBase.TextAsync(StepTestBase.Outputs(result["highlight"]).Single(x => x.Path.ToString() == "/assets/code.css"));
+
+        Assert.Contains("--code-mark: #264a8980; --code-ins: #003300; --code-del: #81322b80; }", css);
+        Assert.Contains("--code-mark: #9fb6ff80; --code-ins: #ccffcc80; --code-del: #fea09280; }", css);
     }
 
     [Fact]
