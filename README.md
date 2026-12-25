@@ -16,11 +16,11 @@ documentation pages of about 8 KB with highlighted code and heading ids.
 
 | Generator | 4,000 Markdown files | 4,000 docs pages | 16,000 docs pages |
 |---|---:|---:|---:|
-| Douze | 0.140 | 0.628 | 2.365 |
-| Hugo | 0.291 | 2.286 | 9.903 |
-| Jekyll | 1.854 | 19.074 | 80.352 |
-| Eleventy | 6.136 | 4.221 | 21.278 |
-| Astro | 2.964 | 14.189 | failed |
+| Douze | 0.110 | 0.595 | 2.236 |
+| Hugo | 0.281 | 2.291 | 9.929 |
+| Jekyll | 1.882 | 19.957 | 79.064 |
+| Eleventy | 6.068 | 4.186 | 21.287 |
+| Astro | 3.002 | 14.428 | failed |
 
 Astro fails at 16,000 pages: its content layer data store grows past the largest string V8 allows. In the Markdown
 benchmark, Douze and Hugo build the same blog, page by page. These figures are from 2026-12-24. The setup, the caveats
