@@ -3,6 +3,7 @@ using System.Net;
 using System.Text;
 using Douze.CodeHover;
 using Douze.FileSystems;
+using Douze.Highlighting;
 using Douze.Nodes;
 using Douze.Progress;
 
@@ -103,6 +104,14 @@ internal abstract class CodeFenceStep<TState> : Step, IReduceStep
     /// Whether the step checks a fence of a language of <c>languages</c> with this meta.
     /// </summary>
     protected abstract bool Selects(string meta);
+
+    /// <summary>
+    /// Whether a meta has a word, in any case: an option of its own, not a word of a value (<c>title="Check the result"</c>).
+    /// </summary>
+    protected static bool HasWord(string meta, string word)
+    {
+        return meta.Contains(word, StringComparison.OrdinalIgnoreCase) && CodeMeta.ParseOrEmpty(meta).GetBoolean(word) == true;
+    }
 
     /// <summary>
     /// What a fence's result depends on besides the settings: its language and code by default.

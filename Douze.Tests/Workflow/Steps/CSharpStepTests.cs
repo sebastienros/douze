@@ -153,7 +153,7 @@ public sealed partial class CSharpStepTests : CacheTestBase
     [Fact]
     public async Task LanguagesAndWordsCompareIgnoringCase()
     {
-        await Source.WriteTextFileAsync("/docs/a.md", "```C# Check Project=web\nvar a = 1;\n```\n\n```CSharp\nvar b = 1;\n```\n");
+        await Source.WriteTextFileAsync("/docs/a.md", "```C# Check Project=web\nvar a = 1;\n```\n\n```CSharp\nvar b = 1;\n```\n\n```csharp title=\"Check the result\"\nvar c = 1;\n```\n");
 
         await BuildCachedAsync(await WorkflowAsync(("trigger", NodeValue.Create("check")), ("projects", new NodeObject { ["web"] = new NodeObject() })));
 

@@ -94,7 +94,7 @@ public sealed partial class TwoslashStepTests : CacheTestBase
     [Fact]
     public async Task LanguagesAndWordsCompareIgnoringCase()
     {
-        await Source.WriteTextFileAsync("/docs/a.md", Fence("const a = 1;", "TypeScript", "Twoslash"));
+        await Source.WriteTextFileAsync("/docs/a.md", Fence("const a = 1;", "TypeScript", "Twoslash") + Fence("const b = 1;", "ts", "title=\"With Twoslash\""));
 
         await BuildCachedAsync(await WorkflowAsync());
 

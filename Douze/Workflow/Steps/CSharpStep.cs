@@ -121,7 +121,7 @@ internal sealed partial class CSharpStep : CodeFenceStep<IReadOnlyDictionary<str
             : FileRequirement(_tool.Name, ResolvePath(context, _path), $"set the option 'path' of step '{Name}' to the language server, or remove it to download {_tool.Name} {_version}");
     }
 
-    protected override bool Selects(string meta) => _trigger == null || Regex.IsMatch(meta, $@"(?<![\w-]){Regex.Escape(_trigger)}(?![\w-])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    protected override bool Selects(string meta) => _trigger == null || HasWord(meta, _trigger);
 
     /// <summary>
     /// The language, the code and the project of a fence.

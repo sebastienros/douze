@@ -36,7 +36,7 @@ are warnings, and the fence renders them. `ignore` lists diagnostic codes (`Unus
 | Option | Type | Default | Meaning |
 |---|---|---|---|
 | `modules` | mapping of names to modules | `default`, a module without requirements | the generated modules, see below |
-| `trigger` | string | none | a word, in any case, that the meta of a fence must have to be checked; every fence of `languages` when not set |
+| `trigger` | string | none | a word, in any case, that the meta of a fence must have to be checked, on its own and not in a value such as `title="..."`; every fence of `languages` when not set |
 | `ignore` | string or list | none | diagnostic codes neither reported nor rendered |
 | `version` | string | `v0.24.0` | the version of gopls to build (a leading `v` is added when missing) |
 | `path` | string | none | a gopls executable, relative to the source folder, instead of building it |

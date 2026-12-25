@@ -281,7 +281,7 @@ public sealed partial class GoStepTests : CacheTestBase
     {
         await Source.WriteTextFileAsync("/stubs/api.go", "package api\n\ntype Client struct{}\n");
         await Source.WriteTextFileAsync("/docs/a.md",
-            "```Go Check Module=shared\nimport \"snippets/api\"\n\nvar client api.Client\n```\n\n```GoLang\nvar b = 1\n```\n");
+            "```Go Check Module=shared\nimport \"snippets/api\"\n\nvar client api.Client\n```\n\n```GoLang\nvar b = 1\n```\n\n```go title=\"Check the result\"\nvar c = 1\n```\n");
 
         var modules = new NodeObject
         {
