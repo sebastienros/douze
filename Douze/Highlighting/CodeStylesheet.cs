@@ -9,7 +9,9 @@ namespace Douze.Highlighting;
 /// </summary>
 internal static class CodeStylesheet
 {
-    public static string Write(IReadOnlyList<CodeTheme> themes)
+    /// <param name="themes">The themes of the step.</param>
+    /// <param name="markerBackgrounds">The backgrounds of <c>mark</c>, <c>ins</c> and <c>del</c>, a color per theme.</param>
+    public static string Write(IReadOnlyList<CodeTheme> themes, IReadOnlyDictionary<string, Color[]> markerBackgrounds)
     {
         var css = new StringBuilder();
         var first = themes[0];
@@ -40,27 +42,25 @@ internal static class CodeStylesheet
 
             """);
 
-        AppendTheme(css, ":root", first, 0);
+        AppendTheme(css, ":root", first, 0, markerBackgrounds);
 
         if (themes.Skip(1).FirstOrDefault(x => x.Type != first.Type) is { } other)
         {
             var index = themes.ToList().IndexOf(other);
             css.Append($"@media (prefers-color-scheme: {other.Type}) {{\n");
-            AppendTheme(css, ":root:not([data-theme])", other, index);
+            AppendTheme(css, ":root:not([data-theme])", other, index, markerBackgrounds);
             css.Append("}\n");
-            AppendTheme(css, $":root[data-theme='{other.Type}']", other, index);
+            AppendTheme(css, $":root[data-theme='{other.Type}']", other, index, markerBackgrounds);
         }
 
         return css.ToString();
     }
 
-    private static void AppendTheme(StringBuilder css, string root, CodeTheme theme, int index)
+    private static void AppendTheme(StringBuilder css, string root, CodeTheme theme, int index, IReadOnlyDictionary<string, Color[]> markerBackgrounds)
     {
         var title = theme.Colors.GetValueOrDefault("editorGroupHeader.tabsBackground") ?? theme.Background;
         css.Append($"{root} .code {{ --code-background: {theme.Background}; --code-foreground: {theme.Foreground}; --code-title-background: {title}; ");
-        css.Append(theme.Type == "dark"
-            ? "--code-mark: #174a9080; --code-ins: #1e571580; --code-del: #862d2780; }\n"
-            : "--code-mark: #9ab6ff80; --code-ins: #8ec77d80; --code-del: #ff9c8e80; }\n");
+        css.Append($"--code-mark: {markerBackgrounds["mark"][index]}; --code-ins: {markerBackgrounds["ins"][index]}; --code-del: {markerBackgrounds["del"][index]}; }}\n");
         css.Append($"{root} .code span[style^='--'] {{ color: var(--{index}, inherit); font-style: var(--{index}fs, inherit); font-weight: var(--{index}fw, inherit); text-decoration: var(--{index}td, inherit); }}\n");
     }
 }

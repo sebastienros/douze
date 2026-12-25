@@ -266,7 +266,7 @@ internal sealed class HighlightStep : Step, IMapStep
 
         if (_stylesheet != null)
         {
-            _stylesheetText = CodeStylesheet.Write(themes);
+            _stylesheetText = CodeStylesheet.Write(themes, markers);
         }
 
         _settingsKey = Hash128.OfStrings(keyParts);
