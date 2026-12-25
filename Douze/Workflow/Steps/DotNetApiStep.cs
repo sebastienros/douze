@@ -65,6 +65,9 @@ internal sealed class DotNetApiStep : Step, IReduceStep, IReplayObserver
     // The API depends on the assemblies and their documentation only.
     public override bool ReadsScopes => false;
 
+    // The version of what the step makes of the same files, warnings included.
+    public override Hash128 CacheVersion { get; } = Hash128.OfText("2");
+
     public override ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
     {
         _build = context;
@@ -140,7 +143,7 @@ internal sealed class DotNetApiStep : Step, IReduceStep, IReplayObserver
 
             if (xmlByPath.TryGetValue(xmlPath, out var xml))
             {
-                docs.Add(documents[xml]);
+                docs.Add(documents[xml], xml.Path.FullName);
                 paired.Add(xml);
             }
             else
@@ -153,7 +156,7 @@ internal sealed class DotNetApiStep : Step, IReduceStep, IReplayObserver
         {
             if (!paired.Contains(xml))
             {
-                docs.Add(documents[xml]);
+                docs.Add(documents[xml], path: null);
             }
         }
 
@@ -194,7 +197,7 @@ internal sealed class DotNetApiStep : Step, IReduceStep, IReplayObserver
     private Hash128 WarningsKey(IReadOnlyList<VirtualFile> files)
     {
         var hashes = new Hash128[files.Count * 2 + 1];
-        hashes[0] = Definition.ConfigHash;
+        hashes[0] = Hash128.Combine(Definition.ConfigHash, CacheVersion);
 
         for (var i = 0; i < files.Count; i++)
         {

@@ -99,7 +99,8 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
   `CodeMeta` parses fence metas, `CodeBlockBuilder` builds the block model (frames, markers, sections, twoslash nodes)
   that the Liquid templates render (`Templates/`, the defaults).
 - `Douze/DotNetApi/`: the `dotnet-api` step's engine (`Workflow/Steps/DotNetApiStep.cs`). `AssemblyReader` reads the
-  public API of an assembly from its metadata (`System.Reflection.Metadata`, nothing is loaded: AOT safe) with
+  public API of an assembly from its metadata (`System.Reflection.Metadata`, nothing is loaded: AOT safe; it keeps only
+  the names of what is not public, which `ApiNodeBuilder.CheckComments` does not report as missing) with
   `SignatureProvider`, whose `ApiTypeRef`s format as documentation comment IDs (the join key with the XML file, checked
   against the SDK's reference assemblies by `FrameworkDocIdTests`) and as C# (`CSharpWriter`); nullable metadata is
   decoded by `AssemblyReader.Annotate`. `DocSet` holds the XML documentation and resolves `<inheritdoc/>`, `DocHtml`

@@ -27,6 +27,11 @@ internal sealed class ApiAssembly
     /// has no page is not to a type of another library.
     /// </summary>
     public HashSet<string> DefinedTypes { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The namespaces of the types it uses from other assemblies: several libraries can have types in one namespace.
+    /// </summary>
+    public HashSet<(string Assembly, string Namespace)> UsedNamespaces { get; } = [];
 }
 
 /// <summary>
@@ -86,6 +91,12 @@ internal sealed class ApiType
     /// The message of <c>[Obsolete]</c> (empty without one), or null when the type is not obsolete.
     /// </summary>
     public string? Obsolete { get; init; }
+
+    /// <summary>
+    /// The names of the members that are not visible, as in their documentation comment ID and without their arity: a
+    /// reference to one of them is not to a member that the type does not have.
+    /// </summary>
+    public HashSet<string> HiddenMembers { get; } = new(StringComparer.Ordinal);
 
     /// <summary>
     /// The parameters of a delegate.
