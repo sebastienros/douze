@@ -203,6 +203,21 @@ public class WorkerCommandStepTests : CommandTestBase
     }
 
     [Fact]
+    public async Task WarningsOfAWorkerFailACachedBuildToo()
+    {
+        await Source.WriteTextFileAsync("/a.txt", "WARN");
+
+        Assert.True((await RunAsync(Worker(), cache: true)).Succeeded);
+        Assert.Contains(Messages, x => x is { Level: LogLevel.Warning, Step: "work", Message: "warning from /a.txt" });
+
+        for (var i = 0; i < 2; i++)
+        {
+            var result = await RunAsync(Worker(), cache: true, warningsAsErrors: true);
+            Assert.Equal("error: work: warning from /a.txt", Assert.Single(result.Errors, x => x.Step == "work").ToString());
+        }
+    }
+
+    [Fact]
     public async Task ResultShapes()
     {
         await Source.WriteTextFileAsync("/many.txt", "MANY");

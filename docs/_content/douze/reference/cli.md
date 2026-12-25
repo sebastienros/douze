@@ -210,6 +210,7 @@ Writes the helper to stdout. It reads no site and ignores the options.
 | `--date` | date | now | `build`, `watch`, `serve` | The [date of the build](#date-of-the-build), which decides what is in the future. |
 | `--keep-going` | | | `build`, `watch`, `serve` | A failing step processes its other units and reports every error. |
 | `--fail-fast` | | | `build`, `watch`, `serve` | The whole build stops on the first error. |
+| `--warnings-as-errors` | | | `build`, `watch`, `serve` | A build that has [warnings](#warnings-as-errors) fails, once every step ran. |
 | `--trace` | file | | `build`, `watch`, `serve` | Writes a Chrome trace event file. |
 | `--timeline` | file | | `build`, `watch`, `serve` | Writes a self-contained `timeline.html`. |
 | `--trace-units` | | | `build`, `watch`, `serve` | Adds one span per file or group to the trace and the timeline. |
@@ -320,6 +321,28 @@ A failed build with `--keep-going` still writes files, the same ones each time:
 
 A failed build deletes nothing from the output folder: the page that failed stays as an earlier build wrote it.
 
+### Warnings as errors
+
+```bash
+douze --warnings-as-errors
+```
+
+A warning does not change the result of a build. For a CI build that must have none, `--warnings-as-errors` reports each
+warning as an error and the build fails, with exit code 1:
+
+```text
+Build failed with 2 errors in 0.81 s
+error: render: /old/index.md(1,1): old page
+error: markdown: /_content/index.md: broken link 'missing.md': '/_content/missing.md' does not exist
+```
+
+- Every line that starts with `warning:` without the option is an error with it, whatever reports it: a step with
+  `errors: warn` or `stderr: warn`, a broken link of the `markdown` step, the `warn` tag of a template, the cache.
+- A warning stops no step, even with `--fail-fast`: the site is written, and all the warnings are listed at the end, also
+  with `--quiet`.
+- A page in the cache does not hide its warning: what warned runs again, in this build and the next ones, until it is
+  fixed.
+
 ### Progress views
 
 ```bash
@@ -402,7 +425,7 @@ Usage errors print the message and `Run 'douze --help' for usage.`, and exit wit
 | Code | Meaning |
 |---|---|
 | `0` | Success. Also the end of a `watch` or `serve` session with Ctrl+C. |
-| `1` | The build has errors, a requirement is missing (`doctor`, or before a build), a tool cannot be installed (`tools install`), a version cannot be copied (`versions add`), or a trace file cannot be written. |
+| `1` | The build has errors, or warnings with `--warnings-as-errors`, a requirement is missing (`doctor`, or before a build), a tool cannot be installed (`tools install`), a version cannot be copied (`versions add`), or a trace file cannot be written. |
 | `2` | Invalid command line, missing source folder or workflow file, invalid `douze.yml` (an unknown `tool` included) or shortcode, a variable that cannot be set, a version that exists already (`versions add`), a dev server port that is taken, or a site that `new docs` cannot create. Also for `doctor`, `tools install` and `--print-workflow`. |
 | `130` | The build was cancelled with Ctrl+C or SIGTERM. A second Ctrl+C ends the process. |
 

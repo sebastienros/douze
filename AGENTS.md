@@ -173,6 +173,9 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
   its complete input, and of two different files with one path, `write` keeps the one that sorts first, not the first to
   arrive (`NodeRunner`, `WriteStep`, `KeepGoingTests`). Never cancel a step because of when its need failed. With every
   policy, a step that reads scopes starts only when every reduce step upstream published its contribution.
+- The warnings of a unit are logged with `StepContext.Log` or `BuildContext.WarnOnce`, which mark its result (`DependencySet.Warned`):
+  a build with `--warnings-as-errors` runs it again instead of replaying it without its warning. A warning that a unit causes
+  and that is logged another way (at the end of the step, by a worker) calls `DependencyTracker.RecordWarning`.
 - `VirtualFile` is immutable: a step returns new files (`With`, `Derived`) or the same instance. Metadata nodes are shared between files and never mutated once published: shallow clone (`Metadata.With`) and replace.
 - A reduce step that does not read contents declares it (`ReadsContent`): it then receives files without their bytes, and
   the site does not stay in memory behind the barrier.

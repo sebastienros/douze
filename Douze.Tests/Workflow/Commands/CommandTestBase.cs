@@ -88,7 +88,7 @@ public abstract class CommandTestBase : StepTestBase, IDisposable
     /// Builds with a view that records messages, the test's folder as the cache folder, and 4 parallel units. The disk
     /// cache is off unless <paramref name="cache"/>: the tests run their commands at every build.
     /// </summary>
-    internal Task<BuildResult> RunAsync(WorkflowDefinition workflow, int parallelism = 4, bool verbose = false, FailurePolicy failure = FailurePolicy.Default, ITraceRecorder? trace = null, bool cache = false)
+    internal Task<BuildResult> RunAsync(WorkflowDefinition workflow, int parallelism = 4, bool verbose = false, FailurePolicy failure = FailurePolicy.Default, ITraceRecorder? trace = null, bool cache = false, bool warningsAsErrors = false)
     {
         Messages.Clear();
 
@@ -98,6 +98,7 @@ public abstract class CommandTestBase : StepTestBase, IDisposable
             KeepFiles = true,
             Verbose = verbose,
             Failure = failure,
+            WarningsAsErrors = warningsAsErrors,
             CacheDirectory = Path.Combine(TempFolder, "cache"),
             UseCache = cache,
             Trace = trace ?? NullTraceRecorder.Instance,

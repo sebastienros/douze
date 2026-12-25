@@ -256,6 +256,10 @@ static async Task<int> Worker(int concurrency, bool slowShutdown)
                         Send(new JsonObject { ["type"] = "log", ["level"] = "info", ["message"] = $"log from {path}" });
                         files = [File("LOGGED")];
                         break;
+                    case "WARN":
+                        Send(new JsonObject { ["type"] = "log", ["level"] = "warn", ["message"] = $"warning from {path}" });
+                        files = [File("WARNED")];
+                        break;
                     case "EXIT":
                         Console.Error.WriteLine("crashing");
                         Environment.Exit(3);

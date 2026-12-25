@@ -54,6 +54,26 @@ public class BuildCommandTests : IDisposable
     }
 
     [Fact]
+    public async Task WarningsAsErrorsFailsTheBuildWithTheCacheToo()
+    {
+        var source = Path.Combine(_root, "site");
+        var output = Path.Combine(_root, "out");
+        Directory.CreateDirectory(Path.Combine(source, "_content"));
+        await File.WriteAllTextAsync(Path.Combine(source, "_content", "index.md"), "# Hello\n{% warn \"deprecated\" %}", TestContext.Current.CancellationToken);
+
+        // The second and third builds replay the page, or would: the warning is in the cache of the first.
+        Assert.Equal(ExitCodes.Success, await CommandLine.RunAsync(["-s", source, "-o", output, "--quiet"]));
+        Assert.Equal(ExitCodes.BuildErrors, await CommandLine.RunAsync(["-s", source, "-o", output, "--quiet", "--warnings-as-errors"]));
+        Assert.Equal(ExitCodes.BuildErrors, await CommandLine.RunAsync(["-s", source, "-o", output, "--quiet", "--warnings-as-errors"]));
+
+        // The site is written: the warnings do not stop the steps.
+        Assert.True(File.Exists(Path.Combine(output, "index.html")));
+
+        await File.WriteAllTextAsync(Path.Combine(source, "_content", "index.md"), "# Hello", TestContext.Current.CancellationToken);
+        Assert.Equal(ExitCodes.Success, await CommandLine.RunAsync(["-s", source, "-o", output, "--quiet", "--warnings-as-errors"]));
+    }
+
+    [Fact]
     public async Task InvalidShortcodeStopsBeforeTheBuild()
     {
         var source = Path.Combine(_root, "site");

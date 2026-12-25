@@ -485,6 +485,7 @@ internal sealed class HighlightStep : Step, IMapStep
             if (!CodeTokenizer.IsPlain(grammar) && tokenizer.Find(grammar) == null)
             {
                 step._unknownLanguages.AddOrUpdate(language, 1, (_, count) => count + 1);
+                context.Dependencies.RecordWarning();
                 grammar = "";
             }
 
