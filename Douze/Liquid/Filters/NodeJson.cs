@@ -1,4 +1,6 @@
+using System.Buffers;
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using Douze.Nodes;
 using Douze.Workflow;
@@ -10,6 +12,21 @@ namespace Douze.Liquid.Filters;
 /// </summary>
 internal static class NodeJson
 {
+    /// <summary>
+    /// The JSON of <paramref name="node"/>, safe in HTML: <c>&lt;</c>, <c>&gt;</c>, <c>&amp;</c> and <c>'</c> are escaped.
+    /// </summary>
+    public static string ToText(Node node)
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            Write(writer, node);
+        }
+
+        return Encoding.UTF8.GetString(buffer.WrittenSpan);
+    }
+
     public static void Write(Utf8JsonWriter writer, Node? node)
     {
         switch (node)

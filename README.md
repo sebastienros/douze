@@ -1092,7 +1092,8 @@ replace them, and writes a page at each one, which leads to the new address with
   Pages) is built in, and [the recipe](docs/_content/douze/recipes/redirects.md) has templates for nginx, Apache and Azure
   Static Web Apps. `stubs: false` leaves the pages out. Images and downloads under a redirected folder need such a host: a
   page cannot replace them on GitHub Pages.
-- A list of `{ from, to, status }` sets a status: `301`, `302`, `307` or `308`.
+- A list of `{ from, to, status, fragments }` sets a status (`301`, `302`, `307` or `308`), and `fragments` leads the
+  headings of a page that was split to different pages: `{ cron: /guide/triggers/#cron }`.
 - Duplicates, addresses in use, loops and redirects to redirects are errors with their file and line; `check-links` checks
   the targets.
 

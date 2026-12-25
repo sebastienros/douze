@@ -5,6 +5,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using Douze.FileSystems;
 using Douze.Liquid;
+using Douze.Liquid.Filters;
 using Douze.Nodes;
 using Douze.Redirects;
 using Fluid;
@@ -128,9 +129,17 @@ internal sealed class RedirectsStep : Step, IReduceStep
         var provenance = new Provenance(Name, []);
         var outputs = new List<VirtualFile>(redirects.Count + _lists.Length + 1);
 
-        if (_pages)
+        // Only a page can read the fragment of its address: those that need it have one without stubs too.
+        if (_pages || redirects.Any(static x => x.Fragments.Count > 0))
         {
-            await WritePagesAsync(table.Pages(redirects), siteUrl, provenance, outputs, context, ct);
+            var pages = table.Pages(redirects);
+
+            if (!_pages)
+            {
+                pages.RemoveAll(static x => x.Fragments.Count == 0);
+            }
+
+            await WritePagesAsync(pages, siteUrl, provenance, outputs, context, ct);
         }
 
         // Hosts see the address with the path of site.url.
@@ -141,12 +150,13 @@ internal sealed class RedirectsStep : Step, IReduceStep
         if (_lists.Length > 0)
         {
             Metadata? model = null;
+            var rules = redirects.FindAll(table.HasRule);
 
             foreach (var (path, template) in _lists)
             {
                 var text = template == null
-                    ? Netlify(redirects, basePath)
-                    : await RenderAsync(await LoadAsync(template, context, ct), model ??= Model(redirects, basePath), path, context, ct);
+                    ? Netlify(rules, basePath)
+                    : await RenderAsync(await LoadAsync(template, context, ct), model ??= Model(rules, basePath), path, context, ct);
 
                 outputs.Add(new VirtualFile(path, FileContent.FromText(text), root, null, provenance));
             }
@@ -177,7 +187,7 @@ internal sealed class RedirectsStep : Step, IReduceStep
         var text = await FileContent.FromBytes(bytes, isText: true).ReadTextAsync(ct);
 
         var entries = RedirectReader.Read(path, text, table.Errors);
-        var redirects = new (Redirect? Redirect, string? Error)[entries.Count];
+        var redirects = new (Redirect? Redirect, List<(RedirectOrigin, string)>? Errors)[entries.Count];
 
         await ForEachAsync(entries.Count, context, async i => redirects[i] = await CheckAsync(entries[i], root, siteUrl, path, context, ct), ct);
 
@@ -187,20 +197,33 @@ internal sealed class RedirectsStep : Step, IReduceStep
         {
             if (redirects[i].Redirect is not { } redirect)
             {
-                table.Errors.Add((entries[i].Origin, redirects[i].Error!));
+                table.Errors.AddRange(redirects[i].Errors!);
                 continue;
             }
 
             table.Add(redirect);
 
             // The table checks that the folder of a prefix has files.
-            if (redirect.TargetFile != null && !redirect.IsPrefix)
+            if (!redirect.IsPrefix)
             {
-                links.Add(new NodeObject { ["url"] = NodeValue.Create(redirect.To), ["line"] = NodeValue.Create(entries[i].Origin.Line) });
+                AddLink(redirect.To, entries[i].Origin);
+            }
+
+            foreach (var fragment in redirect.Fragments)
+            {
+                AddLink(fragment.To, fragment.Origin);
             }
         }
 
         return links;
+
+        void AddLink(string to, RedirectOrigin origin)
+        {
+            if (!RedirectUrl.IsExternal(to))
+            {
+                links.Add(new NodeObject { ["url"] = NodeValue.Create(to), ["line"] = NodeValue.Create(origin.Line) });
+            }
+        }
     }
 
     /// <summary>
@@ -235,54 +258,132 @@ internal sealed class RedirectsStep : Step, IReduceStep
     /// <summary>
     /// Reads an entry of the data file: a redirect, or what is wrong with it.
     /// </summary>
-    private async ValueTask<(Redirect? Redirect, string? Error)> CheckAsync(RedirectEntry entry, Metadata root, string? siteUrl, FPath path, StepContext context, CancellationToken ct)
+    private async ValueTask<(Redirect? Redirect, List<(RedirectOrigin, string)>? Errors)> CheckAsync(RedirectEntry entry, Metadata root, string? siteUrl, FPath path, StepContext context, CancellationToken ct)
     {
         var status = _status;
 
         if (entry.Status != null && (!int.TryParse(entry.Status, NumberStyles.None, CultureInfo.InvariantCulture, out status) || !IsStatus(status)))
         {
-            return (null, $"the status of a redirect must be 301, 302, 307 or 308, not '{entry.Status}'");
+            return Error($"the status of a redirect must be 301, 302, 307 or 308, not '{entry.Status}'");
         }
 
-        var target = entry.To;
+        var (target, templateError) = await RenderTargetAsync(entry.To, root, path, context, ct);
 
-        if (target.Contains("{{", StringComparison.Ordinal) || target.Contains("{%", StringComparison.Ordinal))
+        if (templateError != null)
         {
-            try
-            {
-                var template = context.Build.Templates.GetOrParse(Hash128.OfText(target), target, path.FullName);
-                target = (await template.Template.RenderAsync(context.CreateTemplateContext(new MetadataValue(root), null, ct), NullEncoder.Default)).Trim();
-            }
-            catch (TemplateParseException e)
-            {
-                return (null, $"'to' is not a valid template: {e.Reason}");
-            }
+            return Error($"'to' {templateError}");
         }
 
         var isPrefix = entry.From.EndsWith("/*", StringComparison.Ordinal);
 
         if (isPrefix != target.EndsWith("/*", StringComparison.Ordinal))
         {
-            return (null, $"'{entry.From}: {target}': 'from' and 'to' must both end with '/*', or neither");
+            return Error($"'{entry.From}: {target}': 'from' and 'to' must both end with '/*', or neither");
         }
 
         if (RedirectUrl.ParsePath(isPrefix ? entry.From[..^1] : entry.From, out var from) is { } fromError)
         {
-            return (null, $"'from' {fromError}: '{entry.From}'");
+            return Error($"'from' {fromError}: '{entry.From}'");
         }
 
         if (RedirectUrl.ParseTarget(isPrefix ? target[..^1] : target, siteUrl, out var to) is { } toError)
         {
-            return (null, $"'to' {toError}: '{target}'");
+            return Error($"'to' {toError}: '{target}'");
         }
 
         if (isPrefix && RedirectUrl.PathOf(to) != to)
         {
-            return (null, $"'to' cannot have a query or a fragment before '*': '{target}'");
+            return Error($"'to' cannot have a query or a fragment before '*': '{target}'");
         }
 
         var origin = entry.Origin;
-        return (new Redirect(RedirectUrl.EncodePath(from), from, isPrefix ? from : RedirectUrl.FileOf(from), to, status, isPrefix, () => origin, path), null);
+        var redirect = new Redirect(RedirectUrl.EncodePath(from), from, isPrefix ? from : RedirectUrl.FileOf(from), to, status, isPrefix, () => origin, path);
+
+        if (entry.Fragments.Count == 0)
+        {
+            return (redirect, null);
+        }
+
+        if (isPrefix || !RedirectUrl.IsPage(redirect.File))
+        {
+            return Error($"'fragments' needs the address of a page, not '{entry.From}'");
+        }
+
+        var (fragments, errors) = await CheckFragmentsAsync(entry.Fragments, root, siteUrl, path, context, ct);
+        return errors.Count > 0 ? (null, errors) : (redirect with { Fragments = fragments }, null);
+
+        (Redirect?, List<(RedirectOrigin, string)>?) Error(string message) => (null, [(entry.Origin, message)]);
+    }
+
+    /// <summary>
+    /// Reads the fragments of an entry, named as a browser compares them with the ids of a page: decoded.
+    /// </summary>
+    private static async ValueTask<(List<RedirectFragment> Fragments, List<(RedirectOrigin, string)> Errors)> CheckFragmentsAsync(IReadOnlyList<RedirectFragment> entries, Metadata root, string? siteUrl, FPath path, StepContext context, CancellationToken ct)
+    {
+        var fragments = new List<RedirectFragment>(entries.Count);
+        var errors = new List<(RedirectOrigin, string)>();
+        var byName = new Dictionary<string, RedirectOrigin>(StringComparer.Ordinal);
+
+        foreach (var entry in entries)
+        {
+            var name = Uri.UnescapeDataString(entry.Name);
+
+            if (name.Length == 0)
+            {
+                errors.Add((entry.Origin, "a fragment cannot be empty: 'to' is the target of the address without one"));
+                continue;
+            }
+
+            if (entry.Name[0] == '#')
+            {
+                errors.Add((entry.Origin, $"a fragment is written without its '#': '{entry.Name}'"));
+                continue;
+            }
+
+            if (!byName.TryAdd(name, entry.Origin))
+            {
+                errors.Add((entry.Origin, $"'#{name}' is redirected twice: {byName[name]} redirects it too"));
+                continue;
+            }
+
+            var (target, templateError) = await RenderTargetAsync(entry.To, root, path, context, ct);
+
+            if (templateError != null)
+            {
+                errors.Add((entry.Origin, $"the target of '#{name}' {templateError}"));
+            }
+            else if (RedirectUrl.ParseTarget(target, siteUrl, out var to) is { } targetError)
+            {
+                errors.Add((entry.Origin, $"the target of '#{name}' {targetError}: '{target}'"));
+            }
+            else
+            {
+                fragments.Add(new RedirectFragment(name, to, entry.Origin));
+            }
+        }
+
+        return (fragments, errors);
+    }
+
+    /// <summary>
+    /// The target of an entry, which can be a template over the data of the site, or what is wrong with the template.
+    /// </summary>
+    private static async ValueTask<(string Target, string? Error)> RenderTargetAsync(string target, Metadata root, FPath path, StepContext context, CancellationToken ct)
+    {
+        if (!target.Contains("{{", StringComparison.Ordinal) && !target.Contains("{%", StringComparison.Ordinal))
+        {
+            return (target, null);
+        }
+
+        try
+        {
+            var template = context.Build.Templates.GetOrParse(Hash128.OfText(target), target, path.FullName);
+            return ((await template.Template.RenderAsync(context.CreateTemplateContext(new MetadataValue(root), null, ct), NullEncoder.Default)).Trim(), null);
+        }
+        catch (TemplateParseException e)
+        {
+            return ("", $"is not a valid template: {e.Reason}");
+        }
     }
 
     /// <summary>
@@ -373,7 +474,7 @@ internal sealed class RedirectsStep : Step, IReduceStep
             : "";
     }
 
-    private async ValueTask WritePagesAsync(List<(Redirect Redirect, string File, string To)> pages, string? siteUrl, Provenance provenance, List<VirtualFile> outputs, StepContext context, CancellationToken ct)
+    private async ValueTask WritePagesAsync(List<(Redirect Redirect, string File, string To, IReadOnlyList<RedirectFragment> Fragments)> pages, string? siteUrl, Provenance provenance, List<VirtualFile> outputs, StepContext context, CancellationToken ct)
     {
         // For a workflow that sends them through 'minisearch' or a sitemap all the same.
         var metadata = new Metadata(new NodeObject { ["search"] = NodeValue.Create(false), ["sitemap"] = NodeValue.Create(false) }, FPath.Root);
@@ -383,13 +484,14 @@ internal sealed class RedirectsStep : Step, IReduceStep
 
         await ForEachAsync(pages.Count, context, async i =>
         {
-            var (redirect, file, to) = pages[i];
+            var (redirect, file, to, targets) = pages[i];
             var path = new FPath(file, validate: false);
             var url = RedirectUrl.Relative(file, to);
             var canonical = RedirectUrl.WithoutFragment(RedirectUrl.IsExternal(to) ? to : siteUrl != null ? siteUrl + to : url);
+            var fragments = Fragments(targets, x => RedirectUrl.Relative(file, x));
 
             var content = template == null
-                ? FileContent.FromBytes(RedirectStub.Write(to, url, canonical), isText: true)
+                ? FileContent.FromBytes(RedirectStub.Write(to, url, canonical, fragments), isText: true)
                 : FileContent.FromText(await RenderAsync(template, new Metadata(new NodeObject
                 {
                     ["from"] = NodeValue.Create(RedirectUrl.OfFile(file)),
@@ -397,6 +499,7 @@ internal sealed class RedirectsStep : Step, IReduceStep
                     ["url"] = NodeValue.Create(url),
                     ["canonical"] = NodeValue.Create(canonical),
                     ["status"] = NodeValue.Create(redirect.Status),
+                    ["fragments"] = fragments,
                 }, FPath.Root), path, context, ct));
 
             // Hashed here rather than by the scheduler, one after the other.
@@ -405,6 +508,26 @@ internal sealed class RedirectsStep : Step, IReduceStep
         }, ct);
 
         outputs.AddRange(written);
+    }
+
+    /// <summary>
+    /// The urls of the fragments of an address by name, null without any.
+    /// </summary>
+    private static NodeObject? Fragments(IReadOnlyList<RedirectFragment> fragments, Func<string, string> url)
+    {
+        if (fragments.Count == 0)
+        {
+            return null;
+        }
+
+        var result = new NodeObject();
+
+        foreach (var fragment in fragments)
+        {
+            result[fragment.Name] = NodeValue.Create(url(fragment.To));
+        }
+
+        return result;
     }
 
     private static async ValueTask<LoadedTemplate> LoadAsync(string name, StepContext context, CancellationToken ct)
@@ -434,7 +557,7 @@ internal sealed class RedirectsStep : Step, IReduceStep
                 ["from"] = NodeValue.Create(basePath + redirect.From),
                 ["path"] = NodeValue.Create(Uri.UnescapeDataString(basePath) + redirect.Path),
                 ["pattern"] = NodeValue.Create(RedirectUrl.Pattern(Uri.UnescapeDataString(basePath) + redirect.Path)),
-                ["to"] = NodeValue.Create(Target(redirect, basePath)),
+                ["to"] = NodeValue.Create(Target(redirect.To, basePath)),
                 ["status"] = NodeValue.Create(redirect.Status),
                 ["prefix"] = NodeValue.Create(redirect.IsPrefix),
             });
@@ -443,7 +566,7 @@ internal sealed class RedirectsStep : Step, IReduceStep
         return new Metadata(new NodeObject { ["redirects"] = items }, FPath.Root);
     }
 
-    private static string Target(Redirect redirect, string basePath) => redirect.TargetFile == null ? redirect.To : basePath + redirect.To;
+    private static string Target(string to, string basePath) => RedirectUrl.IsExternal(to) ? to : basePath + to;
 
     /// <summary>
     /// The format of <c>_redirects</c>: <c>/old/ /new/ 301</c>, <c>/a/* /b/:splat 301</c>.
@@ -455,7 +578,7 @@ internal sealed class RedirectsStep : Step, IReduceStep
         foreach (var redirect in redirects)
         {
             builder.Append(basePath).Append(redirect.From).Append(redirect.IsPrefix ? "* " : " ")
-                .Append(Target(redirect, basePath)).Append(redirect.IsPrefix ? ":splat " : " ")
+                .Append(Target(redirect.To, basePath)).Append(redirect.IsPrefix ? ":splat " : " ")
                 .Append(CultureInfo.InvariantCulture, $"{redirect.Status}\n");
         }
 
@@ -463,7 +586,7 @@ internal sealed class RedirectsStep : Step, IReduceStep
     }
 
     /// <summary>
-    /// <c>[{ from, to, status, prefix }]</c>, a redirect per line.
+    /// <c>[{ from, to, status, prefix, fragments }]</c>, a redirect per line.
     /// </summary>
     private static ReadOnlyMemory<byte> Manifest(List<Redirect> redirects, string basePath)
     {
@@ -477,9 +600,16 @@ internal sealed class RedirectsStep : Step, IReduceStep
             writer.Reset(buffer);
             writer.WriteStartObject();
             writer.WriteString("from", basePath + redirects[i].From);
-            writer.WriteString("to", Target(redirects[i], basePath));
+            writer.WriteString("to", Target(redirects[i].To, basePath));
             writer.WriteNumber("status", redirects[i].Status);
             writer.WriteBoolean("prefix", redirects[i].IsPrefix);
+
+            if (Fragments(redirects[i].Fragments, x => Target(x, basePath)) is { } fragments)
+            {
+                writer.WritePropertyName("fragments");
+                NodeJson.Write(writer, fragments);
+            }
+
             writer.WriteEndObject();
             writer.Flush();
         }

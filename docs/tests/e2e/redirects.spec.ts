@@ -19,6 +19,17 @@ test("a page under a redirected folder leads to the same page under the new one"
   await expect(page).toHaveURL("/douze/reference/steps/write/");
 });
 
+test("a fragment with a target of its own leads to it, the others follow the address", async ({ page }) => {
+  await page.goto("/douze/images/?q=1#options");
+  await expect(page).toHaveURL("/douze/reference/steps/images/?q=1#options");
+  await page.goto("/douze/images/#social");
+  await expect(page).toHaveURL("/douze/guide/social-images/");
+  await page.goto("/douze/images/#other");
+  await expect(page).toHaveURL("/douze/guide/images/#other");
+  await page.goto("/douze/images/");
+  await expect(page).toHaveURL("/douze/guide/images/");
+});
+
 test.describe("without JavaScript", () => {
   test.use({ javaScriptEnabled: false });
 

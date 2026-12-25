@@ -9,6 +9,14 @@ internal readonly record struct RedirectOrigin(string File, int Line, int Column
 }
 
 /// <summary>
+/// The target of a fragment of an old address, <c>/guide.html#cron</c>, in place of the one of the address.
+/// </summary>
+/// <param name="Name">The fragment without its <c>#</c>: as declared in a <see cref="RedirectEntry"/>, decoded in a <see cref="Redirect"/>.</param>
+/// <param name="To">The target, encoded in a <see cref="Redirect"/>.</param>
+/// <param name="Origin">Where it is declared.</param>
+internal sealed record RedirectFragment(string Name, string To, RedirectOrigin Origin);
+
+/// <summary>
 /// A redirect, checked: its urls are encoded (<see cref="RedirectUrl"/>), from the root of the site, without the path of
 /// <c>site.url</c>. With <paramref name="IsPrefix"/>, <paramref name="From"/> and <paramref name="To"/> are folders and
 /// everything under the first goes to the same path under the second.
@@ -29,7 +37,12 @@ internal sealed record Redirect(string From, string Path, string File, string To
     public string Display => IsPrefix ? Path + "*" : Path;
 
     /// <summary>
-    /// The file that serves the target, or null for an external one.
+    /// The fragments of the address with a target of their own. Only a page can apply them: a server never sees a fragment.
     /// </summary>
-    public string? TargetFile { get; } = RedirectUrl.IsExternal(To) ? null : IsPrefix ? Uri.UnescapeDataString(To) : RedirectUrl.FileOf(Uri.UnescapeDataString(RedirectUrl.PathOf(To)));
+    public IReadOnlyList<RedirectFragment> Fragments { get; init; } = [];
+
+    /// <summary>
+    /// The file that serves the target, or null for an external one; the folder of a prefix.
+    /// </summary>
+    public string? TargetFile { get; } = IsPrefix && !RedirectUrl.IsExternal(To) ? Uri.UnescapeDataString(To) : RedirectUrl.TargetFile(To);
 }

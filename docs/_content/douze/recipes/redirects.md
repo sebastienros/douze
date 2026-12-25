@@ -91,6 +91,24 @@ to `/new/`, without the query and the fragment, and sees this for an instant:
 
 ![A redirect page: the address of the new page as a link, on an empty page](../images/redirect-page.png)
 
+## A page split into several
+
+Links to the headings of a long page break when each part becomes a page. In the data file written as a list,
+`fragments` leads each heading to its new page:
+
+```yaml title="_data/redirects.yml"
+- from: /guide.html
+  to: /guide/
+  fragments:
+    install: /guide/install/
+    cron: /guide/triggers/#cron
+- { from: /old/, to: /new/ }
+```
+
+`/guide.html#cron` opens `/guide/triggers/#cron`, and `/guide.html` opens `/guide/`, as does every link without
+JavaScript. This needs the page, whatever the host, since a browser keeps the fragment to itself: the rules below leave
+the address out. [More about fragments](../reference/steps/redirects.md#fragments).
+
 ## Images and downloads
 
 A stub is an HTML page, so it can only replace a page. With `/en/stable/*: /en/3.0/*`, `/en/stable/guide/` works
@@ -140,7 +158,7 @@ locale has its line.
 
 ## Errors
 
-A target that does not exist, an address used twice, a loop or a redirect to a redirect fail the build with their file
+A target that does not exist, that of a fragment included, an address used twice, a loop or a redirect to a redirect fail the build with their file
 and line.
 
 ## Send real redirects
