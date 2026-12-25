@@ -474,8 +474,8 @@ step's). An unknown name is an error (`unknown Markdown extension 'tabels'; did 
 - Asides: `:::note` ... `:::` containers (`customcontainers`) and `> [!NOTE]` alerts (`alerts`) render as
   `<aside aria-label="Note" class="aside aside--note"><p class="aside__title" aria-hidden="true">Note</p><div class="aside__content">...</div></aside>`,
   with the classes derived from `class` and the icon of the kind before the title. `:::tip[Before you start]` sets
-  the title. The alerts `IMPORTANT` and `WARNING` are `note` and `caution`, and any other kind renders as the first
-  of `kinds` with a warning.
+  the title, which is Markdown. The alerts `IMPORTANT` and `WARNING` are `note` and `caution`, and any other kind
+  renders as the first of `kinds` with a warning.
 - Tabs: `::::tabs[Group]` around `:::tab[Label]` ... `:::` blocks (`customcontainers`), with any Markdown in a tab.
   Choosing a tab selects its label in every group of the same name (the name is optional), on every page, and is
   remembered. Without JavaScript and in print, every panel shows under its label. The first tabs of a page load

@@ -62,9 +62,9 @@ Both render as:
 </aside>
 ```
 
-`:::tip[Title]` sets the title. The kinds are `note`, `tip`, `caution` and `danger`. The alerts `IMPORTANT` and
-`WARNING` are `note` and `caution`, and any other kind renders as the first of `kinds`, with a warning that names the
-page and line. The `aside` section changes the markup to match your styles:
+`:::tip[Title]` sets the title, which can have Markdown, such as inline code. The kinds are `note`, `tip`, `caution`
+and `danger`. The alerts `IMPORTANT` and `WARNING` are `note` and `caution`, and any other kind renders as the first of
+`kinds`, with a warning that names the page and line. The `aside` section changes the markup to match your styles:
 
 ```yaml title="douze.yml"
 markdown:
