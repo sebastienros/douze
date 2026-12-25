@@ -235,6 +235,30 @@ test.describe("outline", () => {
 });
 
 test.describe("colors", () => {
+  test("the image of the home page follows the colors", async ({ page }) => {
+    const requests: string[] = [];
+    page.on("request", (request) => requests.push(new URL(request.url()).pathname));
+    const image = page.locator(".hero img:visible");
+
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.goto(`${site}/`);
+    await expect(image).toHaveCount(1);
+    await expect(image).toHaveAttribute("src", "/project/assets/hero.svg");
+    await expect.poll(() => image.evaluate((e: HTMLImageElement) => e.complete && e.naturalWidth > 0)).toBe(true);
+    expect(requests).toContain("/project/assets/hero.svg");
+    expect(requests).not.toContain("/project/assets/hero-dark.svg");
+
+    // The button of the header, then the system.
+    await page.locator(".theme-button").click();
+    await expect(image).toHaveCount(1);
+    await expect(image).toHaveAttribute("src", "/project/assets/hero-dark.svg");
+    await expect.poll(() => image.evaluate((e: HTMLImageElement) => e.complete && e.naturalWidth > 0)).toBe(true);
+    await page.locator(".theme-button").click();
+    await expect(image).toHaveAttribute("src", "/project/assets/hero.svg");
+    await page.emulateMedia({ colorScheme: "dark" });
+    await expect(image).toHaveAttribute("src", "/project/assets/hero-dark.svg");
+  });
+
   test("follow the system, without a choice", async ({ page }) => {
     await page.emulateMedia({ colorScheme: "light" });
     await page.goto(`${starter}/reference/markdown/code/`);

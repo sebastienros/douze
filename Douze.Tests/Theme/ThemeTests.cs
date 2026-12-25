@@ -100,6 +100,26 @@ public class ThemeTests : CacheTestBase
     }
 
     [Fact]
+    public async Task TheHomePageHasAnImageForDarkColors()
+    {
+        await WriteSiteAsync();
+        await Source.WriteTextFileAsync("/_content/assets/light.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>");
+        await Source.WriteTextFileAsync("/_content/assets/dark.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>");
+
+        await Source.WriteTextFileAsync("/_content/index.md", "---\ntitle: Home\nlayout: theme/home.html\nhero:\n  image: /assets/light.svg\n---\n");
+        await BuildSiteAsync();
+        Assert.Contains("<img src=\"/assets/light.svg\" alt=\"\">", await ReadAsync("/index.html"));
+
+        // The path of the address is added to both.
+        _settings = "  url: https://example.com/project\n";
+        await Source.WriteTextFileAsync("/_content/index.md", "---\ntitle: Home\nlayout: theme/home.html\nhero:\n  image: /assets/light.svg\n  image_dark: /assets/dark.svg\n---\n");
+        await BuildSiteAsync();
+        var page = await ReadAsync("/index.html");
+        Assert.Contains("<img class=\"only-light\" src=\"/project/assets/light.svg\" alt=\"\" loading=\"lazy\">", page);
+        Assert.Contains("<img class=\"only-dark\" src=\"/project/assets/dark.svg\" alt=\"\" loading=\"lazy\">", page);
+    }
+
+    [Fact]
     public async Task ASiteWithAUrlHasASitemap()
     {
         await WriteSiteAsync();

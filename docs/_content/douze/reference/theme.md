@@ -113,6 +113,7 @@ hero:
   title: Say what your project does
   text: One sentence for a new reader.
   image: /assets/logo.svg
+  image_dark: /assets/logo-dark.svg
   actions:
     - label: Get started
       link: /guide/
@@ -124,6 +125,9 @@ features:
 
 Markdown under the features, if you want some.
 ```
+
+All the keys are optional. With `image_dark`, `image` is for light colors and `image_dark` for dark ones, like
+[`logo` and `logo_dark`](#settings). The browser downloads the one it shows.
 
 ## Variables
 
