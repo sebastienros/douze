@@ -495,6 +495,21 @@ test.describe("type information of code", () => {
     });
   }
 
+  for (const side of ["left", "right"] as const) {
+    test(`a popup is shown whole, its symbol cut off on the ${side}`, async ({ page }) => {
+      const symbol = page.locator(".twoslash-hover").last();
+      await symbol.evaluate((e, side) => {
+        e.scrollIntoView({ block: "center" });
+        const [code, text] = [e.closest("pre")!, e.getBoundingClientRect()];
+        code.scrollLeft += (text.left + text.right) / 2 - code.getBoundingClientRect()[side];
+        (e as HTMLElement).focus({ preventScroll: true });
+      }, side);
+      const popup = symbol.locator(".twoslash-popup");
+      await expect(popup).toBeVisible();
+      expect(await hiddenPoints(popup)).toEqual([]);
+    });
+  }
+
   test("a popup is shown whole with the keyboard, one at a time", async ({ page }) => {
     const [first, second] = await page.locator(".twoslash-hover").all();
     await first.focus();

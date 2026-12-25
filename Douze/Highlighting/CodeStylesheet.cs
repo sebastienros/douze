@@ -35,10 +35,11 @@ internal static class CodeStylesheet
             .twoslash-popup { display: none; position: absolute; left: 0; top: 100%; z-index: 10; width: max-content; max-width: min(40rem, 100vw - 1rem); padding: 0.5rem; border-radius: 0.3rem; background: var(--code-background); box-shadow: 0 2px 8px rgb(0 0 0 / 30%); white-space: normal; overflow-wrap: anywhere; }
             .twoslash-popup .code { margin: 0; }
             .twoslash-popup pre { white-space: pre-wrap; }
-            /* Fixed, next to its symbol: the code block, which scrolls, does not cut the popup off. */
+            /* Fixed, under or over its symbol, and against the edge of the window when it has no room to its right: the code block, which scrolls, does not cut the popup off. */
             @supports (anchor-scope: all) {
               .twoslash-hover { anchor-name: --twoslash-hover; anchor-scope: --twoslash-hover; }
-              .twoslash-popup { position: fixed; inset: auto; position-anchor: --twoslash-hover; position-area: bottom span-right; position-try-fallbacks: top span-right, bottom span-all, top span-all; }
+              .twoslash-popup { position: fixed; position-anchor: --twoslash-hover; inset: anchor(bottom) auto auto max(0px, anchor(left)); position-try-fallbacks: flip-block, --twoslash-edge, --twoslash-edge flip-block; }
+              @position-try --twoslash-edge { left: auto; right: 0; }
             }
             .twoslash-hover:hover > .twoslash-popup, .twoslash-hover:focus > .twoslash-popup { display: block; }
             .twoslash-error-underline { text-decoration: underline wavy red; }
