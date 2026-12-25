@@ -325,6 +325,91 @@ public sealed class DotNetApiStepTests : DotNetApiTestBase
         Assert.Equal("The largest size, checked by <code>Widget.Hidden</code> and <code>InternalThing</code>.", Text(Member(Type(api, "Contoso.Widgets.Widget"), "fields", "MaxSize"), "summary"));
     }
 
+    [Theory]
+    // A namespace, with what is under it.
+    [InlineData("*.Drawing", "T:Contoso.Widgets.Drawing.Canvas", "T:Contoso.Widgets.Widget")]
+    [InlineData("Contoso.Widgets", "T:Contoso.Widgets.Drawing.Canvas", null)]
+    [InlineData("contoso.widgets.d*", "T:Contoso.Widgets.Drawing.Canvas", "T:Contoso.Widgets.Constructs.TextHolder")]
+    // A type, with its nested types; a generic one with or without its type parameters.
+    [InlineData("Contoso.Widgets.Widget", "T:Contoso.Widgets.Widget.Part", "T:Contoso.Widgets.WidgetBase")]
+    [InlineData("Contoso.Widgets.Bag", "T:Contoso.Widgets.Bag`1.Entry`1", "T:Contoso.Widgets.Widget")]
+    [InlineData("Contoso.Widgets.Bag<T>", "T:Contoso.Widgets.Bag`1", "T:Contoso.Widgets.Widget")]
+    [InlineData("Contoso.Widgets.Bag{T}.Entry{TKey}", "T:Contoso.Widgets.Bag`1.Entry`1", "T:Contoso.Widgets.Bag`1")]
+    [InlineData("*Holder", "T:Contoso.Widgets.Constructs.Holder`1", "T:Contoso.Widgets.Constructs.Vector")]
+    // Whole names: neither part of one, nor a member.
+    [InlineData("Contoso.Widgets.Widg", null, "T:Contoso.Widgets.Widget")]
+    [InlineData("Contoso.Widgets.Bag<T1,T2>", null, "T:Contoso.Widgets.Bag`1")]
+    [InlineData("Drawing", null, "T:Contoso.Widgets.Drawing.Canvas")]
+    [InlineData("Contoso.Widgets.Widget.Tag", null, "P:Contoso.Widgets.Widget.Tag")]
+    public async Task ExcludedNames(string pattern, string? excluded, string? kept)
+    {
+        var ids = (NodeObject)(await BuildApiAsync(StepTestBase.With(("exclude", pattern))))["ids"]!;
+
+        Assert.True(excluded == null || !ids.ContainsKey(excluded));
+        Assert.True(kept == null || ids.ContainsKey(kept));
+    }
+
+    [Fact]
+    public async Task AnExcludedTypeIsTextWhereItIsNamed()
+    {
+        // Contoso is documented elsewhere too: what is left out is not looked for there.
+        var api = await BuildApiAsync(StepTestBase.With(
+            ("exclude", new NodeArray { "Contoso.Widgets.WidgetBase", "Contoso.Widgets.Size", "Contoso.Widgets.Bag<T>.Entry<TKey>", "*.Drawing" }),
+            ("external", new NodeObject { ["Contoso"] = NodeValue.Create("https://docs.example.com/{name}") })));
+
+        Assert.Equal(["Contoso.Widgets", "Contoso.Widgets.Constructs"], ((NodeArray)api["namespaces"]!).Select(x => Text(x, "name")));
+        Assert.Equal(["Contoso.Widgets", "Contoso.Widgets.Constructs"], ((NodeArray)((NodeArray)api["assemblies"]!).Single()!["namespaces"]!).Select(x => x!.GetValue<string>()));
+        Assert.DoesNotContain((NodeArray)api["members"]!, x => Text(x!["type"], "name") is "WidgetBase" or "Size" or "Canvas");
+
+        var widget = Type(api, "Contoso.Widgets.Widget");
+        Assert.Equal("public class Widget : WidgetBase, IShape, IEquatable<Widget>, IDisposable", Text(widget, "signature"));
+        Assert.Contains(" : WidgetBase, <a href=\"/api/contoso.widgets.ishape/\">IShape</a>", Text(widget, "signatureHtml"));
+        Assert.Equal("WidgetBase", Text(widget["baseType"], "html"));
+        Assert.Equal(["object", "WidgetBase"], ((NodeArray)widget["inheritance"]!).Select(x => Text(x, "name")));
+        Assert.Empty((NodeArray)widget["inheritedMembers"]!);
+        Assert.Empty((NodeArray)Type(api, "Contoso.Widgets.Bag<T>")["nestedTypes"]!);
+
+        // In a parameter and in a comment.
+        var resize = Member(widget, "methods", "Resize(Size)");
+        Assert.Equal("Size", Text(((NodeArray)resize["parameters"]!)[0]!["type"], "html"));
+        Assert.Equal("Resizes the widget to a <code>Size</code>.", Text(resize, "summary"));
+
+        // Its documentation is still there for what inherits it.
+        Assert.Equal("Describes the widget.", Text(Member(widget, "methods", "Describe()"), "summary"));
+    }
+
+    [Fact]
+    public async Task TheBasesOfAnExcludedBaseType()
+    {
+        await WriteBytesAsync("/lib/Markdig.dll", await File.ReadAllBytesAsync(typeof(Markdig.Markdown).Assembly.Location, TestContext.Current.CancellationToken));
+
+        await Source.WriteTextFileAsync("/lib/Markdig.xml", """
+            <doc><members>
+              <member name="T:Markdig.Syntax.HeadingBlock"><inheritdoc/></member>
+              <member name="T:Markdig.Syntax.LeafBlock"><inheritdoc/><remarks>See <see cref="T:Markdig.Syntax.LeafBlock"/> and <see cref="P:Markdig.Syntax.LeafBlock.Inline"/>.</remarks></member>
+              <member name="T:Markdig.Syntax.Block"><summary>A block.</summary></member>
+            </members></doc>
+            """);
+
+        async Task<NodeObject> HeadingAsync(NodeObject? with) =>
+            Type(ApiValue(await BuildSuccessfullyAsync(StepTestBase.Workflow(Api(with)))), "Markdig.Syntax.HeadingBlock");
+
+        static string[] Names(Node? types) => [.. ((NodeArray)types!).Select(x => Text(x!["type"] ?? x, "name")!)];
+
+        var heading = await HeadingAsync(null);
+        Assert.Equal(["object", "MarkdownObject", "Block", "LeafBlock"], Names(heading["inheritance"]));
+        Assert.Equal(["LeafBlock", "Block", "MarkdownObject"], Names(heading["inheritedMembers"]));
+
+        // The chain and the members of the other bases do not stop there.
+        heading = await HeadingAsync(StepTestBase.With(("exclude", "Markdig.Syntax.LeafBlock")));
+        Assert.Equal(["object", "MarkdownObject", "Block", "LeafBlock"], Names(heading["inheritance"]));
+        Assert.Equal(["Block", "MarkdownObject"], Names(heading["inheritedMembers"]));
+
+        // Nor do the comments.
+        Assert.Equal("A block.", Text(heading, "summary"));
+        Assert.Equal("See <code>LeafBlock</code> and <code>LeafBlock.Inline</code>.", Text(heading, "remarks"));
+    }
+
     [Fact]
     public async Task PagesPaginateTheApi()
     {
@@ -435,6 +520,10 @@ public sealed class DotNetApiStepTests : DotNetApiTestBase
     {
         var e = Assert.Throws<WorkflowValidationException>(() => WorkflowGraph.Build(StepTestBase.Workflow(Api(StepTestBase.With(("external", NodeValue.Create("x")))))));
         Assert.Equal("option 'external' of step 'api' must be a mapping of namespaces to url patterns", e.Errors.Single().Message);
+
+        e = Assert.Throws<WorkflowValidationException>(() => WorkflowGraph.Build(StepTestBase.Workflow(Api(StepTestBase.With(("exclude", NodeValue.Create(true)))))));
+        Assert.Contains("'exclude'", e.Errors.Single().Message);
+        Assert.Contains("a string or a list of strings", e.Errors.Single().Message);
 
         e = Assert.Throws<WorkflowValidationException>(() => WorkflowGraph.Build(StepTestBase.Workflow(Api(StepTestBase.With(("pages", NodeValue.Create(true)))))));
         Assert.StartsWith("unknown option 'pages' for step 'api'", e.Errors.Single().Message);

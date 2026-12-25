@@ -493,6 +493,21 @@ public sealed partial class ApiPagesTests : DotNetApiTestBase
     }
 
     [Fact]
+    public async Task ExcludedTypesHaveNoPagesNorLinks()
+    {
+        await CopySampleAsync();
+        var result = await BuildSuccessfullyAsync(DotNetSite(api: StepTestBase.With(("exclude", new NodeArray { "*.Drawing", "Contoso.Widgets.WidgetBase" }))));
+
+        Assert.DoesNotContain(StepTestBase.Outputs(result["layout"]), x => x.Path.FullName.Contains("drawing") || x.Path.FullName.Contains("widgetbase"));
+        Assert.DoesNotContain("Drawing", await PageAsync("/api/index.html"));
+        Assert.Contains("Inheritanceobject → WidgetBase → Widget", PlainText(await PageAsync("/api/contoso.widgets.widget/index.html")));
+
+        await Source.WriteTextFileAsync("/_content/guide.md", "[](api:Contoso.Widgets.WidgetBase)");
+        result = await BuildAsync(DotNetSite(api: StepTestBase.With(("exclude", "Contoso.Widgets.WidgetBase"))));
+        Assert.Contains("'api:Contoso.Widgets.WidgetBase' is not in the API reference", Assert.Single(result.Errors).Message);
+    }
+
+    [Fact]
     public async Task TheCodeStylesheetIsLinkedByThePagesWithCode()
     {
         await CopySampleAsync();

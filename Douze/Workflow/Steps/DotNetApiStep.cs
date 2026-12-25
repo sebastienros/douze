@@ -25,11 +25,12 @@ internal sealed class DotNetApiStep : Step, IReduceStep, IReplayObserver
     private readonly bool _memberPages;
     private readonly bool _protected;
     private readonly IReadOnlyList<ApiNodeBuilder.ExternalDocs> _external;
+    private readonly ExcludedNames _exclude;
     private BuildContext? _build;
 
     public DotNetApiStep(StepDefinition definition) : base(definition)
     {
-        var options = new WithOptions(definition, "as", "url", "member-pages", "protected", "external");
+        var options = new WithOptions(definition, "as", "url", "member-pages", "protected", "exclude", "external");
         _as = options.GetString("as", "api")!;
 
         if (_as.Length == 0)
@@ -41,6 +42,7 @@ internal sealed class DotNetApiStep : Step, IReduceStep, IReplayObserver
         _url = "/" + url.Trim('/') + (url.Trim('/').Length == 0 ? "" : "/");
         _memberPages = options.GetBool("member-pages");
         _protected = options.GetBool("protected", defaultValue: true);
+        _exclude = new ExcludedNames(options.GetStrings("exclude"));
 
         if (definition.With["external"] is { } external)
         {
@@ -157,7 +159,7 @@ internal sealed class DotNetApiStep : Step, IReduceStep, IReplayObserver
             }
         }
 
-        var builder = new ApiNodeBuilder(_url, _memberPages, _external, docs);
+        var builder = new ApiNodeBuilder(_url, _memberPages, _external, _exclude, docs);
         var api = builder.Build([.. assemblies.OrderBy(x => x.Name, StringComparer.Ordinal)], context.Build.MaxDegreeOfParallelism, ct);
 
         warnings.AddRange(builder.Warnings);

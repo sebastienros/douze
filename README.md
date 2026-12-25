@@ -1133,10 +1133,11 @@ The `dotnet-api` step reads .NET assemblies and their XML documentation files (`
 metadata of the assemblies without loading them, so a reference assembly works too, and emits no files: the
 `api-pages` step makes the pages.
 
-- Types and members: the public types and their public and protected members (`protected: false` leaves those out),
-  with their kind, modifiers, C# `signature`, base types, interfaces, type parameters and constraints, parameters
-  (modifiers, default values), constants, `[Obsolete]`, extension methods, explicit implementations and nullable
-  reference types, from the metadata; the documentation joins them by documentation comment ID.
+- Types and members: the public types and their public and protected members (`protected: false` leaves the protected
+  ones out, `exclude: ["*.Internal"]` the namespaces and types with these names), with their kind, modifiers, C#
+  `signature`, base types, interfaces, type parameters and constraints, parameters (modifiers, default values),
+  constants, `[Obsolete]`, extension methods, explicit implementations and nullable reference types, from the metadata;
+  the documentation joins them by documentation comment ID.
 - Documentation: `summary`, `remarks`, `example`, `returns`, the descriptions of parameters, `exceptions` and `seeAlso`
   are HTML (`raw`): `<see cref>` links to the page of its type or member, `<code>` is a fence the `highlight` step
   colors, `<inheritdoc/>` is resolved from the base types, the interfaces or its `cref`. Other `.xml` files the step

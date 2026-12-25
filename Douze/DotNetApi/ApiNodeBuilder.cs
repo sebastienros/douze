@@ -32,10 +32,15 @@ internal sealed class ApiNodeBuilder
     private readonly string _url;
     private readonly bool _memberPages;
     private readonly IReadOnlyList<ExternalDocs> _external;
+    private readonly ExcludedNames _excluded;
     private readonly DocSet _docs;
     private readonly DocHtml _html;
 
     private readonly Dictionary<string, ApiType> _types = new(StringComparer.Ordinal);
+
+    // The types that are left out: they and their members have no url, and what derives from them still has their bases and
+    // comments.
+    private readonly Dictionary<string, ApiType> _excludedTypes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ApiMember> _members = new(StringComparer.Ordinal);
     private readonly HashSet<string> _defined = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _urls = new(StringComparer.Ordinal);
@@ -56,11 +61,12 @@ internal sealed class ApiNodeBuilder
     private readonly Dictionary<string, List<ApiMember>> _extensions = new(StringComparer.Ordinal);
     private ILookup<string, ApiType> _implementations = Enumerable.Empty<ApiType>().ToLookup(x => x.Id);
 
-    public ApiNodeBuilder(string url, bool memberPages, IReadOnlyList<ExternalDocs> external, DocSet docs)
+    public ApiNodeBuilder(string url, bool memberPages, IReadOnlyList<ExternalDocs> external, ExcludedNames excluded, DocSet docs)
     {
         _url = url;
         _memberPages = memberPages;
         _external = external;
+        _excluded = excluded;
         _docs = docs;
         _html = new DocHtml(ResolveCref);
     }
@@ -81,7 +87,16 @@ internal sealed class ApiNodeBuilder
 
             foreach (var type in assembly.Types)
             {
-                if (!_types.TryAdd(type.Id, type))
+                if (_excluded.Contains(type.Ref.MetadataName))
+                {
+                    _excludedTypes.TryAdd(type.Id, type);
+
+                    foreach (var member in type.Members)
+                    {
+                        _members.TryAdd(member.Id, member);
+                    }
+                }
+                else if (!_types.TryAdd(type.Id, type))
                 {
                     Warnings.Add($"the type '{type.FullName}' is defined by both '{_types[type.Id].Assembly.Path}' and '{assembly.Path}': the first one is documented");
                 }
@@ -227,7 +242,7 @@ internal sealed class ApiNodeBuilder
             {
                 ["name"] = assembly.Name,
                 ["version"] = assembly.Version,
-                ["namespaces"] = Strings(assembly.Types.Select(x => x.Namespace).Distinct().Order(StringComparer.Ordinal)),
+                ["namespaces"] = Strings(assembly.Types.Where(x => !_excludedTypes.ContainsKey(x.Id)).Select(x => x.Namespace).Distinct().Order(StringComparer.Ordinal)),
             };
 
             Set(node, "informationalVersion", assembly.InformationalVersion);
@@ -285,7 +300,7 @@ internal sealed class ApiNodeBuilder
             ["interfaces"] = TypeRefs(type.Interfaces),
             ["inheritance"] = TypeRefs(Inheritance(type)),
             ["derivedTypes"] = TypeRefs(derivedTypes.Select(x => DeclaredRef(x))),
-            ["nestedTypes"] = TypeRefs(type.NestedTypes.OrderBy(x => x.Name, StringComparer.Ordinal).Select(x => DeclaredRef(x))),
+            ["nestedTypes"] = TypeRefs(type.NestedTypes.Where(x => !_excludedTypes.ContainsKey(x.Id)).OrderBy(x => x.Name, StringComparer.Ordinal).Select(x => DeclaredRef(x))),
             ["typeParameters"] = TypeParameters(type.TypeParameters, doc),
         };
 
@@ -714,7 +729,7 @@ internal sealed class ApiNodeBuilder
         {
             chain.Insert(0, current);
 
-            if (current.LinkTarget is not { } target || !visited.Add(target.DefinitionId) || !_types.TryGetValue(target.DefinitionId, out var local))
+            if (current.LinkTarget is not { } target || !visited.Add(target.DefinitionId) || FindType(target.DefinitionId) is not { } local)
             {
                 break;
             }
@@ -736,7 +751,7 @@ internal sealed class ApiNodeBuilder
     /// </summary>
     private IEnumerable<(string Name, string Parameters)> Inherited(string id)
     {
-        if (_types.TryGetValue(id, out var type))
+        if (FindType(id) is { } type)
         {
             var (bases, interfaces) = Ancestors(type);
 
@@ -775,6 +790,11 @@ internal sealed class ApiNodeBuilder
     }
 
     /// <summary>
+    /// A type of the assemblies by its ID, left out or not.
+    /// </summary>
+    private ApiType? FindType(string id) => _types.GetValueOrDefault(id) ?? _excludedTypes.GetValueOrDefault(id);
+
+    /// <summary>
     /// The base types of a type, and its interfaces and theirs, as definitions.
     /// </summary>
     private (List<NamedTypeRef> Bases, List<NamedTypeRef> Interfaces) Ancestors(ApiType type)
@@ -791,7 +811,7 @@ internal sealed class ApiNodeBuilder
             {
                 bases.Add(baseType.Definition);
 
-                if (_types.TryGetValue(baseType.DefinitionId, out var local))
+                if (FindType(baseType.DefinitionId) is { } local)
                 {
                     pending.Enqueue(local);
                 }
@@ -803,7 +823,7 @@ internal sealed class ApiNodeBuilder
                 {
                     interfaces.Add(target.Definition);
 
-                    if (_types.TryGetValue(target.DefinitionId, out var local))
+                    if (FindType(target.DefinitionId) is { } local)
                     {
                         pending.Enqueue(local);
                     }
@@ -892,8 +912,9 @@ internal sealed class ApiNodeBuilder
         var name = DocSet.NameOf(id[2..]);
         var typeName = id[0] is 'T' or 'N' ? name : name[..Math.Max(0, name.LastIndexOf('.'))];
 
-        // A type of the assemblies, or a member of one, that has no page (not public): no other library documents it.
-        if (_defined.Contains("T:" + typeName))
+        // A type of the assemblies, or a member of one, that has no page (not public, or left out), and a namespace that is
+        // left out: no other library documents it.
+        if (_defined.Contains("T:" + typeName) || id[0] == 'N' && _excluded.Contains(name))
         {
             return null;
         }
@@ -919,14 +940,14 @@ internal sealed class ApiNodeBuilder
             return (cref[2..], null);
         }
 
-        if (_types.TryGetValue(cref, out var type))
+        if (FindType(cref) is { } type)
         {
-            return (type.DisplayName, _urls[cref]);
+            return (type.DisplayName, Url(cref));
         }
 
         if (_members.TryGetValue(cref, out var member))
         {
-            return (member.Kind == "constructor" ? member.DisplayName : member.DeclaringType.Name + "." + member.Name, _urls[cref]);
+            return (member.Kind == "constructor" ? member.DisplayName : member.DeclaringType.Name + "." + member.Name, Url(cref));
         }
 
         if (cref.StartsWith("N:", StringComparison.Ordinal))
