@@ -522,6 +522,101 @@ public class ThemeTests : CacheTestBase
         Assert.True((await Output.GetFileEntryAsync("/search/en/index.json")).Exists);
     }
 
+    /// <summary>
+    /// The workflow of the theme with a <c>versions</c> step, as a site adds it to what <c>--print-workflow</c> prints.
+    /// </summary>
+    private async Task BuildVersionsAsync()
+    {
+        await Source.WriteTextFileAsync("/_data/versions.yml", "- { name: next, status: unreleased, noindex: true }\n- { name: \"3.0\", folder: docs/3.0, status: stable }\n- { name: \"2.1\", folder: docs/2.1, status: unmaintained }\n");
+
+        foreach (var folder in new[] { "next", "docs/3.0", "docs/2.1" })
+        {
+            await Source.WriteTextFileAsync($"/_content/{folder}/index.md", $"---\ntitle: The docs\nlayout: theme/home.html\n---\nHome of {folder}.");
+            await Source.WriteTextFileAsync($"/_content/{folder}/install.md", $"---\ntitle: Install\n---\nText of {folder}.");
+        }
+
+        Output = new MemoryFileSystem();
+        Site = await SiteOptions.DetectAsync(Source, Output, null, null, Settings());
+        var workflow = DefaultWorkflow.Create(Site);
+        var located = Site.Locales.IsEnabled ? "localize" : "permalink";
+        workflow = new WorkflowDefinition([.. workflow.Steps.Select(x => x.Name == "paginate" ? x with { Needs = [.. x.Needs, "versions"] } : x),
+            new StepDefinition { Name = "versions", Needs = [located], Uses = "versions" }], null);
+
+        var result = await BuildCachedAsync(workflow, cache: false);
+        Assert.Empty(Messages.Where(x => x.Level >= LogLevel.Warning).Select(x => x.Message));
+        Assert.True(result.Succeeded);
+    }
+
+    [Fact]
+    public async Task AVersionsStepShowsTheVersions()
+    {
+        await WriteSiteAsync();
+        _settings = "  url: https://example.com/project\n";
+        await BuildVersionsAsync();
+
+        // The picker, the banner, the canonical link of the current version and the index of the version.
+        var old = await ReadAsync("/docs/2.1/install/index.html");
+        Assert.Contains("<li><a href=\"/project/docs/3.0/install/\" data-same-page>3.0 <small>stable</small></a></li>", old);
+        Assert.Contains("<li><a href=\"/project/docs/2.1/install/\" aria-current=\"true\" data-same-page>2.1 <small>unmaintained</small></a></li>", old);
+        Assert.Contains("Version 2.1 is no longer maintained. <a href=\"/project/docs/3.0/install/\">See this page in 3.0, the current version</a>.", old);
+        Assert.Contains("<link rel=\"canonical\" href=\"https://example.com/project/docs/3.0/install/\">", old);
+        Assert.Contains("data-base=\"/project/search/docs/2.1/\"", old);
+        Assert.Contains("Text of docs/2.1.", await ReadAsync("/search/docs/2.1/index.json"));
+        Assert.DoesNotContain("Text of docs/3.0.", await ReadAsync("/search/docs/2.1/index.json"));
+
+        var stable = await ReadAsync("/docs/3.0/install/index.html");
+        Assert.Contains("class=\"version-picker\"", stable);
+        Assert.DoesNotContain("version-banner", stable);
+        Assert.Contains("<link rel=\"canonical\" href=\"https://example.com/project/docs/3.0/install/\">", stable);
+
+        var next = await ReadAsync("/next/install/index.html");
+        Assert.Contains("<meta name=\"robots\" content=\"noindex\">", next);
+        Assert.DoesNotContain("rel=\"canonical\"", next);
+
+        // The home page of a version has another layout.
+        Assert.Contains("Version 2.1 is no longer maintained.", await ReadAsync("/docs/2.1/index.html"));
+
+        // A page outside the versions is as without them.
+        var guide = await ReadAsync("/guide/index.html");
+        Assert.DoesNotContain("version-", guide);
+        Assert.Contains("<link rel=\"canonical\" href=\"https://example.com/project/guide/\">", guide);
+        Assert.Contains("data-base=\"/project/search/\"", guide);
+        Assert.Contains("/guide/", await ReadAsync("/search/index.json"));
+        Assert.DoesNotContain("Text of", await ReadAsync("/search/index.json"));
+
+        // Hidden from search engines without an address too.
+        _settings = "";
+        await BuildVersionsAsync();
+        Assert.Contains("<meta name=\"robots\" content=\"noindex\">", await ReadAsync("/next/install/index.html"));
+    }
+
+    [Fact]
+    public async Task VersionsHaveTheTextsAndTheIndexOfTheirLocale()
+    {
+        await WriteSiteAsync();
+        _settings = Locales.Replace("ar: { label: Arabic, dir: rtl }", "fr: { label: French }", StringComparison.Ordinal);
+        await BuildVersionsAsync();
+
+        var page = await ReadAsync("/fr/docs/2.1/install/index.html");
+        Assert.Contains("La version 2.1 n&#x27;est plus maintenue. <a href=\"/fr/docs/3.0/install/\">Voir cette page dans 3.0, la version actuelle</a>.", page);
+        Assert.Contains("3.0 <small>stable</small>", page);
+        Assert.Contains("2.1 <small>non maintenue</small>", page);
+        Assert.Contains("data-base=\"/search/fr/docs/2.1/\"", page);
+        Assert.Contains("data-base=\"/search/docs/2.1/\"", await ReadAsync("/docs/2.1/install/index.html"));
+        Assert.Contains("data-base=\"/search/fr/\"", await ReadAsync("/fr/guide/index.html"));
+        Assert.Contains("data-base=\"/search/en/\"", await ReadAsync("/guide/index.html"));
+
+        foreach (var index in new[] { "/search/fr/docs/2.1", "/search/docs/2.1", "/search/fr", "/search/en" })
+        {
+            Assert.True((await Output.GetFileEntryAsync($"{index}/index.json")).Exists, index);
+        }
+
+        // The texts of the site win.
+        await Source.WriteTextFileAsync("/_data/i18n/fr.yml", "versions: { unmaintained: Ancienne version }");
+        await BuildVersionsAsync();
+        Assert.Contains("Ancienne version", await ReadAsync("/fr/docs/2.1/install/index.html"));
+    }
+
     [Fact]
     public async Task ASecondBuildRunsNothing()
     {

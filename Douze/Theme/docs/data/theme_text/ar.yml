@@ -26,3 +26,10 @@ not_found: الصفحة غير موجودة
 not_found_text: لا توجد صفحة في هذا العنوان. ربما تم نقلها.
 not_found_link: انتقل إلى الصفحة الرئيسية
 untranslated: لم تُترجم هذه الصفحة بعد.
+versions:
+  unreleased: هذا توثيق إصدار قيد التطوير.
+  unmaintained: لم يعد الإصدار {version} مدعومًا.
+  maintained: هذا توثيق الإصدار {version}.
+  same_page: انظر هذه الصفحة في {version}، الإصدار الحالي
+  other_page: انظر توثيق {version}، الإصدار الحالي
+  status: { unreleased: قيد التطوير, stable: مستقر, unmaintained: غير مدعوم }

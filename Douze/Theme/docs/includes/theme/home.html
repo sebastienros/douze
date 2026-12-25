@@ -16,6 +16,8 @@ layout: theme/base.html
 <div class="shell shell--wide">
   {% include "theme/sidebar.html", menu_only: true %}
   <main class="home" id="theme:content" tabindex="-1">
+    {%- assign version_texts = text.versions | default: en.versions %}
+    {%- include "version-banner", texts: version_texts %}
     <div class="hero">
       <div>
         <h1>{{ hero.title | default: title }}</h1>

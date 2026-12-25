@@ -1,11 +1,12 @@
 {%- assign v = page_versions[url] %}
 {%- if v %}
+{%- assign version_text = i18n[locale].versions | default: texts %}
 <details class="version-picker">
   <summary>{{ v.version.label }}</summary>
   <ul>
   {%- for link in v.links %}
     <li><a href="{{ link.url }}"{% if link.current %} aria-current="true"{% endif %}{% if link.exact %} data-same-page{% endif %}>{{ link.version.label }}
-      {%- if link.version.status != "maintained" %} <small>{{ i18n[locale].versions.status[link.version.status] | default: link.version.status }}</small>{% endif %}</a></li>
+      {%- if link.version.status != "maintained" %} <small>{{ version_text.status[link.version.status] | default: link.version.status }}</small>{% endif %}</a></li>
   {%- endfor %}
   </ul>
 </details>

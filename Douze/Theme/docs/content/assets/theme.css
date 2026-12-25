@@ -88,6 +88,15 @@ kbd { padding: .1em .4em; border: 1px solid var(--border); border-radius: 4px; b
 .header details a { display: block; padding: .4rem .7rem; border-radius: 6px; color: var(--text); text-decoration: none; }
 .header details a:hover { background: var(--surface); }
 .header details a[aria-current] { color: var(--accent); font-weight: 600; }
+/* When the header is full, the title of the site is cut first, then the name of the version. */
+.header:has(.version-picker) .brand { flex-shrink: 1e6; min-width: 1.75rem; overflow: hidden; }
+.header__tools:has(.version-picker) { min-width: 0; }
+.header__tools:has(.version-picker) > :not(.version-picker) { flex: none; }
+.version-picker { min-width: 0; }
+.header .version-picker summary { position: relative; padding-inline-end: 1.6rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.header .version-picker summary::after { position: absolute; inset-block-start: 50%; inset-inline-end: .7rem; margin: 0; transform: translateY(-70%) rotate(45deg); }
+.header .version-picker a { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
+.version-picker small { color: var(--muted); font-weight: 400; }
 
 /* Page */
 
@@ -99,7 +108,7 @@ kbd { padding: .1em .4em; border: 1px solid var(--border); border-radius: 4px; b
 .doc > * { max-width: var(--content-width); margin-inline: auto; }
 .doc h1 { font-size: 2.25rem; font-weight: 700; letter-spacing: -.02em; }
 .lede, .prose .lede { margin: .75rem 0 0; color: var(--muted); font-size: 1.15rem; }
-.notice { margin: 0 0 1.25rem; padding: .6rem 1rem; border: 1px solid var(--border); border-inline-start: 4px solid var(--caution); border-radius: var(--radius); background: var(--surface); }
+.notice, .version-banner { margin: 0 0 1.25rem; padding: .6rem 1rem; border: 1px solid var(--border); border-inline-start: 4px solid var(--caution); border-radius: var(--radius); background: var(--surface); }
 
 .sidebar { position: sticky; top: var(--header-height); height: calc(100vh - var(--header-height)); padding: 1.5rem 1rem 3rem 1.25rem; overflow-y: auto; overscroll-behavior: contain; border-inline-end: 1px solid var(--border); font-size: .925rem; scrollbar-width: thin; }
 .sidebar__main, .sidebar--menu-only { display: none; }
@@ -193,6 +202,7 @@ kbd { padding: .1em .4em; border: 1px solid var(--border); border-radius: 4px; b
 /* Home and 404 */
 
 .home { min-height: 70vh; padding: 4.5rem 1.5rem; }
+.home > .version-banner { max-width: 70rem; margin: 0 auto 2.5rem; }
 .hero { display: flex; align-items: center; gap: 3rem; max-width: 70rem; margin-inline: auto; }
 .hero > div { flex: 1.4; min-width: 0; }
 .hero > img { flex: 1; min-width: 0; max-height: 20rem; }
@@ -250,6 +260,10 @@ kbd { padding: .1em .4em; border: 1px solid var(--border); border-radius: 4px; b
   .features { margin-block-start: 2.5rem; }
 }
 @media (max-width: 30rem) {
+  .header .version-picker summary { padding-inline: .4rem 1.1rem; }
+  .header .version-picker summary::after { inset-inline-end: .35rem; }
+  .header .version-picker { position: static; }
+  .header .version-picker ul { inset-inline-end: .5rem; }
   .pager { grid-template-columns: 1fr; }
   .pager__next { grid-column: 1; }
 }

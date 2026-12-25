@@ -143,9 +143,9 @@ site:
 ![A page of a new site: the sidebar, the text and the outline](docs/_content/douze/assets/theme/page-light.webp)
 
 The theme has a sidebar, breadcrumbs, previous and next links, an outline that follows the scroll, light and dark colors, a
-menu for phones, a search box, several languages (from right to left too), a home page and a 404 page. It is made for WCAG
-2.2 AA and loads nothing from another host. `_data/theme.yml` sets the title, the links, the colors and the fonts, a file in
-`_includes/theme/` replaces one template, and the rest is updated with Douze. See
+menu for phones, a search box, several languages (from right to left too), several versions, a home page and a 404 page. It
+is made for WCAG 2.2 AA and loads nothing from another host. `_data/theme.yml` sets the title, the links, the colors and
+the fonts, a file in `_includes/theme/` replaces one template, and the rest is updated with Douze. See
 [Create a documentation site](https://sebastienros.github.io/douze/guide/documentation-site/) and the
 [theme reference](https://sebastienros.github.io/douze/reference/theme/).
 
@@ -720,8 +720,8 @@ closest one when it does not exist there. A page that moved names its earlier pa
 `douze versions add 3.1` copies the first version of the list to a new one and registers it.
 
 A layout uses the includes that come with Douze, `{% include 'version-head' %}`, `version-picker` and `version-banner`; a
-file with the same name in `_includes` replaces one. `uses: version-aliases`, after `layout`, serves the `aliases`: pages
-that redirect, copies of the other files.
+file with the same name in `_includes` replaces one. The documentation theme shows them by itself. `uses: version-aliases`,
+after `layout`, serves the `aliases`: pages that redirect, copies of the other files.
 
 The [guide](https://sebastienros.github.io/douze/guide/versions/) has the workflow of a complete site, with a sidebar and
 a search index per version, and one version only while writing.

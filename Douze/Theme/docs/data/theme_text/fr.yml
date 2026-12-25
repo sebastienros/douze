@@ -26,3 +26,10 @@ not_found: Page introuvable
 not_found_text: Aucune page n'existe à cette adresse. Elle a peut-être été déplacée.
 not_found_link: Aller à la page d'accueil
 untranslated: Cette page n'est pas encore traduite.
+versions:
+  unreleased: Cette documentation est celle d'une version en développement.
+  unmaintained: La version {version} n'est plus maintenue.
+  maintained: Cette documentation est celle de la version {version}.
+  same_page: Voir cette page dans {version}, la version actuelle
+  other_page: Voir la documentation de {version}, la version actuelle
+  status: { unreleased: en développement, stable: stable, unmaintained: non maintenue }
