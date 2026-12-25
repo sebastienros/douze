@@ -163,9 +163,9 @@ douze theme _includes/theme/pager.html > _includes/theme/pager.html
 |---|---|
 | `_includes/theme/base.html` | The document around every page. |
 | `_includes/theme/head.html` | Empty: the place for your own tags in the head. |
-| `_includes/theme/header-tools.html` | Empty: the place for your own tools in the header, such as a version picker. A `<details>` with a list of links is a menu there. |
+| `_includes/theme/header-tools.html` | Empty: the place for your own tools in the header. A `<details>` with a list of links is a menu there. |
 | `_includes/theme/banner.html` | Empty: the place for a message above the title of the pages. `<p class="notice">` gives it a frame. |
-| `_includes/theme/canonical.html` | The link to the address that search engines show for the page, with `site.url`. |
+| `_includes/theme/canonical.html` | The link to the address that search engines show for the page, with `site.url`. In an older [version](#versions), that of the current version. |
 | `_includes/theme/doc.html`, `home.html`, `not-found.html` | The layouts of a page, of the home page and of the 404 page. |
 | `_includes/theme/header.html`, `logo.html`, `nav.html`, `languages.html` | The header, its logo, its links and the menu of languages. |
 | `_includes/theme/sidebar.html`, `sidebar-items.html` | The sidebar, which is the menu on a phone, and its items. |
@@ -200,6 +200,44 @@ The theme works with [`site.locales`](configuration.md#sitelocales): it sets `la
 right to left, adds a menu of languages and `hreflang` links, and links each page to pages of its language. With
 `fallback: true`, an untranslated page has a notice, and its text keeps the language it is written in.
 
+## Versions
+
+With the [`versions` step](steps/versions.md), the theme shows the versions of [versioned docs](../guide/versions.md):
+
+- a version picker in the header,
+- a banner above the title of a page that is not in the stable version, on home pages too,
+- a canonical link to the page of the stable version, or `noindex`,
+- the search of the version and the language of the page.
+
+There is no template to write, and a page outside the versions has none of it. List the versions in
+`_data/versions.yml`, then put the output of `douze --print-workflow` in `douze.yml`, add the step, and make `paginate`
+wait for it:
+
+```yaml title="douze.yml"
+  versions:        { needs: permalink, uses: versions }
+  paginate:        { needs: [permalink, collections, versions], uses: paginate }
+```
+
+With `site.locales`, both need `localize` in place of `permalink`. The other steps stay as they are: `search` already
+makes an index per version. To serve the `aliases` of a version, add the
+[`version-aliases` step](steps/version-aliases.md) after `layout`, and make `links` wait for it.
+
+Each version can have its own [sidebar](#sidebar), chosen by the folder data of the version:
+
+```yaml title="_content/3.0/3.0.yml"
+sidebar: "3.0"
+```
+
+```yaml title="_data/sidebars/3.0.yml"
+- label: Guide
+  items: [/3.0/, /3.0/install/]
+```
+
+After `douze versions add 3.1`, change the version in the copies of these two files.
+
+The [texts](#texts) of the picker and the banner are under `versions`, and those of the
+[`i18n` data](../guide/versions.md#banners-canonical-links-and-robots) come first.
+
 ## Served from a folder
 
 With a path in `site.url` (`https://me.github.io/my-project`), every link gets it, with the
@@ -230,7 +268,7 @@ and these ones. `douze --print-workflow` prints them all.
 | `theme-nav-html`, `theme-nav` | The sidebars, rendered once. |
 | `theme-nav-check`, `theme-nav-links` | The links of the sidebars, checked once: a broken one is reported for `theme_nav.html`. |
 | `links`, `check-links` | Fail the build on a link that leads nowhere. With a path in `site.url`, `links` adds it to the links. |
-| `search` | The search index, one per locale. |
+| `search` | The search index, one per locale, and per [version](#versions). |
 
 To add a step, put the output of `douze --print-workflow` in `douze.yml` and change it. The site then has its own steps,
 which a new version of Douze does not change.
@@ -255,4 +293,5 @@ For the date of the last commit at the end of each page, add the [`git` step](st
 - [Command line](cli.md#new-docs)
 - [Navigation and sidebars](../guide/navigation.md)
 - [Internationalization](../guide/internationalization.md)
+- [Versioned docs](../guide/versions.md)
 - [Deploy to GitHub Pages](../recipes/github-pages.md)

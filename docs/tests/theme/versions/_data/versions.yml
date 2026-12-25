@@ -1,0 +1,3 @@
+- { name: next, label: Development, status: unreleased, noindex: true }
+- { name: "3.0", status: stable }
+- { name: "2.1", status: unmaintained }

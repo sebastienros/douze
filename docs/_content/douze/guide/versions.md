@@ -11,6 +11,9 @@ page in every version, and three includes that come with Douze show a picker, a 
 This page takes a site from one version to three, in two languages. A site in one language leaves out what is about
 locales. The files below are a complete site: Douze's own tests build it.
 
+With the [documentation theme](../reference/theme.md#versions), add the `versions` step only: the theme has the layout,
+the includes and the search of this page.
+
 ![A page of version 2.1 with the version picker open: Development, 3.0 and 2.1, and a banner that links to the same page in 3.0](/douze/assets/versions/picker-light.png)
 
 ## From one version to three

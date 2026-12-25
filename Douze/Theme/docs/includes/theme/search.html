@@ -1,5 +1,7 @@
-{%- assign folder = "/search/" -%}
-{%- if site.locales -%}{%- capture folder -%}/search/{{ locale | default: site.locales.default }}/{%- endcapture -%}{%- endif -%}
+{%- comment -%} The index of the version of the page, else the one of its locale: the groups of the `search` step. {%- endcomment -%}
+{%- assign folder = page_versions[url].prefix | remove_first: "/" -%}
+{%- if site.locales -%}{%- assign folder = folder | default: locale | default: site.locales.default -%}{%- endif -%}
+{%- assign folder = folder | prepend: "/search/" | append: "/" | replace: "//", "/" -%}
 <dialog class="search" aria-label="{{ text.search | default: en.search }}">
   <div id="theme:search" data-base="{{ folder }}" data-label="{{ text.search | default: en.search }}" data-clear="{{ text.search_clear | default: en.search_clear }}" data-results="{{ text.search_results | default: en.search_results }}" data-empty="{{ text.search_empty | default: en.search_empty }}" data-error="{{ text.search_error | default: en.search_error }}"></div>
   <p class="search__hint">{{ text.search_hint | default: en.search_hint }}</p>

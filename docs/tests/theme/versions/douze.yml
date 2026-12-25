@@ -1,0 +1,36 @@
+# The site of the tests of versions in the documentation theme (theme.spec.ts): what `douze --print-workflow` prints for a
+# site with the theme and locales, with a `versions` step that `paginate` waits for.
+site:
+  theme: docs
+  url: https://example.com
+  output: _site
+  locales:
+    default: en
+    fallback: true
+    languages:
+      en: { label: English }
+      ar: { label: العربية, dir: rtl }
+
+steps:
+  site-data:       { inputs: "_data/**/*.{yml,yaml,json,xml}", uses: data, with: { scope: site } }
+  folder-data:     { inputs: "_content/**/*.{yml,yaml,json,xml}", uses: data, with: { scope: folder, root: _content } }
+  pages:           { inputs: ["_content/**", "!_content/**/*.{yml,yaml,json,xml}"], needs: [site-data, folder-data], uses: frontmatter }
+  permalink:       { needs: pages, uses: permalink, with: { root: _content } }
+  collections:     { needs: permalink, uses: collect }
+  localize:        { needs: [permalink, collections], uses: localize }
+  versions:        { needs: localize, uses: versions }
+  paginate:        { needs: [localize, collections, versions], uses: paginate }
+  render:          { needs: paginate, uses: liquid }
+  markdown:        { needs: render, uses: markdown }
+  headings:        { needs: markdown, uses: headings, with: { anchors: true } }
+  highlight:       { needs: headings, uses: highlight, with: { themes: [github-light, github-dark], stylesheet: assets/code.css } }
+  theme-nav-html:  { inputs: _includes/theme/theme_nav.json, needs: [site-data, collections], uses: liquid, with: { encode: html } }
+  theme-nav:       { needs: theme-nav-html, uses: data, with: { scope: site, root: _includes/theme } }
+  layout:          { needs: [highlight, theme-nav], uses: layout }
+  links:           { needs: layout, uses: links }
+  theme-nav-check: { inputs: _includes/theme/theme_nav.html, needs: [site-data, collections], uses: liquid }
+  theme-nav-links: { needs: theme-nav-check, uses: links }
+  check-links:     { needs: [links, theme-nav-links], uses: check-links }
+  search:          { needs: headings, uses: minisearch, group-by: "{{ data.page_versions[data.url].prefix | remove_first: '/' | default: data.locale | default: 'en' }}", with: { output: "search/{group}" } }
+  sitemap:         { needs: layout, uses: sitemap }
+  write:           { needs: [links, search, sitemap], uses: write }
