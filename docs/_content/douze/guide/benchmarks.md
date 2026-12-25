@@ -31,7 +31,7 @@ Markdown files where each site keeps its posts.
 
 | Generator | Version | Starter | Pages for N posts | Other outputs |
 |---|---|---|---|---|
-| Douze | preview, commit `f070fc7` | A blog written for this benchmark as the equivalent of eleventy-base-blog (below) | N posts, home, archive, about, tags, 404 | Atom feed, sitemap, `robots.txt` |
+| Douze | preview, commit `209ea92` | A blog written for this benchmark as the equivalent of eleventy-base-blog (below) | N posts, home, archive, about, tags, 404 | Atom feed, sitemap, `robots.txt` |
 | Hugo | 0.168.0 extended | A blog written for this benchmark as the equivalent of eleventy-base-blog (below) | N posts, home, archive, about, tags, 404 | Atom feed, sitemap |
 | Eleventy | 3.1.7 | [eleventy-base-blog](https://github.com/11ty/eleventy-base-blog) v9, sample posts removed | N posts, home, archive, about, tags, 404 | Atom feed with the post contents, sitemap |
 | Astro | 7.4.0 | The blog example of the Astro repository, sample posts removed | N posts, home, about, blog index | RSS feed, sitemap, one optimized image |
@@ -90,7 +90,7 @@ file date are not in the same order, and the texts that name the site or the gen
 |---|---|
 | Machine | Apple M4 Pro, 14 cores, 48 GB, macOS 27.3.1 |
 | Docker | Docker 29.9.2 in Rancher Desktop, Linux 6.18.60 arm64 VM (Alpine Linux 3.24) with 4 CPUs and 11.7 GB of memory |
-| Douze | Commit `f070fc7`, built from source like a release binary, but with Markdig 1.6.0 and Meziantou.Framework.Mermaid 1.0.16 instead of the 1.8.0 and 1.0.18 it pins, which the package feed of the machine did not have |
+| Douze | Commit `209ea92`, built from source like a release binary, but with older versions of three packages, because the package feed of the machine did not have the pinned ones: Markdig 1.6.0 (pinned: 1.8.0), Meziantou.Framework.Mermaid 1.0.16 (1.0.18) and the Satori GC, PublishWithSatoriGC 11.0.0-satori.42242472725.2 (11.0.2-satori.50427786344.1) |
 | Hugo | 0.168.0 extended, release binary on `debian:trixie-slim` |
 | Eleventy, Astro | Node.js 24.22.1 (`node:24.22.1-trixie-slim`) |
 | Jekyll | Ruby 3.4.11 (`ruby:3.4.11-slim-trixie`), sass-embedded 1.109.0 |
@@ -104,40 +104,40 @@ Seconds, lower is better. Fastest of 3 runs.
 
 | Generator | 250 | 500 | 1000 | 2000 | 4000 |
 |---|---:|---:|---:|---:|---:|
-| Douze | 0.021 | 0.028 | 0.045 | 0.076 | 0.140 |
-| Hugo | 0.040 | 0.057 | 0.091 | 0.157 | 0.291 |
-| Jekyll | 0.336 | 0.433 | 0.641 | 1.077 | 1.854 |
-| Eleventy | 0.608 | 0.878 | 1.388 | 2.507 | 6.136 |
-| Astro | 1.025 | 1.188 | 1.472 | 2.009 | 2.964 |
+| Douze | 0.019 | 0.026 | 0.039 | 0.068 | 0.110 |
+| Hugo | 0.039 | 0.057 | 0.086 | 0.152 | 0.281 |
+| Jekyll | 0.336 | 0.428 | 0.645 | 1.048 | 1.882 |
+| Eleventy | 0.594 | 0.862 | 1.349 | 2.517 | 6.068 |
+| Astro | 1.064 | 1.197 | 1.465 | 1.999 | 3.002 |
 
 Median of 3 runs:
 
 | Generator | 250 | 500 | 1000 | 2000 | 4000 |
 |---|---:|---:|---:|---:|---:|
-| Douze | 0.022 | 0.030 | 0.045 | 0.080 | 0.155 |
-| Hugo | 0.042 | 0.058 | 0.092 | 0.158 | 0.294 |
-| Jekyll | 0.340 | 0.434 | 0.648 | 1.100 | 1.894 |
-| Eleventy | 0.614 | 0.879 | 1.401 | 2.550 | 6.174 |
-| Astro | 1.044 | 1.196 | 1.478 | 2.011 | 2.978 |
+| Douze | 0.021 | 0.028 | 0.042 | 0.070 | 0.121 |
+| Hugo | 0.041 | 0.057 | 0.090 | 0.152 | 0.290 |
+| Jekyll | 0.339 | 0.452 | 0.646 | 1.076 | 1.907 |
+| Eleventy | 0.598 | 0.866 | 1.354 | 2.518 | 6.225 |
+| Astro | 1.086 | 1.221 | 1.488 | 2.003 | 3.025 |
 
 <div class="bench-chart">
 <h4>1,000 files</h4>
-<div class="bench-row" data-generator="douze"><span class="bench-label">Douze</span><span class="bench-bar" style="--value: 0.031"></span><span class="bench-value">0.045 s</span></div>
-<div class="bench-row" data-generator="hugo"><span class="bench-label">Hugo</span><span class="bench-bar" style="--value: 0.062"></span><span class="bench-value">0.091 s</span></div>
-<div class="bench-row" data-generator="jekyll"><span class="bench-label">Jekyll</span><span class="bench-bar" style="--value: 0.435"></span><span class="bench-value">0.641 s</span></div>
-<div class="bench-row" data-generator="eleventy"><span class="bench-label">Eleventy</span><span class="bench-bar" style="--value: 0.943"></span><span class="bench-value">1.388 s</span></div>
-<div class="bench-row" data-generator="astro"><span class="bench-label">Astro</span><span class="bench-bar" style="--value: 1"></span><span class="bench-value">1.472 s</span></div>
+<div class="bench-row" data-generator="douze"><span class="bench-label">Douze</span><span class="bench-bar" style="--value: 0.027"></span><span class="bench-value">0.039 s</span></div>
+<div class="bench-row" data-generator="hugo"><span class="bench-label">Hugo</span><span class="bench-bar" style="--value: 0.059"></span><span class="bench-value">0.086 s</span></div>
+<div class="bench-row" data-generator="jekyll"><span class="bench-label">Jekyll</span><span class="bench-bar" style="--value: 0.44"></span><span class="bench-value">0.645 s</span></div>
+<div class="bench-row" data-generator="eleventy"><span class="bench-label">Eleventy</span><span class="bench-bar" style="--value: 0.921"></span><span class="bench-value">1.349 s</span></div>
+<div class="bench-row" data-generator="astro"><span class="bench-label">Astro</span><span class="bench-bar" style="--value: 1"></span><span class="bench-value">1.465 s</span></div>
 <h4>4,000 files</h4>
-<div class="bench-row" data-generator="douze"><span class="bench-label">Douze</span><span class="bench-bar" style="--value: 0.023"></span><span class="bench-value">0.140 s</span></div>
-<div class="bench-row" data-generator="hugo"><span class="bench-label">Hugo</span><span class="bench-bar" style="--value: 0.047"></span><span class="bench-value">0.291 s</span></div>
-<div class="bench-row" data-generator="jekyll"><span class="bench-label">Jekyll</span><span class="bench-bar" style="--value: 0.302"></span><span class="bench-value">1.854 s</span></div>
-<div class="bench-row" data-generator="eleventy"><span class="bench-label">Eleventy</span><span class="bench-bar" style="--value: 1"></span><span class="bench-value">6.136 s</span></div>
-<div class="bench-row" data-generator="astro"><span class="bench-label">Astro</span><span class="bench-bar" style="--value: 0.483"></span><span class="bench-value">2.964 s</span></div>
+<div class="bench-row" data-generator="douze"><span class="bench-label">Douze</span><span class="bench-bar" style="--value: 0.018"></span><span class="bench-value">0.110 s</span></div>
+<div class="bench-row" data-generator="hugo"><span class="bench-label">Hugo</span><span class="bench-bar" style="--value: 0.046"></span><span class="bench-value">0.281 s</span></div>
+<div class="bench-row" data-generator="jekyll"><span class="bench-label">Jekyll</span><span class="bench-bar" style="--value: 0.31"></span><span class="bench-value">1.882 s</span></div>
+<div class="bench-row" data-generator="eleventy"><span class="bench-label">Eleventy</span><span class="bench-bar" style="--value: 1"></span><span class="bench-value">6.068 s</span></div>
+<div class="bench-row" data-generator="astro"><span class="bench-label">Astro</span><span class="bench-bar" style="--value: 0.495"></span><span class="bench-value">3.002 s</span></div>
 </div>
 
-Douze is the fastest at every size, and takes about half the time of Hugo, the next one, for the same blog. Both are well
-ahead of the others. At 4000 files Douze builds the blog in 0.140 s, against 0.291 s for Hugo, 1.854 s for Jekyll, 2.964 s
-for Astro and 6.136 s for Eleventy.
+Douze is the fastest at every size, and takes 39 to 49% of the time of Hugo, the next one, for the same blog. Both are
+well ahead of the others. At 4000 files Douze builds the blog in 0.110 s, against 0.281 s for Hugo, 1.882 s for Jekyll,
+3.002 s for Astro and 6.068 s for Eleventy.
 
 ### Rebuilds from the disk cache
 
@@ -147,10 +147,10 @@ same site with that cache and no change, fastest of 3 runs:
 
 | | 250 | 500 | 1000 | 2000 | 4000 |
 |---|---:|---:|---:|---:|---:|
-| Douze, rebuild with the cache | 0.016 | 0.019 | 0.028 | 0.042 | 0.080 |
+| Douze, rebuild with the cache | 0.014 | 0.018 | 0.025 | 0.040 | 0.070 |
 
-A rebuild of 4000 posts takes a bit more than half the time of the clean build. The other generators were not measured this way: their
-caches were deleted before each run, as the benchmark requires.
+A rebuild of 4000 posts takes about two thirds of the time of the clean build. The other generators were not measured
+this way: their caches were deleted before each run, as the benchmark requires.
 
 ## Caveats
 
@@ -163,13 +163,14 @@ caches were deleted before each run, as the benchmark requires.
 - Douze and Hugo use every core of the VM. Eleventy and Jekyll do most of their work on one thread.
 - Docker on macOS runs in a Linux VM. The sites are in the container's file system to keep the macOS file sharing
   out of the measure, but the numbers are those of that VM, not of macOS or of a Linux machine.
-- Douze has no stable release yet: this is a build of the repository at commit `f070fc7`, with two older
-  packages (see [Environment](#environment)).
-- The VM has 4 of the machine's 14 cores. The results published here before are not comparable: before 2026-12-02
-  the VM had 14 cores, and on that day it was Docker Desktop's, on another version of macOS, with another blog for Hugo.
-- 3 runs per size is few, and the machine was in use (load average 4 to 12). Clean builds of one size differ by up to
-  52% for Douze (0.140 to 0.213 s at 4000 files) and 10% for Hugo. The slowest run of Douze is still faster than the
-  fastest of Hugo at every size.
+- Douze has no stable release yet: this is a build of the repository at commit `209ea92`, with older
+  versions of three packages (see [Environment](#environment)).
+- The VM has 4 of the machine's 14 cores. The results published here before 2026-12-24 are not comparable: before
+  2026-12-02 the VM had 14 cores, and on that day it was Docker Desktop's, on another version of macOS, with another
+  blog for Hugo.
+- 3 runs per size is few, and the machine was in use (load average 3 to 7). Clean builds of one size differ by up to
+  53% for Douze (0.019 to 0.029 s at 250 files; 18% at 4000 files) and 15% for Hugo. The
+  slowest run of Douze is still faster than the fastest of Hugo at every size.
 - The Markdown files are small and plain. On a real site, templates, images and code highlighting take most of the build
   time.
 
@@ -213,48 +214,48 @@ Seconds, lower is better. Fastest of 3 runs:
 
 | Generator | 1,000 | 4,000 | 16,000 |
 |---|---:|---:|---:|
-| Douze | 0.184 | 0.628 | 2.365 |
-| Hugo | 0.590 | 2.286 | 9.903 |
-| Eleventy | 1.199 | 4.221 | 21.278 |
-| Astro | 4.357 | 14.189 | failed |
-| Jekyll | 4.963 | 19.074 | 80.352 |
+| Douze | 0.178 | 0.595 | 2.236 |
+| Hugo | 0.602 | 2.291 | 9.929 |
+| Eleventy | 1.205 | 4.186 | 21.287 |
+| Astro | 4.612 | 14.428 | failed |
+| Jekyll | 5.263 | 19.957 | 79.064 |
 
 Median of 3 runs:
 
 | Generator | 1,000 | 4,000 | 16,000 |
 |---|---:|---:|---:|
-| Douze | 0.191 | 0.637 | 2.609 |
-| Hugo | 0.599 | 2.294 | 9.917 |
-| Eleventy | 1.213 | 4.228 | 21.308 |
-| Astro | 4.376 | 14.212 | failed |
-| Jekyll | 5.255 | 19.394 | 80.536 |
+| Douze | 0.183 | 0.603 | 2.312 |
+| Hugo | 0.604 | 2.318 | 10.024 |
+| Eleventy | 1.217 | 4.271 | 21.746 |
+| Astro | 4.717 | 14.494 | failed |
+| Jekyll | 5.314 | 20.057 | 79.773 |
 
 <div class="bench-chart">
 <h4>1,000 pages</h4>
-<div class="bench-row" data-generator="douze"><span class="bench-label">Douze</span><span class="bench-bar" style="--value: 0.037"></span><span class="bench-value">0.184 s</span></div>
-<div class="bench-row" data-generator="hugo"><span class="bench-label">Hugo</span><span class="bench-bar" style="--value: 0.119"></span><span class="bench-value">0.590 s</span></div>
-<div class="bench-row" data-generator="eleventy"><span class="bench-label">Eleventy</span><span class="bench-bar" style="--value: 0.242"></span><span class="bench-value">1.199 s</span></div>
-<div class="bench-row" data-generator="astro"><span class="bench-label">Astro</span><span class="bench-bar" style="--value: 0.878"></span><span class="bench-value">4.357 s</span></div>
-<div class="bench-row" data-generator="jekyll"><span class="bench-label">Jekyll</span><span class="bench-bar" style="--value: 1"></span><span class="bench-value">4.963 s</span></div>
+<div class="bench-row" data-generator="douze"><span class="bench-label">Douze</span><span class="bench-bar" style="--value: 0.034"></span><span class="bench-value">0.178 s</span></div>
+<div class="bench-row" data-generator="hugo"><span class="bench-label">Hugo</span><span class="bench-bar" style="--value: 0.114"></span><span class="bench-value">0.602 s</span></div>
+<div class="bench-row" data-generator="eleventy"><span class="bench-label">Eleventy</span><span class="bench-bar" style="--value: 0.229"></span><span class="bench-value">1.205 s</span></div>
+<div class="bench-row" data-generator="astro"><span class="bench-label">Astro</span><span class="bench-bar" style="--value: 0.876"></span><span class="bench-value">4.612 s</span></div>
+<div class="bench-row" data-generator="jekyll"><span class="bench-label">Jekyll</span><span class="bench-bar" style="--value: 1"></span><span class="bench-value">5.263 s</span></div>
 <h4>4,000 pages</h4>
-<div class="bench-row" data-generator="douze"><span class="bench-label">Douze</span><span class="bench-bar" style="--value: 0.033"></span><span class="bench-value">0.628 s</span></div>
-<div class="bench-row" data-generator="hugo"><span class="bench-label">Hugo</span><span class="bench-bar" style="--value: 0.12"></span><span class="bench-value">2.286 s</span></div>
-<div class="bench-row" data-generator="eleventy"><span class="bench-label">Eleventy</span><span class="bench-bar" style="--value: 0.221"></span><span class="bench-value">4.221 s</span></div>
-<div class="bench-row" data-generator="astro"><span class="bench-label">Astro</span><span class="bench-bar" style="--value: 0.744"></span><span class="bench-value">14.189 s</span></div>
-<div class="bench-row" data-generator="jekyll"><span class="bench-label">Jekyll</span><span class="bench-bar" style="--value: 1"></span><span class="bench-value">19.074 s</span></div>
+<div class="bench-row" data-generator="douze"><span class="bench-label">Douze</span><span class="bench-bar" style="--value: 0.03"></span><span class="bench-value">0.595 s</span></div>
+<div class="bench-row" data-generator="hugo"><span class="bench-label">Hugo</span><span class="bench-bar" style="--value: 0.115"></span><span class="bench-value">2.291 s</span></div>
+<div class="bench-row" data-generator="eleventy"><span class="bench-label">Eleventy</span><span class="bench-bar" style="--value: 0.21"></span><span class="bench-value">4.186 s</span></div>
+<div class="bench-row" data-generator="astro"><span class="bench-label">Astro</span><span class="bench-bar" style="--value: 0.723"></span><span class="bench-value">14.428 s</span></div>
+<div class="bench-row" data-generator="jekyll"><span class="bench-label">Jekyll</span><span class="bench-bar" style="--value: 1"></span><span class="bench-value">19.957 s</span></div>
 <h4>16,000 pages</h4>
-<div class="bench-row" data-generator="douze"><span class="bench-label">Douze</span><span class="bench-bar" style="--value: 0.029"></span><span class="bench-value">2.365 s</span></div>
-<div class="bench-row" data-generator="hugo"><span class="bench-label">Hugo</span><span class="bench-bar" style="--value: 0.123"></span><span class="bench-value">9.903 s</span></div>
-<div class="bench-row" data-generator="eleventy"><span class="bench-label">Eleventy</span><span class="bench-bar" style="--value: 0.265"></span><span class="bench-value">21.278 s</span></div>
+<div class="bench-row" data-generator="douze"><span class="bench-label">Douze</span><span class="bench-bar" style="--value: 0.028"></span><span class="bench-value">2.236 s</span></div>
+<div class="bench-row" data-generator="hugo"><span class="bench-label">Hugo</span><span class="bench-bar" style="--value: 0.126"></span><span class="bench-value">9.929 s</span></div>
+<div class="bench-row" data-generator="eleventy"><span class="bench-label">Eleventy</span><span class="bench-bar" style="--value: 0.269"></span><span class="bench-value">21.287 s</span></div>
 <div class="bench-row" data-generator="astro"><span class="bench-label">Astro</span><span class="bench-bar" style="--value: 0"></span><span class="bench-value">failed</span></div>
-<div class="bench-row" data-generator="jekyll"><span class="bench-label">Jekyll</span><span class="bench-bar" style="--value: 1"></span><span class="bench-value">80.352 s</span></div>
+<div class="bench-row" data-generator="jekyll"><span class="bench-label">Jekyll</span><span class="bench-bar" style="--value: 1"></span><span class="bench-value">79.064 s</span></div>
 </div>
 
-Astro fails at 16,000 pages, on every run, after about 43 s: writing its content layer data store throws
+Astro fails at 16,000 pages, on every run, after about 42 s: writing its content layer data store throws
 `Invalid string length` (the store is serialized as one string, larger than V8 allows).
 
-Douze takes 24 to 31% of the time of Hugo, the next fastest: 16,000 pages in 2.4 s against 9.9 s. Eleventy takes 21 s,
-Jekyll 80 s, and Astro cannot build that many. Douze and Hugo keep the 4 CPUs busy, the others little more than one.
+Douze takes 23 to 30% of the time of Hugo, the next fastest: 16,000 pages in 2.2 s against 9.9 s. Eleventy takes 21 s,
+Jekyll 79 s, and Astro cannot build that many. Douze and Hugo keep the 4 CPUs busy, the others little more than one.
 
 ### CPU utilization
 
@@ -263,7 +264,7 @@ busy; the VM has 4.
 
 | Generator | 1,000 | 4,000 | 16,000 |
 |---|---:|---:|---:|
-| Douze | 3.5 | 3.6 | 3.4 |
+| Douze | 3.5 | 3.7 | 3.7 |
 | Hugo | 3.7 | 3.8 | 3.8 |
 | Jekyll | 1.0 | 1.0 | 1.0 |
 | Eleventy | 1.3 | 1.2 | 1.3 |
@@ -275,9 +276,9 @@ Fastest of 3 runs, after a first build that writes the cache:
 
 | Generator | 1,000 | 4,000 | 16,000 |
 |---|---:|---:|---:|
-| Douze, disk cache | 0.029 | 0.075 | 0.237 |
-| Jekyll, `--incremental` | 0.288 | 0.645 | 1.980 |
-| Astro, content layer cache | 1.718 | 4.619 | failed |
+| Douze, disk cache | 0.026 | 0.069 | 0.237 |
+| Jekyll, `--incremental` | 0.320 | 0.597 | 1.959 |
+| Astro, content layer cache | 1.713 | 4.639 | failed |
 
 Hugo has no persistent cache for pages, and Eleventy's `--incremental` only applies to `--watch` and `--serve`, so they
 were not measured this way.
@@ -290,8 +291,8 @@ were not measured this way.
 - The highlighters are different: Douze and Shiki use TextMate grammars, which are slower and more precise than Chroma,
   Prism or Rouge.
 - Each site was written for this scenario by the Douze project, from each generator's documentation.
-- The same as above: Docker in a VM on macOS, a build of Douze at commit `f070fc7` with two older packages, and 3 runs
-  per size.
+- The same as above: Docker in a VM on macOS, a build of Douze at commit `209ea92` with older versions of three
+  packages, and 3 runs per size.
 
 `bench/ssg-comparison/run-docs-heavy.sh` runs it again, and `results-docs-heavy.md` next to it has every number, the
 page counts and the versions.

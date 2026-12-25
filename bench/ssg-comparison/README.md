@@ -26,9 +26,10 @@ Each run also compares the HTML files written with the pages the generator is ex
 build fails, or that misses a page or writes another one, is reported as failed. Then `check-sites.mjs` compares the
 blogs themselves (["The check"](#the-check)), and `run.sh` stops before the report when they are not equivalent.
 
-The committed results of both scenarios are from 2026-12-24, with Douze at `f070fc7`, built with Markdig 1.6.0 and
-Meziantou.Framework.Mermaid 1.0.16 instead of the versions it pins (1.8.0 and 1.0.18), which the package feed of the
-machine did not have.
+The committed results of both scenarios are from 2026-12-24, with Douze at `209ea92`, built with older versions of
+three packages because the package feed of the machine did not have the pinned ones: Markdig 1.6.0 (pinned: 1.8.0),
+Meziantou.Framework.Mermaid 1.0.16 (1.0.18) and PublishWithSatoriGC 11.0.0-satori.42242472725.2
+(11.0.2-satori.50427786344.1).
 
 The Markdown samples are the benchmark's (`_markdown-samples/<size>`, borrowed from Sean C Davis's SSG build performance
 repository), at the commit pinned in `versions.env`: a `title` in front matter and three paragraphs of lorem ipsum,
