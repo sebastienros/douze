@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Sockets;
 using Xunit;
 
 namespace Douze.Tests;
@@ -10,7 +9,7 @@ public class FreePortTests
     public void AnotherPortIsUsedWhenTheProbedOneIsTaken()
     {
         var ports = new List<int>();
-        TcpListener? other = null;
+        HttpListener? other = null;
 
         try
         {
@@ -18,17 +17,9 @@ public class FreePortTests
             {
                 ports.Add(port);
 
-                if (other == null)
-                {
-                    // Takes the port between the probe and the start.
-                    other = new TcpListener(IPAddress.Loopback, port) { ExclusiveAddressUse = true };
-                    other.Start();
-                }
-
-                var listener = new HttpListener();
-                listener.Prefixes.Add($"http://localhost:{port}/");
-                listener.Start();
-                return listener;
+                // Another test takes the port between the probe and the start.
+                other ??= Start(port);
+                return Start(port);
             });
 
             Assert.True(listener.IsListening);
@@ -37,7 +28,15 @@ public class FreePortTests
         }
         finally
         {
-            other?.Dispose();
+            other?.Close();
+        }
+
+        static HttpListener Start(int port)
+        {
+            var listener = new HttpListener();
+            listener.Prefixes.Add($"http://localhost:{port}/");
+            listener.Start();
+            return listener;
         }
     }
 

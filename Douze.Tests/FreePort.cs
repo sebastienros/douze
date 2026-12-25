@@ -53,10 +53,16 @@ internal static class FreePort
         return listener;
     }
 
+    /// <summary>
+    /// Returns a port that is free on every address: <c>localhost</c> is <c>127.0.0.1</c> or <c>::1</c>, depending on the
+    /// machine. The socket is bound only: a firewall can ask about one that listens on every address.
+    /// </summary>
     private static int Probe()
     {
-        using var probe = new TcpListener(IPAddress.Loopback, 0);
-        probe.Start();
-        return ((IPEndPoint)probe.LocalEndpoint).Port;
+        using var probe = Socket.OSSupportsIPv6
+            ? new Socket(AddressFamily.InterNetworkV6, SocketType.Stream, ProtocolType.Tcp) { DualMode = true }
+            : new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        probe.Bind(new IPEndPoint(Socket.OSSupportsIPv6 ? IPAddress.IPv6Any : IPAddress.Any, 0));
+        return ((IPEndPoint)probe.LocalEndPoint!).Port;
     }
 }
