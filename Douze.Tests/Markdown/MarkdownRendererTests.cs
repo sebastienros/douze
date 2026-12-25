@@ -63,6 +63,32 @@ public class MarkdownRendererTests
         Assert.Contains("<table>", html);
     }
 
+    // Tables.
+
+    [Theory]
+    [InlineData("`a \\| b`", "<code>a | b</code>")]
+    [InlineData("`a \\| b \\| c` and **`d \\| e`**", "<code>a | b | c</code> and <strong><code>d | e</code></strong>")]
+    [InlineData("a \\| b", "a | b")]
+    [InlineData("`a \\\\| b`", "<code>a \\| b</code>")]
+    [InlineData("`a \\ b \\n`", "<code>a \\ b \\n</code>")]
+    public async Task EscapedPipeInACellIsAPipe(string cell, string expected)
+    {
+        foreach (var extension in new[] { "pipetables", "gfm-pipetables" })
+        {
+            var html = await RenderAsync($"| {cell} | c |\n|---|---|\n| {cell} | text |", new MarkdownOptions { Extensions = [extension] });
+
+            Assert.Contains($"<th>{expected}</th>\n<th>c</th>", html);
+            Assert.Contains($"<td>{expected}</td>\n<td>text</td>", html);
+        }
+    }
+
+    [Fact]
+    public async Task BackslashBeforeAPipeStaysInCodeOutsidePipeTables()
+    {
+        Assert.Contains("<p><code>a \\| b</code></p>", await RenderAsync("`a \\| b`"));
+        Assert.Contains("<code>a \\| b</code>", await RenderAsync("+----------+\n| `a \\| b` |\n+----------+", new MarkdownOptions { Extensions = ["gridtables", "pipetables"] }));
+    }
+
     // Asides.
 
     [Fact]
