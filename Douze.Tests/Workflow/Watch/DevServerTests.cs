@@ -152,6 +152,7 @@ public sealed class DevServerTests : IAsyncDisposable
         Write("/styles.css", "body { color: red; }");
         Write("/data/a.json", "{}");
         Write("/image.png", "PNG");
+        Write("/module.wasm", "\0asm");
 
         using var css = await _client.GetAsync("/styles.css", Ct);
         Assert.Equal(HttpStatusCode.OK, css.StatusCode);
@@ -164,6 +165,10 @@ public sealed class DevServerTests : IAsyncDisposable
 
         using var png = await _client.GetAsync("/image.png", Ct);
         Assert.Equal("image/png", png.Content.Headers.ContentType!.ToString());
+
+        // Browsers compile a module while it downloads with this type only.
+        using var wasm = await _client.GetAsync("/module.wasm", Ct);
+        Assert.Equal("application/wasm", wasm.Content.Headers.ContentType!.ToString());
 
         using var head = await _client.SendAsync(new HttpRequestMessage(HttpMethod.Head, "/styles.css"), Ct);
         Assert.Equal(HttpStatusCode.OK, head.StatusCode);
