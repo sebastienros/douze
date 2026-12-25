@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Text;
 using Douze.FileSystems;
@@ -28,29 +27,15 @@ public sealed class DevServerTests : IAsyncDisposable
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     /// <summary>
-    /// Starts a server on a free port: another process may take the port between the probe and the start.
+    /// Starts a server on a free port.
     /// </summary>
-    internal static DevServer StartServer(string root, LiveReload reload, string basePath = "", string host = DevServer.DefaultHost)
-    {
-        for (var attempt = 0; ; attempt++)
+    internal static DevServer StartServer(string root, LiveReload reload, string basePath = "", string host = DevServer.DefaultHost) =>
+        FreePort.Listen(port =>
         {
-            var probe = new TcpListener(IPAddress.Loopback, 0);
-            probe.Start();
-            var port = ((IPEndPoint)probe.LocalEndpoint).Port;
-            probe.Stop();
-
             var server = new DevServer(() => root, host, port, reload, () => basePath);
-
-            try
-            {
-                server.Start();
-                return server;
-            }
-            catch (DouzeException) when (attempt < 5)
-            {
-            }
-        }
-    }
+            server.Start();
+            return server;
+        });
 
     private void Write(string path, string content)
     {

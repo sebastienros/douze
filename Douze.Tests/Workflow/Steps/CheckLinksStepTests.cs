@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Sockets;
 using Douze.FileSystems;
 using Douze.Nodes;
 using Douze.Progress;
@@ -203,19 +202,13 @@ public class CheckLinksStepTests : CacheTestBase
     /// </summary>
     private sealed class LocalServer : IDisposable
     {
-        private readonly HttpListener _listener = new();
+        private readonly HttpListener _listener;
         private int _requests;
 
         public LocalServer()
         {
-            var probe = new TcpListener(IPAddress.Loopback, 0);
-            probe.Start();
-            var port = ((IPEndPoint)probe.LocalEndpoint).Port;
-            probe.Stop();
-
-            Url = $"http://localhost:{port}/";
-            _listener.Prefixes.Add(Url);
-            _listener.Start();
+            _listener = FreePort.StartHttpListener(out var url);
+            Url = url;
             _ = ServeAsync();
         }
 

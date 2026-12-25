@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using System.Formats.Tar;
 using System.IO.Compression;
 using System.Net;
-using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -14,15 +13,13 @@ namespace Douze.Tests.Tools;
 /// </summary>
 internal sealed class FakeRegistry : IDisposable
 {
-    private readonly HttpListener _listener = new();
+    private readonly HttpListener _listener;
     private readonly ConcurrentDictionary<string, (int Status, byte[] Body)> _responses = new(StringComparer.Ordinal);
 
     public FakeRegistry()
     {
-        var port = FreePort();
-        Url = new Uri($"http://localhost:{port}/registry/");
-        _listener.Prefixes.Add($"http://localhost:{port}/");
-        _listener.Start();
+        _listener = FreePort.StartHttpListener(out var url);
+        Url = new Uri(url + "registry/");
         _ = Task.Run(ServeAsync);
     }
 
@@ -35,13 +32,6 @@ internal sealed class FakeRegistry : IDisposable
     /// The paths and queries of the requests, in order.
     /// </summary>
     public ConcurrentQueue<string> Requests { get; } = new();
-
-    private static int FreePort()
-    {
-        using var socket = new TcpListener(IPAddress.Loopback, 0);
-        socket.Start();
-        return ((IPEndPoint)socket.LocalEndpoint).Port;
-    }
 
     private async Task ServeAsync()
     {
