@@ -26,6 +26,7 @@ internal static class BuiltInSteps
             ["image-map"] = static d => new ImageMapStep(d),
             ["pictures"] = static d => new PicturesStep(d),
             ["social-image"] = static d => new SocialImageStep(d),
+            ["bundle"] = static d => new BundleStep(d),
             ["write"] = static d => new WriteStep(d),
             ["localize"] = static d => new LocalizeStep(d),
             ["versions"] = static d => new VersionsStep(d),

@@ -17,7 +17,7 @@ A name in a page, its layouts and the includes and shortcodes they use resolves 
 2. the data of its folder, then of each parent folder up to the root (folder data files, from a `data` step with
    `scope: folder`);
 3. the site data (the files of the data folder, from a `data` step with `scope: site`) and the values that reduce steps
-   publish (`collections`, `images`);
+   publish (`collections`, `images`, `bundles`);
 4. the `site` and `vars` sections of `douze.yml` (`site.url`, `site.locales`, `vars.<name>`);
 5. in a layout, the front matter of the layouts, the innermost first;
 6. the `sidebar` that `collect` [generates from the folders](#sidebar).
@@ -200,6 +200,12 @@ Published by the [versions step](steps/versions.md) as site data, for a site wit
 |---|---|---|
 | `image` | [images](steps/images.md), on each file it emits | `{ source, url, width, height, format, variants }`, `variants` being a list of `{ url, width, height, format }`. |
 | `images` | [image-map](steps/image-map.md), as site data | The `image` values by source url: `images["/docs/images/x.png"].width`. |
+
+## Bundle data
+
+| Name | Set by | Value |
+|---|---|---|
+| `bundles` | [bundle](steps/bundle.md), as site data (or its `name`) | The emitted entries by normalized entry path: `bundles["/assets/js/main.ts"]` has `{ url, hash, length }`, plus `css` when a script imports CSS. |
 
 ## API data
 

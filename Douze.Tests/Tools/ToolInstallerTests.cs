@@ -281,6 +281,56 @@ public sealed class ToolInstallerTests : IDisposable
         Assert.Matches("^(osx|linux|linux-musl|win|[a-z]+)-[a-z0-9]+$", platform);
     }
 
+    [Fact]
+    public async Task WindowsExecutableOverridesExecutablePathOnWindows()
+    {
+        var winTarball = FakeRegistry.Tarball(("package/esbuild.exe", "fake-win-binary"));
+        var unixTarball = FakeRegistry.Tarball(("package/bin/esbuild", "#!/bin/sh\necho unix\n"));
+        _registry.Publish("@fake/win32-x64", "1.0.0", winTarball);
+        _registry.Publish("@fake/linux-x64", "1.0.0", unixTarball);
+
+        var tool = new NpmTool(
+            "fake-esbuild",
+            "1.0.0",
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["win-x64"] = "@fake/win32-x64",
+                ["linux-x64"] = "@fake/linux-x64",
+            },
+            "package/bin/esbuild",
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["win-x64"] = Sri(winTarball),
+                ["linux-x64"] = Sri(unixTarball),
+            },
+            WindowsExecutable: "package/esbuild.exe");
+
+        var winPath = await Installer().InstallAsync(tool, "1.0.0", Ct, "win-x64");
+        var linuxPath = await Installer().InstallAsync(tool, "1.0.0", Ct, "linux-x64");
+
+        Assert.Equal(Path.Combine(_root, "fake-esbuild", "1.0.0", "win-x64", "package", "esbuild.exe"), winPath);
+        Assert.Equal(Path.Combine(_root, "fake-esbuild", "1.0.0", "linux-x64", "package", "bin", "esbuild"), linuxPath);
+        Assert.Equal(winPath, Installer().FindInstalled(tool, "1.0.0", "win-x64"));
+        Assert.Equal(linuxPath, Installer().FindInstalled(tool, "1.0.0", "linux-x64"));
+    }
+
+    [Fact]
+    public void EsbuildCoversAllPublishedPlatformsAndIsNotInKnownCommandTools()
+    {
+        var esbuild = NpmTool.Esbuild;
+
+        foreach (var platform in new[] { "osx-arm64", "osx-x64", "linux-x64", "linux-musl-x64", "linux-arm64", "linux-musl-arm64", "linux-arm", "win-x64", "win-arm64" })
+        {
+            Assert.True(esbuild.Packages.ContainsKey(platform), $"missing package for {platform}");
+            Assert.True(esbuild.KnownIntegrity.ContainsKey(platform), $"missing integrity for {platform}");
+            _ = Integrity.Parse(esbuild.KnownIntegrity[platform]);
+        }
+
+        Assert.Equal("package/bin/esbuild", esbuild.Executable);
+        Assert.Equal("package/esbuild.exe", esbuild.WindowsExecutable);
+        Assert.False(NpmTool.Known.ContainsKey("esbuild"));
+    }
+
     public void Dispose()
     {
         _registry.Dispose();

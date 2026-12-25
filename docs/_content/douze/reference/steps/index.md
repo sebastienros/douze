@@ -53,6 +53,7 @@ steps:
 | [image-map](image-map.md) | reduce | every file | | Publishes `images`, the images by source url. |
 | [pictures](pictures.md) | map | `**/*.html` | | Rewrites the `<img>` of known images into responsive markup. |
 | [social-image](social-image.md) | map | `**/*.html`, `**/*.md` | | Renders an Open Graph image per page. |
+| [bundle](bundle.md) | reduce | every file with `inputs`, else `**/*.{js,mjs,cjs,ts,mts,cts,jsx,tsx,css}` | | Bundles, minifies and fingerprints scripts and stylesheets, with optional `package-lock.json` packages. |
 | [layout](layout.md) | map | `**/*.html` | `layout` | Applies layouts. |
 | [links](check-links.md#links) | map | `**/*.html` | | Reads the links and anchors of pages into `links` and `anchors`, and adds the [folder a site is served under](check-links.md#base-path). |
 | [check-links](check-links.md) | reduce | every file | | Fails the build on links to missing files or anchors. |
