@@ -120,9 +120,13 @@ access. `douze doctor` reports both as `download` until cached.
 ## Caching
 
 The step is a reduce step cached by its consumed files, its options, the engine version (or local binary content), the
-`packages` lockfile and any `tsconfig.json`, `package.json` or lockfile present at the root of the source folder. When
-none of those changed, the step replays its emitted files and bundle manifest from the cache without starting the
-bundler.
+`packages` lockfile and any `tsconfig.json`, `package.json` or lockfile present at the root of the source folder. It also
+depends on the files that the scripts import without being inputs of the step, such as a `.json` file or a package of
+`node_modules`. When none of those changed, the step replays its emitted files and bundle manifest from the cache without
+starting the bundler.
+
+When a script imports a file from outside the source folder, the step runs in every build: Douze cannot tell that this
+file changed.
 
 In `douze watch` and `douze serve`, changes to consumed files, the configured `packages` lockfile, `tsconfig.json`,
 `package.json` or files imported outside the step's inputs trigger a rebuild.
@@ -145,6 +149,9 @@ During the build, bundler syntax and import resolution errors include the source
 ```
 error: js: assets/main.js(1,23): Could not resolve "./missing.js"
 ```
+
+When an earlier step changed the script, the error names its path in the site, such as `/assets/main.js`. The line and the
+column are those of the changed script.
 
 Missing entries and lockfile problems fail the build with a message naming the file:
 

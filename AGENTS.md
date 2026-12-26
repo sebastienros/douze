@@ -76,7 +76,7 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
   changed files) and the source snapshot; `DevServer` serves the output folder (`HttpListener`) and `LiveReload` sends
   the changed URLs to `livereload.js` over a WebSocket (`/__douze/socket`; an event stream would hold one of the browser's 6 connections per host for each open page).
 - `Douze/Workflow/Yaml/`: `douze.yml` loading. `YamlSource` keeps the position of every node, `WorkflowLoader` reads `site` (`SiteSettings`) and `steps` and reports every error with its line and column, `WorkflowSchema` is the field table shared by the loader and `--print-workflow`.
-- `Douze/Workflow/Commands/`: `run:` steps in the modes `filter` (a process per file), `batch` (a process per input or group) and `worker` (one process, JSON lines over stdin and stdout, `WorkerProtocol`). `ProcessRunner` starts processes and kills their tree on timeout (`ProcessTree`, which avoids `Process.Kill(entireProcessTree: true)` on Unix: it can hang forever on macOS); `douze-worker.mjs` is the Node helper printed by `douze worker-helper`. A batch unit works in a temporary folder deleted after its run: `SitePaths` turns the paths a tool writes to stderr into those of the site, unless `--verbose` keeps the folder.
+- `Douze/Workflow/Commands/`: `run:` steps in the modes `filter` (a process per file), `batch` (a process per input or group) and `worker` (one process, JSON lines over stdin and stdout, `WorkerProtocol`). `ProcessRunner` starts processes and kills their tree on timeout (`ProcessTree`, which avoids `Process.Kill(entireProcessTree: true)` on Unix: it can hang forever on macOS); `douze-worker.mjs` is the Node helper printed by `douze worker-helper`. A batch unit works in a temporary folder deleted after its run: `SitePaths` turns the paths a tool writes to stderr into those of the site, unless `--verbose` keeps the folder (the `bundle` step uses it too).
 - `Douze/Twoslash/`: the `hover-typescript` step's engine (`Workflow/Steps/TwoslashStep.cs`): twoslash's notations
   (`TwoslashMarkup`, a port of twoslash's parsing, positions in UTF-16 code units like JavaScript), the words to hover
   (`IdentifierScanner`), and `TwoslashChecker`, which checks every snippet of a build with a TypeScript 7 language
@@ -96,7 +96,8 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
   `bundle_url`). `IBundlerEngine` abstracts the bundler so the backend can be swapped without changing `douze.yml`;
   `EsbuildEngine` runs the pinned `NpmTool.Esbuild` binary directly against the source folder when files match disk
   (or stages upstream-modified files), exposes `packages` via `NODE_PATH`, and reads `--metafile` to publish the
-  `bundles` site scope (or `with.name`).
+  `bundles` site scope (or `with.name`). A file that a script imports without being an input of the step is a dependency
+  of the unit, or keeps its result out of the cache when it is outside the source folder.
 - `Douze/Highlighting/`: the `highlight` step's engine (`Workflow/Steps/HighlightStep.cs`). `TextMateBundle` reads the
   bundled grammars and themes (`textmate.zip`, written by `scripts/update-textmate.cs`: tm-grammars and tm-themes at the
   versions of Shiki); `CodeGrammar` is a grammar of the step, `CodeGrammar.Tint` those of Tint.Grammars;
