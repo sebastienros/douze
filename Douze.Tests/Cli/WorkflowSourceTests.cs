@@ -83,7 +83,7 @@ public class WorkflowSourceTests : IDisposable
 
         // No 'steps': the default workflow over the folders of the 'site' section.
         Assert.Null(workflow.SourceFile);
-        Assert.Equal(["docs/**", "!docs/**/*.{yml,yaml,json,xml}"], workflow.Steps.Single(x => x.Name == "pages").Inputs);
+        Assert.Equal(["docs/**", "!docs/**/*.{yml,yaml,json,xml,toml}"], workflow.Steps.Single(x => x.Name == "pages").Inputs);
     }
 
     [Fact]

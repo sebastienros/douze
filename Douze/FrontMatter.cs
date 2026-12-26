@@ -3,23 +3,46 @@ using Douze.Nodes;
 namespace Douze;
 
 /// <summary>
-/// Splits the YAML front matter block (between two <c>---</c> lines) from the rest of a file.
+/// Splits the YAML (<c>---</c>) or TOML (<c>+++</c>) front matter block from the rest of a file.
 /// </summary>
 internal static class FrontMatter
 {
+    private enum Format
+    {
+        None,
+        Yaml,
+        Toml,
+    }
+
     /// <summary>
     /// Returns the front matter values (empty when there is no front matter) and the content without the block.
     /// </summary>
     /// <exception cref="YamlSyntaxException">The front matter is not valid YAML; the position is in <paramref name="text"/>.</exception>
+    /// <exception cref="TomlSyntaxException">The front matter is not valid TOML; the position is in <paramref name="text"/>.</exception>
     public static (NodeObject Values, string Content) Parse(string text)
     {
-        var (frontMatter, content) = Split(text);
+        var (rawBlock, content, format, blockStart) = SplitCore(text);
 
-        if (string.IsNullOrWhiteSpace(frontMatter))
+        if (format == Format.None || string.IsNullOrWhiteSpace(rawBlock))
         {
             return (new NodeObject(), content);
         }
 
+        if (format == Format.Toml)
+        {
+            try
+            {
+                return (TomlHelper.Parse(rawBlock), content);
+            }
+            catch (TomlSyntaxException e)
+            {
+                // The position in the file rather than in the block.
+                var startLine = text.AsSpan(0, blockStart).Count('\n');
+                throw new TomlSyntaxException(e.Reason, startLine + e.Line, e.Column);
+            }
+        }
+
+        var frontMatter = rawBlock.Trim();
         Node? node;
 
         try
@@ -29,7 +52,7 @@ internal static class FrontMatter
         catch (YamlSyntaxException e)
         {
             // The position in the file rather than in the block.
-            var start = text.AsSpan(0, text.IndexOf(frontMatter, StringComparison.Ordinal)).Count('\n');
+            var start = text.AsSpan(0, text.IndexOf(frontMatter, blockStart, StringComparison.Ordinal)).Count('\n');
             throw new YamlSyntaxException(e.Reason, start + e.Line, e.Column);
         }
 
@@ -46,36 +69,98 @@ internal static class FrontMatter
     /// </summary>
     public static (string FrontMatter, string Content) Split(string content)
     {
-        var fmStart = content.IndexOf("---", StringComparison.Ordinal);
+        var (rawBlock, body, format, _) = SplitCore(content);
+        return format == Format.None ? ("", content) : (rawBlock.Trim(), body);
+    }
 
-        // A block further down is content: a thematic break, or the front matter of a diagram in a fence.
-        if (content.Length < 6 || fmStart == -1 || !content.AsSpan(0, fmStart).IsWhiteSpace())
+    private static (string RawBlock, string Content, Format Format, int BlockStart) SplitCore(string content)
+    {
+        if (content.Length < 6)
         {
-            return ("", content);
+            return ("", content, Format.None, 0);
         }
 
-        var fmEnd = content.IndexOf("---", fmStart + 4, StringComparison.Ordinal);
+        var fmStart = 0;
 
-        if (fmEnd == -1)
+        while (fmStart < content.Length && char.IsWhiteSpace(content[fmStart]))
         {
-            return ("", content);
+            fmStart++;
         }
 
-        // Check --- appears at the start of a line. The end of the content counts as the end of a line.
-
-        if ((fmStart == 0 || content[fmStart - 1] == '\n') && (At(fmStart + 3) == '\n' || At(fmStart + 4) == '\n') && content[fmEnd - 1] == '\n' && (At(fmEnd + 3) == '\n' || At(fmEnd + 4) == '\n'))
+        if (fmStart + 6 > content.Length || (fmStart > 0 && content[fmStart - 1] != '\n'))
         {
-            var lineEnd = content.IndexOf('\n', fmEnd + 1);
-            var docStart = lineEnd == -1 ? content.Length : lineEnd + 1;
-            fmStart = content.IndexOf('\n', fmStart + 1) + 1;
-
-            var fm = content[fmStart..fmEnd].Trim();
-            var doc = content[docStart..];
-
-            return (fm, doc);
+            return ("", content, Format.None, 0);
         }
 
-        return ("", content);
+        var remaining = content.AsSpan(fmStart);
+        string delimiter;
+        Format format;
+
+        if (remaining.StartsWith("---"))
+        {
+            delimiter = "---";
+            format = Format.Yaml;
+        }
+        else if (remaining.StartsWith("+++"))
+        {
+            delimiter = "+++";
+            format = Format.Toml;
+        }
+        else
+        {
+            return ("", content, Format.None, 0);
+        }
+
+        int blockStart;
+
+        if (At(fmStart + 3) == '\n')
+        {
+            blockStart = fmStart + 4;
+        }
+        else if (At(fmStart + 3) == '\r' && At(fmStart + 4) == '\n')
+        {
+            blockStart = fmStart + 5;
+        }
+        else
+        {
+            return ("", content, Format.None, 0);
+        }
+
+        var searchFrom = blockStart;
+
+        while (searchFrom <= content.Length - 3)
+        {
+            var fmEnd = content.IndexOf(delimiter, searchFrom, StringComparison.Ordinal);
+
+            if (fmEnd == -1)
+            {
+                return ("", content, Format.None, 0);
+            }
+
+            if (content[fmEnd - 1] == '\n' && (At(fmEnd + 3) == '\n' || (At(fmEnd + 3) == '\r' && At(fmEnd + 4) == '\n')))
+            {
+                int docStart;
+
+                if (fmEnd + 3 >= content.Length)
+                {
+                    docStart = content.Length;
+                }
+                else if (content[fmEnd + 3] == '\n')
+                {
+                    docStart = fmEnd + 4;
+                }
+                else
+                {
+                    docStart = fmEnd + 5;
+                }
+
+                return (content[blockStart..fmEnd], content[docStart..], format, blockStart);
+            }
+
+            searchFrom = fmEnd + 3;
+        }
+
+        return ("", content, Format.None, 0);
 
         char At(int index) => index < content.Length ? content[index] : '\n';
     }

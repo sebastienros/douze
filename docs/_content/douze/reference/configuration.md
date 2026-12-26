@@ -561,18 +561,18 @@ Without `steps`, Douze runs this workflow for a site with `_content`, `_data` an
 ```yaml
 steps:
   site-data:
-    inputs: "_data/**/*.{yml,yaml,json,xml}"
+    inputs: "_data/**/*.{yml,yaml,json,xml,toml,csv,tsv}"
     uses: data
     with:
       scope: site
   folder-data:
-    inputs: "_content/**/*.{yml,yaml,json,xml}"
+    inputs: "_content/**/*.{yml,yaml,json,xml,toml}"
     uses: data
     with:
       scope: folder
       root: _content
   pages:
-    inputs: ["_content/**", "!_content/**/*.{yml,yaml,json,xml}"]
+    inputs: ["_content/**", "!_content/**/*.{yml,yaml,json,xml,toml}"]
     needs: [site-data, folder-data]
     uses: frontmatter
   permalink:
@@ -617,12 +617,12 @@ the data, includes and output folders and `douze.yml` are excluded from the page
 ```yaml
 steps:
   folder-data:
-    inputs: ["**/*.{yml,yaml,json,xml}", "!douze.yml"]
+    inputs: ["**/*.{yml,yaml,json,xml,toml}", "!douze.yml"]
     uses: data
     with:
       scope: folder
   pages:
-    inputs: ["**", "!**/*.{yml,yaml,json,xml}", "!douze.yml"]
+    inputs: ["**", "!**/*.{yml,yaml,json,xml,toml}", "!douze.yml"]
     needs: folder-data
     uses: frontmatter
   permalink:

@@ -107,6 +107,34 @@ internal partial class NodeValue
     /// </summary>
     /// <param name="value">The underlying value of the new <see cref="NodeValue"/> instance.</param>
     /// <returns>The new instance of the <see cref="NodeValue"/> class that contains the specified value.</returns>
+    public static NodeValue Create(DateOnly value) => new NodeValue<DateOnly>(value);
+
+    /// <summary>
+    ///   Initializes a new instance of the <see cref="NodeValue"/> class that contains the specified value.
+    /// </summary>
+    /// <param name="value">The underlying value of the new <see cref="NodeValue"/> instance.</param>
+    /// <returns>The new instance of the <see cref="NodeValue"/> class that contains the specified value.</returns>
+    public static NodeValue? Create(DateOnly? value) => value.HasValue ? new NodeValue<DateOnly>(value.Value) : null;
+
+    /// <summary>
+    ///   Initializes a new instance of the <see cref="NodeValue"/> class that contains the specified value.
+    /// </summary>
+    /// <param name="value">The underlying value of the new <see cref="NodeValue"/> instance.</param>
+    /// <returns>The new instance of the <see cref="NodeValue"/> class that contains the specified value.</returns>
+    public static NodeValue Create(TimeOnly value) => new NodeValue<TimeOnly>(value);
+
+    /// <summary>
+    ///   Initializes a new instance of the <see cref="NodeValue"/> class that contains the specified value.
+    /// </summary>
+    /// <param name="value">The underlying value of the new <see cref="NodeValue"/> instance.</param>
+    /// <returns>The new instance of the <see cref="NodeValue"/> class that contains the specified value.</returns>
+    public static NodeValue? Create(TimeOnly? value) => value.HasValue ? new NodeValue<TimeOnly>(value.Value) : null;
+
+    /// <summary>
+    ///   Initializes a new instance of the <see cref="NodeValue"/> class that contains the specified value.
+    /// </summary>
+    /// <param name="value">The underlying value of the new <see cref="NodeValue"/> instance.</param>
+    /// <returns>The new instance of the <see cref="NodeValue"/> class that contains the specified value.</returns>
     public static NodeValue Create(decimal value) => new NodeValue<decimal>(value);
 
     /// <summary>
@@ -300,6 +328,8 @@ internal partial class NodeValue
             {
                 Guid => Create((Guid)value),
                 DateTimeOffset => Create((DateTimeOffset)value),
+                DateOnly => Create((DateOnly)value),
+                TimeOnly => Create((TimeOnly)value),
                 _ => throw new InvalidOperationException($"Can't convert a {value.GetType()} to a NodeValue"),
             },
         };

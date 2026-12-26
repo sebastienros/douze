@@ -20,14 +20,14 @@ them are templates or command steps, and some are missing. Term pages and feeds 
 | `layouts/` | `site.includes: layouts`, with Liquid files |
 | `layouts/shortcodes/` | `layouts/shortcodes/` when `site.includes` is `layouts` (or `site.shortcodes`) |
 | `static/` | move its files into the content folder: files no step claims are copied |
-| `data/` | `site.data: data` (JSON, YAML, XML; not TOML or CSV) |
-| `assets/`, Hugo Pipes | files in the content folder; bundle and minify scripts and CSS with the [`bundle` step](../reference/steps/bundle.md) (or `tool: lightningcss` and [command steps](../guide/command-steps.md)) |
-| `i18n/en.toml` | `_data/i18n/en.yml` and the `t` filter ([Internationalization](../guide/internationalization.md)) |
+| `data/` | `site.data: data` (JSON, YAML, XML, TOML, CSV and TSV) |
+| `assets/`, Hugo Pipes | the [`bundle` step](../reference/steps/bundle.md) to bundle, transpile and minify scripts and CSS, the [`assets` step](../reference/steps/assets.md) for zero-download fingerprinting and CSS rewriting (or `tool: lightningcss` and [command steps](../guide/command-steps.md)) |
+| `i18n/en.toml` | `_data/i18n/en.toml` (or `.yml`) and the `t` filter ([Internationalization](../guide/internationalization.md)) |
 | `archetypes/`, `hugo new` | none |
 | `themes/`, modules | `site.theme: docs`, the [documentation theme](../guide/documentation-site.md) that comes with Douze; for another one, copy its files into the site |
 | `public/` | `-o public` or `site.output: public` (default `_site`) |
 | `hugo server` (port 1313) | `douze serve` (port 8080, `--port`) |
-| TOML (`+++`) or JSON front matter | YAML (`---`) only |
+| TOML (`+++`) or JSON front matter | YAML (`---`) and TOML (`+++`); not JSON |
 | `.Title`, `.Params.x` | `title`, `x` |
 | `.Site.Title`, `.Site.Params.x` | `site.title`, `site.params.x` from `data/site.yml` |
 | `.Site.Data.x` | `x` |
@@ -118,7 +118,9 @@ instance) and bring them back one by one as you rewrite them: every file of `lay
 shortcode before the build starts, so a Go template left there stops the build
 (`/layouts/shortcodes/youtube.html(1,16): error: A value was expected`).
 
-### 2. Convert front matter to YAML
+### 2. Keep TOML front matter (or convert JSON)
+
+Douze reads Hugo's `+++` TOML front matter as well as `---` YAML front matter, so TOML blocks work as they are:
 
 ```markdown
 +++
@@ -127,14 +129,7 @@ date = 2024-05-01
 +++
 ```
 
-becomes
-
-```markdown
----
-title: First post
-date: 2024-05-01
----
-```
+If any pages use JSON front matter (`{ ... }`), convert them to YAML (`---`) or TOML (`+++`).
 
 ### 3. Rewrite the templates in Liquid
 

@@ -19,9 +19,9 @@ public class DefaultWorkflowTests : SiteTestBase
         // Section 4.6 of the workflow engine plan.
         Assert.Equal("""
             steps:
-              site-data:   { inputs: "_data/**/*.{yml,yaml,json,xml}", uses: data, with: { scope: site } }
-              folder-data: { inputs: "_content/**/*.{yml,yaml,json,xml}", uses: data, with: { scope: folder, root: _content } }
-              pages:       { inputs: ["_content/**", "!_content/**/*.{yml,yaml,json,xml}"], needs: [site-data, folder-data], uses: frontmatter }
+              site-data:   { inputs: "_data/**/*.{yml,yaml,json,xml,toml,csv,tsv}", uses: data, with: { scope: site } }
+              folder-data: { inputs: "_content/**/*.{yml,yaml,json,xml,toml}", uses: data, with: { scope: folder, root: _content } }
+              pages:       { inputs: ["_content/**", "!_content/**/*.{yml,yaml,json,xml,toml}"], needs: [site-data, folder-data], uses: frontmatter }
               permalink:   { needs: pages, uses: permalink, with: { root: _content } }
               collections: { needs: permalink, uses: collect }
               paginate:    { needs: [permalink, collections], uses: paginate }
@@ -46,9 +46,9 @@ public class DefaultWorkflowTests : SiteTestBase
 
         Assert.Equal("""
             steps:
-              site-data:   { inputs: "_data/**/*.{yml,yaml,json,xml}", uses: data, with: { scope: site } }
-              folder-data: { inputs: ["**/*.{yml,yaml,json,xml}", "!_data/**", "!_includes/**", "!douze.yml", "!_site/**"], uses: data, with: { scope: folder } }
-              pages:       { inputs: ["**", "!**/*.{yml,yaml,json,xml}", "!_data/**", "!_includes/**", "!douze.yml", "!_site/**"], needs: [site-data, folder-data], uses: frontmatter }
+              site-data:   { inputs: "_data/**/*.{yml,yaml,json,xml,toml,csv,tsv}", uses: data, with: { scope: site } }
+              folder-data: { inputs: ["**/*.{yml,yaml,json,xml,toml}", "!_data/**", "!_includes/**", "!douze.yml", "!_site/**"], uses: data, with: { scope: folder } }
+              pages:       { inputs: ["**", "!**/*.{yml,yaml,json,xml,toml}", "!_data/**", "!_includes/**", "!douze.yml", "!_site/**"], needs: [site-data, folder-data], uses: frontmatter }
               permalink:   { needs: pages, uses: permalink }
               collections: { needs: permalink, uses: collect }
               paginate:    { needs: [permalink, collections], uses: paginate }

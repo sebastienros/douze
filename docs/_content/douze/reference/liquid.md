@@ -62,12 +62,14 @@ that name.
 | [`image_size`](#image_size) | Images | The width and height of an image. |
 | [`social_image_url`](#social_image_url) | Images | The url of the page's social image. |
 | [`bundle_url`](#bundle_url) | Bundles | The emitted url of an entry from a `bundle` step. |
+| [`asset_url`](#asset_url) | Assets | The fingerprinted url of an asset. |
+| [`asset_inline`](#asset_inline) | Assets | The text content of an asset, after CSS rewriting. |
 
 :::note[Output encoding]
 The [liquid step](steps/liquid.md#output-encoding) encodes the values of output tags for the file it renders: HTML in
 pages, XML in feeds and sitemaps, JSON strings in JSON files, and nothing in text files. Filters whose result is
-already encoded (`xml_escape`, `json`, `escape`, and the ones that return markup: `markdownify`, `excerpt`,
-`page_content`, `absolute_links`, `feed`, `toc`) are not encoded again.
+already encoded (`xml_escape`, `json`, `escape`, and the ones that return markup or raw asset content: `markdownify`,
+`excerpt`, `page_content`, `absolute_links`, `feed`, `toc`, `asset_inline`) are not encoded again.
 :::
 
 ### slug
@@ -563,6 +565,33 @@ The emitted url of an entry produced by a [`bundle` step](steps/bundle.md), with
 Reads only that entry from the manifest, so a page depends on the bundles it references rather than the whole map.
 Errors when the scope is missing (`bundle_url: no 'bundles' data is available (add a 'bundle' step upstream of this step)`)
 or when the entry does not exist (`bundle_url: unknown bundle entry '...' in 'bundles'`).
+
+### asset_url
+
+```liquid
+<link rel="stylesheet" href="{{ '/assets/site.css' | asset_url }}">
+<use href="{{ '/assets/icons.svg#check' | asset_url }}"></use>
+<script src="{{ '/assets/optional.js' | asset_url: strict: false }}"></script>
+```
+
+The fingerprinted url of an asset published by the [assets step](steps/assets.md), looked up by its original url
+(with or without a leading `/`). Query strings and fragments (`?v=1`, `#check`) are preserved. Each call reads one
+member of `assets`, so incremental builds only re-render pages whose referenced assets changed.
+
+When the asset is unknown, fails the build naming the template (`unknown asset '/assets/site.css' in '/_includes/base.liquid'`),
+unless `strict: false` is set on the `assets` step or passed as a filter argument (`asset_url: strict: false`), in which
+case the input is returned unchanged.
+
+### asset_inline
+
+```liquid
+<style>{{ "/assets/critical.css" | asset_inline }}</style>
+{{ "/assets/logo.svg" | asset_inline }}
+```
+
+The text content of an asset produced by the [assets step](steps/assets.md), after CSS `url(...)` and `@import`
+rewriting, not HTML-encoded again. Records the asset's url and content hash as dependencies so only pages that inline
+a changed asset re-render. Fails the build when the asset is unknown.
 
 ## Tags
 

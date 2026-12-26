@@ -1,8 +1,8 @@
 ---
 title: data
-description: "Reads YAML, JSON and XML data files into site data or folder data."
+description: "Reads YAML, JSON, XML, TOML, CSV and TSV data files into site data or folder data."
 ---
-The `data` step reads data files (YAML, JSON, XML) and turns them into values that templates and later steps can
+The `data` step reads data files (YAML, JSON, XML, TOML, CSV, TSV) and turns them into values that templates and later steps can
 read. With `scope: site`, each file is a site value named after its path. With `scope: folder`, the top-level keys of
 each file apply to the files of its folder and its subfolders. The step emits no files: the data files it consumes
 are not written to the output folder.
@@ -10,13 +10,13 @@ are not written to the output folder.
 | | |
 |---|---|
 | Shape | reduce (no `group-by`) |
-| Default `match` | `**/*.{yml,yaml,json,xml}` |
-| Default workflow | yes, as `site-data` (`scope: site`, when there is a data folder) and `folder-data` (`scope: folder`) |
+| Default `match` | `**/*.{yml,yaml,json,xml,toml,csv,tsv}` |
+| Default workflow | yes, as `site-data` (`scope: site`, when there is a data folder) and `folder-data` (`scope: folder`, YAML, JSON, XML and TOML) |
 
 ## What it does
 
-The step parses every file it consumes (`.yml` and `.yaml` as YAML, `.json` as JSON, `.xml` as XML), in parallel,
-then assembles the values in path order.
+The step parses every file it consumes (`.yml` and `.yaml` as YAML, `.json` as JSON, `.xml` as XML, `.toml` as TOML,
+`.csv` as CSV and `.tsv` as TSV), in parallel, then assembles the values in path order.
 
 ### Site data
 
@@ -27,6 +27,8 @@ With `scope: site`, each file is a site value named after its path relative to `
 | `_data/colors.json` | `colors` |
 | `_data/pkgs/Contoso.Hosting.json` | `pkgs["Contoso.Hosting"]` |
 | `_data/i18n/en.yml` | `i18n.en` |
+| `_data/site.toml` | `site` |
+| `_data/team.csv` | `team` |
 
 A file can contain anything: a mapping, a list or a single value. A folder is an object whose keys are its files and
 subfolders. A name is defined once: two files that define the same name (`pkgs.json` and `pkgs/a.json`) are an error.
@@ -37,6 +39,9 @@ With `scope: folder`, every file must contain a mapping (an empty file is ignore
 file of its folder and of the folders below it, for instance `layout`, `tags` or `permalink` for a whole section.
 Files of the same folder are merged in path order, a later file overriding the keys of an earlier one, and the data
 of a folder hides the data of its parent folders.
+
+Because CSV and TSV files parse as lists of rows rather than mappings, the default workflow does not pass `.csv` or
+`.tsv` files from the content folder to `folder-data`; they are copied to the output folder as static files.
 
 ### How the values reach templates
 
@@ -65,13 +70,26 @@ Build errors (exit code 1):
 error: site-data: data key 'pkgs' is defined by both '/_data/pkgs.json' and '/_data/pkgs/a.json'
 error: folder-data: folder data file '/_content/list.yml' must contain a mapping
 error: site-data: data file '/other/a.json' is not under the root '/_data/'
-error: site-data: unsupported data file '/_data/a.txt': use .yml, .yaml, .json or .xml
+error: site-data: unsupported data file '/_data/a.txt': use .yml, .yaml, .json, .xml, .toml, .csv or .tsv
 ```
 
 ## XML files
 
 An XML file is converted to objects: the document is an object with one key, the name of its root element. Each
 element is `{ name, attributes, elements }`, plus `text` when it has text and no child elements.
+
+## TOML files
+
+A TOML file is parsed into an object with its native types preserved: tables, arrays, strings, integers, decimals and
+floats, booleans, offset date-times, local date-times, local dates and local times. Local dates work with Liquid's
+`date` filter, collection sorting and sitemaps.
+
+## CSV and TSV files
+
+A `.csv` file (comma-separated) or `.tsv` file (tab-separated) is parsed as a list of row objects whose keys are the
+column names of the first row. Quoted fields, escaped quotes (`""`), embedded newlines, CRLF or LF line endings and
+UTF-8 BOMs are handled; empty lines are skipped; short rows pad missing trailing columns with `""`. Malformed quoting
+is a build error with the 1-based line number.
 
 ## Example
 
