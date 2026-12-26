@@ -26,8 +26,8 @@ It sets on each page:
 | Key | Value |
 |---|---|
 | `locale` | the locale key: `ja`, or the default locale's (`en`) |
-| `lang` | the locale's `lang` (default: its key) |
-| `dir` | the locale's `dir`: `ltr` (default) or `rtl` |
+| `lang` | the locale's canonicalized BCP-47 `lang` (default: its key) |
+| `dir` | the locale's `dir`: `ltr` or `rtl`, inferred from `lang` when omitted |
 | `locale_url` | the page's url without its locale prefix and trailing `index.html`: `/ja/guide/index.html` is `/guide/` |
 | `alternates` | `{ locale, lang, url }` for each locale that has a page at `locale_url`, the default locale first, the page's own included |
 
@@ -118,6 +118,6 @@ alternates:
 
 - [Internationalization](../../guide/internationalization.md)
 - [douze.yml: locales](../configuration.md#sitelocales)
-- [Liquid filters](../liquid.md): `t`, `locale_url`, `locale_of`, `locale_pages`
+- [Liquid filters](../liquid.md): `t`, `format_date`, `format_list`, `relative_time`, `locale_url`, `locale_of`, `locale_pages`
 - [redirects](redirects.md#old-addresses-in-front-matter): the old addresses of fallback copies
 - [collect](collect.md)

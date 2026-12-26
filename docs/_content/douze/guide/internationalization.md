@@ -30,11 +30,11 @@ site:
       ar:
         label: العربية
         lang: ar
-        dir: rtl
 ```
 
-- The keys of `languages` are the locales, and the names of their folders. `lang` defaults to the key and `dir` to
-  `ltr`.
+- The keys of `languages` are the locales, and the names of their folders. `lang` defaults to the key (canonicalized as
+  a BCP-47 language tag, so `en_us` becomes `en-US`) and `dir` is inferred from `lang` (`rtl` for right-to-left
+  languages such as `ar`, `he`, `fa` and `ur`, `ltr` otherwise; set `dir` explicitly to override).
 - A page under `root/fr/` is a page of `fr`; any other page under `root` is a page of the default locale.
 - `root` is relative to the content folder. Pages outside it have no locale.
 
@@ -109,23 +109,43 @@ The strings of the layouts live in site data, one file per locale, under the nam
 nav:
   home: Home
 untranslated: This page is not translated yet.
-results: "{count} results"
+results:
+  zero: No results
+  one: "{count} result"
+  other: "{count} results"
 ```
 
 ```yaml title="_data/i18n/fr.yml"
 nav:
   home: Accueil
 untranslated: Cette page n'est pas encore traduite.
-results: "{count} résultats"
+results:
+  one: "{count} résultat"
+  other: "{count} résultats"
 ```
 
 The `t` filter returns the string in the page's locale, else in the default locale's, else the key itself, with a
-warning. Keys are dotted paths, or keys with dots. Named arguments replace placeholders:
+warning. Keys are dotted paths, or keys with dots. Named arguments replace placeholders, and a mapping of CLDR plural
+categories (`zero`, `one`, `two`, `few`, `many`, `other`) selects the right plural form for `count` (`type: "ordinal"`
+for ordinals):
 
 ```liquid
 {{ "nav.home" | t }}
 {{ "results" | t: count: 3 }}
 ```
+
+## Format dates, lists and relative times
+
+Three filters format values in the page's locale (or an explicit `locale:` argument) without relying on system locales:
+
+```liquid
+{{ page.date | format_date: "long" }}
+{{ start | format_date: to: end, style: "medium" }}
+{{ tags | format_list }}
+{{ page.date | relative_time }}
+```
+
+See the [Liquid reference](../reference/liquid.md#format_date) for every style, field and option.
 
 ## Language switchers and `hreflang`
 
@@ -155,6 +175,9 @@ warning. Keys are dotted paths, or keys with dots. Named arguments replace place
 | `url \| locale_of` | The locale of a URL |
 | `collections.all \| locale_pages` | Every page of every locale, fallback copies included, as `{ locale, lang, url, fallback, data }` |
 | `item \| nav_label` | The label of a sidebar item in the page's locale |
+| `date \| format_date: "long"` | A date, time or range formatted for the page's locale |
+| `items \| format_list` | A list joined for the page's locale (`conjunction`, `disjunction` or `unit`) |
+| `date \| relative_time` | A relative time formatted for the page's locale, anchored to the build date |
 
 The switcher above links every locale. To link only the translations that exist, loop over `alternates` instead.
 

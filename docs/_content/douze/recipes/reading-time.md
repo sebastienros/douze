@@ -43,8 +43,9 @@ The list is rendered again when the text of one of its posts changes.
 ## How words are counted
 
 - Tags, comments, scripts and styles are left out. The text of code blocks counts.
+- Words follow Unicode word boundaries (UAX #29), so punctuation such as dashes and periods is not counted as words.
 - The default is 200 words a minute, a common estimate for technical text. `reading_time: 250` changes it.
-- Chinese and Japanese are not written with spaces: each character counts for 0.4 word, 500 characters a minute.
+- Chinese and Japanese are not written with spaces: each ideographic or kana character counts for 0.4 word, 500 characters a minute.
 
 ## See also
 

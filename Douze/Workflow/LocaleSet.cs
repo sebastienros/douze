@@ -1,6 +1,8 @@
 using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
 using Douze.FileSystems;
 using Douze.Nodes;
+using GlobalizationLocale = Meziantou.Framework.Globalization.Locale;
 
 namespace Douze.Workflow;
 
@@ -224,6 +226,35 @@ internal sealed class LocaleSet
                 ["languages"] = languages,
             };
         }
+    }
+
+    /// <summary>
+    /// Validates and canonicalizes a BCP-47 language tag (e.g. <c>en_us</c> -> <c>en-US</c>, <c>iw_il</c> -> <c>he-IL</c>)
+    /// using CLDR locale data without ICU.
+    /// </summary>
+    public static bool TryCanonicalizeLang(string tag, [NotNullWhen(true)] out string? canonical)
+    {
+        if (GlobalizationLocale.TryGet(tag, out var parsed))
+        {
+            canonical = parsed.Name;
+            return true;
+        }
+
+        canonical = null;
+        return false;
+    }
+
+    /// <summary>
+    /// Returns the canonical BCP-47 form of <paramref name="tag"/> when valid, otherwise <paramref name="tag"/> unchanged.
+    /// </summary>
+    public static string CanonicalizeLang(string tag) => TryCanonicalizeLang(tag, out var canonical) ? canonical : tag;
+
+    /// <summary>
+    /// Infers the text direction (<c>rtl</c> or <c>ltr</c>) for a BCP-47 language tag using CLDR locale metadata without ICU.
+    /// </summary>
+    public static string InferDirection(string lang)
+    {
+        return GlobalizationLocale.TryGet(lang, out var parsed) && parsed.IsRightToLeft ? "rtl" : "ltr";
     }
 
     /// <summary>
