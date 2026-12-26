@@ -61,13 +61,14 @@ that name.
 | [`image_url`](#image_url) | Images | The url of one variant of an image. |
 | [`image_size`](#image_size) | Images | The width and height of an image. |
 | [`social_image_url`](#social_image_url) | Images | The url of the page's social image. |
+| [`avatar`](#avatar) | Images | A deterministic inline SVG initials avatar. |
 | [`bundle_url`](#bundle_url) | Bundles | The emitted url of an entry from a `bundle` step. |
 
 :::note[Output encoding]
 The [liquid step](steps/liquid.md#output-encoding) encodes the values of output tags for the file it renders: HTML in
 pages, XML in feeds and sitemaps, JSON strings in JSON files, and nothing in text files. Filters whose result is
 already encoded (`xml_escape`, `json`, `escape`, and the ones that return markup: `markdownify`, `excerpt`,
-`page_content`, `absolute_links`, `feed`, `toc`) are not encoded again.
+`page_content`, `absolute_links`, `feed`, `toc`, `avatar`) are not encoded again.
 :::
 
 ### slug
@@ -550,6 +551,32 @@ that is not an image is an error: `'<src>' is not an image format douze reads (p
 The url of the page's social image: the `output` template of its [social-image step](steps/social-image.md), passed
 as the argument and rendered with the page's data. The input is not read. Without an argument:
 `social_image_url needs the output template of the social-image step`.
+
+### avatar
+
+```liquid
+{{ "John Doe" | avatar }}
+{% for author in page.authors %}{{ author.name | avatar: 32, shape: "rounded", label: author.name, class: "avatar" }}{% endfor %}
+```
+
+Returns a deterministic inline `<svg>` avatar with one or two initials (grapheme-aware for compound names and scripts
+such as Chinese or Japanese) and a color pair selected from the input name, with no external requests. Nil returns an
+empty string. The result is not encoded again.
+
+| Argument | Default | Meaning |
+|---|---|---|
+| `size` (or 1st positional) | `64` | Width and height in pixels, an integer from `1` to `2048`. |
+| `shape` | `round` | `round` (`circle`), `square` or `rounded` (`rounded-square`). |
+| `bigram` | derived from input | Explicit initials to show; colors still derive from the input name. |
+| `label` | the initials | The `aria-label` attribute (ignored when `decorative: true`). |
+| `decorative` | `false` | `true` sets `aria-hidden="true"` instead of `role` and `aria-label`. |
+| `background` (`bg`) | palette | Background color (any CSS color such as `#111111`). Without `foreground`, picks `#000000` or `#ffffff` for higher contrast. |
+| `foreground` (`fg`) | contrasting | Text color; requires `background`. |
+| `class` | none | The `class` attribute on the `<svg>`. |
+
+Errors: `avatar 'size' must be an integer between 1 and 2048`,
+`unknown avatar shape '<shape>'; expected 'round', 'square' or 'rounded'`,
+`avatar 'foreground' requires 'background'`, `avatar 'background' is not a valid color: '<value>'` (also `foreground`).
 
 ### bundle_url
 

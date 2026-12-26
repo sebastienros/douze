@@ -30,7 +30,7 @@ large sites where downloading a single index is too heavy, use [Pagefind](../../
 - Skips comments, `script`, `style`, `noscript`, `template`, `svg`, `canvas`, `iframe`, `button`, `select`, `textarea`,
   elements with `data-search-ignore`, `aria-hidden="true"`, `hidden`, `sr-only`, `heading-anchor`, and any class listed
   in `ignore-classes`.
-- Indexes the source of a [diagram](../../guide/diagrams-and-math.md) as code, and the text of a formula once.
+- Indexes the source of a [diagram or chart](../../guide/diagrams-and-math.md) as code, and the text of a formula once.
 - Separates fenced `<pre>` code blocks into a dedicated `code` field with a lower default boost (`0.3`), so repeated
   code examples do not outrank titles, headings and prose while symbols inside code remain searchable. Inline `<code>`
   stays in `text`.

@@ -17,6 +17,8 @@ markdown:
   tabs:
     output: douze/assets/tabs
   mermaid: true
+  graphviz: true
+  charts: true
   math:
     output: douze/assets/math
 

@@ -98,6 +98,8 @@ test.describe("diagrams and math", () => {
     await page.goto(url);
     await expect(page.getByRole("img", { name: "From commit to release" })).toHaveAccessibleDescription(/A commit runs the tests/);
     await expect(page.getByRole("img", { name: "A page request" })).toBeVisible();
+    await expect(page.getByRole("img", { name: "Build pipeline" })).toBeVisible();
+    await expect(page.getByRole("img", { name: "Quarterly revenue" })).toBeVisible();
     await expect(page.locator(".math math").first()).toContainText("∫");
     await expect(page.locator("main")).toContainText("So $5 and $10 are prices");
   });
@@ -109,7 +111,10 @@ test.describe("diagrams and math", () => {
 
   test("the search finds the label of a diagram", async ({ request }) => {
     const index = await (await request.get("/douze/search/index.json")).json();
-    expect(JSON.stringify(index)).toContain("B -->|pass| C[Release]");
+    const json = JSON.stringify(index);
+    expect(json).toContain("B -->|pass| C[Release]");
+    expect(json).toContain("digraph Pipeline");
+    expect(json).toContain("labels: [Q1, Q2, Q3, Q4]");
   });
 });
 
@@ -118,10 +123,14 @@ test.describe("without JavaScript", () => {
 
   test("diagrams and formulas are there", async ({ page }) => {
     await page.goto(url);
-    await expect(page.locator(".diagram svg")).toHaveCount(2);
+    await expect(page.locator(".diagram svg")).toHaveCount(3);
+    await expect(page.locator(".chart svg")).toHaveCount(1);
     await expect(page.locator(".diagram svg").first()).toBeVisible();
     await expect(page.locator(".diagram svg").first()).toContainText("Commit");
+    await expect(page.locator(".chart svg").first()).toBeVisible();
     await expect(page.locator(".math math").first()).toBeVisible();
     await expect(page.locator("pre.mermaid").first()).toContainText("flowchart LR");
+    await expect(page.locator("pre.graphviz").first()).toContainText("digraph Pipeline");
+    await expect(page.locator("pre.chart").first()).toContainText("type: bar");
   });
 });

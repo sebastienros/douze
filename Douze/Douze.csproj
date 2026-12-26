@@ -82,6 +82,9 @@
   <ItemGroup>
     <None Include="..\README.md" Pack="true" PackagePath="" />
     <PackageReference Include="Markdig" />
+    <PackageReference Include="Meziantou.Framework.Avatar" />
+    <PackageReference Include="Meziantou.Framework.Charts" />
+    <PackageReference Include="Meziantou.Framework.Graphviz" />
     <PackageReference Include="Meziantou.Framework.Markdown" />
     <PackageReference Include="Meziantou.Framework.Mermaid" />
     <PackageReference Include="Meziantou.Framework.Yaml" />

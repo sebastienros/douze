@@ -36,6 +36,8 @@ internal sealed record MarkdownOptions
         Images = original.Images;
         Math = original.Math;
         Mermaid = original.Mermaid;
+        Graphviz = original.Graphviz;
+        Charts = original.Charts;
         TabsFolder = original.TabsFolder;
         TabsUrl = original.TabsUrl;
     }
@@ -104,6 +106,16 @@ internal sealed record MarkdownOptions
     public bool Mermaid { get; init; }
 
     /// <summary>
+    /// Whether <c>dot</c> and <c>graphviz</c> fences are rendered as diagrams (<c>graphviz</c>).
+    /// </summary>
+    public bool Graphviz { get; init; }
+
+    /// <summary>
+    /// Whether <c>chart</c> fences are rendered as SVG charts (<c>charts</c>).
+    /// </summary>
+    public bool Charts { get; init; }
+
+    /// <summary>
     /// Changes when the rendering of the same options changes (a Douze extension, a Markdig update): every step that
     /// renders Markdown folds <see cref="Hash"/> into its cache version. Version 2: typographic apostrophes. Version 3:
     /// <see cref="AttributesExtension"/>, relative images and files, links that follow permalinks. Version 4: tabs, whose
@@ -164,6 +176,16 @@ internal sealed record MarkdownOptions
         if (Mermaid)
         {
             builder.Append("mermaid=2+").Append(DiagramRenderer.Version).Append('\n');
+        }
+
+        if (Graphviz)
+        {
+            builder.Append("graphviz=1+").Append(GraphvizRenderer.Version).Append('\n');
+        }
+
+        if (Charts)
+        {
+            builder.Append("charts=1+").Append(ChartRenderer.Version).Append('\n');
         }
 
         builder.Append("tabs.output=").Append(TabsFolder).Append('\n');

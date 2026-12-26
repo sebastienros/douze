@@ -37,6 +37,7 @@ internal static class LiquidOptions
         MarkdownFilters.Register(builder);
         ImageFilters.Register(builder);
         BundleFilters.Register(builder);
+        AvatarFilters.Register(builder);
 
         if (date is { } now)
         {
