@@ -219,6 +219,8 @@ limits, 2,000 rules and 100 folder rules.
 location ^~ "{{ path }}" {
     rewrite "^{{ r.pattern }}(.*)$" "{{ r.to }}$1" {% if r.status == 301 or r.status == 308 %}permanent{% else %}redirect{% endif %};
 }
+{% elsif r.is_pattern -%}
+rewrite "^{{ r.pattern }}$" "{{ r.rewrite }}" {% if r.status == 301 or r.status == 308 %}permanent{% else %}redirect{% endif %};
 {% elsif r.to contains '?' or r.to contains '#' -%}
 location = "{{ path }}" { return {{ r.status }} "{{ r.to }}"; }
 {% else -%}
@@ -237,8 +239,8 @@ server {
 }
 ```
 
-The query is kept, unless the target has a query or a fragment. The rules of folders send 301 and 302 only (`rewrite` has
-no other status): 308 becomes 301, and 307 becomes 302.
+The query is kept, unless the target has a query or a fragment. Folder and pattern rules send 301 and 302 only (`rewrite`
+has no other status): 308 becomes 301, and 307 becomes 302.
 
 ### Apache
 
@@ -251,6 +253,10 @@ RewriteEngine On
 RewriteCond "%{REQUEST_URI}" "^{{ r.pattern }}"
 RewriteCond "%{THE_REQUEST}" "^[A-Z]+ (?:/[^/? ]+){{ '{' }}{{ folders }}{{ '}' }}/([^? ]*)"
 RewriteRule "^" "{{ to }}%1" [R={{ r.status }},L,NE]
+{% elsif r.is_pattern -%}
+{% assign rewrite = r.rewrite | replace: '%', '\%' | replace: '$', '%' -%}
+RewriteCond "%{REQUEST_URI}" "^{{ r.pattern }}$"
+RewriteRule "^" "{{ rewrite }}" [R={{ r.status }},L,NE{% if r.to contains '#' %},QSD{% endif %}]
 {% else -%}
 RewriteCond "%{REQUEST_URI}" "^{{ r.pattern }}$"
 RewriteRule "^" "{{ to }}" [R={{ r.status }},L,NE{% if r.to contains '#' %},QSD{% endif %}]
@@ -274,7 +280,7 @@ folder reads the rest of the address in the request as it was sent, still encode
 ### Azure Static Web Apps
 
 ```liquid title="_includes/hosts/azure.liquid"
-{% assign rules = redirects | where: "prefix", false -%}
+{% assign rules = redirects | where: "prefix", false | where: "is_pattern", false -%}
 {
   "routes": [
 {%- for r in rules %}
@@ -294,9 +300,9 @@ folder reads the rest of the address in the request as it was sent, still encode
         staticwebapp.config.json: hosts/azure.liquid
 ```
 
-The template leaves folder redirects out, since a route has a fixed target: keep the pages, which cover them. It writes the
-statuses that the service documents for redirects, 301 and 302. The file cannot be larger than 20 KB, about 200 redirects:
-add your other settings to the template.
+The template leaves folder and pattern redirects out, since a route has a fixed target: keep the pages for folders. It
+writes the statuses that the service documents for redirects, 301 and 302. The file cannot be larger than 20 KB, about
+200 redirects: add your other settings to the template.
 
 ### Another host
 

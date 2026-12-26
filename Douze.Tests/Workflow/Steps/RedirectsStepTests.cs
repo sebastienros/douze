@@ -534,6 +534,7 @@ public class RedirectsStepTests : CacheTestBase
               to: "https://example.com/\"><img src=x onerror='alert(1)'>?q=${x};{y}#\"'<b>"
             - from: "/sp ace/:splat/$1/café/"
               to: "/new/?a=1&b=\"'<>:x #sec tion"
+              pattern: false
             """);
         await BuildCachedAsync(
             Docs(DataOption(("lists", StepTestBase.With(("_redirects", NodeValue.Create(true))))), check: StepTestBase.With(("anchors", NodeValue.Create(false)))));
@@ -771,4 +772,419 @@ public class RedirectsStepTests : CacheTestBase
     [InlineData("/ab/index.html", "/abc", "../abc")]
     [InlineData("/x/index.html", "https://example.com/", "https://example.com/")]
     public void Relative(string file, string target, string expected) => Assert.Equal(expected, RedirectUrl.Relative(file, target));
+
+    [Fact]
+    public async Task ParameterizedAndWildcardPatternsEmitManifestAndNetlifyRedirects()
+    {
+        await SiteAsync("""
+            - { from: /old/, to: /new/ }
+            - { from: /blog/:slug, to: /posts/:slug }
+            - { from: /archive/:year/:month/:slug, to: /posts/:year-:month-:slug }
+            - { from: /a/:x/:y, to: /b/:y/:x }
+            - { from: /docs/v1/*, to: /docs/v2/:0 }
+            - { from: /manual/:ver/*, to: /archive/:ver/* }
+            - from: /legacy/:slug
+              to: /new/
+              status: 302
+            - from: /ext/:slug
+              to: https://blog.example.com/posts/:slug
+              status: 308
+            """);
+        await BuildCachedAsync(Docs(DataOption(("lists", StepTestBase.With(("_redirects", NodeValue.Create(true)))))));
+
+        // Literal redirect gets a stub; pattern redirects do not.
+        Assert.True(await ExistsAsync("/old/index.html"));
+        Assert.False(await ExistsAsync("/blog/:slug/index.html"));
+        Assert.False(await ExistsAsync("/legacy/:slug/index.html"));
+
+        // Built-in _redirects maps :param and trailing /* -> :splat cleanly, keeping pattern declaration order after exact addresses.
+        Assert.Equal(
+            """
+            /old/ /new/ 301
+            /blog/:slug /posts/:slug 301
+            /archive/:year/:month/:slug /posts/:year-:month-:slug 301
+            /a/:x/:y /b/:y/:x 301
+            /docs/v1/* /docs/v2/:splat 301
+            /manual/:ver/* /archive/:ver/:splat 301
+            /legacy/:slug /new/ 302
+            /ext/:slug https://blog.example.com/posts/:slug 308
+
+            """.ReplaceLineEndings("\n"), await OutputAsync("/_redirects"));
+
+        // Manifest marks pattern rules with "pattern":true and preserves exact declaration order.
+        Assert.Equal(
+            """
+            [
+            {"from":"/old/","to":"/new/","status":301,"prefix":false},
+            {"from":"/blog/:slug","to":"/posts/:slug","status":301,"prefix":false,"pattern":true},
+            {"from":"/archive/:year/:month/:slug","to":"/posts/:year-:month-:slug","status":301,"prefix":false,"pattern":true},
+            {"from":"/a/:x/:y","to":"/b/:y/:x","status":301,"prefix":false,"pattern":true},
+            {"from":"/docs/v1/*","to":"/docs/v2/:0","status":301,"prefix":false,"pattern":true},
+            {"from":"/manual/:ver/*","to":"/archive/:ver/:0","status":301,"prefix":false,"pattern":true},
+            {"from":"/legacy/:slug","to":"/new/","status":302,"prefix":false,"pattern":true},
+            {"from":"/ext/:slug","to":"https://blog.example.com/posts/:slug","status":308,"prefix":false,"pattern":true}
+            ]
+
+            """.ReplaceLineEndings("\n"), await OutputAsync("/redirects.json"));
+
+        // Shorthand mapping syntax works for pattern rules too.
+        await Source.WriteTextFileAsync(Data, "/blog/:slug: /posts/:slug\n/docs/v1/*: /docs/v2/:0\n");
+        await BuildCachedAsync(Docs(DataOption(("lists", StepTestBase.With(("_redirects", NodeValue.Create(true)))))));
+        Assert.Equal("/blog/:slug /posts/:slug 301\n/docs/v1/* /docs/v2/:splat 301\n", await OutputAsync("/_redirects"));
+    }
+
+    [Fact]
+    public async Task PatternTargetsSupportLiquidTemplatesAndFixedTargetsAreLinkChecked()
+    {
+        await SiteAsync("""
+            /docs/:slug: "/v{{ latest }}/:slug"
+            /gone/:slug: /missing/
+            """);
+        await Source.WriteTextFileAsync("/_data/latest.yml", "3");
+
+        // Parameterized target '/v3/:slug' is not checked as a static link; fixed target '/missing/' is.
+        Assert.Equal(["/redirects.json (/_data/redirects.yml): broken link '/missing/' (line 2)"], await ErrorsAsync());
+
+        await Source.WriteTextFileAsync(Data, "/docs/:slug: \"/v{{ latest }}/:slug\"\n/gone/:slug: /new/#section");
+        await BuildCachedAsync(Docs());
+        Assert.Contains("""{"from":"/docs/:slug","to":"/v3/:slug","status":301,"prefix":false,"pattern":true}""", await OutputAsync("/redirects.json"), StringComparison.Ordinal);
+
+        // Changing site data updates the pattern target from the cache too.
+        await Source.WriteTextFileAsync("/_data/latest.yml", "4");
+        await BuildCachedAsync(Docs());
+        Assert.Contains("""{"from":"/docs/:slug","to":"/v4/:slug","status":301,"prefix":false,"pattern":true}""", await OutputAsync("/redirects.json"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task HostTemplatesRenderPatternsForNginxApacheVercelAndAzure()
+    {
+        await SiteAsync("""
+            - { from: /old/, to: /new/, status: 301 }
+            - { from: /en/stable/*, to: /en/3.0/* }
+            - { from: "/archive/:year(\\d{4})/:month(\\d{2})/:slug", to: "/posts/:year-:month-:slug", status: 301 }
+            - { from: "/a/:x/:y", to: "/b/:y/:x", status: 302 }
+            - { from: "/docs{/:locale}?/:slug", to: "/v2/:slug", status: 307 }
+            - { from: "/v1/*/guide", to: "/v2/:0/guide", status: 308 }
+            - { from: "/ext/:slug", to: "https://blog.example.com/:slug" }
+            """);
+        await Source.WriteTextFileAsync("/_content/en/3.0/index.md", "home");
+        UseSite("https://example.org/docs");
+
+        await Source.WriteTextFileAsync("/_includes/nginx.liquid", """
+            {% for r in redirects -%}
+            {% if r.prefix -%}
+            location ^~ "{{ r.path }}" { rewrite "^{{ r.pattern }}(.*)$" "{{ r.to }}$1" permanent; }
+            {% elsif r.is_pattern -%}
+            rewrite "^{{ r.pattern }}$" "{{ r.rewrite }}" {% if r.status == 301 or r.status == 308 %}permanent{% else %}redirect{% endif %};
+            {% else -%}
+            location = "{{ r.path }}" { return {{ r.status }} "{{ r.to }}"; }
+            {% endif -%}
+            {% endfor %}
+            """);
+        await Source.WriteTextFileAsync("/_includes/apache.liquid", """
+            {% for r in redirects -%}
+            {% if r.is_pattern -%}
+            {% assign rewrite = r.rewrite | replace: '%', '\%' | replace: '$', '%' -%}
+            RewriteCond "%{REQUEST_URI}" "^{{ r.pattern }}$"
+            RewriteRule "^" "{{ rewrite }}" [R={{ r.status }},L,NE]
+            {% endif -%}
+            {% endfor %}
+            """);
+        await Source.WriteTextFileAsync("/_includes/vercel.liquid", """
+            {
+              "redirects": [
+            {%- for r in redirects %}
+            {%- if r.prefix %}
+                { "source": {{ r.from | append: ":path*" | json }}, "destination": {{ r.to | append: ":path*" | json }}, "statusCode": {{ r.status }} }{% unless forloop.last %},{% endunless %}
+            {%- else %}
+                { "source": {{ r.from | json }}, "destination": {{ r.to | json }}, "statusCode": {{ r.status }} }{% unless forloop.last %},{% endunless %}
+            {%- endif %}
+            {%- endfor %}
+              ]
+            }
+            """);
+        await Source.WriteTextFileAsync("/_includes/azure.liquid", """
+            {% assign rules = redirects | where: "prefix", false | where: "is_pattern", false -%}
+            {% for r in rules %}{{ r.from }} -> {{ r.to }}
+            {% endfor %}
+            """);
+
+        await BuildCachedAsync(Docs(DataOption(
+            ("stubs", NodeValue.Create(false)),
+            ("lists", StepTestBase.With(
+                ("nginx.conf", NodeValue.Create("nginx.liquid")),
+                (".htaccess", NodeValue.Create("apache.liquid")),
+                ("vercel.json", NodeValue.Create("vercel.liquid")),
+                ("azure.txt", NodeValue.Create("azure.liquid")))))));
+
+        Assert.Equal(
+            """
+            location = "/docs/old/" { return 301 "/docs/new/"; }
+            location ^~ "/docs/en/stable/" { rewrite "^/docs/en/stable/(.*)$" "/docs/en/3.0/$1" permanent; }
+            rewrite "^/docs/archive/(\d{4})/(\d{2})/([^/]+)$" "/docs/posts/$1-$2-$3" permanent;
+            rewrite "^/docs/a/([^/]+)/([^/]+)$" "/docs/b/$2/$1" redirect;
+            rewrite "^/docs/docs(?:/([^/]+))?/([^/]+)$" "/docs/v2/$2" redirect;
+            rewrite "^/docs/v1/(.*)/guide$" "/docs/v2/$1/guide" permanent;
+            rewrite "^/docs/ext/([^/]+)$" "https://blog.example.com/$1" permanent;
+
+            """.ReplaceLineEndings("\n"), await OutputAsync("/nginx.conf"));
+
+        Assert.Equal(
+            """
+            RewriteCond "%{REQUEST_URI}" "^/docs/archive/(\d{4})/(\d{2})/([^/]+)$"
+            RewriteRule "^" "/docs/posts/%1-%2-%3" [R=301,L,NE]
+            RewriteCond "%{REQUEST_URI}" "^/docs/a/([^/]+)/([^/]+)$"
+            RewriteRule "^" "/docs/b/%2/%1" [R=302,L,NE]
+            RewriteCond "%{REQUEST_URI}" "^/docs/docs(?:/([^/]+))?/([^/]+)$"
+            RewriteRule "^" "/docs/v2/%2" [R=307,L,NE]
+            RewriteCond "%{REQUEST_URI}" "^/docs/v1/(.*)/guide$"
+            RewriteRule "^" "/docs/v2/%1/guide" [R=308,L,NE]
+            RewriteCond "%{REQUEST_URI}" "^/docs/ext/([^/]+)$"
+            RewriteRule "^" "https://blog.example.com/%1" [R=301,L,NE]
+
+            """.ReplaceLineEndings("\n"), await OutputAsync("/.htaccess"));
+
+        using var vercel = JsonDocument.Parse(await OutputAsync("/vercel.json"));
+        var vercelRules = vercel.RootElement.GetProperty("redirects").EnumerateArray().ToArray();
+        Assert.Equal(7, vercelRules.Length);
+        Assert.Equal("/docs/en/stable/:path*", vercelRules[1].GetProperty("source").GetString());
+        Assert.Equal("/docs/archive/:year(\\d{4})/:month(\\d{2})/:slug", vercelRules[2].GetProperty("source").GetString());
+        Assert.Equal("/docs/posts/:year-:month-:slug", vercelRules[2].GetProperty("destination").GetString());
+
+        Assert.Equal("/docs/old/ -> /docs/new/\n", await OutputAsync("/azure.txt"));
+    }
+
+    [Theory]
+    [InlineData("/archive/:year(\\d{4})/:slug: /posts/:year/:slug", "'_redirects' cannot express pattern '/archive/:year(\\d{4})/:slug'")]
+    [InlineData("/docs{/:locale}?/:slug: /v2/:slug", "'_redirects' cannot express pattern '/docs{/:locale}?/:slug'")]
+    [InlineData("/v1/*/guide: /v2/:0/guide", "'_redirects' cannot express pattern '/v1/*/guide'")]
+    [InlineData("/post-:slug.html: /posts/:slug", "'_redirects' cannot express pattern '/post-:slug.html'")]
+    [InlineData("/docs/:splat/*: /v2/:splat/:0", "':splat' conflicts with the trailing '/*'")]
+    public async Task NetlifyRedirectsRejectsUnsupportedUrlPatternFeaturesWithLineAndColumn(string data, string message)
+    {
+        await SiteAsync(data);
+        var errors = await ErrorsAsync(Docs(DataOption(("lists", StepTestBase.With(("_redirects", NodeValue.Create(true)))))));
+        Assert.Contains(errors, x => x.StartsWith("/_data/redirects.yml(1,1):", StringComparison.Ordinal) && x.Contains(message, StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("/blog/:123: /posts/", "'from' is not a valid URL pattern")]
+    [InlineData("/blog/:: /posts/", "'from' is not a valid URL pattern")]
+    [InlineData("\"/blog/:slug(\": /posts/:slug", "'from' is not a valid URL pattern")]
+    [InlineData("\"/blog/{:slug\": /posts/:slug", "'from' is not a valid URL pattern")]
+    [InlineData("/a/:id/b/:id: /c/:id", "'from' is not a valid URL pattern")]
+    [InlineData("/blog/:slug: /posts/:slg", "'to' references unknown parameter ':slg' (not in '/blog/:slug'); did you mean ':slug'?")]
+    [InlineData("/blog/:slug: /posts/:0", "'to' references unknown parameter ':0' (not in '/blog/:slug')")]
+    [InlineData("/blog/:slug: /posts/*", "'to' has '*' without a matching '*' in 'from'")]
+    [InlineData("/docs/v1/*: /docs/v2/:1", "'to' references unknown parameter ':1' (not in '/docs/v1/*'); did you mean ':0'?")]
+    [InlineData("/blog/:slug: //evil.com/:slug", "'to' must start with one '/', 'https://' or 'http://'")]
+    [InlineData("/blog/:slug: \"javascript:alert(1)\"", "'to' must start with one '/', 'https://' or 'http://'")]
+    [InlineData("/blog/:slug: \"https://:host/posts/\"", "'to' is not a valid url")]
+    [InlineData("/blog/:slug: \"https://example.com:0/posts/\"", "'to' is not a valid url")]
+    [InlineData("/blog/:slug: /posts/../:slug", "'to' cannot have an empty, '.' or '..' segment")]
+    [InlineData("/blog/../:slug: /posts/:slug", "'from' cannot have an empty, '.' or '..' segment")]
+    [InlineData("\"/blog/:slug#x\": /posts/:slug", "'from' cannot have a fragment")]
+    [InlineData("/blog/:slug: /blog/:slug", "redirects form a loop: '/blog/:slug' -> '/blog/:slug'")]
+    [InlineData("/docs/v1/*: /docs/v1/:0", "redirects form a loop: '/docs/v1/*' -> '/docs/v1/*'")]
+    [InlineData("/archive/:year(\\d{4})/:slug: /archive/:year/:slug", "redirects form a loop: '/archive/:year(\\d{4})/:slug' -> '/archive/:year(\\d{4})/:slug'")]
+    [InlineData("/blog/:slug: https://example.com/blog/:slug", "redirects form a loop: '/blog/:slug' -> '/blog/:slug'")]
+    [InlineData("/a/:x/:y: /a/:y/:x", "redirects form a loop: '/a/:x/:y' -> '/a/:x/:y'")]
+    [InlineData("/a/:slug: /b/:slug\n/b/:slug: /a/:slug", "redirects form a loop: '/a/:slug' -> '/b/:slug' -> '/a/:slug'")]
+    [InlineData("/a/:slug: /b/:slug\n/b/:slug: /c/:slug", "'/a/:slug' is redirected to '/b/:slug', which is redirected too by '/b/:slug'")]
+    [InlineData("- { from: /blog/:slug, to: /posts/:slug }\n- { from: /blog/:slug, to: /articles/:slug }", "'/blog/:slug' is redirected twice: /_data/redirects.yml(1,3) redirects it too")]
+    [InlineData("- { from: /café/:slug, to: /a/:slug }\n- { from: /caf%C3%A9/:slug, to: /b/:slug }", "'/caf%C3%A9/:slug' is redirected twice: /_data/redirects.yml(1,3) redirects it too")]
+    [InlineData("- { from: /blog/:slug, to: /new/, fragments: { a: /other/ } }", "'fragments' needs the address of a page, not '/blog/:slug'")]
+    [InlineData("- { from: /blog/:slug, to: /posts/:slug, pattern: maybe }", "'pattern' must be true or false")]
+    public async Task InvalidPatternRedirectsReportLineAndColumn(string data, string message)
+    {
+        await SiteAsync(data);
+        UseSite("https://example.com");
+
+        var errors = await ErrorsAsync();
+        Assert.Contains(errors, x => x.StartsWith("/_data/redirects.yml(", StringComparison.Ordinal) && x.Contains(message, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task PatternCollisionsChainsAndLiteralEscapingAreChecked()
+    {
+        // Pattern matching an existing site page is an error.
+        await SiteAsync("/new/:slug/: /other/:slug/\n/blog/:slug: /posts/:slug\n/alias/: /blog/hello");
+        await Source.WriteTextFileAsync("/_content/new/item.md", "item");
+
+        var errors = await ErrorsAsync();
+        Assert.Contains("/_data/redirects.yml(1,1): '/new/:slug/' matches 1 file of the site, such as '/new/item/index.html'", errors);
+        Assert.Contains("/_data/redirects.yml(3,1): '/alias/' is redirected to '/blog/hello', which is redirected too: redirect it to '/posts/hello'", errors);
+
+        // Escaping ':' as '%3A' keeps a literal path without needing pattern: false.
+        await Source.WriteTextFileAsync(Data, "- { from: /literal/%3Aslug/, to: /new/ }\n- { from: /catch/*, to: /other/, pattern: true }");
+        await BuildCachedAsync(Docs());
+        Assert.True(await ExistsAsync("/literal/:slug/index.html"));
+        Assert.False(await ExistsAsync("/catch/index.html"));
+        Assert.Contains("""{"from":"/catch/*","to":"/other/","status":301,"prefix":false,"pattern":true}""", await OutputAsync("/redirects.json"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TryRewriteMatchesAndSafelyEncodesCaptures()
+    {
+        var table = new RedirectTable();
+        var origin = new RedirectOrigin("/_data/redirects.yml", 1, 1);
+        var source = new FPath("/_data/redirects.yml");
+
+        // Exact literal with fragment.
+        table.Add(new Redirect("/old/", "/old/", "/old/index.html", "/new/", 301, false, () => origin, source)
+        {
+            Fragments = [new RedirectFragment("sec", "/new/#section", origin)],
+        });
+
+        // Folder prefix (shorter and longer).
+        table.Add(new Redirect("/v1/", "/v1/", "/v1/", "/v2/", 301, true, () => origin, source));
+        table.Add(new Redirect("/v1/api/", "/v1/api/", "/v1/api/", "/v3/api/", 301, true, () => origin, source));
+
+        // Ordered WHATWG UrlPattern rules (narrower before broader).
+        AddPattern("/archive/:year(\\d{4})/:month(\\d{2})/:slug", "/posts/:year-:month-:slug");
+        AddPattern("/archive/:category/:slug", "/topics/:category/:slug");
+        AddPattern("/a/:x/:y", "/b/:y/:x");
+        AddPattern("/docs/v1/*", "/docs/v2/:0");
+        AddPattern("/docs/:ver/*", "/archive/:ver/*");
+        AddPattern("/search/:term", "/find/?q=:term");
+        var goPattern = AddPattern("/go/:target", "/:target");
+        var rawPattern = AddPattern("/raw/*", "/:0");
+        AddPattern("/blog{/:slug}?", "/posts/:slug");
+        var extPattern = AddPattern("/ext/:slug", "https://blog.example.com/posts/:slug");
+
+        // Exact and fragment matching take priority.
+        Assert.True(table.TryRewrite("/old/", out var dest));
+        Assert.Equal("/new/", dest);
+        Assert.True(table.TryRewrite("/old#sec", out dest));
+        Assert.Equal("/new/#section", dest);
+
+        // Longest folder prefix wins.
+        Assert.True(table.TryRewrite("/v1/guide/intro", out dest));
+        Assert.Equal("/v2/guide/intro", dest);
+        Assert.True(table.TryRewrite("/v1/api/ref", out dest));
+        Assert.Equal("/v3/api/ref", dest);
+
+        // Ordered pattern rules: regex-constrained rule wins for 4-digit year, fallback rule matches non-numeric category.
+        Assert.True(table.TryRewrite("/archive/2026/05/hello-world", out dest));
+        Assert.Equal("/posts/2026-05-hello-world", dest);
+        Assert.True(table.TryRewrite("/archive/dotnet/hello-world", out dest));
+        Assert.Equal("/topics/dotnet/hello-world", dest);
+
+        // Reordered parameters.
+        Assert.True(table.TryRewrite("/a/first/second", out dest));
+        Assert.Equal("/b/second/first", dest);
+
+        // Wildcard substitution (:0 and *).
+        Assert.True(table.TryRewrite("/docs/v1/guide/getting-started", out dest));
+        Assert.Equal("/docs/v2/guide/getting-started", dest);
+        Assert.True(table.TryRewrite("/docs/v2/a/b/c", out dest));
+        Assert.Equal("/archive/v2/a/b/c", dest);
+
+        // Optional group matched and omitted.
+        Assert.True(table.TryRewrite("/blog/hello", out dest));
+        Assert.Equal("/posts/hello", dest);
+        Assert.True(table.TryRewrite("/blog", out dest));
+        Assert.Equal("/posts/", dest);
+
+        // External parameterized target.
+        Assert.True(table.TryRewrite("/ext/hello", out dest));
+        Assert.Equal("https://blog.example.com/posts/hello", dest);
+
+        // Unicode and hostile characters are safely percent-encoded without double encoding.
+        Assert.True(table.TryRewrite("/ext/café", out dest));
+        Assert.Equal("https://blog.example.com/posts/caf%C3%A9", dest);
+        Assert.True(table.TryRewrite("/ext/caf%C3%A9", out dest));
+        Assert.Equal("https://blog.example.com/posts/caf%C3%A9", dest);
+        Assert.True(table.TryRewrite("/ext/a'b\"c<d>$1;x", out dest));
+        Assert.Equal("https://blog.example.com/posts/a%27b%22c%3Cd%3E%241%3Bx", dest);
+
+        // Query placeholder prevents query/fragment parameter injection.
+        Assert.True(table.TryRewrite("/search/c++&admin=1", out dest));
+        Assert.Equal("/find/?q=c%2B%2B%26admin%3D1", dest);
+
+        // Non-matching paths return false.
+        Assert.False(table.TryRewrite("/unknown/path", out _));
+        Assert.False(table.TryRewrite("/archive/only-one", out _));
+        Assert.False(table.TryRewrite("/archive/2026/05/a/extra", out _));
+
+        // Open redirect, path traversal, CRLF, backslash, and invalid UTF-8 attacks are rejected (both via table and directly on RedirectPattern).
+        Assert.False(table.TryRewrite("//evil.com/phish", out _));
+        Assert.False(table.TryRewrite("/go/%2Fevil.com", out _));
+        Assert.False(goPattern.TryRewrite("/go/%2Fevil.com", out _));
+        Assert.False(table.TryRewrite("/raw//evil.com/phish", out _));
+        Assert.False(rawPattern.TryRewrite("/raw//evil.com/phish", out _));
+        Assert.False(table.TryRewrite("/docs/v1/../../etc/passwd", out _));
+        Assert.False(table.TryRewrite("/docs/v1/%2e%2e/%2e%2e/etc/passwd", out _));
+        Assert.False(table.TryRewrite("/ext/hello%0d%0aSet-Cookie:evil", out _));
+        Assert.False(extPattern.TryRewrite("/ext/hello%0d%0aSet-Cookie:evil", out _));
+        Assert.False(table.TryRewrite("/ext/a\\b", out _));
+        Assert.False(table.TryRewrite("/ext/a%5Cb", out _));
+        Assert.False(extPattern.TryRewrite("/ext/a%5Cb", out _));
+        Assert.False(table.TryRewrite("/ext/caf%E9", out _));
+        Assert.False(extPattern.TryRewrite("/ext/caf%E9", out _));
+        Assert.False(table.TryRewrite("https://evil.com/ext/hello", out _));
+
+        // Multi-wildcard and repeating/optional modifiers.
+        AddPattern("/a/*/b/*", "/c/:1/:0");
+        AddPattern("/files/:path+", "/static/:path");
+        Assert.True(table.TryRewrite("/a/one/two/b/three/four", out dest));
+        Assert.Equal("/c/three/four/one/two", dest);
+        Assert.True(table.TryRewrite("/files/img/2026/logo.png", out dest));
+        Assert.Equal("/static/img/2026/logo.png", dest);
+
+        RedirectPattern AddPattern(string from, string to)
+        {
+            Assert.True(RedirectPattern.TryParse(from, to, null, out var pattern, out var error), error);
+            table.Add(new Redirect(pattern!.EncodedFrom, pattern.RawFrom, "", pattern.To, 301, false, () => origin, source, pattern));
+            return pattern;
+        }
+    }
+
+    [Fact]
+    public async Task PatternsCoexistWithLiteralsFragmentsPrefixesAndIncrementalCache()
+    {
+        await VersionsAsync(Guide + """
+
+            - { from: /old/, to: /other/ }
+            - { from: /en/stable/*, to: /en/3.0/* }
+            - { from: /blog/:slug, to: /posts/:slug }
+            - { from: /v1/*, to: /v2/:0, status: 302 }
+            """);
+
+        var workflow = Docs(DataOption(("stubs", NodeValue.Create(false)), ("lists", StepTestBase.With(("_redirects", NodeValue.Create(true))))));
+        await BuildCachedAsync(workflow);
+
+        // Fragment page is still written without stubs; literal, prefix and pattern stubs are skipped.
+        Assert.True(await ExistsAsync("/guide.html"));
+        Assert.False(await ExistsAsync("/old/index.html"));
+        Assert.False(await ExistsAsync("/en/stable/index.html"));
+        Assert.False(await ExistsAsync("/blog/:slug/index.html"));
+
+        // _redirects omits the fragment page, keeps exact, prefix, and pattern rules in priority order.
+        Assert.Equal(
+            """
+            /en/3.0/moved/ /en/3.0/guide/a/ 301
+            /old/ /other/ 301
+            /en/stable/* /en/3.0/:splat 301
+            /blog/:slug /posts/:slug 301
+            /v1/* /v2/:splat 302
+
+            """.ReplaceLineEndings("\n"), await OutputAsync("/_redirects"));
+
+        // Second build without changes replays completely from cache.
+        Assert.Empty(StepsThatRan(await BuildCachedAsync(workflow)));
+
+        // Editing a pattern rule re-runs redirects and updates both _redirects and redirects.json.
+        await Source.WriteTextFileAsync(Data, Guide + """
+
+            - { from: /old/, to: /other/ }
+            - { from: /en/stable/*, to: /en/3.0/* }
+            - { from: /blog/:slug, to: /articles/:slug }
+            - { from: /v1/*, to: /v2/:0, status: 302 }
+            """);
+        var updated = await BuildCachedAsync(workflow);
+        Assert.Single(Executed(updated, "redirects"));
+        Assert.Contains("/blog/:slug /articles/:slug 301", await OutputAsync("/_redirects"), StringComparison.Ordinal);
+        Assert.Contains("""{"from":"/blog/:slug","to":"/articles/:slug","status":301,"prefix":false,"pattern":true}""", await OutputAsync("/redirects.json"), StringComparison.Ordinal);
+    }
 }

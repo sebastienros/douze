@@ -8,11 +8,11 @@ namespace Douze.Redirects;
 /// <summary>
 /// One declaration, as written.
 /// </summary>
-internal readonly record struct RedirectEntry(string From, string To, string? Status, IReadOnlyList<RedirectFragment> Fragments, RedirectOrigin Origin);
+internal readonly record struct RedirectEntry(string From, string To, string? Status, IReadOnlyList<RedirectFragment> Fragments, RedirectOrigin Origin, bool? Pattern = null);
 
 /// <summary>
 /// Reads the redirects of a data file (YAML, or JSON read as YAML) with their positions: a mapping <c>from: to</c>, or a
-/// list of <c>{ from, to, status, fragments }</c>.
+/// list of <c>{ from, to, status, fragments, pattern }</c>.
 /// </summary>
 internal static class RedirectReader
 {
@@ -45,7 +45,7 @@ internal static class RedirectReader
                     }
                     else
                     {
-                        errors.Add((At(key), "a redirect of a mapping is 'from: to'; use a list of { from, to, status, fragments } to set more"));
+                        errors.Add((At(key), "a redirect of a mapping is 'from: to'; use a list of { from, to, status, fragments, pattern } to set more"));
                     }
                 }
 
@@ -60,7 +60,7 @@ internal static class RedirectReader
                 break;
 
             case var other:
-                errors.Add((At(other), "redirects are a mapping 'from: to' or a list of { from, to, status, fragments }"));
+                errors.Add((At(other), "redirects are a mapping 'from: to' or a list of { from, to, status, fragments, pattern }"));
                 break;
         }
 
@@ -69,6 +69,7 @@ internal static class RedirectReader
         void ReadItem(YamlElement item)
         {
             string? from = null, to = null, status = null;
+            bool? pattern = null;
             IReadOnlyList<RedirectFragment> fragments = [];
 
             if (item is YamlMapping mapping)
@@ -77,9 +78,9 @@ internal static class RedirectReader
                 {
                     var name = (key as YamlValue)?.Value;
 
-                    if (name is not ("from" or "to" or "status" or "fragments"))
+                    if (name is not ("from" or "to" or "status" or "fragments" or "pattern"))
                     {
-                        errors.Add((At(key), $"unknown key '{name}' in a redirect{WorkflowValidationException.Suggest(name ?? "", ["from", "to", "status", "fragments"])}"));
+                        errors.Add((At(key), $"unknown key '{name}' in a redirect{WorkflowValidationException.Suggest(name ?? "", ["from", "to", "status", "fragments", "pattern"])}"));
                         return;
                     }
 
@@ -91,6 +92,25 @@ internal static class RedirectReader
                         }
 
                         fragments = read;
+                        continue;
+                    }
+
+                    if (name == "pattern")
+                    {
+                        if (value is YamlValue { IsPlain: true, Value: "true" })
+                        {
+                            pattern = true;
+                        }
+                        else if (value is YamlValue { IsPlain: true, Value: "false" })
+                        {
+                            pattern = false;
+                        }
+                        else
+                        {
+                            errors.Add((At(value), "'pattern' must be true or false"));
+                            return;
+                        }
+
                         continue;
                     }
 
@@ -110,7 +130,7 @@ internal static class RedirectReader
                 return;
             }
 
-            entries.Add(new RedirectEntry(from, to, status, fragments, At(item)));
+            entries.Add(new RedirectEntry(from, to, status, fragments, At(item), pattern));
         }
 
         List<RedirectFragment>? ReadFragments(YamlElement value)

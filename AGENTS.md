@@ -11,7 +11,7 @@ During the workflow engine refactor (`docs/workflow-engine-plan.md`), earlier de
 - .NET 11 (`net11.0`), on the stable SDK pinned in `global.json` (`rollForward: latestFeature`, no prerelease SDKs).
 - Runtime async is on for every project (`<Features>runtime-async=on</Features>` in `Common.props`), and `douze` runs with the non concurrent workstation GC (`ConcurrentGarbageCollection` in `Douze/Douze.csproj`): `bench/README.md` has the measurements behind both.
 - Native AOT builds of `douze` use the Satori GC: `dotnet publish` and the RID-specific tool packages import the `PublishWithSatoriGC` MSBuild SDK (version pinned in `global.json`, `msbuild-sdks`; `UseSatoriGC` in `Douze/Douze.csproj`), which swaps the native AOT compiler and runtime for an experimental third party Satori build: 15 to 35% faster, more memory on large sites (`bench/README.md`, finding 9). `-p:UseSatoriGC=false` builds with the standard GC. `dotnet build`, `dotnet test` and the CoreCLR fallback package (`PublishAot=false`) never use it. Move its version with the SDK.
-- Main dependencies: Fluid (Liquid templates), Markdig (Markdown), Meziantou.Framework.Yaml (YAML), Meziantou.Framework.Mermaid and Meziantou.Framework.Markdown (diagrams and formulas), Spectre.Console (live progress view), ZString, NetVips (libvips, the image features).
+- Main dependencies: Fluid (Liquid templates), Markdig (Markdown), Meziantou.Framework.Yaml (YAML), Meziantou.Framework.Mermaid, Meziantou.Framework.Markdown and Meziantou.Framework.Uri (diagrams, formulas and WHATWG URL patterns), Spectre.Console (live progress view), ZString, NetVips (libvips, the image features).
 - NetVips binds libvips with `DllImport`s (AOT safe); the native library comes from one `NetVips.Native.<rid>` package per runtime identifier of `ToolPackageRuntimeIdentifiers`, referenced in `Douze/Douze.csproj` for the RID being built (and for the SDK's RID in builds and tests without one), so a native AOT publish and each RID tool package carry `libvips` next to the binary. The CoreCLR fallback package (`any`) references all of them, and carries each under `runtimes/<rid>/native`, where the host finds the one of the machine. Elsewhere (a build from source on another platform), NetVips' module initializer records the missing library at startup, and only the units that process images fail, with the install hint (`ImageProcessor.MissingLibraryMessage`). Keep the `NetVips.Native.*` versions in step in `Directory.Packages.props`; adding a RID to the tool packages means adding its native package, in both item groups of `Douze/Douze.csproj`.
 - Fluid (`Fluid.Core`) is on the stable 3.0 releases from nuget.org, the only feed of `NuGet.config`.
 - YAML is read with `Meziantou.Framework.Yaml`, on the stable releases from nuget.org. `YamlReading` holds what every reader of YAML shares (every scalar is read as text, Douze types plain scalars itself; UTF-8; errors as `YamlSyntaxException`, with the line and column), `YamlHelper` reads front matter and data files straight from the tokens of `Utf8YamlReader`, `YamlElement` (`Douze/Workflow/Yaml/`) is the tree that keeps positions, for `douze.yml` and `check-code`.
@@ -33,11 +33,13 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
   in the cache but for its hash). A folder's own
   `nav` is read with `ScopeSet.TryResolveFolder`, which does not look in the parent folders.
 - `Douze/Redirects/`: the `redirects` step's engine (`Workflow/Steps/RedirectsStep.cs`): `RedirectReader` reads the data
-  file with positions, `RedirectTable` checks the redirects against the paths of the site and each other, `RedirectUrl`
-  encodes every url once (what it returns is safe in HTML attributes and server configurations), `RedirectStub` writes the
-  default page. The template documented in `reference/steps/redirects.md` must write the same page (a test compares them),
-  with the hash of its script. The step runs after `layout`, not `links`, and checks its entries and writes its pages on the
-  threads of the build, storing results by index.
+  file with positions, `RedirectPattern` compiles and validates WHATWG `UrlPattern` (`Meziantou.Framework.Uri`)
+  parameterized and wildcard rules and converts them for host formats, `RedirectTable` checks the redirects against the
+  paths of the site and each other and exposes `TryRewrite`, `RedirectUrl` encodes every url once (what it returns is
+  safe in HTML attributes and server configurations), `RedirectStub` writes the default page. The template documented in
+  `reference/steps/redirects.md` must write the same page (a test compares them), with the hash of its script. The step
+  runs after `layout`, not `links`, and checks its entries and writes its pages on the threads of the build, storing
+  results by index.
 - `Douze/Sitemap/`: the `sitemap` step's writer (`Workflow/Steps/SitemapStep.cs`; the default workflow has the step when
   `site.url` is set, unless `site.sitemap` is `false`). The step reads paths and metadata only: what leaves a page out must be a key of its data.
   `SitemapWriter` encodes the entries once, in parallel, in UTF-8 blocks that the files are slices of

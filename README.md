@@ -1103,17 +1103,21 @@ replace them, and writes a page at each one, which leads to the new address with
 # _data/redirects.yml
 /old/: /new/
 /blog/: https://blog.example.com/
-/en/stable/*: /en/3.0/*      # a page for each page under /en/3.0/, a single rule in the lists
+/en/stable/*: /en/3.0/*                # a page for each page under /en/3.0/, a single rule in the lists
+/archive/:year/:slug: /posts/:year-:slug   # WHATWG URL Pattern rule, emitted to redirects.json and host lists
+/docs/v1/*: /docs/v2/:0
 ````
 
 - It also writes `redirects.json` and the `lists`, for hosts that send real redirects: `_redirects` (Netlify, Cloudflare
   Pages) is built in, and [the recipe](docs/_content/douze/recipes/redirects.md) has templates for nginx, Apache and Azure
-  Static Web Apps. `stubs: false` leaves the pages out. Images and downloads under a redirected folder need such a host: a
-  page cannot replace them on GitHub Pages.
-- A list of `{ from, to, status, fragments }` sets a status (`301`, `302`, `307` or `308`), and `fragments` leads the
-  headings of a page that was split to different pages: `{ cron: /guide/triggers/#cron }`.
-- Duplicates, addresses in use, loops and redirects to redirects are errors with their file and line; `check-links` checks
-  the targets.
+  Static Web Apps. `stubs: false` leaves the pages out. Pattern rules (`:name` parameters, `*` wildcards or
+  `pattern: true`) have no HTML stubs and are applied by the host. Images and downloads under a redirected folder need
+  such a host: a page cannot replace them on GitHub Pages.
+- A list of `{ from, to, status, fragments, pattern }` sets a status (`301`, `302`, `307` or `308`), toggles URL pattern
+  matching (`pattern`), and `fragments` leads the headings of a page that was split to different pages:
+  `{ cron: /guide/triggers/#cron }`.
+- Duplicates, addresses in use, invalid patterns, unknown parameters, loops and redirects to redirects are errors with
+  their file and line; `check-links` checks fixed targets.
 
 # check-links
 
