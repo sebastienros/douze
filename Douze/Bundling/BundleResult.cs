@@ -37,7 +37,9 @@ internal sealed record BundleDiagnostic(string Message, string? File, int? Line,
 }
 
 /// <summary>
-/// Normalized output of one <see cref="IBundlerEngine.BundleAsync"/> invocation.
+/// Normalized output of one <see cref="IBundlerEngine.BundleAsync"/> invocation. <c>ExternalInputs</c> are the absolute
+/// paths of the files the bundler read that are neither inputs of the step nor packages of its lockfile (a <c>.json</c>
+/// file next to a script, a file of <c>node_modules</c>).
 /// </summary>
 internal sealed record BundleResult(
     IReadOnlyList<BundleFile> Files,

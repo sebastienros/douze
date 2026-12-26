@@ -504,6 +504,107 @@ public sealed class BundleStepTests : CacheTestBase
         Assert.Contains("does-not-exist.js", error.Message);
     }
 
+    [Theory]
+    [InlineData("site/_content/js/data.json", "./data.json", true)]        // next to the script, but not matched by the step
+    [InlineData("site/shared/data.json", "../../shared/data.json", true)]  // elsewhere in the source folder
+    [InlineData("shared/data.json", "../../../shared/data.json", false)]   // outside the source folder: never replayed
+    public async Task BundlesAgainWhenAnImportThatIsNotAnInputChanges(string file, string import, bool replayed)
+    {
+        await using var site = await DiskSite.CreateAsync(this, new()
+        {
+            ["site/_content/js/main.js"] = $"import data from '{import}';\nconsole.log(data.text);\n",
+            [file] = """{ "text": "FIRST" }""",
+        });
+
+        var workflow = StepTestBase.Workflow(
+            StepTestBase.Step("pages", "frontmatter", inputs: ["_content/**"]),
+            StepTestBase.Step("permalink", "permalink", needs: ["pages"], with: StepTestBase.With(("root", NodeValue.Create("_content")))),
+            StepTestBase.Step("js", "bundle", needs: ["permalink"], with: StepTestBase.With(
+                ("entry", NodeValue.Create("js/main.js")),
+                ("path", NodeValue.Create(site.Esbuild)))),
+            StepTestBase.Step("write", "write", needs: ["js"]));
+
+        Assert.True((await site.BuildAsync(workflow)).Succeeded);
+        Assert.Contains("FIRST", await site.ReadOutputAsync("js/main.js"));
+
+        var unchanged = await site.BuildAsync(workflow);
+        Assert.Equal(replayed, Executed(unchanged, "js").Length == 0);
+
+        await site.WriteAsync(file, """{ "text": "SECOND" }""");
+
+        Assert.NotEmpty(Executed(await site.BuildAsync(workflow), "js"));
+        Assert.Contains("SECOND", await site.ReadOutputAsync("js/main.js"));
+    }
+
+    [Fact]
+    public async Task ErrorsOfStagedScriptsNameTheFilesOfTheSite()
+    {
+        await using var site = await DiskSite.CreateAsync(this, new() { ["site/assets/main.js"] = "const version = '%VERSION%';\na(;\n" });
+
+        // The step before changes the script, which is then bundled from a temporary folder.
+        var workflow = StepTestBase.Workflow(
+            StepTestBase.Step("version", "replace", inputs: ["assets/**"], match: ["**/*.js"], with: StepTestBase.With(
+                ("tokens", new NodeObject { ["%VERSION%"] = NodeValue.Create("1.0") }))),
+            StepTestBase.Step("js", "bundle", needs: ["version"], with: StepTestBase.With(
+                ("entry", NodeValue.Create("assets/main.js")),
+                ("path", NodeValue.Create(site.Esbuild)))),
+            StepTestBase.Step("write", "write", needs: ["js"]));
+
+        var error = Assert.Single((await site.BuildAsync(workflow)).Errors);
+
+        Assert.Equal("/assets/main.js(2,3): Unexpected \";\"", error.Message);
+    }
+
+    /// <summary>
+    /// A site on disk (<c>site</c>) in a temporary folder, deleted after the test: esbuild reads its files itself.
+    /// </summary>
+    private sealed class DiskSite(BundleStepTests test, string folder, string esbuild) : IAsyncDisposable
+    {
+        public string Esbuild => esbuild;
+
+        public static async Task<DiskSite> CreateAsync(BundleStepTests test, Dictionary<string, string> files)
+        {
+            var esbuild = await RequireEsbuildAsync();
+            var site = new DiskSite(test, Path.Combine(Path.GetTempPath(), "douze-tests", Guid.NewGuid().ToString("N")), esbuild);
+
+            foreach (var (path, text) in files)
+            {
+                await site.WriteAsync(path, text);
+            }
+
+            return site;
+        }
+
+        public async Task WriteAsync(string path, string text)
+        {
+            var file = Path.Combine(folder, path);
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            await File.WriteAllTextAsync(file, text, Ct);
+        }
+
+        public Task<string> ReadOutputAsync(string path) => File.ReadAllTextAsync(Path.Combine(folder, "out", path), Ct);
+
+        public Task<BuildResult> BuildAsync(WorkflowDefinition workflow)
+        {
+            var source = Path.Combine(folder, "site");
+            var output = Path.Combine(folder, "out");
+
+            return SiteBuilder.BuildAsync(WorkflowGraph.Build(workflow), new SiteOptions
+            {
+                Source = new PhysicalFileSystem(source),
+                Output = new PhysicalFileSystem(output),
+                SourceDirectory = source,
+                OutputDirectory = output,
+            }, test.Options());
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            Directory.Delete(folder, recursive: true);
+            return ValueTask.CompletedTask;
+        }
+    }
+
     [Fact]
     public async Task MultipleBundleStepsCoexistWithCustomScopeNameAndBundleUrlValidatesMissingEntries()
     {
