@@ -226,9 +226,10 @@ like any template, so they can use its `lang` or the `t` filter.
 ## Check the samples
 
 Highlighting shows code; it does not tell whether the code is valid. The [check-code](../reference/steps/check-code.md)
-step, before `highlight`, parses the YAML, JSON, XML and Liquid fences and fails the build on a sample that does not
-parse. A ` ```yaml title="douze.yml" ` sample is also checked against the workflow schema, so an option renamed in a
-new version of Douze is caught in the documentation that still shows it:
+step, before `highlight`, parses fences in its supported languages (YAML, JSON, XML, Liquid, shell, TOML, INI, CSS,
+regular expressions and `robots.txt`) and fails the build on a sample that does not parse. A ` ```yaml title="douze.yml" `
+sample is also checked against the workflow schema, so an option renamed in a new version of Douze is caught in the
+documentation that still shows it:
 
 ```yaml title="douze.yml"
 check-code:
