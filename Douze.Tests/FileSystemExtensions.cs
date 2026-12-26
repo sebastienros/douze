@@ -1,7 +1,7 @@
-﻿using System.IO;
+using System.IO;
 using System.Threading.Tasks;
 using Douze.FileSystems;
-using System.Text.Yaml;
+using Meziantou.Framework.Yaml;
 
 namespace Douze.Tests;
 
@@ -18,7 +18,7 @@ internal static class FileSystemExtensions
 
         if (data != null)
         {
-            await sw.WriteAsync($"---\n{YamlSerializer.Serialize(data)}---\n");
+            await sw.WriteAsync($"---\n{YamlSerializer.Serialize(data).TrimEnd('\r', '\n')}\n---\n");
         }
 
         await sw.WriteAsync(content);

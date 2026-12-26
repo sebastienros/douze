@@ -40,7 +40,7 @@ and the other sizes are in the [benchmarks](https://sebastienros.github.io/douze
 | [Quartz.NET](https://www.quartz-scheduler.net/) | A job scheduler for .NET. |
 | [SharpFlare](https://sebastienros.github.io/SharpFlare/) | Build Cloudflare Workers in C#, compiled to WebAssembly. |
 | [Spring.NET](https://springframework.net/) | A community-maintained port of the ideas of the Java Spring Framework to .NET. |
-| [Styml](https://sebastienros.github.io/styml/) | A YAML reader, writer and serializer for .NET with the API of System.Text.Json, the one Douze reads YAML with. |
+| [Styml](https://sebastienros.github.io/styml/) | A YAML reader, writer and serializer for .NET with the API of System.Text.Json. |
 
 The [showcase](https://sebastienros.github.io/douze/showcase/) has their screenshots and their sources.
 
@@ -1056,7 +1056,7 @@ The `check-code` step checks that code is well formed, with parsers built into D
   check-files: { needs: layout, uses: check-code, match: ["**/*.xml", "**/*.json"] }
 ````
 
-- Validators (`languages`, all by default): `yaml` (Styml, every document, duplicate keys), `json` (duplicate
+- Validators (`languages`, all by default): `yaml` (`Meziantou.Framework.Yaml`, every document, duplicate keys), `json` (duplicate
   properties), `jsonc` (comments and trailing commas), `jsonl` (a value per line), `xml` (`XmlReader`, a DTD is ignored
   and nothing is fetched), `liquid` (the build's parser, shortcodes included). Built-in aliases (`yml`, `svg`,
   `webmanifest`, `ndjson`...) and `aliases` (`{ compose: yaml }`) map fence languages and extensions to them.

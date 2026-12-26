@@ -1,6 +1,6 @@
 using System.Collections;
 using System.Text;
-using System.Text.Yaml;
+using Meziantou.Framework.Yaml;
 
 namespace Douze.Workflow.Yaml;
 
@@ -34,10 +34,16 @@ internal abstract class YamlElement(int line, int column)
 
         while (reader.Read())
         {
-            documents.Add(builder.Build(ref reader, utf8, 0, 0));
+            if (reader.TokenKind == Utf8YamlTokenKind.DocumentStart)
+            {
+                if (reader.Read() && reader.TokenKind != Utf8YamlTokenKind.DocumentEnd)
+                {
+                    documents.Add(builder.Build(ref reader, utf8));
 
-            // An anchor belongs to its document.
-            builder.Anchors.Clear();
+                    // An anchor belongs to its document.
+                    builder.Anchors.Clear();
+                }
+            }
         }
 
         return documents;
@@ -50,58 +56,45 @@ internal abstract class YamlElement(int line, int column)
         /// <summary>
         /// Reads the element of the current token.
         /// </summary>
-        /// <param name="reader">The reader, at the first token of the element.</param>
-        /// <param name="utf8">The whole text.</param>
-        /// <param name="origin">The offset of the reader's first byte in the text (a collection key has its own reader).</param>
-        /// <param name="valueStart">The offset that follows the key of the element, 0 when it has none.</param>
-        public YamlElement Build(ref Utf8YamlReader reader, ReadOnlySpan<byte> utf8, int origin, int valueStart)
+        public YamlElement Build(ref Utf8YamlReader reader, ReadOnlySpan<byte> utf8)
         {
-            var offset = origin + (int)reader.TokenStartIndex;
-
-            if (reader.TokenType == YamlTokenType.Alias)
+            if (reader.TokenKind == Utf8YamlTokenKind.Alias)
             {
-                return Resolve(ref reader, utf8, offset);
+                return Resolve(ref reader);
             }
 
-            // The token of an empty value is where the next one starts: the value is after its key or its dash.
-            if (IsScalar(reader.TokenType) && reader.ValueSpan.IsEmpty && reader.ScalarStyle is YamlScalarStyle.Plain or YamlScalarStyle.None)
-            {
-                offset = valueStart > 0 ? valueStart : utf8[..offset].TrimEnd(" \t\r\n"u8).Length;
-            }
-
-            var (line, column) = lines.Position(utf8, offset);
-            var anchor = reader.Anchor.IsEmpty ? null : Encoding.UTF8.GetString(reader.Anchor);
+            var (line, column) = lines.Position(utf8, reader.TokenStart);
+            var anchor = reader.AnchorName.IsEmpty ? null : Encoding.UTF8.GetString(reader.AnchorName);
             YamlElement element;
 
-            switch (reader.TokenType)
+            switch (reader.TokenKind)
             {
-                case YamlTokenType.StartObject:
+                case Utf8YamlTokenKind.MappingStart:
                     var entries = new List<KeyValuePair<YamlElement, YamlElement>>();
 
-                    while (reader.Read() && reader.TokenType != YamlTokenType.EndObject)
+                    while (reader.Read() && reader.TokenKind != Utf8YamlTokenKind.MappingEnd)
                     {
-                        var key = BuildKey(ref reader, utf8, origin);
-                        var keyEnd = origin + (int)reader.BytesConsumed;
+                        var key = Build(ref reader, utf8);
                         reader.Read();
-                        entries.Add(new(key, Build(ref reader, utf8, origin, keyEnd)));
+                        entries.Add(new(key, Build(ref reader, utf8)));
                     }
 
                     element = new YamlMapping(entries, line, column);
                     break;
 
-                case YamlTokenType.StartArray:
+                case Utf8YamlTokenKind.SequenceStart:
                     var items = new List<YamlElement>();
 
-                    while (reader.Read() && reader.TokenType != YamlTokenType.EndArray)
+                    while (reader.Read() && reader.TokenKind != Utf8YamlTokenKind.SequenceEnd)
                     {
-                        items.Add(Build(ref reader, utf8, origin, 0));
+                        items.Add(Build(ref reader, utf8));
                     }
 
                     element = new YamlSequence(items, line, column);
                     break;
 
                 default:
-                    element = Scalar(ref reader, utf8, line, column);
+                    element = new YamlValue(reader.GetString(), reader.ScalarStyle == ScalarStyle.Plain, line, column);
                     break;
             }
 
@@ -114,43 +107,10 @@ internal abstract class YamlElement(int line, int column)
             return element;
         }
 
-        private YamlElement BuildKey(ref Utf8YamlReader reader, ReadOnlySpan<byte> utf8, int origin)
+        private YamlElement Resolve(ref Utf8YamlReader reader)
         {
-            var offset = origin + (int)reader.TokenStartIndex;
-
-            switch (reader.KeyKind)
-            {
-                case YamlKeyKind.Alias:
-                    return Resolve(ref reader, utf8, offset);
-
-                case YamlKeyKind.Complex:
-                    var keyReader = reader.CreateKeyReader();
-                    keyReader.Read();
-                    return Build(ref keyReader, utf8, offset, 0);
-            }
-
-            var (line, column) = lines.Position(utf8, offset);
-            var key = Scalar(ref reader, utf8, line, column);
-
-            if (!reader.Anchor.IsEmpty)
-            {
-                Anchors[Encoding.UTF8.GetString(reader.Anchor)] = key;
-            }
-
-            return key;
-        }
-
-        private static YamlValue Scalar(ref Utf8YamlReader reader, ReadOnlySpan<byte> utf8, int line, int column)
-        {
-            return new YamlValue(YamlReading.Text(ref reader, utf8), reader.ScalarStyle is YamlScalarStyle.Plain or YamlScalarStyle.None, line, column);
-        }
-
-        private static bool IsScalar(YamlTokenType type) => type is not (YamlTokenType.StartObject or YamlTokenType.StartArray);
-
-        private YamlElement Resolve(ref Utf8YamlReader reader, ReadOnlySpan<byte> utf8, int offset)
-        {
-            var name = Encoding.UTF8.GetString(reader.ValueSpan);
-            return Anchors.TryGetValue(name, out var element) ? element : throw YamlReading.Error($"alias '*{name}' references an unknown anchor", utf8, offset);
+            var name = Encoding.UTF8.GetString(reader.AnchorName);
+            return Anchors.TryGetValue(name, out var element) ? element : throw YamlReading.Error($"alias '*{name}' references an unknown anchor", ref reader);
         }
     }
 }

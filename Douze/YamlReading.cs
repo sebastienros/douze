@@ -1,7 +1,7 @@
 using System.Buffers;
 using System.Text;
 using System.Text.Unicode;
-using System.Text.Yaml;
+using Meziantou.Framework.Yaml;
 
 namespace Douze;
 
@@ -24,17 +24,17 @@ internal sealed class YamlSyntaxException(string reason, int line, int column) :
 }
 
 /// <summary>
-/// What everything that reads YAML shares: how text is given to Styml's reader, and how its tokens and errors are read.
+/// What everything that reads YAML shares: how text is given to Meziantou.Framework.Yaml's reader, and how its tokens
+/// and errors are read.
 /// </summary>
 internal static class YamlReading
 {
     /// <summary>
-    /// Every scalar is text (Douze types plain scalars itself), and a stream has any number of documents.
+    /// Maximum nesting depth for YAML documents. Every scalar is read as text (Douze types plain scalars itself), and a
+    /// stream has any number of documents.
     /// </summary>
-    public static readonly YamlReaderOptions Options = new()
+    public static readonly Utf8YamlReaderOptions Options = new()
     {
-        Schema = YamlSchemaKind.Failsafe,
-        AllowMultipleValues = true,
         MaxDepth = 1000,
     };
 
@@ -75,7 +75,7 @@ internal static class YamlReading
     private static T Read<T>(ReadOnlySpan<byte> utf8, Reader<T> read)
     {
         // The positions of errors and nodes don't count the byte order mark.
-        if (utf8.StartsWith("﻿"u8))
+        if (utf8.StartsWith("\uFEFF"u8))
         {
             utf8 = utf8[3..];
         }
@@ -86,48 +86,36 @@ internal static class YamlReading
         }
         catch (YamlException e)
         {
-            throw Error(e, utf8);
+            throw Error(e);
         }
+    }
+
+    public static YamlSyntaxException Error(string reason, ref Utf8YamlReader reader)
+    {
+        var mark = reader.GetMark(reader.TokenStart);
+        return new YamlSyntaxException(reason, mark.Line + 1, mark.Column + 1);
     }
 
     /// <summary>
-    /// The text of a scalar or of a scalar key.
+    /// Meziantou.Framework.Yaml's messages start with the position: <c>(Lin: 0, Col: 3, Chr: 3) - (Lin: 0, Col: 3, Chr: 3): Unterminated flow sequence</c>
     /// </summary>
-    public static string Text(ref Utf8YamlReader reader, ReadOnlySpan<byte> utf8)
-    {
-        // '!!int 5' and '!!null' are typed by their tag, whatever the schema: their text is read as any other's.
-        if (reader.TokenType is not (YamlTokenType.String or YamlTokenType.PropertyName))
-        {
-            return Encoding.UTF8.GetString(reader.ValueSpan);
-        }
-
-        try
-        {
-            return reader.GetString() ?? "";
-        }
-        catch (InvalidOperationException)
-        {
-            // An escape that is not a character, such as a lone surrogate.
-            throw Error("invalid character in a scalar", utf8, reader.TokenStartIndex);
-        }
-    }
-
-    public static YamlSyntaxException Error(string reason, ReadOnlySpan<byte> utf8, long offset)
-    {
-        var (line, column) = new LineIndex(utf8).Position(utf8, (int)offset);
-        return new YamlSyntaxException(reason, line, column);
-    }
-
-    /// <summary>
-    /// Styml's messages end with the position: <c>Unterminated YAML quoted scalar. LineNumber: 0 | BytePositionInLine: 3.</c>
-    /// </summary>
-    private static YamlSyntaxException Error(YamlException e, ReadOnlySpan<byte> utf8)
+    private static YamlSyntaxException Error(YamlException e)
     {
         var message = e.Message;
-        var suffix = message.IndexOf(" LineNumber: ", StringComparison.Ordinal);
-        message = (suffix == -1 ? message : message[..suffix]).Trim().TrimEnd('.');
 
-        // 'A YAML mapping' is lowercased; an acronym is not.
+        if (message.StartsWith("(Lin: ", StringComparison.Ordinal))
+        {
+            var end = message.IndexOf("): ", StringComparison.Ordinal);
+
+            if (end != -1)
+            {
+                message = message[(end + 3)..];
+            }
+        }
+
+        message = message.Trim().TrimEnd('.');
+
+        // 'A mapping value' is lowercased; an acronym is not.
         if (message.Length == 0)
         {
             message = "invalid YAML";
@@ -137,9 +125,7 @@ internal static class YamlReading
             message = char.ToLowerInvariant(message[0]) + message[1..];
         }
 
-        var lines = new LineIndex(utf8);
-        var (line, column) = lines.Position(utf8, lines.Offset(utf8, e.LineNumber ?? 0, e.BytePositionInLine ?? 0));
-        return new YamlSyntaxException(message, line, column);
+        return new YamlSyntaxException(message, e.Start.Line + 1, e.Start.Column + 1);
     }
 
     /// <summary>
@@ -158,12 +144,6 @@ internal static class YamlReading
                     _starts.Add(i + 1);
                 }
             }
-        }
-
-        public int Offset(ReadOnlySpan<byte> utf8, long line, long bytePosition)
-        {
-            var start = _starts[(int)Math.Min(line, _starts.Count - 1)];
-            return (int)Math.Min(start + bytePosition, utf8.Length);
         }
 
         /// <returns>The line and the column of a byte, 1 based, the column in UTF-16 code units.</returns>

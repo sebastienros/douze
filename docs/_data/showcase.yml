@@ -50,4 +50,4 @@
   url: https://sebastienros.github.io/styml/
   source: https://github.com/sebastienros/styml/tree/HEAD/docs
   image: styml
-  description: A YAML reader, writer and serializer for .NET with the API of System.Text.Json, the one Douze reads YAML with.
+  description: A YAML reader, writer and serializer for .NET with the API of System.Text.Json.
