@@ -42,7 +42,10 @@ that name.
 | [`date_to_xmlschema`](#date_to_xmlschema) | Output | An ISO 8601 date. |
 | [`date_to_rfc822`](#date_to_rfc822) | Output | An RFC 822 date. |
 | [`toc`](#toc) | Headings | The table of contents as nested lists. |
-| [`t`](#t) | Locales | A UI string in the page's locale. |
+| [`t`](#t) | Locales | A UI string in the page's locale, with plural forms. |
+| [`format_date`](#format_date) | Locales | A date, time or range formatted for a locale. |
+| [`format_list`](#format_list) | Locales | A list joined for a locale. |
+| [`relative_time`](#relative_time) | Locales | A relative time formatted for a locale. |
 | [`locale_url`](#locale_url) | Locales | A url in another locale. |
 | [`locale_of`](#locale_of) | Locales | The locale of a url. |
 | [`locale_pages`](#locale_pages) | Locales | Every page of every locale. |
@@ -140,8 +143,9 @@ relative links and images are resolved from the page's url, so that they work an
 {{ post | reading_time: 250 }} min read
 ```
 
-The minutes it takes to read HTML, or a page of a collection, rounded up and at least 1. The argument is the number of
-words per minute, 200 by default. A character of Chinese or Japanese counts for 0.4 word.
+The minutes it takes to read HTML, or a page of a collection, rounded up and at least 1. Words are counted with Unicode
+word boundaries (UAX #29): punctuation and white space are skipped, and each ideographic or kana character counts for
+0.4 word. The argument is the number of words per minute, 200 by default.
 
 ### where_exp
 
@@ -347,13 +351,97 @@ An empty tree, or a value that is not a list, is an empty string.
 ```liquid
 {{ "search.label" | t }}
 {{ "pages.count" | t: count: 3 }}
+{{ "files" | t: count: 5 }}
+{{ "rank" | t: count: 2, type: "ordinal" }}
+{{ "search.label" | t: locale: "fr" }}
 ```
 
 The UI string at that key in `<strings>.<locale>` (`i18n.ja`, from `_data/i18n/ja.yml`), where `strings` is
-`site.locales.strings` and `locale` the page's `locale`. Else the default locale's string, else the key itself with a
-warning (`no translation for 'missing.key' in 'i18n.en'`). A key is a member (`"search.label"` as one key) or a dotted
-path of nested members. Named arguments replace placeholders: `count: 3` replaces `{count}`. See
+`site.locales.strings` and `locale` the page's `locale` (or the `locale` argument). Else the default locale's string,
+else the key itself with a warning (`no translation for 'missing.key' in 'i18n.en'`). A key is a member
+(`"search.label"` as one key) or a dotted path of nested members. Named arguments replace placeholders: `count: 3`
+replaces `{count}`.
+
+When `count` is passed and the entry is a mapping of CLDR plural categories (`zero`, `one`, `two`, `few`, `many`,
+`other`), the matching form is selected for the locale's language tag without ICU (`other` is the fallback when a
+category is omitted). For `count: 0`, an explicit `zero` entry wins even in languages whose cardinal rules map `0` to
+`other`. Pass `type: "ordinal"` for ordinal rules (`"cardinal"` by default). Error:
+`t: plural type must be 'cardinal' or 'ordinal', not '<value>'`. See
 [Internationalization](../guide/internationalization.md).
+
+### format_date
+
+```liquid
+{{ page.date | format_date }}
+{{ page.date | format_date: "full", locale: "fr" }}
+{{ "2026-01-03T13:05:00Z" | format_date: weekday: "long", month: "long", day: "numeric", locale: "ja" }}
+{{ start | format_date: to: end, style: "medium" }}
+```
+
+Formats a date, time or date range for a locale using CLDR patterns and the IANA time zone database. The locale comes
+from `locale`, else the page's `lang` or `locale`, else the default locale, else `en`. `"now"` and `"today"` resolve
+to the build date (`--date`, or the start of the build), and a page that uses them is not cached across builds.
+
+| Argument | Values | Meaning |
+|---|---|---|
+| style (positional), `style`, `date` | `short`, `medium`, `long`, `full` | Preset date style (`medium` when neither styles nor fields are given). Cannot be combined with fields. |
+| `time` | `short`, `medium`, `long`, `full` | Preset time style. Cannot be combined with fields. |
+| `weekday`, `era`, `day_period` | `narrow`, `short`, `long` | Text fields. |
+| `year`, `day`, `hour`, `minute`, `second` | `numeric`, `2-digit` | Numeric fields. |
+| `month` | `numeric`, `2-digit`, `narrow`, `short`, `long` | Month display. |
+| `timezone_name` | `short`, `long`, `short-offset`, `long-offset`, `short-generic`, `long-generic` | Time zone display. |
+| `hour_cycle` | `h11`, `h12`, `h23`, `h24` | Hour cycle override. |
+| `timezone` | IANA zone or offset (`Europe/Paris`, `UTC`, `+05:30`) | Target time zone. Without it, uses the date's offset. |
+| `to` | date | End of a date range; shared fields are shown once (`Jan 3 - 5, 2026`). |
+| `locale` | locale key or BCP-47 tag | Locale override. |
+
+Nil is an empty string. Errors: `format_date: invalid date '<value>'`, `format_date: invalid end date '<value>'`,
+`format_date: style must be 'short', 'medium', 'long' or 'full', not '<value>'`.
+
+### format_list
+
+```liquid
+{{ items | format_list }}
+{{ items | format_list: "disjunction" }}
+{{ items | format_list: "unit", style: "short", locale: "fr" }}
+```
+
+Joins a list using CLDR list patterns for the locale (`apples, pears, and plums` in English, `pommes, poires et prunes`
+in French).
+
+| Argument | Default | Values |
+|---|---|---|
+| type (positional) or `type` | `conjunction` | `conjunction`, `disjunction`, `unit` |
+| `style` | `long` | `long`, `short`, `narrow` |
+| `locale` | page's `lang` or `locale`, else default locale, else `en` | locale key or BCP-47 tag |
+
+Empty lists and nil return an empty string. Errors:
+`format_list: type must be 'conjunction', 'disjunction' or 'unit', not '<value>'`,
+`format_list: style must be 'long', 'short' or 'narrow', not '<value>'`.
+
+### relative_time
+
+```liquid
+{{ post.date | relative_time }}
+{{ post.date | relative_time: numeric: "always", locale: "fr" }}
+{{ post.date | relative_time: now: "2026-06-15T12:00:00Z" }}
+{{ -2 | relative_time: "hour", locale: "fr" }}
+```
+
+Formats a date relative to the build date (`--date`, or the start of the build), or formats a numeric offset with a
+unit (`yesterday`, `in 3 days`, `il y a 2 heures`). When a date is anchored to the build date (no `now` or `from`
+argument), the rendered page is not stored in the cache so later builds with a new date stay accurate.
+
+| Argument | Default | Meaning |
+|---|---|---|
+| unit (positional) or `unit` | chosen from the difference | `second`, `minute`, `hour`, `day`, `week`, `month`, `quarter`, `year` (plurals accepted). Required for numeric inputs. |
+| `style` | `long` | `long`, `short`, `narrow` |
+| `numeric` | `auto` | `auto` (`yesterday`) or `always` (`1 day ago`) |
+| `now` or `from` | build date | Explicit reference date. |
+| `locale` | page's `lang` or `locale`, else default locale, else `en` | locale key or BCP-47 tag |
+
+Nil is an empty string. Errors: `relative_time: numeric input requires a unit (e.g. 'day', 'hour')`,
+`relative_time: invalid date '<value>'`, `relative_time: unknown unit '<value>'`.
 
 ### locale_url
 
@@ -569,6 +657,7 @@ or when the entry does not exist (`bundle_url: unknown bundle entry '...' in 'bu
 | Tag | Result |
 |---|---|
 | [`image`](#image) | The variants of an image and their `<picture>` or `<img>` markup. |
+| [`icon`](#icon) | An inline SVG icon from an IconifyJSON set or the built-in theme set. |
 | [`markdown`](#markdown) | Its body rendered as Markdown. |
 | [`include_markdown`](#include_markdown) | A Markdown file of the content folder, rendered with the page's variables. |
 | [`slot`](#slot) | A named part of a shortcode body. |
@@ -617,6 +706,49 @@ Errors: `the image tag needs a source: {% image "path" %} or {% image light: "pa
 `the image tag takes one source; name the other arguments`, `the image tag takes a source or 'light', not both`,
 `image theme must be 'media' or 'attribute', not '<value>'`. Images other than SVG and GIF need libvips. See
 [Images](../guide/images.md).
+
+### icon
+
+```liquid
+{% icon "lucide:home", class: "nav-icon", size: 18 %}
+{% icon "lucide:home", title: "Home", data-kind: "nav" %}
+{% icon "home", from: "assets/custom-icons.json", size: 32 %}
+{% icon "theme:sun", class: "icon-sun" %}
+```
+
+Renders an inline `<svg>` icon from an IconifyJSON icon set (aliases, rotations and flips included) or from the built-in
+`theme` icon set (`menu`, `search`, `sun`, `moon`, `repo`, `languages`).
+
+Without `from`, Douze looks for `<set>.json` in order at:
+
+1. `icons/<set>.json`
+2. `<data>/icons/<set>.json`
+3. `assets/icons/<set>.json`
+4. `<content>/assets/icons/<set>.json`
+
+Placing `icons/theme.json` overrides the built-in `theme` icons. Icon sets are parsed once per build by content hash,
+and each page records the icon set file (and missing higher-precedence paths) as a dependency so incremental builds
+rebuild only the pages affected when a set is edited or added.
+
+| Argument | Default | Meaning |
+|---|---|---|
+| icon (positional) | | `set:name`, or `name` when `from` is given. |
+| `from` | none | Path to an IconifyJSON file inside the source folder. |
+| `class` | none | The `class` attribute of the `<svg>`. |
+| `size` | icon dimensions | Sets both `width` and `height` when not overridden individually. |
+| `width`, `height` | `size`, else icon dimensions | The `width` and `height` attributes. |
+| `title` | none | Adds `<title>...</title>` inside the `<svg>` and `role="img"`. |
+| any other name | | An attribute of the `<svg>`: `true` without a value, `false` and nil left out. |
+
+Without `title`, `aria-label`, `aria-labelledby` or `aria-hidden`, the `<svg>` gets `aria-hidden="true"`. With `title`,
+`aria-label` or `aria-labelledby` (and no explicit `role`), it gets `role="img"`.
+
+Errors: `the icon tag needs an icon reference: {% icon "set:name" %}`,
+`the icon tag takes one icon name ('set:name'); name the other arguments`,
+`icon '<ref>' must be in 'set:name' format (e.g. 'lucide:home'), or specify 'from'`,
+`icon set '<set>' was not found (expected e.g. 'icons/<set>.json' or '_data/icons/<set>.json')`,
+`icon '<set>:<name>' was not found in '<path>'`,
+`icon set file '<path>' was not found`.
 
 ### markdown
 

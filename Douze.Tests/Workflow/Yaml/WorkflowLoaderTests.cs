@@ -896,6 +896,49 @@ public class WorkflowLoaderTests
         Assert.Same(LocaleSet.None, SiteSettings.None.Locales ?? LocaleSet.None);
     }
 
+    [Fact]
+    public void LocalesInfersRtlAndCanonicalizesBcp47()
+    {
+        var locales = Load("""
+            site:
+              locales:
+                default: en_us
+                languages:
+                  en_us: { label: English }
+                  ar: { label: العربية }
+                  he: { lang: iw_il }
+                  fa: {}
+                  ur: {}
+                  pt-br: {}
+                  ar-ltr: { lang: ar, dir: ltr }
+            """).Site.Locales!;
+
+        Assert.Equal("en-US", locales.Default.Lang);
+        Assert.Equal("ltr", locales.Default.Dir);
+
+        Assert.True(locales.TryGet("ar", out var ar));
+        Assert.Equal("ar", ar.Lang);
+        Assert.Equal("rtl", ar.Dir);
+
+        Assert.True(locales.TryGet("he", out var he));
+        Assert.Equal("he-IL", he.Lang);
+        Assert.Equal("rtl", he.Dir);
+
+        Assert.True(locales.TryGet("fa", out var fa));
+        Assert.Equal("rtl", fa.Dir);
+
+        Assert.True(locales.TryGet("ur", out var ur));
+        Assert.Equal("rtl", ur.Dir);
+
+        Assert.True(locales.TryGet("pt-br", out var ptBr));
+        Assert.Equal("pt-BR", ptBr.Lang);
+        Assert.Equal("ltr", ptBr.Dir);
+
+        // Explicit dir overrides inferred direction.
+        Assert.True(locales.TryGet("ar-ltr", out var arLtr));
+        Assert.Equal("ltr", arLtr.Dir);
+    }
+
     [Theory]
     [InlineData("locales: [en]", "'locales' must be a mapping", 2, 12)]
     [InlineData("locales: { root: docs }", "'site.locales' needs 'default', the locale whose pages have no url prefix", 2, 12)]
@@ -906,6 +949,7 @@ public class WorkflowLoaderTests
     [InlineData("locales: { default: en, languages: [ja] }", "'languages' must be a mapping of locale folders to settings", 2, 38)]
     [InlineData("locales: { default: en, languages: { ja: { label: J, rtl: true } } }", "unknown key 'rtl' in 'site.locales.languages.ja'; expected 'label', 'lang' or 'dir'", 2, 56)]
     [InlineData("locales: { default: en, languages: { ar: { dir: right } } }", "'dir' must be 'ltr' or 'rtl'", 2, 51)]
+    [InlineData("locales: { default: en, languages: { xx: { lang: bad!!tag } } }", "'lang' must be a valid BCP-47 language tag, not 'bad!!tag'", 2, 52)]
     [InlineData("locales: { default: en, languages: { ja: J } }", "the settings of locale 'ja' must be a mapping of 'label', 'lang' and 'dir'", 2, 44)]
     public void InvalidLocales(string setting, string message, int line, int column)
     {

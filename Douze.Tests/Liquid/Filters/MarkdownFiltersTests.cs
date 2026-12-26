@@ -59,4 +59,16 @@ public class MarkdownFiltersTests : SiteTestBase
         Assert.Equal("<p class=\"x\">a</p>", MarkdownFilters.FirstParagraph("<pre>code</pre><p class=\"x\">a</p><p>b</p>"));
         Assert.Equal("", MarkdownFilters.FirstParagraph("<pre>code</pre>"));
     }
+
+    [Theory]
+    [InlineData("Hello — world! Don't stop.", "4")]            // punctuation em-dash skipped
+    [InlineData("日本語です。", "2.0")]                         // CJK period skipped
+    [InlineData("Douze はカタカナと漢字 123 を数えます。", "7.2")] // 2 words (Douze, 123) + 13 CJK chars * 0.4
+    [InlineData("𠀀𠀁", "0.8")]                                  // CJK Extension B surrogate pairs: 2 runes * 0.4
+    [InlineData("한국어 테스트입니다", "2")]                    // Korean Hangul space-delimited words
+    [InlineData("مرحبا بالعالم", "2")]                        // Arabic words
+    public void UnicodeWordCountHandlesCjkAndPunctuation(string text, string expected)
+    {
+        Assert.Equal(decimal.Parse(expected, System.Globalization.CultureInfo.InvariantCulture), MarkdownFilters.CountWords(text));
+    }
 }
