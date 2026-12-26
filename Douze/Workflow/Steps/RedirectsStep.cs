@@ -203,8 +203,8 @@ internal sealed class RedirectsStep : Step, IReduceStep
 
             table.Add(redirect);
 
-            // The table checks that the folder of a prefix has files.
-            if (!redirect.IsPrefix)
+            // The table checks that the folder of a prefix has files; parameterized targets have no single address.
+            if (!redirect.IsPrefix && redirect.Pattern?.HasTargetPlaceholders != true)
             {
                 AddLink(redirect.To, entries[i].Origin);
             }
@@ -272,6 +272,24 @@ internal sealed class RedirectsStep : Step, IReduceStep
         if (templateError != null)
         {
             return Error($"'to' {templateError}");
+        }
+
+        var isPattern = entry.Pattern ?? RedirectPattern.LooksLikePattern(entry.From, target);
+
+        if (isPattern)
+        {
+            if (entry.Fragments.Count > 0)
+            {
+                return Error($"'fragments' needs the address of a page, not '{entry.From}'");
+            }
+
+            if (!RedirectPattern.TryParse(entry.From, target, siteUrl, out var pattern, out var patternError))
+            {
+                return Error(patternError!);
+            }
+
+            var patternOrigin = entry.Origin;
+            return (new Redirect(pattern!.EncodedFrom, pattern.RawFrom, "", pattern.To, status, false, () => patternOrigin, path, pattern), null);
         }
 
         var isPrefix = entry.From.EndsWith("/*", StringComparison.Ordinal);
@@ -549,17 +567,24 @@ internal sealed class RedirectsStep : Step, IReduceStep
     private static Metadata Model(List<Redirect> redirects, string basePath)
     {
         var items = new NodeArray();
+        var decodedBasePath = Uri.UnescapeDataString(basePath);
 
         foreach (var redirect in redirects)
         {
+            var to = Target(redirect.To, basePath);
+
             items.Add(new NodeObject
             {
                 ["from"] = NodeValue.Create(basePath + redirect.From),
-                ["path"] = NodeValue.Create(Uri.UnescapeDataString(basePath) + redirect.Path),
-                ["pattern"] = NodeValue.Create(RedirectUrl.Pattern(Uri.UnescapeDataString(basePath) + redirect.Path)),
-                ["to"] = NodeValue.Create(Target(redirect.To, basePath)),
+                ["path"] = NodeValue.Create(decodedBasePath + redirect.Path),
+                ["pattern"] = NodeValue.Create(redirect.Pattern != null
+                    ? redirect.Pattern.RegexPattern(decodedBasePath)
+                    : RedirectUrl.Pattern(decodedBasePath + redirect.Path)),
+                ["to"] = NodeValue.Create(to),
+                ["rewrite"] = NodeValue.Create(redirect.Pattern != null ? redirect.Pattern.FormatRewrite(basePath) : to),
                 ["status"] = NodeValue.Create(redirect.Status),
                 ["prefix"] = NodeValue.Create(redirect.IsPrefix),
+                ["is_pattern"] = NodeValue.Create(redirect.IsPattern),
             });
         }
 
@@ -569,24 +594,46 @@ internal sealed class RedirectsStep : Step, IReduceStep
     private static string Target(string to, string basePath) => RedirectUrl.IsExternal(to) ? to : basePath + to;
 
     /// <summary>
-    /// The format of <c>_redirects</c>: <c>/old/ /new/ 301</c>, <c>/a/* /b/:splat 301</c>.
+    /// The format of <c>_redirects</c>: <c>/old/ /new/ 301</c>, <c>/a/* /b/:splat 301</c>, <c>/blog/:slug /posts/:slug 301</c>.
     /// </summary>
     private static string Netlify(List<Redirect> redirects, string basePath)
     {
         var builder = new System.Text.StringBuilder();
+        List<(RedirectOrigin Origin, string Message)>? errors = null;
 
         foreach (var redirect in redirects)
         {
+            if (redirect.Pattern is { } pattern)
+            {
+                if (pattern.TryFormatNetlify(basePath, out var rule, out var error))
+                {
+                    builder.Append(rule).Append(' ').Append(CultureInfo.InvariantCulture, $"{redirect.Status}\n");
+                }
+                else
+                {
+                    (errors ??= []).Add((redirect.Origin(), error!));
+                }
+
+                continue;
+            }
+
             builder.Append(basePath).Append(redirect.From).Append(redirect.IsPrefix ? "* " : " ")
                 .Append(Target(redirect.To, basePath)).Append(redirect.IsPrefix ? ":splat " : " ")
                 .Append(CultureInfo.InvariantCulture, $"{redirect.Status}\n");
+        }
+
+        if (errors is { Count: > 0 })
+        {
+            throw new DouzeException(string.Join(Environment.NewLine, errors
+                .OrderBy(x => x.Origin.File, StringComparer.Ordinal).ThenBy(x => x.Origin.Line).ThenBy(x => x.Origin.Column).ThenBy(x => x.Message, StringComparer.Ordinal)
+                .Select(x => $"{x.Origin}: {x.Message}")));
         }
 
         return builder.ToString();
     }
 
     /// <summary>
-    /// <c>[{ from, to, status, prefix, fragments }]</c>, a redirect per line.
+    /// <c>[{ from, to, status, prefix, pattern, fragments }]</c>, a redirect per line.
     /// </summary>
     private static ReadOnlyMemory<byte> Manifest(List<Redirect> redirects, string basePath)
     {
@@ -603,6 +650,11 @@ internal sealed class RedirectsStep : Step, IReduceStep
             writer.WriteString("to", Target(redirects[i].To, basePath));
             writer.WriteNumber("status", redirects[i].Status);
             writer.WriteBoolean("prefix", redirects[i].IsPrefix);
+
+            if (redirects[i].IsPattern)
+            {
+                writer.WriteBoolean("pattern", true);
+            }
 
             if (Fragments(redirects[i].Fragments, x => Target(x, basePath)) is { } fragments)
             {

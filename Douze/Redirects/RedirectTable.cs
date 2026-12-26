@@ -1,4 +1,5 @@
 using Douze.Workflow;
+using Meziantou.Framework;
 
 namespace Douze.Redirects;
 
@@ -8,8 +9,14 @@ namespace Douze.Redirects;
 /// </summary>
 internal sealed class RedirectTable
 {
+    private const string DummyBase = "https://douze.local";
+
     private readonly Dictionary<string, Redirect> _byFile = new(StringComparer.Ordinal);
     private readonly List<Redirect> _prefixes = [];
+    private readonly List<Redirect> _patterns = [];
+    private readonly Dictionary<string, Redirect> _byPattern = new(StringComparer.Ordinal);
+    private UrlPatternCollection? _patternCollection;
+    private Dictionary<UrlPattern, Redirect>? _byCompiledPattern;
 
     public void EnsureCapacity(int count) => _byFile.EnsureCapacity(count);
 
@@ -21,6 +28,22 @@ internal sealed class RedirectTable
     /// </summary>
     public void Add(Redirect redirect, bool derived = false)
     {
+        if (redirect.Pattern is { } pattern)
+        {
+            if (_byPattern.TryAdd(pattern.CanonicalFrom, redirect))
+            {
+                _patterns.Add(redirect);
+                (_patternCollection ??= new()).Add(pattern.Compiled);
+                (_byCompiledPattern ??= new())[pattern.Compiled] = redirect;
+            }
+            else if (!derived)
+            {
+                Errors.Add((redirect.Origin(), $"'{redirect.Display}' is redirected twice: {_byPattern[pattern.CanonicalFrom].Origin()} redirects it too"));
+            }
+
+            return;
+        }
+
         // The folder of a prefix ends with a slash, the file of an address never does: they share the dictionary.
         if (_byFile.TryAdd(redirect.File, redirect))
         {
@@ -36,17 +59,19 @@ internal sealed class RedirectTable
     }
 
     /// <summary>
-    /// The redirects in the order a host must try them: addresses, sorted, then prefixes, the longest first.
+    /// The redirects in the order a host must try them: addresses, sorted, then prefixes, the longest first, then URL
+    /// patterns in declaration order.
     /// </summary>
     public List<Redirect> Sort()
     {
         _prefixes.Sort(static (a, b) => b.File.Length != a.File.Length ? b.File.Length.CompareTo(a.File.Length) : string.CompareOrdinal(a.File, b.File));
-        var redirects = new List<Redirect>(_byFile.Count);
+        var redirects = new List<Redirect>(_byFile.Count + _patterns.Count);
         redirects.AddRange(_byFile.Values.Where(static x => !x.IsPrefix));
 
         // An address and its folder (/a and /a/) are one entry: no two are equal.
         redirects.Sort(static (a, b) => string.CompareOrdinal(a.From, b.From));
         redirects.AddRange(_prefixes);
+        redirects.AddRange(_patterns);
         return redirects;
     }
 
@@ -54,7 +79,111 @@ internal sealed class RedirectTable
     /// Whether the lists of a host have a rule for a redirect: a server never sees a fragment, so a page with
     /// <see cref="Redirect.Fragments"/> must answer for its address, unless the rule of its folder would answer first.
     /// </summary>
-    public bool HasRule(Redirect redirect) => redirect.Fragments.Count == 0 || PrefixOf(redirect.File) != null;
+    public bool HasRule(Redirect redirect) => redirect.Fragments.Count == 0 || (!redirect.IsPattern && PrefixOf(redirect.File) != null);
+
+    /// <summary>
+    /// Matches <paramref name="path"/> against the table in priority order (exact addresses, folder prefixes, then URL
+    /// patterns) and returns the safely encoded destination.
+    /// </summary>
+    public bool TryRewrite(string path, out string destination) => TryRewrite(path, out destination, out _);
+
+    /// <summary>
+    /// Matches <paramref name="path"/> against the table in priority order (exact addresses, folder prefixes, then URL
+    /// patterns) and returns the safely encoded destination and matched <see cref="Redirect"/>.
+    /// </summary>
+    public bool TryRewrite(string path, out string destination, out Redirect? matched)
+    {
+        destination = "";
+        matched = null;
+
+        if (string.IsNullOrEmpty(path) || !path.StartsWith('/') || path.StartsWith("//", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (path.Contains('\\') || path.Any(char.IsControl))
+        {
+            return false;
+        }
+
+        var pathOnly = RedirectUrl.PathOf(path);
+
+        if (pathOnly.Contains('%') && !RedirectUrl.HasUtf8Escapes(pathOnly))
+        {
+            return false;
+        }
+
+        var decoded = Uri.UnescapeDataString(pathOnly);
+
+        if (RedirectUrl.CheckPath(decoded) != null)
+        {
+            return false;
+        }
+
+        // Exact address match.
+        var file = RedirectUrl.FileOf(decoded);
+
+        if (_byFile.TryGetValue(file, out var exact) && !exact.IsPrefix)
+        {
+            if (exact.Fragments.Count > 0 && path.IndexOf('#') is >= 0 and var hash)
+            {
+                var fragmentName = Uri.UnescapeDataString(path[(hash + 1)..]);
+
+                if (exact.Fragments.FirstOrDefault(x => x.Name == fragmentName) is { } fragment)
+                {
+                    destination = fragment.To;
+                    matched = exact;
+                    return true;
+                }
+            }
+
+            destination = exact.To;
+            matched = exact;
+            return true;
+        }
+
+        // Longest folder prefix match.
+        if (PrefixOf(decoded) is { } prefix)
+        {
+            var suffix = decoded[prefix.File.Length..];
+            destination = prefix.To + (suffix.Length == 0 ? "" : RedirectUrl.EncodePath(suffix));
+            matched = prefix;
+            return true;
+        }
+
+        // Ordered WHATWG UrlPattern match.
+        return TryRewritePattern(pathOnly, out destination, out matched);
+    }
+
+    private bool TryRewritePattern(string pathOnly, out string destination, out Redirect? matched)
+    {
+        destination = "";
+        matched = null;
+
+        if (_patternCollection == null || _byCompiledPattern == null)
+        {
+            return false;
+        }
+
+        var url = DummyBase + pathOnly;
+        var compiled = _patternCollection.FindPattern(url);
+
+        if (compiled == null)
+        {
+            return false;
+        }
+
+        var redirect = _byCompiledPattern[compiled];
+        var match = compiled.Match(url);
+
+        if (match == null || !redirect.Pattern!.TryExpandMatch(match, out destination))
+        {
+            return false;
+        }
+
+        matched = redirect;
+        return true;
+    }
 
     /// <summary>
     /// Checks the sorted redirects against the files of the site (path to what made the file) and each other.
@@ -64,13 +193,13 @@ internal sealed class RedirectTable
         // A file whose extension says nothing is the address itself, not a folder of it.
         foreach (var redirect in redirects)
         {
-            if (!redirect.IsPrefix && (files.TryGetValue(redirect.File, out var file) || files.TryGetValue(redirect.Path.TrimEnd('/'), out file)))
+            if (!redirect.IsPrefix && !redirect.IsPattern && (files.TryGetValue(redirect.File, out var file) || files.TryGetValue(redirect.Path.TrimEnd('/'), out file)))
             {
                 Errors.Add((redirect.Origin(), $"'{redirect.Display}' is redirected, but it is the address of '{file.SourcePath ?? file.Path}'"));
             }
         }
 
-        if (_prefixes.Count > 0)
+        if (_prefixes.Count > 0 || _patterns.Count > 0)
         {
             _paths = [.. files.Keys];
             Array.Sort(_paths, StringComparer.Ordinal);
@@ -91,20 +220,78 @@ internal sealed class RedirectTable
             }
         }
 
+        var selfPatterns = new HashSet<Redirect>();
+
+        if (_patterns.Count > 0)
+        {
+            var collisions = new (int Count, string? First)[_patterns.Count];
+
+            foreach (var filePath in _paths)
+            {
+                var normalized = LocaleSet.NormalizeUrl(filePath);
+                var encodedFile = DummyBase + RedirectUrl.EncodePath(filePath);
+                var encodedNorm = normalized != filePath ? DummyBase + RedirectUrl.EncodePath(normalized) : null;
+
+                if (!_patternCollection!.IsMatch(encodedFile) && (encodedNorm == null || !_patternCollection.IsMatch(encodedNorm)))
+                {
+                    continue;
+                }
+
+                for (var i = 0; i < _patterns.Count; i++)
+                {
+                    var compiled = _patterns[i].Pattern!.Compiled;
+
+                    if (compiled.IsMatch(encodedFile) || (encodedNorm != null && compiled.IsMatch(encodedNorm)))
+                    {
+                        collisions[i] = (collisions[i].Count + 1, collisions[i].First ?? filePath);
+                    }
+                }
+            }
+
+            for (var i = 0; i < _patterns.Count; i++)
+            {
+                var pattern = _patterns[i];
+
+                if (pattern.Pattern!.IsSelfRedirect)
+                {
+                    selfPatterns.Add(pattern);
+                    Errors.Add((pattern.Origin(), $"redirects form a loop: '{pattern.Display}' -> '{pattern.Display}'"));
+                }
+
+                if (collisions[i].Count > 0)
+                {
+                    var (count, first) = collisions[i];
+                    Errors.Add((pattern.Origin(), $"'{pattern.Display}' matches {count} file{(count == 1 ? "" : "s")} of the site, such as '{first}'"));
+                }
+            }
+        }
+
         var loops = new HashSet<string>(StringComparer.Ordinal);
 
         for (var i = 0; i < redirects.Count; i++)
         {
-            Follow(new Hop(redirects[i], null, redirects[i].To), loops);
+            var redirect = redirects[i];
 
-            foreach (var fragment in redirects[i].Fragments)
+            if (redirect.IsPattern)
             {
-                Follow(new Hop(redirects[i], fragment, fragment.To), loops);
+                if (!selfPatterns.Contains(redirect))
+                {
+                    FollowPattern(redirect, loops);
+                }
+
+                continue;
+            }
+
+            Follow(new Hop(redirect, null, redirect.To), loops);
+
+            foreach (var fragment in redirect.Fragments)
+            {
+                Follow(new Hop(redirect, fragment, fragment.To), loops);
             }
         }
     }
 
-    // The files of the site, sorted; empty without a prefix.
+    // The files of the site, sorted; empty without a prefix or pattern.
     private string[] _paths = [];
 
     /// <summary>
@@ -135,6 +322,72 @@ internal sealed class RedirectTable
     }
 
     /// <summary>
+    /// Follows a pattern redirect to detect loops and chains with other redirects.
+    /// </summary>
+    private void FollowPattern(Redirect redirect, HashSet<string> loops)
+    {
+        var pattern = redirect.Pattern!;
+
+        if (!pattern.HasTargetPlaceholders)
+        {
+            Follow(new Hop(redirect, null, redirect.To), loops);
+            return;
+        }
+
+        if (pattern.IsExternal || !pattern.TryCreateSamplePath(out var samplePath) || !pattern.TryRewrite(samplePath, out var firstTarget))
+        {
+            return;
+        }
+
+        var firstFile = RedirectUrl.FileOf(Uri.UnescapeDataString(RedirectUrl.PathOf(firstTarget)));
+
+        if (Next(firstFile, firstTarget, prefixOnly: false, includeExact: false) is not { } next)
+        {
+            return;
+        }
+
+        var chain = new List<Hop> { new(redirect, null, firstTarget) };
+        var visited = new Dictionary<string, int>(StringComparer.Ordinal) { [samplePath] = 0 };
+        var currentPath = RedirectUrl.PathOf(firstTarget);
+
+        while (true)
+        {
+            if (visited.TryGetValue(currentPath, out var start) || chain.Count > MaxHops)
+            {
+                ReportLoop(chain, chain.Count > MaxHops ? chain.FindLastIndex(chain.Count - 2, x => x.Redirect == chain[^1].Redirect) : start, loops);
+                return;
+            }
+
+            if (chain.FindIndex(x => x.Redirect == next.Redirect) is >= 0 and var index)
+            {
+                ReportLoop(chain, index, loops);
+                return;
+            }
+
+            visited[currentPath] = chain.Count;
+            chain.Add(next);
+            var to = next.To;
+
+            if (RedirectUrl.IsExternal(to))
+            {
+                break;
+            }
+
+            currentPath = RedirectUrl.PathOf(to);
+            var file = RedirectUrl.FileOf(Uri.UnescapeDataString(currentPath));
+
+            if (Next(file, to, prefixOnly: false, includeExact: false) is not { } following)
+            {
+                break;
+            }
+
+            next = following;
+        }
+
+        Errors.Add((redirect.Origin(), $"'{redirect.Display}' is redirected to '{redirect.To}', which is redirected too by '{chain[1].Redirect.Display}'"));
+    }
+
+    /// <summary>
     /// Follows a redirect as a browser would, address by address: the same redirect of a folder can be taken twice, for two
     /// pages, without a loop.
     /// </summary>
@@ -162,8 +415,8 @@ internal sealed class RedirectTable
                 return;
             }
 
-            // Whatever the page, a folder that leads back to itself is a loop.
-            if (redirect.IsPrefix && chain.FindIndex(x => x.Redirect == next.Redirect) is >= 0 and var index)
+            // Whatever the page, a folder or pattern that leads back to itself is a loop.
+            if ((redirect.IsPrefix || redirect.IsPattern) && chain.FindIndex(x => x.Redirect == next.Redirect) is >= 0 and var index)
             {
                 ReportLoop(chain, index, loops);
                 return;
@@ -223,9 +476,9 @@ internal sealed class RedirectTable
     /// The redirect of an address, and where it leads. A prefix follows prefixes only: a page that moved out of its target
     /// is not a chain for the others.
     /// </summary>
-    private Hop? Next(string file, string url, bool prefixOnly)
+    private Hop? Next(string file, string url, bool prefixOnly, bool includeExact = true)
     {
-        if (!prefixOnly && _byFile.TryGetValue(file, out var exact))
+        if (!prefixOnly && includeExact && _byFile.TryGetValue(file, out var exact))
         {
             var fragment = exact.Fragments.Count > 0 && url.IndexOf('#') is >= 0 and var hash
                 ? exact.Fragments.FirstOrDefault(x => x.Name == Uri.UnescapeDataString(url[(hash + 1)..]))
@@ -238,6 +491,11 @@ internal sealed class RedirectTable
         {
             var suffix = file[prefix.File.Length..];
             return new Hop(prefix, null, prefix.To + (suffix.Length == 0 ? "" : RedirectUrl.OfFile("/" + suffix)[1..]));
+        }
+
+        if (!prefixOnly && _patterns.Count > 0 && TryRewritePattern(RedirectUrl.PathOf(url), out var rewritten, out var matched))
+        {
+            return new Hop(matched!, null, rewritten);
         }
 
         return null;
@@ -275,7 +533,7 @@ internal sealed class RedirectTable
 
         foreach (var redirect in redirects)
         {
-            if (!redirect.IsPrefix && RedirectUrl.IsPage(redirect.File))
+            if (!redirect.IsPrefix && !redirect.IsPattern && RedirectUrl.IsPage(redirect.File))
             {
                 pages.Add((redirect, redirect.File, redirect.To, redirect.Fragments));
             }

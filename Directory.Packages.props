@@ -31,6 +31,7 @@
     <PackageVersion Include="Meziantou.Framework.Mermaid" Version="1.0.18" />
     <PackageVersion Include="Meziantou.Framework.RobotsTxt" Version="2.0.9" />
     <PackageVersion Include="Meziantou.Framework.Toml" Version="2.0.4" />
+    <PackageVersion Include="Meziantou.Framework.Uri" Version="2.0.35" />
     <PackageVersion Include="Meziantou.Framework.WasmEngine" Version="1.0.6" />
     <PackageVersion Include="Meziantou.Framework.WebPlatform" Version="1.0.29" />
     <PackageVersion Include="Meziantou.Framework.WebPlatform.Imaging" Version="1.0.28" />

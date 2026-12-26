@@ -107,6 +107,7 @@
     <PackageReference Include="Meziantou.Framework.Mermaid" />
     <PackageReference Include="Meziantou.Framework.RobotsTxt" />
     <PackageReference Include="Meziantou.Framework.Toml" />
+    <PackageReference Include="Meziantou.Framework.Uri" />
     <PackageReference Include="Meziantou.Framework.WasmEngine" />
     <PackageReference Include="Meziantou.Framework.WebPlatform" />
     <PackageReference Include="Meziantou.Framework.WebPlatform.Imaging" />
