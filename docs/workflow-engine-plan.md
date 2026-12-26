@@ -1333,7 +1333,7 @@ YAML files. Patterns compile to `Regex` with `RegexOptions.CultureInvariant` (in
 
 Validation happens in `WorkflowLoader` (YAML shape) and `WorkflowGraph.Build` (semantics). Every
 error is a `WorkflowValidationException` with `Location` (file, line, column of the offending node,
-from the positions of Styml's tokens) and is printed as `douze.yml(12,5): error: <message>`. All
+from the positions of `Meziantou.Framework.Yaml`'s tokens) and is printed as `douze.yml(12,5): error: <message>`. All
 errors are collected and printed together before the build stops with exit code 2. Loader errors point at the
 offending node (the key for an unknown key or a field that is not allowed, the value for a wrong type, the list
 item for a bad glob) and are sorted by position. Graph errors, and the option errors raised by the steps, point at
@@ -1359,7 +1359,7 @@ Loader rules:
   `'incremental' must be true or false`, `'env' must be a mapping of names to strings`, `unknown key 'x' in 'site';
   expected 'content', 'data', 'includes', 'output', 'url' or 'parallelism'`, `'parallelism' must be a positive
   integer`, `'content' must be a folder inside the source folder`, `a workflow file has a single YAML document`,
-  and Styml's syntax errors with their position (`unexpected end of input inside a YAML flow collection`).
+  and `Meziantou.Framework.Yaml`'s syntax errors with their position (`unterminated flow sequence`).
 - A field set to `null` (or left empty) is absent; `steps:` with no value is the same as no `steps`.
 
 Graph rules:

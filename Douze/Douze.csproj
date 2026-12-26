@@ -84,9 +84,9 @@
     <PackageReference Include="Markdig" />
     <PackageReference Include="Meziantou.Framework.Markdown" />
     <PackageReference Include="Meziantou.Framework.Mermaid" />
+    <PackageReference Include="Meziantou.Framework.Yaml" />
     <PackageReference Include="NetVips" />
     <PackageReference Include="Fluid.Core" />
-    <PackageReference Include="Styml" />
     <PackageReference Include="Spectre.Console" />
     <PackageReference Include="System.IO.Hashing" />
     <PackageReference Include="Tint" />

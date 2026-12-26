@@ -70,7 +70,7 @@ source-generated context in `Douze/Liquid/DouzeJsonContext.cs`: a new type that 
   same template.
 - **Dependencies.** Package versions are managed centrally in `Directory.Packages.props`, shared MSBuild properties
   live in `Common.props`. Keep dependencies on their latest stable versions.
-- **Fluid and Styml.** Liquid templates are rendered with Fluid and YAML is read with Styml, both from nuget.org.
+- **Fluid and YAML.** Liquid templates are rendered with Fluid and YAML is read with `Meziantou.Framework.Yaml`, both from nuget.org.
 
 `AGENTS.md` holds the same guidance for AI coding agents; `CLAUDE.md` imports it. Record new guidance in `AGENTS.md`.
 

@@ -1628,7 +1628,7 @@ when the parser gives them):
 
 | Validator | Parser | Fence languages and extensions (built-in aliases) |
 | --- | --- | --- |
-| `yaml` | Styml (`YamlElement.ParseAll`: every document), plus duplicate keys of a mapping | `yaml`, `yml` |
+| `yaml` | `Meziantou.Framework.Yaml` (`YamlElement.ParseAll`: every document), plus duplicate keys of a mapping | `yaml`, `yml` |
 | `json` | `JsonDocument.Parse`, duplicate properties rejected (`AllowDuplicateProperties: false`) | `json`, `webmanifest` |
 | `jsonc` | the same with comments and trailing commas allowed | `jsonc` |
 | `jsonl` | a JSON value on every line that is not blank (JSON Lines: the messages of a protocol) | `jsonl`, `ndjson` |

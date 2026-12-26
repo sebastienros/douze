@@ -81,9 +81,9 @@ public class YamlHelperTests
     [Theory]
     [InlineData("a: *nope", "line 1, column 4: alias '*nope' references an unknown anchor")]
     [InlineData("a: &a [1, *a]", "line 1, column 11: alias '*a' references an unknown anchor")]
-    [InlineData("a: 1\né: 'x' y", "line 2, column 8: unexpected content after a YAML node. A new mapping entry or sequence item must start on a new line")]
-    [InlineData("a: 1\n---\nb: [", "line 3, column 5: unexpected end of input inside a YAML flow collection")]
-    [InlineData("a: \"\\ud800\"", "line 1, column 4: invalid character in a scalar")]
+    [InlineData("a: 1\né: 'x' y", "line 2, column 8: expected a mapping key at the indentation of the block mapping")]
+    [InlineData("a: 1\n---\nb: [", "line 3, column 5: unterminated flow sequence")]
+    [InlineData("a: \"\\ud800\"", "line 1, column 5: invalid escape sequence in a double-quoted scalar")]
     public void ErrorsHaveAPosition(string yaml, string message)
     {
         Assert.Equal(message, Assert.Throws<YamlSyntaxException>(() => YamlHelper.Parse(yaml)).Message);

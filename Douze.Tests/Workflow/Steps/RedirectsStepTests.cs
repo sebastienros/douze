@@ -522,7 +522,7 @@ public class RedirectsStepTests : CacheTestBase
 
         await Source.WriteTextFileAsync("/_content/z.md", "z");
         await Source.WriteTextFileAsync("/redirects.yml", "/a/: /new/\n/b/: \"x");
-        Assert.Contains("/redirects.yml(2,6): unterminated YAML quoted scalar", await ErrorsAsync(Docs(StepTestBase.With(("data", NodeValue.Create("redirects.yml"))))));
+        Assert.Contains("/redirects.yml(2,6): unterminated double-quoted scalar", await ErrorsAsync(Docs(StepTestBase.With(("data", NodeValue.Create("redirects.yml"))))));
         Assert.Contains("the file '/nope.yml' of option 'data' does not exist", await ErrorsAsync(Docs(StepTestBase.With(("data", NodeValue.Create("nope.yml"))))));
     }
 

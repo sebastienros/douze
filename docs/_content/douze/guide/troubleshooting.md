@@ -193,7 +193,7 @@ error: render: /index.md: undefined variable 'nme'
 ### Invalid front matter
 
 ```
-error: pages: /_content/index.md: line 3, column 12: unexpected end of input inside a YAML flow collection
+error: pages: /_content/index.md: line 3, column 12: unterminated flow sequence
 ```
 
 The YAML of the front matter does not parse; the position is in the file. Quote values that start with `[`, `{`, `*` or

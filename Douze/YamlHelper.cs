@@ -1,5 +1,6 @@
-using System.Text.Yaml;
+using System.Text;
 using Douze.Nodes;
+using Meziantou.Framework.Yaml;
 
 namespace Douze;
 
@@ -25,21 +26,29 @@ internal static class YamlHelper
     {
         var reader = new Utf8YamlReader(utf8, YamlReading.Options);
 
-        // An empty stream has no document.
-        if (!reader.Read())
-        {
-            return null;
-        }
-
-        Dictionary<string, Anchored>? anchors = null;
-        var root = Convert(ref reader, utf8, ref anchors);
-
-        // The other documents are not used, but they must be valid.
+        // Advance to the first document, skipping any directives or document markers.
         while (reader.Read())
         {
+            if (reader.TokenKind == Utf8YamlTokenKind.DocumentStart)
+            {
+                if (!reader.Read() || reader.TokenKind == Utf8YamlTokenKind.DocumentEnd)
+                {
+                    return null;
+                }
+
+                Dictionary<string, Anchored>? anchors = null;
+                var root = Convert(ref reader, utf8, ref anchors);
+
+                // The other documents are not used, but they must be valid.
+                while (reader.Read())
+                {
+                }
+
+                return root;
+            }
         }
 
-        return root;
+        return null;
     }
 
     // Text: the text of a scalar, for an alias used as a key.
@@ -47,23 +56,23 @@ internal static class YamlHelper
 
     private static Node? Convert(ref Utf8YamlReader reader, ReadOnlySpan<byte> utf8, ref Dictionary<string, Anchored>? anchors)
     {
-        if (reader.TokenType == YamlTokenType.Alias)
+        if (reader.TokenKind == Utf8YamlTokenKind.Alias)
         {
             // A copy: nodes are merged in place before they are published.
-            return Resolve(ref reader, utf8, anchors).Node?.Clone();
+            return Resolve(ref reader, anchors).Node?.Clone();
         }
 
         // Read before the content: the reader moves on.
-        var anchor = reader.Anchor.IsEmpty ? null : System.Text.Encoding.UTF8.GetString(reader.Anchor);
+        var anchor = reader.AnchorName.IsEmpty ? null : Encoding.UTF8.GetString(reader.AnchorName);
         Node? node;
         string? text = null;
 
-        switch (reader.TokenType)
+        switch (reader.TokenKind)
         {
-            case YamlTokenType.StartObject:
+            case Utf8YamlTokenKind.MappingStart:
                 var obj = new NodeObject();
 
-                while (reader.Read() && reader.TokenType != YamlTokenType.EndObject)
+                while (reader.Read() && reader.TokenKind != Utf8YamlTokenKind.MappingEnd)
                 {
                     var key = Key(ref reader, utf8, ref anchors);
                     reader.Read();
@@ -73,10 +82,10 @@ internal static class YamlHelper
                 node = obj;
                 break;
 
-            case YamlTokenType.StartArray:
+            case Utf8YamlTokenKind.SequenceStart:
                 var array = new NodeArray();
 
-                while (reader.Read() && reader.TokenType != YamlTokenType.EndArray)
+                while (reader.Read() && reader.TokenKind != Utf8YamlTokenKind.SequenceEnd)
                 {
                     array.Add(Convert(ref reader, utf8, ref anchors));
                 }
@@ -85,13 +94,13 @@ internal static class YamlHelper
                 break;
 
             default:
-                if (anchor == null && TryReadNumber(ref reader, out node))
+                if (anchor == null && TryReadScalar(ref reader, out node))
                 {
                     break;
                 }
 
-                text = YamlReading.Text(ref reader, utf8);
-                node = reader.ScalarStyle == YamlScalarStyle.Plain ? TypedScalar(text) : text;
+                text = reader.GetString();
+                node = reader.ScalarStyle == ScalarStyle.Plain ? TypedScalar(text) : text;
                 break;
         }
 
@@ -106,54 +115,69 @@ internal static class YamlHelper
 
     private static string Key(ref Utf8YamlReader reader, ReadOnlySpan<byte> utf8, ref Dictionary<string, Anchored>? anchors)
     {
-        switch (reader.KeyKind)
+        switch (reader.TokenKind)
         {
-            case YamlKeyKind.Alias:
-                return Resolve(ref reader, utf8, anchors).Text ?? throw YamlReading.Error("an alias used as a key must be a scalar", utf8, reader.TokenStartIndex);
+            case Utf8YamlTokenKind.Alias:
+                return Resolve(ref reader, anchors).Text ?? throw YamlReading.Error("an alias used as a key must be a scalar", ref reader);
 
             // A collection is its own text.
-            case YamlKeyKind.Complex:
-                return System.Text.Encoding.UTF8.GetString(reader.ValueSpan);
+            case Utf8YamlTokenKind.MappingStart or Utf8YamlTokenKind.SequenceStart:
+                var start = reader.TokenStart;
+                _ = Convert(ref reader, utf8, ref anchors);
+                return Encoding.UTF8.GetString(utf8[start..(reader.TokenStart + reader.TokenLength)]);
         }
 
-        var key = YamlReading.Text(ref reader, utf8);
+        var key = reader.GetString();
 
-        if (!reader.Anchor.IsEmpty)
+        if (!reader.AnchorName.IsEmpty)
         {
-            (anchors ??= new(StringComparer.Ordinal))[System.Text.Encoding.UTF8.GetString(reader.Anchor)] = new Anchored(key, key);
+            (anchors ??= new(StringComparer.Ordinal))[Encoding.UTF8.GetString(reader.AnchorName)] = new Anchored(key, key);
         }
 
         return key;
     }
 
-    private static Anchored Resolve(ref Utf8YamlReader reader, ReadOnlySpan<byte> utf8, Dictionary<string, Anchored>? anchors)
+    private static Anchored Resolve(ref Utf8YamlReader reader, Dictionary<string, Anchored>? anchors)
     {
-        var name = System.Text.Encoding.UTF8.GetString(reader.ValueSpan);
+        var name = Encoding.UTF8.GetString(reader.AnchorName);
 
         return anchors != null && anchors.TryGetValue(name, out var anchored)
             ? anchored
-            : throw YamlReading.Error($"alias '*{name}' references an unknown anchor", utf8, reader.TokenStartIndex);
+            : throw YamlReading.Error($"alias '*{name}' references an unknown anchor", ref reader);
     }
 
     /// <summary>
-    /// Reads a plain number without creating its text.
+    /// Reads a plain number or boolean without creating its text.
     /// </summary>
-    private static bool TryReadNumber(ref Utf8YamlReader reader, out Node? node)
+    private static bool TryReadScalar(ref Utf8YamlReader reader, out Node? node)
     {
         node = null;
 
-        if (reader.ScalarStyle != YamlScalarStyle.Plain || reader.ValueIsEscaped || reader.ValueSpan is not [var first, ..] || char.IsAsciiLetter((char)first))
+        if (reader.ScalarStyle != ScalarStyle.Plain || !reader.ValueIsRaw || reader.RawValueSpan is not [var first, ..])
         {
             return false;
         }
 
-        if (int.TryParse(reader.ValueSpan, out var intValue))
+        var raw = reader.RawValueSpan;
+
+        if (!char.IsAsciiLetter((char)first))
         {
-            node = intValue;
+            if (int.TryParse(raw, out var intValue))
+            {
+                node = intValue;
+            }
+            else if (decimal.TryParse(raw, out var decimalValue))
+            {
+                node = decimalValue;
+            }
         }
-        else if (decimal.TryParse(reader.ValueSpan, out var decimalValue))
+        else if (raw.Length == 4 && Ascii.EqualsIgnoreCase(raw, "true"u8))
         {
-            node = decimalValue;
+            node = true;
+        }
+        else if (raw.Length == 5 && Ascii.EqualsIgnoreCase(raw, "false"u8))
+        {
+            node = false;
         }
 
         return node != null;
