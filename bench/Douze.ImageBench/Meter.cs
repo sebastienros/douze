@@ -6,10 +6,9 @@ namespace Douze.ImageBench;
 
 /// <summary>
 /// Measures a run: wall time, managed allocations (<c>GC.GetTotalAllocatedBytes</c>), the peak of the managed heap (polled) and
-/// of native malloc (macOS: <c>malloc_zone_statistics</c> over every zone, polled every 5 ms, above what was in use when
-/// the run started), libvips' own high water mark (<c>vips_tracked_get_mem_highwater</c>: its pixel buffers), and the
-/// process' lifetime peak physical footprint (<c>proc_pid_rusage</c>, what <c>/usr/bin/time -l</c> prints as "peak
-/// memory footprint").
+/// of native malloc (macOS: <c>malloc_zone_statistics</c>, Linux: glibc <c>mallinfo2</c>, polled every 5 ms, above what was
+/// in use when the run started), and the process' lifetime peak physical footprint (macOS: <c>proc_pid_rusage</c>, Linux:
+/// <c>/proc/self/status</c> <c>VmHWM</c>).
 /// </summary>
 internal sealed class Meter : IDisposable
 {
@@ -52,18 +51,10 @@ internal sealed class Meter : IDisposable
         _stop = true;
         _poller.Join();
 
-        return new Report(wall, allocated, _managedPeak, _mallocPeak - _mallocBase, VipsHighwater(), PeakFootprint());
+        return new Report(wall, allocated, _managedPeak, Math.Max(0, _mallocPeak - _mallocBase), PeakFootprint());
     }
 
     public void Dispose() => _stop = true;
-
-    private static long VipsHighwater()
-    {
-        // Only once libvips is loaded: a SkiaSharp run never loads it.
-        return AppDomain.CurrentDomain.GetAssemblies().Any(x => x.GetName().Name == "NetVips") ? VipsStats() : 0;
-
-        static long VipsStats() => (long)NetVips.Stats.MemHighwater;
-    }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct MallocStatistics
@@ -74,32 +65,82 @@ internal sealed class Meter : IDisposable
         public nuint SizeAllocated;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MallInfo2
+    {
+        public nuint Arena;
+        public nuint OrdBlks;
+        public nuint SmBlks;
+        public nuint HBlks;
+        public nuint HBlkHd;
+        public nuint USmBlks;
+        public nuint FSmBlks;
+        public nuint UOrdBlks;
+        public nuint FOrdBlks;
+        public nuint KeepCost;
+    }
+
     [DllImport("libSystem.dylib")]
     private static extern void malloc_zone_statistics(IntPtr zone, out MallocStatistics stats);
 
     [DllImport("libSystem.dylib")]
     private static extern unsafe int proc_pid_rusage(int pid, int flavor, ulong* buffer);
 
+    [DllImport("libc", EntryPoint = "mallinfo2")]
+    private static extern MallInfo2 LinuxMallInfo2();
+
     private static long MallocInUse()
     {
-        malloc_zone_statistics(IntPtr.Zero, out var stats);
-        return (long)stats.SizeInUse;
+        if (OperatingSystem.IsMacOS())
+        {
+            malloc_zone_statistics(IntPtr.Zero, out var stats);
+            return (long)stats.SizeInUse;
+        }
+
+        if (OperatingSystem.IsLinux())
+        {
+            var info = LinuxMallInfo2();
+            return (long)(info.UOrdBlks + info.HBlkHd);
+        }
+
+        return 0;
     }
 
     private static unsafe long PeakFootprint()
     {
-        // rusage_info_v4: a 16 byte uuid, then 64 bit fields; ri_lifetime_max_phys_footprint is the 29th of those.
-        var buffer = stackalloc ulong[64];
-        return proc_pid_rusage(Environment.ProcessId, 4, buffer) == 0 ? (long)buffer[2 + 28] : 0;
+        if (OperatingSystem.IsMacOS())
+        {
+            // rusage_info_v4: a 16 byte uuid, then 64 bit fields; ri_lifetime_max_phys_footprint is the 29th of those.
+            var buffer = stackalloc ulong[64];
+            return proc_pid_rusage(Environment.ProcessId, 4, buffer) == 0 ? (long)buffer[2 + 28] : 0;
+        }
+
+        if (OperatingSystem.IsLinux())
+        {
+            foreach (var line in File.ReadLines("/proc/self/status"))
+            {
+                if (line.StartsWith("VmHWM:", StringComparison.Ordinal))
+                {
+                    var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+
+                    if (parts.Length >= 2 && long.TryParse(parts[1], CultureInfo.InvariantCulture, out var kb))
+                    {
+                        return kb * 1024;
+                    }
+                }
+            }
+        }
+
+        return 0;
     }
 }
 
-internal sealed record Report(TimeSpan Wall, long Allocated, long ManagedPeak, long MallocPeak, long VipsPeak, long Footprint)
+internal sealed record Report(TimeSpan Wall, long Allocated, long ManagedPeak, long MallocPeak, long Footprint)
 {
     public string Format(string what)
     {
         return string.Create(CultureInfo.InvariantCulture,
-            $"{what} | wall {Wall.TotalSeconds:F2} s | allocated {Mb(Allocated)} | managed heap peak {Mb(ManagedPeak)} | malloc peak {Mb(MallocPeak)} | vips peak {Mb(VipsPeak)} | footprint peak {Mb(Footprint)}");
+            $"{what} | wall {Wall.TotalSeconds:F2} s | allocated {Mb(Allocated)} | managed heap peak {Mb(ManagedPeak)} | malloc peak {Mb(MallocPeak)} | footprint peak {Mb(Footprint)}");
     }
 
     private static string Mb(long bytes) => string.Create(CultureInfo.InvariantCulture, $"{bytes / 1024.0 / 1024:F1} MB");

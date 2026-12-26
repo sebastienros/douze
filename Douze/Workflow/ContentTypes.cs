@@ -35,6 +35,7 @@ internal static class ContentTypes
         [".gif"] = "image/gif",
         [".webp"] = "image/webp",
         [".avif"] = "image/avif",
+        [".jxl"] = "image/jxl",
         [".ico"] = "image/x-icon",
         [".woff"] = "font/woff",
         [".woff2"] = "font/woff2",

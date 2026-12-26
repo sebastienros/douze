@@ -16,6 +16,7 @@ internal static class BuiltInSteps
             ["git"] = static d => new GitStep(d),
             ["parse"] = static d => new ParseStep(d),
             ["markdown"] = static d => new MarkdownStep(d),
+            ["html-to-markdown"] = static d => new HtmlToMarkdownStep(d),
             ["headings"] = static d => new HeadingsStep(d),
             ["paginate"] = static d => new PaginateStep(d),
             ["permalink"] = static d => new PermalinkStep(d),

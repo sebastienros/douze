@@ -22,7 +22,7 @@ internal sealed class CommandLine
           douze [build] [options]          build once (default command)
           douze watch [options]            build, then rebuild on changes
           douze serve [options]            watch + dev server with live reload
-          douze doctor [options]           check what the steps need (libvips, tools, commands) without building
+          douze doctor [options]           check what the steps need (tools, commands) without building
           douze tools install [options]    download the tools the steps need into the cache folder
           douze new docs <folder>          create a documentation site (never overwrites a file)
           douze theme [<file>]             list the files of the documentation theme, or print one

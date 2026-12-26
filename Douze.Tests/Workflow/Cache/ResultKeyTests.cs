@@ -91,6 +91,7 @@ public class ResultKeyTests
     [Theory]
     [InlineData("fork", "{ permalink: /x.txt }")]
     [InlineData("highlight", "{}")]
+    [InlineData("html-to-markdown", "{}")]
     [InlineData("layout", "{}")]
     [InlineData("liquid", "{}")]
     [InlineData("markdown", "{}")]

@@ -4,10 +4,10 @@ description: Responsive images with the image tag, the image_url and image_size 
 liquid: false
 ---
 
-Douze resizes and converts images at build time with [libvips](https://www.libvips.org), and writes the markup that
-goes with them: `<picture>`, `srcset`, `width` and `height`. You can do this in two ways. The `image` tag works in
-any template. Three workflow steps do the same for the plain `![alt](src)` images of Markdown pages. This page covers
-both, the filters, light and dark images, and what libvips is needed for.
+Douze resizes and converts images at build time, with no external library to install, and writes the markup that goes
+with them: `<picture>`, `srcset`, `width` and `height`. You can do this in two ways. The `image` tag works in any
+template. Three workflow steps do the same for the plain `![alt](src)` images of Markdown pages. This page covers both,
+the filters, and light and dark images.
 
 ## The image tag
 
@@ -34,7 +34,7 @@ both, the filters, light and dark images, and what libvips is needed for.
 - Any other named argument is an attribute (`data-zoom: true` writes `data-zoom`).
 
 Arguments take strings, numbers, `true`, `false`, lists and variables (`page.hero`). `formats` are `webp`, `avif`,
-`png` and `jpeg`, and `quality` defaults to 80.
+`jxl`, `png` and `jpeg`, and `quality` defaults to 80.
 
 ### Defaults
 
@@ -66,7 +66,7 @@ theme attribute instead uses `theme: "attribute"`: the tag writes two elements, 
 ### SVG and GIF
 
 An SVG or a GIF is copied as it is, fingerprinted (`arch.ca50de10.svg`), with its size read from the file: an SVG's
-`width` and `height`, or its `viewBox`. These need no libvips.
+`width` and `height`, or its `viewBox`.
 
 ## Filters
 
@@ -100,7 +100,7 @@ steps:
     needs: render
     uses: markdown
   images:
-    inputs: "_content/**/*.{png,jpg,jpeg,webp,avif,gif,svg}"
+    inputs: "_content/**/*.{png,jpg,jpeg,webp,avif,jxl,gif,svg}"
     uses: images
     with:
       widths: [640, 1280]
@@ -135,22 +135,6 @@ steps:
 ```
 
 The `render` step of this workflow runs before `image-map`, so the Liquid of a page does not see `images`.
-
-## libvips
-
-Image processing uses libvips through NetVips. The native builds of Douze include it, next to the `douze` executable.
-Without it:
-
-- a workflow with an `images` or `social-image` step fails before building, and says how to get libvips;
-- the `image` tag and the `image_url` and `image_size` filters fail only the pages that use them on an image other
-  than an SVG or a GIF.
-
-`douze doctor` checks it:
-
-```
-STEP    REQUIREMENT  STATUS  DETAILS
-images  libvips      ok      8.18.7
-```
 
 ## See also
 
