@@ -29,7 +29,7 @@ public class CheckCodeStepTests : CacheTestBase
     public async Task ValidFencesPassThrough()
     {
         await Source.WriteTextFileAsync("/docs/a.md", "# A\n\n" + Fence("a: 1\nb: [1, 2]") + Fence("{ \"a\": 1 }", "json") + Fence("<a><b/></a>", "xml")
-            + Fence("{% if x %}{{ x }}{% endif %}", "liquid") + Fence("not: [valid", "sh"));
+            + Fence("{% if x %}{{ x }}{% endif %}", "liquid") + Fence("echo hello", "sh") + Fence("not: [valid", "txt"));
 
         var result = await BuildCachedAsync(Check());
 
@@ -39,7 +39,7 @@ public class CheckCodeStepTests : CacheTestBase
     [Fact]
     public async Task ErrorsNameThePageTheFenceAndTheLine()
     {
-        await Source.WriteTextFileAsync("/docs/a.md", Fence("echo {", "sh") + Fence("a: 1") + Fence("a: 1\nb: [1, 2\nc: 3") + Fence("{ \"a\": }", "json"));
+        await Source.WriteTextFileAsync("/docs/a.md", Fence("not checked", "txt") + Fence("a: 1") + Fence("a: 1\nb: [1, 2\nc: 3") + Fence("{ \"a\": }", "json"));
 
         var errors = await ErrorsAsync(Check());
 
@@ -114,7 +114,7 @@ public class CheckCodeStepTests : CacheTestBase
         Assert.Contains("unknown language 'yml'", Assert.Throws<WorkflowValidationException>(() => Create(("languages", NodeValue.Create("yml")))).Message, StringComparison.Ordinal);
         Assert.Contains("'svg' of step 'check' is checked by 'xml'", Assert.Throws<WorkflowValidationException>(() => Create(("aliases", new NodeObject { ["svg"] = NodeValue.Create("json") }))).Message, StringComparison.Ordinal);
         Assert.Contains("'SVG' of step 'check' is checked by 'xml'", Assert.Throws<WorkflowValidationException>(() => Create(("aliases", new NodeObject { ["SVG"] = NodeValue.Create("json") }))).Message, StringComparison.Ordinal);
-        Assert.Contains("unknown validator 'toml'", Assert.Throws<WorkflowValidationException>(() => Create(("aliases", new NodeObject { ["toml"] = NodeValue.Create("toml") }))).Message, StringComparison.Ordinal);
+        Assert.Contains("unknown validator 'rust'", Assert.Throws<WorkflowValidationException>(() => Create(("aliases", new NodeObject { ["rs"] = NodeValue.Create("rust") }))).Message, StringComparison.Ordinal);
         Assert.Throws<WorkflowValidationException>(() => Create(("errors", NodeValue.Create("ignore"))));
         Assert.Throws<WorkflowValidationException>(() => Create(("languagues", NodeValue.Create("yaml"))));
     }
@@ -149,6 +149,67 @@ public class CheckCodeStepTests : CacheTestBase
     }
 
     [Fact]
+    public async Task DiagnosticWarningsWarnWithoutFailingAndReplayFromCache()
+    {
+        await Source.WriteTextFileAsync("/docs/a.md", Fence("@theme { --accent: red; }", "css"));
+        var workflow = Check(); // default errors: fail
+
+        await BuildCachedAsync(workflow);
+        var warning = Assert.Single(Messages, x => x.Level == LogLevel.Warning).Message;
+        Assert.StartsWith("/docs/a.md: css fence 1 ('@theme { --accent: red; }'): line 1, column 1: ", warning, StringComparison.Ordinal);
+
+        Messages.Clear();
+        var result = await BuildCachedAsync(workflow);
+
+        Assert.Empty(Executed(result, "check"));
+        Assert.Equal(warning, Assert.Single(Messages, x => x.Level == LogLevel.Warning).Message);
+
+        // Under --warnings-as-errors, the cached warning unit re-runs and fails the build.
+        Messages.Clear();
+        var strict = await BuildAsync(workflow, Options(warningsAsErrors: true));
+        Assert.False(strict.Succeeded);
+        Assert.Contains(warning, Assert.Single(strict.Errors).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task NewLanguageFencesAndBuiltInAliasesAreChecked()
+    {
+        await Source.WriteTextFileAsync("/docs/valid.md",
+            Fence("arr=(a b)\necho \"${arr[0]}\"", "shell")
+            + Fence("$x = $a ?? $b\n$y = $ok ? 'yes' : 'no'\necho a && echo b", "powershell")
+            + Fence("$x = $a ?? $b\necho a && echo b", "pwsh")
+            + Fence("$x = $a ?? $b", "ps1")
+            + Fence("@echo off\necho hi", "bat")
+            + Fence("a = 1\n[s]\nb = [1, 2]", "toml")
+            + Fence("root = true\n[*.cs]\nindent_size = 4", "editorconfig")
+            + Fence("[core]\n\tbare", "gitconfig")
+            + Fence(".a { &:hover { color: red; } }", "css")
+            + Fence(@"^(?<id>\d+)$", "regex")
+            + Fence(@"^[a-z]+$", "regex-js")
+            + Fence(@"[a-z]++", "regex-pcre")
+            + Fence("User-agent: *\nAllow: /", "robots"));
+
+        await BuildCachedAsync(Check());
+
+        await Source.WriteTextFileAsync("/docs/invalid.md",
+            Fence("echo \"unclosed", "shell")
+            + Fence("if ($true) {\n  Write-Host 'hi'", "PowerShell")
+            + Fence("a = 1\na = 2", "TOML")
+            + Fence("body { color: red;", "css")
+            + Fence("(abc[0-9", "regex")
+            + Fence("BadLineWithoutColon", "robots"));
+
+        var errors = await ErrorsAsync(Check());
+        Assert.Equal(7, errors.Length); // regex reports 2 errors + 1 each for shell, powershell, toml, css, robots
+        Assert.Contains(errors, e => e.Contains("shell fence 1", StringComparison.Ordinal));
+        Assert.Contains(errors, e => e.Contains("powershell fence 2", StringComparison.Ordinal));
+        Assert.Contains(errors, e => e.Contains("toml fence 3", StringComparison.Ordinal));
+        Assert.Contains(errors, e => e.Contains("css fence 4", StringComparison.Ordinal));
+        Assert.Contains(errors, e => e.Contains("regex fence 5", StringComparison.Ordinal));
+        Assert.Contains(errors, e => e.Contains("robots fence 6", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task LiquidFencesKnowTheShortcodes()
     {
         await Source.WriteTextFileAsync("/_includes/shortcodes/badge.liquid", "---\nargs: [text]\n---\n<span>{{ text }}</span>");
@@ -165,6 +226,9 @@ public class CheckCodeStepTests : CacheTestBase
         await Source.WriteTextFileAsync("/feed.xml", "<rss>\n  <channel>\n</rss>");
         await Source.WriteTextFileAsync("/data.json", "{ \"a\": 1 }");
         await Source.WriteTextFileAsync("/notes.txt", "{ not json");
+        await Source.WriteTextFileAsync("/robots.txt", "User-agent: *\nAllow: /\n");
+        await Source.WriteTextFileAsync("/site.css", "body { color: red; }\n");
+        await Source.WriteTextFileAsync("/config.toml", "a = 1\n");
 
         var workflow = StepTestBase.Workflow(
             StepTestBase.Step("files", "frontmatter", inputs: ["*.*"]),
@@ -174,6 +238,29 @@ public class CheckCodeStepTests : CacheTestBase
         var error = Assert.Single(await ErrorsAsync(workflow));
 
         Assert.StartsWith("/feed.xml: xml: line 3, column ", error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RobotsTxtFilesAreCheckedWhenRobotsLanguageIsEnabled()
+    {
+        await Source.WriteTextFileAsync("/robots.txt", "User-agent: *\nBadLine\n");
+        await Source.WriteTextFileAsync("/notes.txt", "BadLine\n");
+
+        var workflow = StepTestBase.Workflow(
+            StepTestBase.Step("files", "frontmatter", inputs: ["*.txt"]),
+            StepTestBase.Step("check", "check-code", needs: ["files"], match: ["**/*.txt"]),
+            StepTestBase.Step("write", "write", needs: ["check"]));
+
+        var error = Assert.Single(await ErrorsAsync(workflow));
+        Assert.StartsWith("/robots.txt: robots: line 2: ", error, StringComparison.Ordinal);
+
+        // When 'robots' is excluded from languages, robots.txt passes through unchecked.
+        var withoutRobots = StepTestBase.Workflow(
+            StepTestBase.Step("files", "frontmatter", inputs: ["*.txt"]),
+            StepTestBase.Step("check", "check-code", needs: ["files"], match: ["**/*.txt"], with: StepTestBase.With(("languages", NodeValue.Create("yaml")))),
+            StepTestBase.Step("write", "write", needs: ["check"]));
+
+        await BuildCachedAsync(withoutRobots);
     }
 
     private static VirtualFile[] Outputs(Douze.Workflow.Scheduling.StepRun run) => StepTestBase.Outputs(run);

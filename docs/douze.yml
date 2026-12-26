@@ -69,7 +69,7 @@ steps:
     with:
       anchors: true
       levels: [2, 3]
-  # The YAML, JSON, XML and Liquid samples parse, and the douze.yml samples follow the workflow schema.
+  # The code samples parse, and the douze.yml samples follow the workflow schema.
   check-code:
     needs: headings
     uses: check-code
