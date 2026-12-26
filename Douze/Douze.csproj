@@ -84,6 +84,7 @@
     <PackageReference Include="Markdig" />
     <PackageReference Include="Meziantou.Framework.Markdown" />
     <PackageReference Include="Meziantou.Framework.Mermaid" />
+    <PackageReference Include="Meziantou.Framework.Uri" />
     <PackageReference Include="Meziantou.Framework.Yaml" />
     <PackageReference Include="NetVips" />
     <PackageReference Include="Fluid.Core" />

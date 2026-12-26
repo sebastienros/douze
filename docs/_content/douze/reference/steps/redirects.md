@@ -70,13 +70,18 @@ A mapping of old addresses to new ones, in YAML or JSON:
 /blog/: https://blog.example.com/
 /whats-new/: "/releases/{{ latest }}/"
 /en/stable/*: /en/3.0/*
+/blog/:slug: /posts/:slug
+/archive/:year/:month/:slug: /posts/:year-:month-:slug
+/docs/v1/*: /docs/v2/:0
 ```
 
-or a list, to set a status or [fragments](#fragments):
+or a list, to set a status, [fragments](#fragments) or `pattern`:
 
 ```yaml title="_data/redirects.yml"
 - { from: /old/, to: /new/ }
 - { from: /campaign/, to: /offers/, status: 302 }
+- { from: "/archive/:year(\\d{4})/:slug", to: "/posts/:year/:slug" }
+- { from: /old/*, to: /new/, pattern: true }
 ```
 
 - **`from`** is the path of the old address, from the root of the site. `/old/` and `/old` are the same address, whose
@@ -90,8 +95,36 @@ or a list, to set a status or [fragments](#fragments):
   itself; images and other files are redirected by the lists only: on a host without rules, such as GitHub Pages,
   `/en/stable/logo.png` is not found ([what to do](../../recipes/redirects.md#images-and-downloads)). A folder of another site has a single stub, since its
   pages are not known. An address of its own wins over a folder, and the longest folder wins.
+- **Patterns** use `:name` parameters, `*` wildcards or `pattern: true` to match families of addresses ([below](#patterns)).
 
-Characters that a url cannot have are percent-encoded: write `/café/` or `/caf%C3%A9/`.
+Characters that a url cannot have are percent-encoded: write `/café/` or `/caf%C3%A9/`. For a literal `:` in a static
+address, write `%3A` or set `pattern: false` in a list entry.
+
+## Patterns
+
+A redirect whose `from` uses WHATWG URL Pattern syntax matches families of addresses and substitutes captured values
+into `to`:
+
+```yaml title="_data/redirects.yml"
+/blog/:slug: /posts/:slug
+/archive/:year/:month/:slug: /posts/:year-:month-:slug
+/docs/v1/*: /docs/v2/:0
+/docs/:version/*: /archive/:version/*
+```
+
+- **Named parameters** (`:slug`, `:year`) match a single path segment (`[^/]+`) and are substituted by name in `to`
+  (in the path, query or fragment).
+- **Wildcards** (`*`) match any remaining path and are referenced in `to` by zero-based index (`:0`, `:1`) or by `*`
+  in order. A plain folder redirect (`/en/stable/*: /en/3.0/*`, ending with `/*` on both sides and without parameters)
+  stays a folder redirect with per-page stubs; set `pattern: true` in a list entry to treat it as a pattern instead, or
+  to write a catch-all without keeping the suffix (`{ from: /old/*, to: /new/, pattern: true }`).
+- **Regular expression groups and modifiers** follow the WHATWG URL Pattern syntax:
+  `/archive/:year(\d{4})/:month(\d{2})/:slug` constrains parameters, and `/docs{/:locale}?/:slug` makes a segment
+  optional. Set `pattern: true` when a pattern uses grouping without `:` or `*` (such as `/(v1|v2)/guide`).
+
+Pattern rules have no HTML stubs (a static file cannot match arbitrary parameters) and cannot declare `fragments`. A
+host applies them from `redirects.json` or `lists`. They are kept in their declaration order, after exact addresses and
+folders, so more specific patterns can precede broader fallbacks.
 
 ## Fragments
 
@@ -192,36 +225,46 @@ The script is the same in every stub, so one hash allows it in a content securit
 ```json title="redirects.json"
 [
 {"from":"/old/","to":"/new/","status":301,"prefix":false},
-{"from":"/en/stable/","to":"/en/3.0/","status":301,"prefix":true}
+{"from":"/en/stable/","to":"/en/3.0/","status":301,"prefix":true},
+{"from":"/blog/:slug","to":"/posts/:slug","status":301,"prefix":false,"pattern":true}
 ]
 ```
 
 An address with [fragments](#fragments) has them too, `"fragments":{"cron":"/guide/triggers/#cron"}`: a server that sends
-a redirect for it loses them, so let it send the page.
+a redirect for it loses them, so let it send the page. Pattern entries include `"pattern":true`, with `from` in WHATWG
+URL Pattern syntax and wildcards in `to` normalized to `:0`, `:1`.
 
 `_redirects: true` writes the format of Netlify and Cloudflare Pages:
 
 ```txt title="_redirects"
 /old/ /new/ 301
 /en/stable/* /en/3.0/:splat 301
+/blog/:slug /posts/:slug 301
+/docs/v1/* /docs/v2/:splat 301
 ```
 
-Any other format is a template. It sees `redirects`, in the order a host must try them: addresses first, then folders, the
-longest first.
+In `_redirects`, whole-segment `:name` placeholders and a single trailing `/*` (mapped to `:splat` in the target) are
+supported. Patterns that use regular expression constraints, optional groups or mid-path wildcards fail the build with
+their line when `_redirects` is enabled; use a host template (such as nginx or Apache) or `redirects.json` instead.
+
+Any other format is a template. It sees `redirects`, in the order a host must try them: addresses first, then folders,
+the longest first, then patterns in declaration order.
 
 | Value | Contains |
 |---|---|
-| `from` | the old address, percent-encoded; a folder without its `*` |
+| `from` | the old address, percent-encoded; a folder without its `*`; a URL pattern for pattern rules |
 | `path` | the same, decoded, for the servers that compare decoded paths |
-| `pattern` | a regular expression for `path`, without anchors: every special character is written `\xHH` |
-| `to` | the target, percent-encoded; a folder without its `*` |
+| `pattern` | a regular expression for `path`, without anchors: every special character is written `\xHH`; for pattern rules, includes capturing groups in order |
+| `to` | the target, percent-encoded; a folder without its `*`; `:name` / `:0` placeholders for pattern rules |
+| `rewrite` | the target with 1-based `$1`, `$2` backreferences matching the capturing groups of `pattern` (equal to `to` for non-pattern rules) |
 | `status` | the status |
 | `prefix` | `true` for a folder |
+| `is_pattern` | `true` for a URL pattern |
 
-`from` and `to` never hold a quote, a space, `$`, `*`, `;` or a brace, nor a `:` outside of the start of an external
-url: they are safe between quotes in a configuration file. `path` can hold a quote. When `site.url` has a path
-(`https://example.com/docs`), the addresses in the lists start with it, as a server at the root of the domain sees them;
-the data file and the front matter are written without it.
+`from` and `to` never hold a quote, a space, `$`, `;` or a brace, nor a `:` or `*` outside of an external url scheme or
+a pattern placeholder: they are safe between quotes in a configuration file. `path` can hold a quote. When `site.url`
+has a path (`https://example.com/docs`), the addresses in the lists start with it, as a server at the root of the domain
+sees them; the data file and the front matter are written without it.
 
 ## Checks
 
@@ -234,9 +277,16 @@ error: redirects: /_content/docs/install.md(5,5): '/setup/' is redirected twice:
 /_data/redirects.yml(7,1): redirects form a loop: '/x/' -> '/y/' -> '/x/'
 /_data/redirects.yml(9,1): '/en/stable/*' is redirected, but the site has 2 files there, such as '/en/stable/index.html'
 /_data/redirects.yml(10,1): '/en/old/*' is redirected to '/en/4.0/*', but the site has no file there
+/_data/redirects.yml(11,1): 'from' is not a valid URL pattern: ...
+/_data/redirects.yml(12,1): 'to' references unknown parameter ':slg' (not in '/blog/:slug'); did you mean ':slug'?
+/_data/redirects.yml(13,1): '/blog/:slug/' matches 1 file of the site, such as '/blog/hello/index.html'
 ```
 
-[check-links](check-links.md) checks the targets, those of `fragments` and their anchors included, when it needs `redirects`:
+Pattern syntax, unknown parameters in `to`, duplicate patterns, self-redirects, pattern loops and chains, and patterns
+matching existing files of the site all fail the build.
+
+[check-links](check-links.md) checks the targets, those of `fragments`, fixed targets of pattern rules and their anchors
+included, when it needs `redirects`. Parameterized targets (such as `/posts/:slug`) are skipped:
 
 ```txt
 error: check-links: /redirects.json (/_data/redirects.yml): broken link '/missing/' (line 5)
