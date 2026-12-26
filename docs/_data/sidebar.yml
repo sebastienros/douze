@@ -147,5 +147,6 @@
         - { label: check-links, link: /douze/reference/steps/check-links/ }
         - { label: minisearch, link: /douze/reference/steps/minisearch/ }
         - { label: sitemap, link: /douze/reference/steps/sitemap/ }
+        - { label: wasm, link: /douze/reference/steps/wasm/ }
         - { label: write, link: /douze/reference/steps/write/ }
         - { label: "run: (your own command)", link: /douze/reference/commands/ }

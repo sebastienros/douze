@@ -427,7 +427,7 @@ entering files that its `match` selects, and the others pass through it unchange
 | `needs` | none | a step name or a list: the steps whose files, and data, enter this step |
 | `inputs` | none | a glob or a list: the source files that enter this step; `{{ vars.<name> }}` is rendered when the file is loaded |
 | `match` | the step's own | a glob or a list: the entering files the step consumes |
-| `uses` | | a built-in step: `data`, `frontmatter`, `git`, `parse`, `dotnet-api`, `api-pages`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `versions`, `version-aliases`, `replace`, `fork`, `liquid`, `layout`, `images`, `image-map`, `pictures`, `social-image`, `bundle`, `hover-typescript`, `hover-csharp`, `hover-go`, `highlight`, `check-code`, `check-markdown`, `links`, `redirects`, `check-links`, `minisearch`, `sitemap`, `write` |
+| `uses` | | a built-in step: `data`, `frontmatter`, `git`, `parse`, `dotnet-api`, `api-pages`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `versions`, `version-aliases`, `replace`, `fork`, `liquid`, `layout`, `images`, `image-map`, `pictures`, `social-image`, `bundle`, `hover-typescript`, `hover-csharp`, `hover-go`, `highlight`, `check-code`, `check-markdown`, `links`, `redirects`, `check-links`, `minisearch`, `sitemap`, `wasm`, `write` |
 | `with` | none | the options of the built-in step |
 | `group-by` | none | `file`, `dir`, or a Liquid template: processes the files in groups (`liquid` with a `template`, `minisearch`) |
 | `incremental` | `true` | `false` runs the step on every build |
@@ -1191,6 +1191,24 @@ inherited members and extension methods.
   same pages.
 - Type references (parameter types, base types) have `name`, `fullName`, `url` and `html`, which links each type of
   `Dictionary<string, Widget>`. `api.ids` has every item by documentation comment ID.
+
+# wasm
+
+The `wasm` step runs a sandboxed WebAssembly module or component (`.wasm` binary or `.wat` text file) in-process on each
+file it consumes, with no external runtime or child process to start:
+
+```yaml
+  transform: { needs: markdown, uses: wasm, match: "**/*.html", with: { module: plugins/transform.wat, timeout: 5s } }
+```
+
+- Core modules exchange bytes through linear memory: export `memory` (option `memory`), `transform(ptr, len) -> outLen`
+  (option `function`), optional `alloc(size) -> ptr` (option `alloc`; without it, input starts at offset 0 and memory
+  grows automatically), and optional `out_ptr() -> ptr` (option `out-ptr`; without it, output is read from `ptr`).
+- WebAssembly Components are detected automatically and call `transform(input: string) -> string` (for text files) or
+  `transform(input: list<u8>) -> list<u8>` (for text and binary files).
+- Each file runs in a fresh isolated store with no host imports, optional per-file `timeout` (`500ms`, `5s`), and
+  `skip` globs. The cache key hashes the compiled module bytes so editing the `.wasm` or `.wat` file invalidates cached
+  units and reloads cleanly in watch mode.
 
 # commands
 
