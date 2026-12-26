@@ -46,5 +46,6 @@ internal static class BuiltInSteps
             ["redirects"] = static d => new RedirectsStep(d),
             ["minisearch"] = static d => new MiniSearchStep(d),
             ["sitemap"] = static d => new SitemapStep(d),
+            ["assets"] = static d => new AssetsStep(d),
         }.ToFrozenDictionary(StringComparer.Ordinal);
 }

@@ -1,14 +1,14 @@
 ---
 title: Data files
-description: Site data and folder data from JSON, YAML and XML files, how names resolve, data-driven pages, and fetching remote data.
+description: Site data and folder data from JSON, YAML, XML, TOML, CSV and TSV files, how names resolve, data-driven pages, and fetching remote data.
 liquid: false
 ---
 
 Templates read data from three places: the front matter of the page, data files that apply to a folder, and site data
-files that every page sees. Data files are JSON (`.json`), YAML (`.yml`, `.yaml`) or XML (`.xml`). Douze has no
-JavaScript data files and fetches nothing by itself. Remote data comes from a command step or a script that runs
-before the build. This page covers the three kinds of data, how a name resolves, pages generated from data files, and
-remote data.
+files that every page sees. Data files are JSON (`.json`), YAML (`.yml`, `.yaml`), XML (`.xml`), TOML (`.toml`), CSV
+(`.csv`) or TSV (`.tsv`). Douze has no JavaScript data files and fetches nothing by itself. Remote data comes from a
+command step or a script that runs before the build. This page covers the three kinds of data, how a name resolves,
+pages generated from data files, and remote data.
 
 ## Site data
 
@@ -21,6 +21,8 @@ object or a single value.
 | `_data/site.json` | `site` |
 | `_data/pkgs/Contoso.Hosting.json` | `pkgs["Contoso.Hosting"]` |
 | `_data/feed.xml` | `feed` |
+| `_data/release.toml` | `release` |
+| `_data/team.csv` | `team` |
 
 A subfolder is an object of its files, and the name of a file is everything before its last extension, so a dot in a
 file name stays in the key. Two files cannot define the same name (`colors.yml` and `colors.json`): the build fails
@@ -50,10 +52,22 @@ An XML file becomes an object with its root element by name. Each element is `{ 
 {% for item in feed.feed.elements %}{{ item.attributes.id }}={{ item.text }} {% endfor %}
 ```
 
+A CSV or TSV file becomes a list of row objects keyed by the column names of its header row:
+
+```csv title="_data/team.csv"
+name,role
+Ada,Engineer
+Grace,Designer
+```
+
+```liquid
+{% for member in team %}{{ member.name }} ({{ member.role }}) {% endfor %}
+```
+
 ## Folder data
 
 A data file in the content folder applies its top-level keys to the pages of its folder and of its subfolders. Its
-name does not matter: `blog/blog.yml` and `blog/defaults.json` do the same, and when a folder has several data files,
+name does not matter: `blog/blog.yml` and `blog/defaults.toml` do the same, and when a folder has several data files,
 they are read in path order and a later file's keys win.
 
 ```yaml title="_content/blog/blog.yml"
@@ -66,9 +80,10 @@ Every page of `blog/` now has a layout, the `post` tag, and an `author`, unless 
 data file must hold an object. It is not published.
 
 :::caution
-In the default workflow, every `.json`, `.yml`, `.yaml` and `.xml` file of the content folder is folder data, so it is
-not copied to the output. A JSON file you want to publish is a template named `name.json.liquid`, or lives outside
-the folders that the default `inputs` read.
+In the default workflow, every `.json`, `.yml`, `.yaml`, `.xml` and `.toml` file of the content folder is folder data,
+so it is not copied to the output. A JSON file you want to publish is a template named `name.json.liquid`, or lives
+outside the folders that the default `inputs` read. `.csv` and `.tsv` files in the content folder are copied as static
+files because they are lists of rows rather than mappings.
 :::
 
 ## How a name resolves

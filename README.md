@@ -248,11 +248,12 @@ The output folder and the `.douze` folder are skipped when they are inside the s
 Douze runs a workflow: a graph of steps that files flow through. `douze --print-workflow` prints it. The default
 workflow:
 
-1. Reads the data files (`.yml`, `.yaml`, `.json`, `.xml`) of the data folder as site data, and the ones of the
-   content folder as folder data.
-2. Moves the YAML front matter of `.md`, `.html` and `.liquid` files into their data, and sets `page.date` to the
-   file's modification time. Pages with `draft: true` or a `date` in the future are left out, unless `--drafts` is
-   given or the site is served; the end of the build says which. `future: true` publishes a page whatever its date.
+1. Reads the data files (`.yml`, `.yaml`, `.json`, `.xml`, `.toml`, `.csv`, `.tsv`) of the data folder as site data,
+   and the ones of the content folder (`.yml`, `.yaml`, `.json`, `.xml`, `.toml`) as folder data.
+2. Moves the YAML (`---`) or TOML (`+++`) front matter of `.md`, `.html` and `.liquid` files into their data, and sets
+   `page.date` to the file's modification time. Pages with `draft: true` or a `date` in the future are left out, unless
+   `--drafts` is given or the site is served; the end of the build says which. `future: true` publishes a page whatever
+   its date.
 3. Computes output paths: `blog/post.html` and `blog/post.md` are written to `blog/post/index.html`, `index.html`
    and `index.md` stay in place, `README.md` is the index of its folder like `index.md` (the `index` option of
    `permalink`; a folder with both is an error), `sitemap.xml.liquid` is written to `sitemap.xml`, `permalink` overrides the path,
@@ -427,7 +428,7 @@ entering files that its `match` selects, and the others pass through it unchange
 | `needs` | none | a step name or a list: the steps whose files, and data, enter this step |
 | `inputs` | none | a glob or a list: the source files that enter this step; `{{ vars.<name> }}` is rendered when the file is loaded |
 | `match` | the step's own | a glob or a list: the entering files the step consumes |
-| `uses` | | a built-in step: `data`, `frontmatter`, `git`, `parse`, `dotnet-api`, `api-pages`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `versions`, `version-aliases`, `replace`, `fork`, `liquid`, `layout`, `images`, `image-map`, `pictures`, `social-image`, `bundle`, `hover-typescript`, `hover-csharp`, `hover-go`, `highlight`, `check-code`, `check-markdown`, `links`, `redirects`, `check-links`, `minisearch`, `sitemap`, `write` |
+| `uses` | | a built-in step: `data`, `frontmatter`, `git`, `parse`, `dotnet-api`, `api-pages`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `versions`, `version-aliases`, `replace`, `fork`, `liquid`, `layout`, `images`, `image-map`, `pictures`, `social-image`, `bundle`, `assets`, `hover-typescript`, `hover-csharp`, `hover-go`, `highlight`, `check-code`, `check-markdown`, `links`, `redirects`, `check-links`, `minisearch`, `sitemap`, `write` |
 | `with` | none | the options of the built-in step |
 | `group-by` | none | `file`, `dir`, or a Liquid template: processes the files in groups (`liquid` with a `template`, `minisearch`) |
 | `incremental` | `true` | `false` runs the step on every build |
@@ -888,6 +889,24 @@ with text laid out over it.
   `height` default to 1200 and 630.
 - The step passes every page through unchanged and adds the image to the page's outputs: it sits in the page chain,
   not on a branch. A layout computes the url with the same template: `{{ page | social_image_url: "og/{{ slug }}.png" }}`.
+
+# assets
+
+The `assets` step fingerprints stylesheets, scripts, fonts and other static files as `<name>.<hash8>.<ext>`, rewrites
+CSS `url(...)` and `@import` references losslessly in dependency order before hashing, publishes `assets` as site data,
+and can write a JSON manifest:
+
+```yaml
+  assets: { inputs: "assets/**", uses: assets, with: { root: assets, output: assets, manifest: assets/manifest.json } }
+  render: { needs: [permalink, assets], uses: liquid }
+```
+
+- `rewrite` (default `["**/*.css"]`, `[]` to disable) selects CSS files whose references to other assets in the step
+  are rewritten before computing each stylesheet's hash; circular references fail the build.
+- `{{ "/assets/site.css" | asset_url }}` returns the fingerprinted url (preserving `?query` and `#fragment`), failing
+  the build when the asset is unknown unless `strict: false` is set on the step or filter argument.
+- `{{ "/assets/critical.css" | asset_inline }}` inlines the rewritten content of a small asset (critical CSS, SVG
+  icons). Both filters track dependencies per asset so changing one stylesheet only re-renders the pages that use it.
 
 # hover-typescript
 

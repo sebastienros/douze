@@ -4,13 +4,13 @@ using Douze.Nodes;
 namespace Douze.Workflow.Steps;
 
 /// <summary>
-/// <c>uses: data</c>. Parses data files (YAML, JSON, XML) and contributes them as scopes. With <c>scope: site</c>, each
+/// <c>uses: data</c>. Parses data files (YAML, JSON, XML, TOML, CSV, TSV) and contributes them as scopes. With <c>scope: site</c>, each
 /// file becomes a site key named after its path relative to <c>root</c>: <c>_data/pkgs/a.json</c> is <c>pkgs.a</c>.
 /// With <c>scope: folder</c>, the top-level keys of each file apply to the files of its directory and below.
 /// </summary>
 internal sealed class DataStep : Step, IReduceStep
 {
-    private static readonly GlobSet DataFiles = GlobSet.Parse(["**/*.{yml,yaml,json,xml}"]);
+    private static readonly GlobSet DataFiles = GlobSet.Parse(["**/*.{yml,yaml,json,xml,toml,csv,tsv}"]);
 
     private readonly bool _site;
     private readonly FPath? _root;

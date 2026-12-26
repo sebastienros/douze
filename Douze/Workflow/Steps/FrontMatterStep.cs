@@ -4,7 +4,7 @@ using Douze.Nodes;
 namespace Douze.Workflow.Steps;
 
 /// <summary>
-/// <c>uses: frontmatter</c>. Moves the YAML front matter of a file into its metadata, removes it from the content, and
+/// <c>uses: frontmatter</c>. Moves the YAML (<c>---</c>) or TOML (<c>+++</c>) front matter of a file into its metadata, removes it from the content, and
 /// sets <c>page.date</c> to the modification time of the source file, by reference (<see cref="FileDateNode"/>): only
 /// what reads it depends on it. <c>with.require</c> lists keys that every file
 /// it consumes must have, in its front matter or through the scopes (folder or site data). A draft (<c>draft: true</c>)

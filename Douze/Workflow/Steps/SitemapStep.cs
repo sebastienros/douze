@@ -265,6 +265,8 @@ internal sealed class SitemapStep : Step, IReduceStep
             case NodeValue<DateTime> { Value: var value }:
                 date = value.Kind == DateTimeKind.Unspecified ? new DateTimeOffset(value, TimeSpan.Zero) : new DateTimeOffset(value);
                 break;
+            case NodeValue<DateOnly> { Value: var value }:
+                return value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             case NodeValue<string> { Value: var value } when NodeDates.TryParse(value, out date):
                 break;
             default:

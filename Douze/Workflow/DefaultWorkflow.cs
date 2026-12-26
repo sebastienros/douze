@@ -10,7 +10,8 @@ namespace Douze.Workflow;
 /// </summary>
 internal static class DefaultWorkflow
 {
-    private const string DataExtensions = "{yml,yaml,json,xml}";
+    private const string SiteDataExtensions = "{yml,yaml,json,xml,toml,csv,tsv}";
+    private const string FolderDataExtensions = "{yml,yaml,json,xml,toml}";
 
     /// <summary>
     /// Data files of the data folder are site data, data files of the content folder are folder data, and every other
@@ -32,7 +33,7 @@ internal static class DefaultWorkflow
             steps.Add(new StepDefinition
             {
                 Name = "site-data",
-                Inputs = [$"{data}**/*.{DataExtensions}"],
+                Inputs = [$"{data}**/*.{SiteDataExtensions}"],
                 Uses = "data",
                 With = new NodeObject { ["scope"] = NodeValue.Create("site") },
             });
@@ -48,7 +49,7 @@ internal static class DefaultWorkflow
         steps.Add(new StepDefinition
         {
             Name = "folder-data",
-            Inputs = [.. WithExclusions(site, [$"{content}**/*.{DataExtensions}"])],
+            Inputs = [.. WithExclusions(site, [$"{content}**/*.{FolderDataExtensions}"])],
             Uses = "data",
             With = folderData,
         });
@@ -56,7 +57,7 @@ internal static class DefaultWorkflow
         steps.Add(new StepDefinition
         {
             Name = "pages",
-            Inputs = [.. WithExclusions(site, [$"{content}**", $"!{content}**/*.{DataExtensions}"])],
+            Inputs = [.. WithExclusions(site, [$"{content}**", $"!{content}**/*.{FolderDataExtensions}"])],
             Needs = site.DataFolder != FPath.Root ? ["site-data", "folder-data"] : ["folder-data"],
             Uses = "frontmatter",
         });

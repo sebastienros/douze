@@ -26,10 +26,10 @@ steps:
 
 | Step | Shape | Default `match` | Default workflow | What it does |
 |---|---|---|---|---|
-| [data](data.md) | reduce | `**/*.{yml,yaml,json,xml}` | `site-data`, `folder-data` | Reads data files as site data or folder data. |
-| [frontmatter](frontmatter.md) | map | `**/*.{md,html,liquid}` | `pages` | Moves the front matter into the file's data and sets `page.date`. |
+| [data](data.md) | reduce | `**/*.{yml,yaml,json,xml,toml,csv,tsv}` | `site-data`, `folder-data` | Reads data files as site data or folder data. |
+| [frontmatter](frontmatter.md) | map | `**/*.{md,html,liquid}` | `pages` | Moves YAML or TOML front matter into the file's data and sets `page.date`. |
 | [git](git.md) | map | `**/*.{md,html,liquid}` | | Sets `page.updated`, `page.created` and `page.authors` from the Git history. |
-| [parse](parse.md) | map | `**/*.{json,yml,yaml,xml}` | | Parses a data file into the file's data, under a name. |
+| [parse](parse.md) | map | `**/*.{json,yml,yaml,xml,toml,csv,tsv}` | | Parses a data file into the file's data, under a name. |
 | [dotnet-api](dotnet-api.md) | reduce | `**/*.{dll,xml,pdb}` | | Reads .NET assemblies and their XML documentation into `api`, for API reference pages. |
 | [api-pages](api-pages.md) | reduce | none | | Makes the pages of an API reference from `api`. |
 | [replace](replace.md) | map | `**/*.md`, `**/*.html` | | Replaces literal tokens with rendered values, code blocks included. |
@@ -54,6 +54,7 @@ steps:
 | [pictures](pictures.md) | map | `**/*.html` | | Rewrites the `<img>` of known images into responsive markup. |
 | [social-image](social-image.md) | map | `**/*.html`, `**/*.md` | | Renders an Open Graph image per page. |
 | [bundle](bundle.md) | reduce | every file with `inputs`, else `**/*.{js,mjs,cjs,ts,mts,cts,jsx,tsx,css}` | | Bundles, minifies and fingerprints scripts and stylesheets, with optional `package-lock.json` packages. |
+| [assets](assets.md) | reduce | every file | | Fingerprints assets with content hashes, rewrites CSS references, publishes `assets` and an optional manifest. |
 | [layout](layout.md) | map | `**/*.html` | `layout` | Applies layouts. |
 | [links](check-links.md#links) | map | `**/*.html` | | Reads the links and anchors of pages into `links` and `anchors`, and adds the [folder a site is served under](check-links.md#base-path). |
 | [check-links](check-links.md) | reduce | every file | | Fails the build on links to missing files or anchors. |

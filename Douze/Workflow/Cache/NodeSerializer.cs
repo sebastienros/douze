@@ -45,7 +45,7 @@ internal static class NodeSerializer
     private enum Tag : byte
     {
         Null, String, True, False, Int, Long, Decimal, Double, Float, DateTime, DateTimeOffset, Metadata, Object, Array, Reference,
-        Short, SByte, Byte, UShort, UInt, ULong, Char, FileDate,
+        Short, SByte, Byte, UShort, UInt, ULong, Char, FileDate, DateOnly, TimeOnly,
     }
 
     /// <summary>
@@ -157,6 +157,16 @@ internal static class NodeSerializer
                 writer.Write((short)dto.Value.Offset.TotalMinutes);
                 break;
 
+            case NodeValue<DateOnly> d:
+                writer.Write((byte)Tag.DateOnly);
+                writer.Write(d.Value.DayNumber);
+                break;
+
+            case NodeValue<TimeOnly> t:
+                writer.Write((byte)Tag.TimeOnly);
+                writer.Write(t.Value.Ticks);
+                break;
+
             default:
                 // Hashed as their text too (NodeHash).
                 writer.Write((byte)Tag.String);
@@ -200,6 +210,12 @@ internal static class NodeSerializer
             case Tag.DateTimeOffset:
                 var offsetTicks = reader.ReadInt64();
                 return new NodeValue<DateTimeOffset>(new DateTimeOffset(offsetTicks, TimeSpan.FromMinutes(reader.ReadInt16())));
+
+            case Tag.DateOnly:
+                return new NodeValue<DateOnly>(DateOnly.FromDayNumber(reader.ReadInt32()));
+
+            case Tag.TimeOnly:
+                return new NodeValue<TimeOnly>(new TimeOnly(reader.ReadInt64()));
 
             case Tag.FileDate:
                 var fileDateSource = new FPath(reader.ReadString());
