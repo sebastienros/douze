@@ -4,6 +4,7 @@ using System.Text;
 using Douze.FileSystems;
 using Douze.Nodes;
 using Douze.Progress;
+using Meziantou.Framework.Http.Caching;
 
 namespace Douze.Workflow.Steps;
 
@@ -131,7 +132,7 @@ internal sealed class CheckLinksStep : Step, IReduceStep, IReplayObserver
 
         if (_external && external.Count > 0)
         {
-            var failures = await CheckExternalAsync(external.Select(x => WithoutFragment(x.Url)).Distinct(StringComparer.Ordinal), ct);
+            var failures = await CheckExternalAsync(external.Select(x => WithoutFragment(x.Url)).Distinct(StringComparer.Ordinal), context, ct);
 
             foreach (var (page, url, line) in external)
             {
@@ -399,12 +400,31 @@ internal sealed class CheckLinksStep : Step, IReduceStep, IReplayObserver
     }
 
     /// <summary>
-    /// Requests every url once (<c>HEAD</c>, then <c>GET</c> when the server refuses it), a few at a time: the failure of
-    /// each url, or <c>null</c>.
+    /// Requests every url once (<c>HEAD</c>, then <c>GET</c> when the server refuses it), a few at a time, using
+    /// RFC 9111 HTTP caching (<see cref="HttpCachingDelegateHandler"/>) persisted under <c>&lt;cache&gt;/http-links/</c>
+    /// with request coalescing and <c>Cache-Control</c>/<c>ETag</c>/<c>Last-Modified</c> support: the failure of each
+    /// url, or <c>null</c>.
     /// </summary>
-    private static async Task<Dictionary<string, string?>> CheckExternalAsync(IEnumerable<string> urls, CancellationToken ct)
+    private static async Task<Dictionary<string, string?>> CheckExternalAsync(IEnumerable<string> urls, StepContext context, CancellationToken ct)
     {
-        using var http = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = true, MaxAutomaticRedirections = 10 }) { Timeout = ExternalTimeout };
+        var build = context.Build;
+        var timeProvider = build.Options.HttpTimeProvider ?? TimeProvider.System;
+        var cachePath = build.Options.UseCache && build.CacheRoot != null
+            ? Path.Combine(build.CacheRoot, "http-links", "cache.bin")
+            : null;
+        var store = await HttpLinkCacheStore.LoadAsync(cachePath, timeProvider, ct);
+
+        var cachingOptions = new HttpCachingOptions
+        {
+            TimeProvider = timeProvider,
+            CoalesceRequests = true,
+            MaximumResponseSize = 5 * 1024 * 1024,
+            OnStoreError = ex => context.Log(LogLevel.Warning, $"http cache error: {ex.Message}"),
+        };
+
+        var inner = new SocketsHttpHandler { AllowAutoRedirect = true, MaxAutomaticRedirections = 10 };
+        var cachingHandler = new HttpCachingDelegateHandler(inner, store, cachingOptions);
+        using var http = new HttpClient(cachingHandler) { Timeout = ExternalTimeout };
         http.DefaultRequestHeaders.UserAgent.ParseAdd("douze-check-links");
 
         var results = new Dictionary<string, string?>(StringComparer.Ordinal);
@@ -415,6 +435,12 @@ internal sealed class CheckLinksStep : Step, IReduceStep, IReplayObserver
         {
             failures[i] = await RequestAsync(http, list[i], ct);
         });
+
+        if (cachePath != null && store.IsDirty)
+        {
+            await store.PruneObsoleteEntriesAsync(ct);
+            await store.SaveAsync(cachePath, ct);
+        }
 
         for (var i = 0; i < list.Count; i++)
         {

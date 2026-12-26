@@ -186,6 +186,11 @@ internal sealed class BuildContext : IAsyncDisposable
     /// </summary>
     public bool TryGetAssetContent(string url, [NotNullWhen(true)] out FileContent? content) => _assets.TryGetValue(url, out content);
 
+    /// <summary>
+    /// Iconify icon sets loaded by the <c>{% icon %}</c> tag, cached once per build by content hash.
+    /// </summary>
+    public Icons.IconRegistry Icons { get; } = new();
+
     public ITraceRecorder Trace { get; }
     public IProgressView View { get; }
     public int MaxDegreeOfParallelism { get; }

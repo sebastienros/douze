@@ -15,11 +15,11 @@ public abstract class FilterTests
     private readonly TemplateLoader _loader = new(new MemoryFileSystem(), ["/_includes/"], LiquidOptions.CreateParser());
     private TemplateOptions? _options;
 
-    internal async Task<string> RenderAsync(string template, Metadata? metadata = null, ScopeSet? scopes = null, LocaleSet? locales = null, DependencyTracker? deps = null)
+    internal async Task<string> RenderAsync(string template, Metadata? metadata = null, ScopeSet? scopes = null, LocaleSet? locales = null, DependencyTracker? deps = null, DateTimeOffset? now = null)
     {
-        _options ??= LiquidOptions.Create(_loader);
+        var options = now.HasValue ? LiquidOptions.Create(_loader, now) : (_options ??= LiquidOptions.Create(_loader));
 
-        var context = new TemplateContext(new MetadataValue(metadata ?? new Metadata(new NodeObject(), "/")), _options);
+        var context = new TemplateContext(new MetadataValue(metadata ?? new Metadata(new NodeObject(), "/")), options);
         context.AmbientValues[AmbientKeys.Scopes] = scopes ?? ScopeSet.Empty;
         context.AmbientValues[AmbientKeys.Dependencies] = deps ?? DependencyTracker.Null;
         context.AmbientValues[AmbientKeys.Locales] = locales ?? LocaleSet.None;

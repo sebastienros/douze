@@ -156,7 +156,12 @@ from the cache. Editing a page usually runs it again: the page's date (`page.dat
 the lines of the links below the edit. The check reads no content, so running it again takes milliseconds.
 
 With `errors: warn`, and for external links, the warnings of a replayed check are reported again. External links are
-not requested again until the check runs again: to check them on every build, add `incremental: false` to the step.
+not requested again until the check runs again: to run the check on every build, add `incremental: false` to the step.
+
+When `external: true` runs, HTTP responses are cached on disk under `<cache>/http-links/cache.bin` (RFC 9111). Fresh
+responses within `Cache-Control` or `Expires` are reused across builds without hitting the server, stale entries with
+`ETag` or `Last-Modified` are revalidated with conditional requests (`304 Not Modified`), and concurrent requests for
+the same url are coalesced. `--no-cache` bypasses and does not write the HTTP cache.
 
 ## Errors
 

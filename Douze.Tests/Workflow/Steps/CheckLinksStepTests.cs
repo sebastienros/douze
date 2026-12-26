@@ -197,6 +197,184 @@ public class CheckLinksStepTests : CacheTestBase
         Assert.Equal(expected, CheckLinksStep.Resolve(page, link));
     }
 
+    [Fact]
+    public async Task ExternalLinksCacheResponsesAcrossBuildsAndRevalidateWithETag()
+    {
+        using var server = new CachingServer();
+        var clock = new MutableTimeProvider(new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero));
+
+        await SiteAsync();
+        await Source.WriteTextFileAsync("/docs/a.html", $"""
+            <a href="{server.Url}cached-1">1</a>
+            <a href="{server.Url}cached-2">2</a>
+            """);
+
+        var workflow = Check(StepTestBase.With(("external", NodeValue.Create(true))));
+
+        BuildOptions TimedOptions(bool cache = true) => new()
+        {
+            MaxDegreeOfParallelism = 4,
+            KeepFiles = true,
+            CacheDirectory = CacheDirectory,
+            UseCache = cache,
+            Trace = Douze.Tracing.NullTraceRecorder.Instance,
+            View = new MessageView(Messages),
+            HttpTimeProvider = clock,
+            Cancellation = TestContext.Current.CancellationToken,
+        };
+
+        // Build 1: misses HTTP cache -> 2 HEAD requests, stores in <cache>/http-links/cache.bin.
+        var build1 = await BuildAsync(workflow, TimedOptions());
+        Assert.True(build1.Succeeded);
+        Assert.Empty(Warnings());
+        Assert.Equal(2, server.Requests);
+        Assert.Equal(0, server.ConditionalRequests);
+        Assert.True(File.Exists(Path.Combine(CacheDirectory, "http-links", "cache.bin")));
+
+        // Build 2: change an internal anchor so check-links actually re-executes (not replayed by BuildCache),
+        // while external URLs stay within Cache-Control: max-age=3600 -> 0 new HTTP requests!
+        await Source.WriteTextFileAsync("/docs/a.html", $"""
+            <h2 id="changed-anchor">Changed</h2>
+            <a href="{server.Url}cached-1">1</a>
+            <a href="{server.Url}cached-2">2</a>
+            """);
+
+        var build2 = await BuildAsync(workflow, TimedOptions());
+        Assert.True(build2.Succeeded);
+        Assert.NotEmpty(Executed(build2, "check"));
+        Assert.Empty(Warnings());
+        Assert.Equal(2, server.Requests); // zero additional origin requests!
+
+        // Build 3: advance time past max-age=3600 and trigger check-links again -> sends If-None-Match and handles 304 Not Modified!
+        clock.Advance(TimeSpan.FromHours(2));
+        await Source.WriteTextFileAsync("/docs/a.html", $"""
+            <h2 id="changed-anchor-2">Changed 2</h2>
+            <a href="{server.Url}cached-1">1</a>
+            <a href="{server.Url}cached-2">2</a>
+            """);
+
+        var build3 = await BuildAsync(workflow, TimedOptions());
+        Assert.True(build3.Succeeded);
+        Assert.NotEmpty(Executed(build3, "check"));
+        Assert.Empty(Warnings());
+        Assert.Equal(4, server.Requests);
+        Assert.Equal(2, server.ConditionalRequests); // both revalidated with If-None-Match!
+
+        // Build 4: within refreshed max-age -> 0 additional requests again!
+        await Source.WriteTextFileAsync("/docs/a.html", $"""
+            <h2 id="changed-anchor-3">Changed 3</h2>
+            <a href="{server.Url}cached-1">1</a>
+            <a href="{server.Url}cached-2">2</a>
+            """);
+
+        var build4 = await BuildAsync(workflow, TimedOptions());
+        Assert.True(build4.Succeeded);
+        Assert.NotEmpty(Executed(build4, "check"));
+        Assert.Equal(4, server.Requests);
+    }
+
+    [Fact]
+    public async Task ExternalLinksNoCacheBypassesHttpCache()
+    {
+        using var server = new CachingServer();
+        var clock = new MutableTimeProvider(new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero));
+
+        await SiteAsync();
+        await Source.WriteTextFileAsync("/docs/a.html", $"<a href=\"{server.Url}cached-1\">1</a>");
+
+        var workflow = Check(StepTestBase.With(("external", NodeValue.Create(true))));
+
+        BuildOptions NoCacheOptions() => new()
+        {
+            MaxDegreeOfParallelism = 4,
+            KeepFiles = true,
+            CacheDirectory = CacheDirectory,
+            UseCache = false,
+            Trace = Douze.Tracing.NullTraceRecorder.Instance,
+            View = new MessageView(Messages),
+            HttpTimeProvider = clock,
+            Cancellation = TestContext.Current.CancellationToken,
+        };
+
+        var build1 = await BuildAsync(workflow, NoCacheOptions());
+        Assert.True(build1.Succeeded);
+        Assert.Equal(1, server.Requests);
+        Assert.False(File.Exists(Path.Combine(CacheDirectory, "http-links", "cache.bin")));
+
+        var build2 = await BuildAsync(workflow, NoCacheOptions());
+        Assert.True(build2.Succeeded);
+        Assert.Equal(2, server.Requests);
+        Assert.False(File.Exists(Path.Combine(CacheDirectory, "http-links", "cache.bin")));
+    }
+
+    private sealed class MutableTimeProvider(DateTimeOffset start) : TimeProvider
+    {
+        private DateTimeOffset _now = start;
+
+        public override DateTimeOffset GetUtcNow() => _now;
+
+        public void Advance(TimeSpan delta) => _now += delta;
+    }
+
+    /// <summary>
+    /// An HTTP server that returns <c>Cache-Control: max-age=3600</c> and <c>ETag: "v1"</c> and responds with
+    /// <c>304 Not Modified</c> when <c>If-None-Match: "v1"</c> is received.
+    /// </summary>
+    private sealed class CachingServer : IDisposable
+    {
+        private readonly HttpListener _listener;
+        private int _requests;
+        private int _conditionalRequests;
+
+        public CachingServer()
+        {
+            _listener = FreePort.StartHttpListener(out var url);
+            Url = url;
+            _ = ServeAsync();
+        }
+
+        public string Url { get; }
+
+        public int Requests => _requests;
+
+        public int ConditionalRequests => _conditionalRequests;
+
+        private async Task ServeAsync()
+        {
+            while (_listener.IsListening)
+            {
+                HttpListenerContext context;
+
+                try
+                {
+                    context = await _listener.GetContextAsync();
+                }
+                catch (Exception e) when (e is HttpListenerException or ObjectDisposedException)
+                {
+                    return;
+                }
+
+                Interlocked.Increment(ref _requests);
+                context.Response.Headers["Cache-Control"] = "public, max-age=3600";
+                context.Response.Headers["ETag"] = "\"v1\"";
+
+                if (context.Request.Headers["If-None-Match"] == "\"v1\"")
+                {
+                    Interlocked.Increment(ref _conditionalRequests);
+                    context.Response.StatusCode = 304;
+                }
+                else
+                {
+                    context.Response.StatusCode = 200;
+                }
+
+                context.Response.Close();
+            }
+        }
+
+        public void Dispose() => _listener.Close();
+    }
+
     /// <summary>
     /// An HTTP server on a free port of the loopback: <c>/ok</c> answers 200, the rest 404.
     /// </summary>

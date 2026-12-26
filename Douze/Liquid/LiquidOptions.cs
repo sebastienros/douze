@@ -68,6 +68,7 @@ internal static class LiquidOptions
         MarkdownTags.Register(parser);
         DiagnosticTags.Register(parser);
         ImageTag.Register(parser);
+        IconTag.Register(parser);
 
         return parser;
     }
