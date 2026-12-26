@@ -1,8 +1,13 @@
+using System.Globalization;
 using System.Runtime.InteropServices;
-using System.Text;
-using NetVips;
+using Meziantou.Framework.Imaging;
+using Meziantou.Framework.Imaging.Formats;
+using Meziantou.Framework.Imaging.Metadata;
+using Meziantou.Framework.WebPlatform.Dom;
+using Meziantou.Framework.WebPlatform.Imaging;
 using SkiaSharp;
 using Svg.Skia;
+using ImagingImage = Meziantou.Framework.Imaging.Image;
 
 namespace Douze.ImageBench;
 
@@ -23,9 +28,9 @@ internal interface IPipeline
 
 internal static class Pipelines
 {
-    public static IPipeline Create(string name) => name switch
+    public static IPipeline Create(string name, int? effort = null) => name switch
     {
-        "vips" => new VipsPipeline(),
+        "meziantou" => new MeziantouPipeline(effort),
         "skia" => new SkiaPipeline(),
         _ => throw new ArgumentException($"unknown library '{name}'"),
     };
@@ -35,56 +40,207 @@ internal static class Pipelines
 }
 
 /// <summary>
-/// libvips, set up as Douze's <c>ImageProcessor</c> is: one thread per operation, no operation cache, <c>thumbnail</c>
-/// (shrink on load, never wider than the source), JPEG flattened on white, metadata stripped.
+/// Meziantou.Framework.Imaging + Meziantou.Framework.WebPlatform.Imaging: fully managed, single-threaded per operation
+/// (<c>MaxDegreeOfParallelism = 1</c>), <c>TargetSize</c> shrink-on-load, <c>AutoOrient()</c>, alpha-aware Lanczos3
+/// resize, JPEG flattened on white, metadata stripped, and SVG rasterized via <c>BrowsingContext</c> with a shared
+/// <c>ImagingRenderingBackend</c>.
 /// </summary>
-internal sealed class VipsPipeline : IPipeline
+internal sealed class MeziantouPipeline : IPipeline
 {
-    private const int MaxCoordinate = 10_000_000;
-
-    public VipsPipeline()
+    private static readonly ImageConfiguration SingleThreadedConfig = new()
     {
-        Cache.Max = 0;
-        NetVips.NetVips.Concurrency = 1;
+        MaxDegreeOfParallelism = 1,
+        DecodingStrictness = DecodingStrictness.Lenient,
+    };
+
+    private static readonly ImageIdentifyOptions IdentifyOptions = new()
+    {
+        Configuration = SingleThreadedConfig,
+    };
+
+    private static readonly ScreenshotOptions SvgScreenshotOptions = new()
+    {
+        OmitBackground = true,
+    };
+
+    private readonly int? _effort;
+    private readonly ImagingRenderingBackend _backend = new();
+
+    public MeziantouPipeline(int? effort = null)
+    {
+        _effort = effort;
     }
 
-    public string Name => "vips";
+    public string Name => _effort is { } e ? $"meziantou(e={e})" : "meziantou";
 
     public (byte[] Bytes, int Width, int Height) EncodeBuffer(byte[] source, Variant variant)
     {
-        using var image = Flatten(Image.ThumbnailBuffer(source, variant.Width, height: MaxCoordinate, size: Enums.Size.Down), variant);
-        return (image.WriteToBuffer(SaveOptions(variant)), image.Width, image.Height);
+        var info = ImagingImage.Identify(source, IdentifyOptions);
+        var (decodeOptions, targetW, targetH) = PlanDecode(info, variant.Width);
+
+        using var image = ImagingImage.Load(source, decodeOptions);
+        ProcessInPlace(image, targetW, targetH);
+
+        using var output = new MemoryStream();
+        image.Frames[0].Save(output, CreateEncoder(variant));
+        return (output.ToArray(), image.Width, image.Height);
     }
 
     public Encoded EncodeStream(string input, Variant variant, string folder, string name)
     {
         using var file = Pipelines.OpenSource(input);
-        using var image = Flatten(Image.ThumbnailStream(file, variant.Width, height: MaxCoordinate, size: Enums.Size.Down), variant);
+        var info = ImagingImage.Identify(file, IdentifyOptions);
+        file.Position = 0;
+
+        var (decodeOptions, targetW, targetH) = PlanDecode(info, variant.Width);
+        using var image = ImagingImage.Load(file, decodeOptions);
+        ProcessInPlace(image, targetW, targetH);
+
         using var target = new HashingFileStream(folder);
-        image.WriteToStream(target, SaveOptions(variant));
+        image.Frames[0].Save(target, CreateEncoder(variant));
         var (path, length) = target.Complete(hash => Naming.FileName(name, image.Width, hash, variant.Format));
         return new Encoded(path, image.Width, image.Height, length);
     }
 
     public byte[] RasterizeSvg(string svg, int width, int height)
     {
-        using var image = Image.ThumbnailBuffer(Encoding.UTF8.GetBytes(svg), width, height: height, size: Enums.Size.Force);
-        return image.WriteToBuffer(".png[keep=none]");
-    }
-
-    private static Image Flatten(Image image, Variant variant)
-    {
-        if (variant.Format != "jpeg" || !image.HasAlpha())
+        using var context = new BrowsingContext(new BrowsingContextOptions
         {
-            return image;
+            Viewport = new ViewportOptions { Width = width, Height = height },
+            RenderingBackend = _backend,
+        });
+
+        context.Navigate("https://douze.local/card.svg", _ => new DocumentResource(svg)
+        {
+            Headers = [new KeyValuePair<string, string>("Content-Type", "image/svg+xml")],
+        });
+
+        if (context.Document.DocumentElement is { } root)
+        {
+            EnsureSvgFillsViewport(root, width, height);
         }
 
-        var flattened = image.Flatten(background: [255, 255, 255]);
-        image.Dispose();
-        return flattened;
+        context.EventLoop.RunUntilIdleAsync().GetAwaiter().GetResult();
+
+        using var image = context.TakeScreenshot(SvgScreenshotOptions);
+        using var output = new MemoryStream();
+        image.Frames[0].Save(output, new PngEncoder { Effort = _effort ?? 5, MetadataHandling = MetadataHandling.Strip });
+        return output.ToArray();
     }
 
-    private static string SaveOptions(Variant variant) => $".{(variant.Format == "jpeg" ? "jpg" : variant.Format)}[Q={variant.Quality},keep=none]";
+    private static void EnsureSvgFillsViewport(Element root, int width, int height)
+    {
+        var hasViewBox = root.HasAttribute("viewBox");
+        var attrW = ParseLength(root.GetAttribute("width"));
+        var attrH = ParseLength(root.GetAttribute("height"));
+
+        if (!hasViewBox && attrW is > 0 && attrH is > 0 && (Math.Abs(attrW.Value - width) > 0.5 || Math.Abs(attrH.Value - height) > 0.5))
+        {
+            root.SetAttribute("viewBox", string.Create(CultureInfo.InvariantCulture, $"0 0 {attrW.Value} {attrH.Value}"));
+        }
+
+        root.SetAttribute("width", width.ToString(CultureInfo.InvariantCulture));
+        root.SetAttribute("height", height.ToString(CultureInfo.InvariantCulture));
+
+        if (!root.HasAttribute("preserveAspectRatio"))
+        {
+            root.SetAttribute("preserveAspectRatio", "none");
+        }
+    }
+
+    private static double? ParseLength(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return null;
+        }
+
+        var trimmed = raw.Trim();
+        if (trimmed.EndsWith("px", StringComparison.OrdinalIgnoreCase))
+        {
+            trimmed = trimmed[..^2].Trim();
+        }
+
+        return double.TryParse(trimmed, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) ? value : null;
+    }
+
+    private static (ImageDecodeOptions DecodeOptions, int TargetWidth, int TargetHeight) PlanDecode(ImageInfo info, int requestedWidth)
+    {
+        var rotated = info.Metadata.Orientation is ExifOrientation.LeftTop or ExifOrientation.RightTop or ExifOrientation.RightBottom or ExifOrientation.LeftBottom;
+        var displayW = rotated ? info.Height : info.Width;
+        var displayH = rotated ? info.Width : info.Height;
+
+        var targetW = Math.Min(requestedWidth, displayW);
+        var targetH = Math.Max(1, (int)Math.Round((double)displayH * targetW / displayW, MidpointRounding.AwayFromZero));
+
+        Size? shrinkTarget = targetW < displayW
+            ? (rotated ? new Size(targetH, targetW) : new Size(targetW, targetH))
+            : null;
+
+        var decodeOptions = new ImageDecodeOptions
+        {
+            Configuration = SingleThreadedConfig,
+            FrameLimit = 1,
+            CmykConversion = CmykConversionOptions.Default,
+            TargetSize = shrinkTarget,
+        };
+
+        return (decodeOptions, targetW, targetH);
+    }
+
+    private static void ProcessInPlace(ImagingImage image, int targetW, int targetH)
+    {
+        image.AutoOrient();
+
+        if (image.Width != targetW || image.Height != targetH)
+        {
+            image.Resize(new ResizeOptions(targetW, targetH)
+            {
+                Mode = ResizeMode.Stretch,
+                AllowUpscaling = false,
+                Filter = ResamplingFilter.Lanczos3,
+            });
+        }
+    }
+
+    private ImageEncoder CreateEncoder(Variant variant) => variant.Format switch
+    {
+        "webp" => new WebPEncoder
+        {
+            Compression = WebPCompression.Lossy,
+            Quality = variant.Quality,
+            Effort = _effort ?? 5,
+            AllowBitDepthReduction = true,
+            MetadataHandling = MetadataHandling.Strip,
+        },
+        "jpeg" => new JpegEncoder
+        {
+            Quality = variant.Quality,
+            BackgroundColor = new Rgba32(255, 255, 255),
+            AllowBitDepthReduction = true,
+            MetadataHandling = MetadataHandling.Strip,
+        },
+        "png" => new PngEncoder
+        {
+            Effort = _effort ?? 5,
+            MetadataHandling = MetadataHandling.Strip,
+        },
+        "avif" => new AvifEncoder
+        {
+            Compression = AvifCompression.Lossy,
+            Quality = variant.Quality,
+            Effort = _effort ?? 5,
+            AllowBitDepthReduction = true,
+            MetadataHandling = MetadataHandling.Strip,
+        },
+        "jxl" => new JpegXlEncoder
+        {
+            Compression = JpegXlCompression.Lossy,
+            Quality = variant.Quality,
+            MetadataHandling = MetadataHandling.Strip,
+        },
+        _ => throw new ArgumentException($"unknown format '{variant.Format}'"),
+    };
 }
 
 /// <summary>

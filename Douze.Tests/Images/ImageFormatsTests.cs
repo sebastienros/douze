@@ -42,12 +42,13 @@ public class ImageFormatsTests
         Assert.Equal(ImageFormats.Png, ImageFormats.Sniff([0x89, (byte)'P', (byte)'N', (byte)'G', 13, 10]));
         Assert.Equal(ImageFormats.Jpeg, ImageFormats.Sniff([0xFF, 0xD8, 0xFF, 0xE0]));
         Assert.Equal(ImageFormats.Webp, ImageFormats.Sniff([.. "RIFF"u8, 0, 0, 0, 0, .. "WEBPVP8 "u8]));
+        Assert.Equal(ImageFormats.Jxl, ImageFormats.Sniff([0xFF, 0x0A, 0, 0]));
+        Assert.Equal(ImageFormats.Jxl, ImageFormats.Sniff([0x00, 0x00, 0x00, 0x0C, (byte)'J', (byte)'X', (byte)'L', (byte)' ', 0x0D, 0x0A, 0x87, 0x0A]));
         Assert.Null(ImageFormats.Sniff("hello"u8));
 
         Assert.Equal(ImageFormats.Jpeg, ImageFormats.Encodable("JPG"));
+        Assert.Equal(ImageFormats.Jxl, ImageFormats.Encodable("jxl"));
         Assert.Null(ImageFormats.Encodable("gif"));
-        Assert.Equal(".webp[Q=75,keep=none]", ImageFormats.SaveOptions(ImageFormats.Webp, 75));
-        Assert.Equal(".png[keep=none]", ImageFormats.SaveOptions(ImageFormats.Png, 75));
     }
 
     [Fact]

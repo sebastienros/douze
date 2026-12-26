@@ -47,8 +47,9 @@ internal sealed record Raster(byte[] Pixels, int Width, int Height, double XReso
 internal readonly record struct ImageInfo(int Width, int Height, string Format, bool HasAlpha);
 
 /// <summary>
-/// A line of text of a social image, rendered with Pango and composited at <see cref="X"/>, <see cref="Y"/>: wrapped
-/// at <see cref="Width"/>, clipped at <see cref="Height"/>, aligned in its box (<c>left</c>, <c>center</c>,
-/// <c>right</c>). <see cref="FontFile"/> is a font file on disk that Pango loads before resolving <see cref="Font"/>.
+/// A block of text of a social image, laid out and drawn at <see cref="X"/>, <see cref="Y"/>: wrapped at
+/// <see cref="Width"/>, clipped at <see cref="Height"/>, aligned in its box (<c>left</c>, <c>center</c>,
+/// <c>right</c>). <see cref="FontBytes"/> is a font file in memory (TTF, OTF, TTC, WOFF or WOFF2), loaded without
+/// touching the disk; when null, <see cref="Font"/> is resolved from installed fonts.
 /// </summary>
-internal sealed record TextBlock(string Text, string Font, string? FontFile, int X, int Y, int Width, int Height, string Color, string Align);
+internal sealed record TextBlock(string Text, string Font, ReadOnlyMemory<byte>? FontBytes, int X, int Y, int Width, int Height, string Color, string Align);

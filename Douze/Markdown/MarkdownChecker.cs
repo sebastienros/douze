@@ -255,7 +255,7 @@ internal sealed partial class MarkdownChecker
             }
 
             var end = url.AsSpan().IndexOfAny('?', '#');
-            return Path.GetExtension(end < 0 ? url : url[..end]).ToLowerInvariant() is not (".png" or ".jpg" or ".jpeg" or ".gif" or ".svg" or ".webp" or ".avif" or ".bmp" or ".ico");
+            return Path.GetExtension(end < 0 ? url : url[..end]).ToLowerInvariant() is not (".png" or ".jpg" or ".jpeg" or ".gif" or ".svg" or ".webp" or ".avif" or ".jxl" or ".bmp" or ".ico");
         }
 
         /// <summary>

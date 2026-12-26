@@ -84,7 +84,7 @@ internal abstract class Step : IAsyncDisposable
     public virtual int? MaxConcurrency => null;
 
     /// <summary>
-    /// What the step needs outside Douze (a native library, a tool, an executable), checked by <c>douze doctor</c> and
+    /// What the step needs outside Douze (a tool, an executable), checked by <c>douze doctor</c> and
     /// before every build: a build whose step misses one fails before any unit runs. Called before
     /// <see cref="InitializeAsync"/>.
     /// </summary>

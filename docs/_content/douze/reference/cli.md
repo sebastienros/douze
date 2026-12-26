@@ -9,7 +9,7 @@ description: Every command and option of the douze command line, with defaults, 
 douze [build] [options]          build once (default command)
 douze watch [options]            build, then rebuild on changes
 douze serve [options]            watch + dev server with live reload
-douze doctor [options]           check what the steps need (libvips, tools, commands) without building
+douze doctor [options]           check what the steps need (tools, commands) without building
 douze tools install [options]    download the tools the steps need into the cache folder
 douze new docs <folder>          create a documentation site (never overwrites a file)
 douze theme [<file>]             list the files of the documentation theme, or print one
@@ -26,7 +26,7 @@ douze worker-helper              print douze-worker.mjs to stdout
 | `build` | Builds the site once. This is the default: `douze -s site` is `douze build -s site`. |
 | `watch` | Builds the site, then builds again after every change of its sources, until Ctrl+C. |
 | `serve` | Does what `watch` does and serves the output folder on `http://localhost:8080/` with live reload. |
-| `doctor` | Loads the workflow and checks the requirements of every step (libvips, downloaded tools, the executables of command steps) without building. |
+| `doctor` | Loads the workflow and checks the requirements of every step (downloaded tools, the executables of command steps) without building. |
 | `tools install` | Downloads every tool the steps of the workflow download on first use into the tools folder of the cache. |
 | `new docs` | Creates a small documentation site in a folder, with the [documentation theme](theme.md). |
 | `theme` | Lists the files of the documentation theme, or prints one. |
@@ -106,9 +106,9 @@ Prints one row per requirement of the workflow's steps, then a summary:
 
 ```text
 STEP      REQUIREMENT       STATUS    DETAILS
-images    libvips           ok        8.18.7
 twoslash  typescript 7.0.2  download  is not installed: it is downloaded for linux-x64 on first use, or now by 'douze tools install'
 minify    esbuild           missing   is not on PATH: install esbuild and add its folder to PATH, or change the 'run' line of step 'minify'
+worker    node              ok        /usr/bin/node
 
 1 requirement missing: builds fail until it is fixed
 ```
