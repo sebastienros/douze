@@ -75,11 +75,37 @@ internal static class NodeJson
                 break;
 
             case NodeValue<double> d:
-                writer.WriteNumberValue(d.Value);
+                if (double.IsFinite(d.Value))
+                {
+                    writer.WriteNumberValue(d.Value);
+                }
+                else
+                {
+                    writer.WriteStringValue(d.Value.ToString(CultureInfo.InvariantCulture));
+                }
+                break;
+
+            case NodeValue<float> f:
+                if (float.IsFinite(f.Value))
+                {
+                    writer.WriteNumberValue(f.Value);
+                }
+                else
+                {
+                    writer.WriteStringValue(f.Value.ToString(CultureInfo.InvariantCulture));
+                }
                 break;
 
             case NodeValue<decimal> m:
                 writer.WriteNumberValue(m.Value);
+                break;
+
+            case NodeValue<DateOnly> d:
+                writer.WriteStringValue(d.Value.ToString("O", CultureInfo.InvariantCulture));
+                break;
+
+            case NodeValue<TimeOnly> t:
+                writer.WriteStringValue(t.Value.ToString("HH:mm:ss.FFFFFFF", CultureInfo.InvariantCulture));
                 break;
 
             case NodeValue<Metadata> metadata:

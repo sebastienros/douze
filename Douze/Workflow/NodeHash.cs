@@ -189,6 +189,18 @@ internal static class NodeHash
                 length = 17;
                 break;
 
+            case NodeValue<DateOnly> d:
+                buffer[0] = (byte)'D';
+                BinaryPrimitives.WriteInt32LittleEndian(buffer[1..], d.Value.DayNumber);
+                length = 5;
+                break;
+
+            case NodeValue<TimeOnly> t:
+                buffer[0] = (byte)'O';
+                BinaryPrimitives.WriteInt64LittleEndian(buffer[1..], t.Value.Ticks);
+                length = 9;
+                break;
+
             case FileDateNode fileDate:
                 // By reference: the date itself is a dependency of what reads it (DependencySet.Dates).
                 return (Text('F', fileDate.Source.FullName), fileDate.Source.FullName.Length + 10);

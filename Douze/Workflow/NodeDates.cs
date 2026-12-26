@@ -27,6 +27,10 @@ internal static class NodeDates
                 date = Of(dt.Value);
                 return true;
 
+            case NodeValue<DateOnly> d:
+                date = new DateTimeOffset(d.Value, TimeOnly.MinValue, TimeSpan.Zero);
+                return true;
+
             case NodeValue<string> s when TryParse(s.Value, out date):
                 return true;
         }

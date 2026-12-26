@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
 using Douze.Progress;
 using Douze.Workflow.Cache;
 using Douze.Liquid;
@@ -171,6 +173,18 @@ internal sealed class BuildContext : IAsyncDisposable
     /// The excerpts and word counts of the pages that lists and feeds show, rendered once per build.
     /// </summary>
     public PageContentCache PageContents { get; } = new();
+
+    private readonly ConcurrentDictionary<string, FileContent> _assets = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Registers the final content of a fingerprinted asset by its output url, for <c>asset_inline</c>.
+    /// </summary>
+    public void RegisterAsset(string url, FileContent content) => _assets[url] = content;
+
+    /// <summary>
+    /// Looks up the final content of a fingerprinted asset registered by an <c>assets</c> step.
+    /// </summary>
+    public bool TryGetAssetContent(string url, [NotNullWhen(true)] out FileContent? content) => _assets.TryGetValue(url, out content);
 
     public ITraceRecorder Trace { get; }
     public IProgressView View { get; }
