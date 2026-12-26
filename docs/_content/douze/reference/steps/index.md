@@ -60,6 +60,7 @@ steps:
 | [redirects](redirects.md) | reduce | every file | | Writes pages at old addresses, and the redirect rules of hosts. |
 | [minisearch](minisearch.md) | reduce, or group with `group-by` | `**/*.html` | | Builds a client-side MiniSearch index and browser search UI. |
 | [sitemap](sitemap.md) | reduce | `**/*.html` | `sitemap`, with `site.url` | Lists the pages in `sitemap.xml` and writes `robots.txt`. |
+| [wasm](wasm.md) | map | every file | | Transforms files in-process with a sandboxed WebAssembly module or component. |
 | [write](write.md) | map | every file | `write` | Writes files to the output folder. |
 | [`run:` command steps](../commands.md) | map (`filter`, `worker`) or reduce (`batch`) | every file | | Runs an executable or script of your own on the files. |
 
