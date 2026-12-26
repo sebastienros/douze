@@ -1,10 +1,10 @@
 ---
 title: frontmatter
-description: "Moves the YAML front matter of pages into their data, sets page.date and leaves drafts out."
+description: "Moves the YAML or TOML front matter of pages into their data, sets page.date and leaves drafts out."
 ---
-The `frontmatter` step moves the YAML front matter of a page into its data and removes it from the content. It also
-sets `page.date` to the modification time of the source file, leaves drafts out, and can check that every page has some
-keys.
+The `frontmatter` step moves the YAML (`---`) or TOML (`+++`) front matter of a page into its data and removes it from
+the content. It also sets `page.date` to the modification time of the source file, leaves drafts out, and can check
+that every page has some keys.
 
 | | |
 |---|---|
@@ -14,13 +14,23 @@ keys.
 
 ## What it does
 
-The front matter is a YAML mapping between two `---` lines at the start of the file:
+The front matter is a YAML mapping between two `---` lines or a TOML table between two `+++` lines at the start of the
+file:
 
 ```markdown
 ---
 title: Getting started
 tags: [guide]
 ---
+# Getting started
+```
+
+```markdown
++++
+title = "Getting started"
+date = 2026-04-15
+tags = ["guide"]
++++
 # Getting started
 ```
 

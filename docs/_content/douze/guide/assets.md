@@ -1,14 +1,14 @@
 ---
 title: Styles, scripts and assets
-description: How Douze publishes stylesheets, scripts, fonts and other files, and how to bundle, minify and fingerprint them without Node.
+description: How Douze publishes stylesheets, scripts, fonts and other files, and how to fingerprint, inline, bundle and minify them without Node.
 liquid: false
 ---
 
 Douze does not bundle or transform assets by default. Stylesheets, scripts, fonts, icons and downloads are files of
 the content folder, and the default workflow copies them to the output folder as they are, at the same path. When a
-site needs bundling, minification, TypeScript transpilation, fingerprinting or npm packages, add the built-in
-[`bundle` step](../reference/steps/bundle.md) or a [command step](command-steps.md), and `douze serve` reloads the
-outputs in the browser as you edit them.
+site needs fingerprinting, inlining, bundling, minification, TypeScript transpilation or npm packages, add the built-in
+[`assets` step](../reference/steps/assets.md), the [`bundle` step](../reference/steps/bundle.md) or a
+[command step](command-steps.md), and `douze serve` reloads the outputs in the browser as you edit them.
 
 ## Files copied as they are
 
@@ -40,25 +40,77 @@ For a site served under a path (`site.url: https://example.com/docs`), use `rela
 A few extensions are not copied as they are, because steps of the default workflow consume them:
 
 - `.md`, `.html` and `.liquid` files are pages or templates, and `.txt` files are rendered as Liquid.
-- `.json`, `.xml`, `.yml` and `.yaml` files are folder data, not published. To publish one, add `.liquid` to its
-  name: `manifest.json.liquid` is written as `manifest.json`, unchanged as long as it contains no `{{` or `{%`.
+- `.json`, `.xml`, `.yml`, `.yaml` and `.toml` files are folder data, not published. To publish one, add `.liquid` to
+  its name: `manifest.json.liquid` is written as `manifest.json`, unchanged as long as it contains no `{{` or `{%`.
+
+## Choosing between `assets` and `bundle`
+
+Douze has two built-in steps for static assets, aimed at different jobs:
+
+- Use the [`assets` step](../reference/steps/assets.md) for zero-download, in-process fingerprinting of stylesheets,
+  scripts, fonts, icons and other static files. It writes content-hashed names (`site.a1b2c3d4.css`), rewrites CSS
+  `url(...)` and `@import` references losslessly in dependency order before hashing, emits an optional JSON manifest,
+  and provides [`asset_url`](../reference/liquid.md#asset_url) and [`asset_inline`](../reference/liquid.md#asset_inline)
+  to reference or inline files such as critical CSS and SVG icons.
+- Use the [`bundle` step](../reference/steps/bundle.md) when you need to bundle, transpile or minify JavaScript,
+  TypeScript, JSX, TSX or CSS, split shared chunks across entries, or import npm packages from a `package-lock.json`
+  with no Node installation. It downloads its native bundler on first use, can fingerprint its entries, and provides
+  [`bundle_url`](../reference/liquid.md#bundle_url).
 
 ## Fingerprinting
 
-Plain files copied through the default workflow keep their names. Images made by the `image` tag and the `images` step
-are fingerprinted (`dashboard-640.3f2a1c9b.webp`), so that a changed image gets a new URL. See [Images](images.md).
+The [`assets` step](../reference/steps/assets.md) fingerprints stylesheets, scripts, fonts and other static files in
+process with no external downloads. It names each file `<name>.<hash8>.<ext>`, rewrites CSS `url(...)` and `@import`
+references to other assets in the step in dependency order before hashing, and writes an optional JSON manifest:
 
-Scripts and stylesheets built by the [`bundle` step](../reference/steps/bundle.md) can be fingerprinted with
-`fingerprint: true`. Reference their hashed URLs in layouts with the [`bundle_url`](../reference/liquid.md#bundle_url)
-filter:
-
-```liquid title="_includes/base.liquid"
-<link rel="stylesheet" href="{{ '/assets/css/site.css' | bundle_url | relative_url }}">
-<script type="module" src="{{ '/assets/js/main.ts' | bundle_url | relative_url }}"></script>
+```yaml title="douze.yml"
+steps:
+  assets:
+    inputs: "assets/**"
+    uses: assets
+    with:
+      root: assets
+      output: assets
+      manifest: assets/manifest.json
+  pages:
+    inputs: "_content/**"
+    uses: frontmatter
+  permalink:
+    needs: pages
+    uses: permalink
+  render:
+    needs: [permalink, assets]
+    uses: liquid
+  markdown:
+    needs: render
+    uses: markdown
+  layout:
+    needs: markdown
+    uses: layout
+  write:
+    needs: layout
+    uses: write
 ```
 
-For unbundled files, rely on the cache headers of your host, or add a version query string from site data:
-`/css/site.css?v={{ site.version }}`.
+Templates reference fingerprinted files with [`asset_url`](../reference/liquid.md#asset_url) and inline critical CSS or
+SVG icons with [`asset_inline`](../reference/liquid.md#asset_inline):
+
+```liquid title="_includes/base.liquid"
+<style>{{ "/assets/critical.css" | asset_inline }}</style>
+<link rel="stylesheet" href="{{ '/assets/site.css' | asset_url }}">
+<script src="{{ '/assets/menu.js' | asset_url }}" defer></script>
+```
+
+- Editing a font or icon updates its hash and the hash of every stylesheet that references it, transitively through
+  `@import`, without changing formatting, comments or quote style.
+- Both filters track dependencies per asset, so changing one stylesheet only re-renders the pages that use it.
+- Scripts and stylesheets built by the [`bundle` step](../reference/steps/bundle.md) can also be fingerprinted directly
+  with `fingerprint: true` and linked with [`bundle_url`](../reference/liquid.md#bundle_url).
+- Images made by the `image` tag and the `images` step are fingerprinted separately (`dashboard-640.3f2a1c9b.webp`), so
+  that a changed image gets a new URL. See [Images](images.md).
+
+For plain files copied without `assets` or `bundle`, rely on the cache headers of your host, or add a version query
+string from site data: `/css/site.css?v={{ site.version }}`.
 
 ## Bundle scripts and stylesheets
 
@@ -105,7 +157,12 @@ steps:
   cache and resolves them for the bundler, so sites that import npm packages (such as a browser code editor or chart
   library) build with zero Node or `npm` installation. Dev dependencies are skipped and install scripts are never run.
 - To fingerprint entries or share code chunks across entries, set `fingerprint: true` and `splitting: true`, and wire
-  the step into `render` and `layout` so templates can read [`bundle_url`](../reference/liquid.md#bundle_url).
+  the step into `render` and `layout` so templates can read [`bundle_url`](../reference/liquid.md#bundle_url):
+
+```liquid title="_includes/base.liquid"
+<link rel="stylesheet" href="{{ '/assets/css/site.css' | bundle_url | relative_url }}">
+<script type="module" src="{{ '/assets/js/main.ts' | bundle_url | relative_url }}"></script>
+```
 
 When you need custom bundler plugins or packages from a private authenticated registry, install them with your package
 manager or run your bundler through a [command step](command-steps.md).
@@ -190,6 +247,7 @@ that a bundling step writes is swapped the same way, since its output file chang
 
 ## See also
 
+- [`assets` step reference](../reference/steps/assets.md)
 - [`bundle` step reference](../reference/steps/bundle.md)
 - [Command steps](command-steps.md)
 - [Images](images.md)

@@ -26,14 +26,14 @@ that change how a page renders.
   extension keeps its name.
 
 Other files of the content folder are handled by extension. `.txt` files are rendered as Liquid. `.json`, `.xml`,
-`.yml` and `.yaml` files are folder data, and are not published: to publish one, write it as a template
-(`api.json.liquid`). Everything else, such as images, stylesheets and fonts, is copied as it is:
+`.yml`, `.yaml` and `.toml` files are folder data, and are not published: to publish one, write it as a template
+(`api.json.liquid`). Everything else, such as images, stylesheets, CSV files and fonts, is copied as it is:
 keep an image next to the page that shows it ([Markdown](markdown.md#images-and-files-next-to-a-page)).
 
 ## Front matter
 
-A page starts with YAML front matter between `---` lines. Its keys are the page's data, which its template and its
-layouts read:
+A page starts with YAML front matter between `---` lines or TOML front matter between `+++` lines. Its keys are the
+page's data, which its template and its layouts read:
 
 ```md title="_content/blog/first-post.md"
 ---
