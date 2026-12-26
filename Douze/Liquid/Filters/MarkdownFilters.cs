@@ -125,34 +125,45 @@ internal static class MarkdownFilters
     }
 
     /// <summary>
-    /// The words of a text: runs of characters between white space. Chinese and Japanese are written without spaces, and
-    /// read at about 500 characters a minute: each character counts for 0.4 word.
+    /// The words of a text using Unicode 18.0 (UAX #29) word segmentation via <see cref="Meziantou.Framework.Unicode"/>:
+    /// alphabetic and numeric words count as 1, punctuation and whitespace are skipped, and CJK ideographic and kana
+    /// characters count for 0.4 word each (~500 characters a minute vs 200 words a minute).
     /// </summary>
     internal static decimal CountWords(string text)
     {
+        var span = text.AsSpan();
         var words = 0;
         var characters = 0;
-        var inWord = false;
+        var enumerator = Meziantou.Framework.Unicode.EnumerateWordBoundaries(span);
 
-        foreach (var c in text)
+        while (enumerator.MoveNext())
         {
-            if (c is >= '\u3040' and <= '\u30FF' or >= '\u3400' and <= '\u4DBF' or >= '\u4E00' and <= '\u9FFF')
+            switch (enumerator.CurrentKind)
             {
-                characters++;
-                inWord = false;
-            }
-            else if (char.IsWhiteSpace(c))
-            {
-                inWord = false;
-            }
-            else if (!inWord)
-            {
-                words++;
-                inWord = true;
+                case Meziantou.Framework.UnicodeWordKind.Letter or Meziantou.Framework.UnicodeWordKind.Number:
+                    words++;
+                    break;
+
+                case Meziantou.Framework.UnicodeWordKind.Ideographic or Meziantou.Framework.UnicodeWordKind.Kana:
+                    var segment = span[enumerator.Current];
+                    characters += segment.Length == 1 ? 1 : CountRunes(segment);
+                    break;
             }
         }
 
         return words + characters * 0.4m;
+    }
+
+    private static int CountRunes(ReadOnlySpan<char> text)
+    {
+        var count = 0;
+
+        foreach (var _ in text.EnumerateRunes())
+        {
+            count++;
+        }
+
+        return count;
     }
 
     /// <summary>

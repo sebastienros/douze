@@ -172,6 +172,11 @@ internal sealed class BuildContext : IAsyncDisposable
     /// </summary>
     public PageContentCache PageContents { get; } = new();
 
+    /// <summary>
+    /// Iconify icon sets loaded by the <c>{% icon %}</c> tag, cached once per build by content hash.
+    /// </summary>
+    public Icons.IconRegistry Icons { get; } = new();
+
     public ITraceRecorder Trace { get; }
     public IProgressView View { get; }
     public int MaxDegreeOfParallelism { get; }

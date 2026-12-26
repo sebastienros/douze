@@ -77,11 +77,20 @@
     <!-- The files of site.theme, and of the sites that douze new creates. -->
     <EmbeddedResource Include="Theme\docs\**" LogicalName="theme/docs/%(RecursiveDir)%(Filename)%(Extension)" />
     <EmbeddedResource Include="Theme\starter\**" LogicalName="theme/starter/%(RecursiveDir)%(Filename)%(Extension)" />
+    <!-- Compile-time source-generated built-in docs theme icons from a local IconifyJSON file (no network access). -->
+    <IconifyIconSet Include="Theme/docs-icons.json" ClassName="DocsTheme" />
   </ItemGroup>
 
   <ItemGroup>
     <None Include="..\README.md" Pack="true" PackagePath="" />
     <PackageReference Include="Markdig" />
+    <PackageReference Include="Meziantou.Framework.Globalization.Dates" />
+    <PackageReference Include="Meziantou.Framework.Globalization.Lists" />
+    <PackageReference Include="Meziantou.Framework.Globalization.Locales" />
+    <PackageReference Include="Meziantou.Framework.Globalization.PluralRules" />
+    <PackageReference Include="Meziantou.Framework.Globalization.RelativeTime" />
+    <PackageReference Include="Meziantou.Framework.Http.Caching" />
+    <PackageReference Include="Meziantou.Framework.Iconify" />
     <PackageReference Include="Meziantou.Framework.Markdown" />
     <PackageReference Include="Meziantou.Framework.Mermaid" />
     <PackageReference Include="Meziantou.Framework.Yaml" />

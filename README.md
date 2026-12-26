@@ -691,13 +691,15 @@ site:
     languages:            # locale folders
       en: { label: English }             # the default locale's settings
       ja: { label: 日本語, lang: ja }
-      ar: { label: العربية, lang: ar, dir: rtl }
+      ar: { label: العربية, lang: ar }   # dir is inferred as rtl
 ```
 
 A page of `docs/ja/` is a page of `ja`, any other page under `docs` is a page of `en`. `permalink` removes the
 `root` folder from paths and keeps the locale folder: `docs/ja/guide.md` is `/ja/guide/`, `docs/guide.md` is
-`/guide/`. `lang` defaults to the key and `dir` to `ltr`. Templates see the settings in `site.locales`, with
-`site.locales.languages`, the list of every locale (`locale`, `label`, `lang`, `dir`, `prefix`), default first.
+`/guide/`. `lang` defaults to the key (canonicalized as a BCP-47 tag; explicit `lang` values are validated) and `dir`
+is inferred from `lang` (`rtl` for right-to-left languages such as `ar`, `he`, `fa` and `ur`, `ltr` otherwise; set `dir`
+explicitly to override). Templates see the settings in `site.locales`, with `site.locales.languages`, the list of every
+locale (`locale`, `label`, `lang`, `dir`, `prefix`), default first.
 
 `uses: localize`, after `collect`, sets on every page under `root`: `locale`, `lang`, `dir`, `locale_url` (its url
 in every locale: `/guide/`) and `alternates`, the `{ locale, lang, url }` of the locales that have a page at that
@@ -717,7 +719,10 @@ same.
 
 | Filter | Result |
 |---|---|
-| `"search.label" \| t` | the string in `i18n.<locale>` (a key with dots, or nested keys), else in the default locale's, else the key, with a warning; named arguments replace placeholders: `"count" \| t: n: 3` replaces `{n}` |
+| `"search.label" \| t` | the string in `i18n.<locale>` (a key with dots, or nested keys), else in the default locale's, else the key, with a warning; named arguments replace placeholders (`"count" \| t: n: 3` replaces `{n}`), and a mapping of CLDR plural categories (`zero`, `one`, `two`, `few`, `many`, `other`) selects the form for `count` (`type: "ordinal"` for ordinals) |
+| `date \| format_date: "long"` | a date, time or range (`to: end`) formatted with CLDR patterns and the IANA time zone database |
+| `items \| format_list` | a list joined with CLDR patterns (`conjunction`, `disjunction` or `unit`; `long`, `short` or `narrow`) |
+| `date \| relative_time` | a relative time (`yesterday`, `in 3 days`) anchored to the build date (`--date`), or a number with a unit |
 | `url \| locale_url: "ja"` | the url in another locale, whether or not a page exists there (`/ja/guide/`); no argument: without its prefix |
 | `url \| locale_of` | the locale of a url |
 | `collections.all \| locale_pages` | every page of every locale as `{ locale, lang, url, fallback, data }`, fallback copies included |
@@ -865,6 +870,23 @@ Image processing uses libvips (NetVips), included in the native AOT packages. Wi
 or `social-image` step fails before building, with the steps to get it (`douze doctor` checks it); the `image` tag
 and the `image_url` and `image_size` filters fail only the pages that use them on an image other than an SVG or a
 GIF, which never need it.
+
+# icons
+
+The `icon` tag renders an inline `<svg>` from an IconifyJSON icon set, or from the built-in `theme` icons (`menu`,
+`search`, `sun`, `moon`, `repo`, `languages`):
+
+```liquid
+{% icon "lucide:home", class: "nav-icon", size: 18 %}
+{% icon "lucide:home", title: "Home", data-kind: "nav" %}
+{% icon "home", from: "assets/custom-icons.json", size: 32 %}
+{% icon "theme:sun", class: "icon-sun" %}
+```
+
+Without `from`, Douze looks for `icons/<set>.json`, `<data>/icons/<set>.json`, `assets/icons/<set>.json` and
+`<content>/assets/icons/<set>.json` (placing `icons/theme.json` overrides the built-in `theme` icons). Icon sets are
+parsed once per build by content hash, and each page depends on the file it reads. Decorative icons get
+`aria-hidden="true"`, and icons with `title` or `aria-label` get `role="img"`.
 
 # social images
 
@@ -1138,8 +1160,9 @@ Two steps check the links of the built site. `links` (HTML pages after `layout`)
 - `ignore`: globs of the targets not checked (`/i18n/**`), or url prefixes of external links (`https://example.com/`);
   `skip`: globs of the pages whose links are not checked; `errors: warn` makes errors warnings.
 - External links (`http`, `https`) are checked only with `external: true`, over the network (10 seconds per url, 8 at
-  a time), and reported as warnings, never errors. The check is cached like any step: add `incremental: false` to
-  check them on every build.
+  a time), and reported as warnings, never errors. Responses are cached on disk under `<cache>/http-links/cache.bin`
+  (RFC 9111, with `ETag`/`Last-Modified` revalidation and request coalescing; bypassed with `--no-cache`). The step
+  itself is cached like any step: add `incremental: false` to run it on every build.
 - For a site served under a folder, `links` with `base-path: true` adds the path of `site.url` to the links of the pages
   (`/guide/` is written `/my-site/guide/`), and `douze serve` serves the site under it.
 - `check-links` reads metadata only: an edit that changes no link, anchor or `page.date` of any page (a layout's) does

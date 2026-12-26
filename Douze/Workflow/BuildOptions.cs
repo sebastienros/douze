@@ -29,6 +29,7 @@ internal sealed class BuildOptions
     public bool Drafts { get; init; }                // --drafts: builds drafts and pages dated in the future too
     public DateTimeOffset? Date { get; init; }       // --date: the date of the build, for the same output whenever it runs
     public DateTimeOffset Now { get; init; } = DateTimeOffset.UtcNow;  // the date of the build without --date: when it starts
+    public TimeProvider? HttpTimeProvider { get; init; }               // time provider for HTTP caching (tests replace it)
     public CancellationToken Cancellation { get; init; }
     public Func<Action<string>, Images.ImageProcessor> Images { get; init; } = Douze.Images.ImageProcessor.Create;  // creates BuildContext.Images (tests replace it)
 }

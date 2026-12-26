@@ -798,7 +798,13 @@ internal static partial class WorkflowLoader
                             label = text;
                             break;
                         case "lang":
-                            lang = text;
+                            if (!LocaleSet.TryCanonicalizeLang(text, out var canonical))
+                            {
+                                errors.Add(new($"'lang' must be a valid BCP-47 language tag, not '{text}'", yaml.Location(setting!)));
+                                break;
+                            }
+
+                            lang = canonical;
                             break;
                         default:
                             if (text is not ("ltr" or "rtl"))
@@ -830,7 +836,12 @@ internal static partial class WorkflowLoader
 
     private sealed record LanguageSettings(string Key, string? Label, string? Lang, string? Dir)
     {
-        public Locale ToLocale(string prefix) => new(Key, Label ?? Key, Lang ?? Key, Dir ?? "ltr", prefix);
+        public Locale ToLocale(string prefix)
+        {
+            var lang = Lang ?? LocaleSet.CanonicalizeLang(Key);
+            var dir = Dir ?? LocaleSet.InferDirection(lang);
+            return new(Key, Label ?? Key, lang, dir, prefix);
+        }
     }
 
     private static ImmutableArray<StepDefinition>? ReadSteps(YamlSource yaml, YamlElement? node, WorkflowEnvironment environment, List<WorkflowValidationError> errors)

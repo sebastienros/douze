@@ -105,7 +105,6 @@ site:
       ar:
         label: العربية
         lang: ar
-        dir: rtl
 ```
 
 | Key | Type | Default | Meaning |
@@ -121,8 +120,8 @@ Each language takes:
 | Key | Default | Meaning |
 |---|---|---|
 | `label` | the key | The name shown in a language switcher. |
-| `lang` | the key | The `lang` attribute value. |
-| `dir` | `ltr` | `ltr` or `rtl`. |
+| `lang` | the key, canonicalized as BCP-47 | The `lang` attribute value. Canonicalized when valid (`en_us` is `en-US`, `iw_il` is `he-IL`); an explicit `lang` must be a valid BCP-47 tag (`'lang' must be a valid BCP-47 language tag, not '<value>'`). |
+| `dir` | inferred from `lang` (`rtl` or `ltr`) | `ltr` or `rtl`. Inferred from CLDR locale metadata (`ar`, `he`, `fa` and `ur` default to `rtl`); set it explicitly to override. |
 
 A page of `docs/ja/` is a page of `ja`, any other page under `docs` a page of `en`. Templates see the settings as
 `site.locales`: `default`, `fallback`, `strings` and `languages`, the list of every locale (`locale`, `label`, `lang`,
