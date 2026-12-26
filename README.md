@@ -1047,29 +1047,35 @@ tm-grammars to the languages that embed them, as in Shiki.
 # check-code
 
 The `check-code` step checks that code is well formed, with parsers built into Douze: the fences of HTML pages (as the
-`markdown` step writes them, so before `highlight`), and any other file whole, by its extension (a feed after
-`layout`). Files pass through unchanged.
+`markdown` step writes them, so before `highlight`), and any other file whole, by its extension (a feed or stylesheet
+after `layout`) or by name for `robots.txt`. Files pass through unchanged.
 
 ````yaml
   check-code:  { needs: markdown, uses: check-code }
   highlight:   { needs: check-code, uses: highlight }
-  check-files: { needs: layout, uses: check-code, match: ["**/*.xml", "**/*.json"] }
+  check-files: { needs: layout, uses: check-code, match: ["**/*.xml", "**/*.json", "**/robots.txt"] }
 ````
 
 - Validators (`languages`, all by default): `yaml` (`Meziantou.Framework.Yaml`, every document, duplicate keys), `json` (duplicate
   properties), `jsonc` (comments and trailing commas), `jsonl` (a value per line), `xml` (`XmlReader`, a DTD is ignored
-  and nothing is fetched), `liquid` (the build's parser, shortcodes included). Built-in aliases (`yml`, `svg`,
-  `webmanifest`, `ndjson`...) and `aliases` (`{ compose: yaml }`) map fence languages and extensions to them.
+  and nothing is fetched), `liquid` (the build's parser, shortcodes included), `sh`, `bash`, `zsh`, `powershell`
+  (PowerShell 7+), `cmd`, `toml` (TOML 1.1, duplicate keys and tables), `ini`, `gitconfig`, `css` (CSS syntax, nesting
+  and Selectors Level 4), `regex` (.NET), `regex-js`, `regex-pcre`, `robots` (`robots.txt`). Built-in aliases (`yml`,
+  `svg`, `webmanifest`, `ndjson`, `dash`, `shell`, `shellscript`, `pwsh`, `ps1`, `psm1`, `psd1`, `bat`, `batch`,
+  `editorconfig`, `gitmodules`, `regexp`) and `aliases` (`{ compose: yaml, cfg: ini }`) map fence languages and
+  extensions to them.
 - A YAML fence titled `douze.yml`, or a file of that name (`workflow` lists the names), is also checked against the
   workflow schema: unknown keys, unknown steps, unknown or invalid `with` options. `needs` to steps the sample does not
   show are not errors, and a sample of steps without the `steps:` line is read as its content.
+- Some validators report warnings without failing the build (unknown CSS at-rules or pseudo-classes, unclosed shell
+  here-documents, unknown `robots.txt` directives); `--warnings-as-errors` makes them fail the build.
 - The `nocheck` meta word (`skip`) leaves a fence out, `ignore` globs leave pages out; `errors: warn` makes errors
-  warnings, reported again when a page is replayed from the cache.
+  warnings. Warnings are reported again when a page is replayed from the cache.
 - Errors name the page, the fence's language and number, its first line, then the line and column in the fence.
 
-CSS and HTML have no validator: their parsers recover from any text, so a parse catches nothing. A linter (stylelint,
-html-validate) runs as a `run:` step on a branch of the workflow (a step no other step needs), and fails the build by its
-exit code or its stderr. Markdown has a step of its own.
+HTML has no validator: its parser recovers from any text, so a parse catches nothing. For rules beyond syntax (stylelint,
+html-validate), run a linter as a `run:` step on a branch of the workflow (a step no other step needs), and fail the
+build by its exit code or its stderr. Markdown has a step of its own.
 
 # check-markdown
 

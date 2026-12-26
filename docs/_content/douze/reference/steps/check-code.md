@@ -1,11 +1,12 @@
 ---
 title: check-code
-description: "Checks that code samples and generated files are well formed: YAML, JSON, XML, Liquid, and douze.yml against its schema."
+description: "Checks that code samples and generated files are well formed: YAML, JSON, XML, Liquid, shell, TOML, INI, CSS, regular expressions, robots.txt, and douze.yml against its schema."
 liquid: false
 ---
 The `check-code` step checks that code is well formed, with parsers built into Douze: the fenced code blocks of your
-pages, so that a sample a reader copies is valid, and generated files such as feeds and JSON exports. A `douze.yml`
-sample is also checked against the workflow schema. Files pass through unchanged.
+pages, so that a sample a reader copies is valid, and generated or static files such as feeds, JSON exports,
+stylesheets and `robots.txt`. A `douze.yml` sample is also checked against the workflow schema. Files pass through
+unchanged.
 
 | | |
 |---|---|
@@ -20,9 +21,9 @@ What the step checks depends on the file:
 - **An HTML page**: its code fences, as the [markdown](markdown.md) step writes them (`<pre data-lang="yaml">`). Put
   the step after `markdown` and before [highlight](highlight.md), which replaces the fences with highlighted markup.
   The code is checked as written: lines and columns in errors are those of the fence.
-- **Any other file**: its whole content, by the language of its extension: `/feed.xml` is checked as XML. Select
-  these files with `match`, after [layout](layout.md) for generated files. A file whose extension has no validator
-  passes through unchecked.
+- **Any other file**: its whole content, by the language of its extension (`/feed.xml` is checked as XML, `/site.css`
+  as CSS), or by file name for `robots.txt` when the `robots` validator is enabled. Select these files with `match`,
+  after [layout](layout.md) for generated files. A file whose extension has no validator passes through unchecked.
 
 The names of languages and extensions compare case insensitively (`JSON`).
 
@@ -34,6 +35,23 @@ The names of languages and extensions compare case insensitively (`JSON`).
 | `jsonl` | a JSON value on every line that is not blank (JSON Lines) | `jsonl`, `ndjson` |
 | `xml` | well-formed XML; in a fence, several elements are allowed. A DTD is ignored and nothing is downloaded | `xml`, `svg`, `xsl`, `xslt`, `rss`, `atom` |
 | `liquid` | the template parses, with Douze's tags and filters and the site's [shortcodes](../../guide/shortcodes.md) | `liquid` |
+| `sh` | POSIX shell syntax; unclosed here-documents are warnings | `sh`, `dash` |
+| `bash` | Bash shell syntax; unclosed here-documents are warnings | `bash`, `shell`, `shellscript` |
+| `zsh` | Zsh shell syntax; unclosed here-documents are warnings | `zsh` |
+| `powershell` | PowerShell 7+ syntax (`&&`, `??`, ternary `? :`, and Windows PowerShell syntax) | `powershell`, `pwsh`, `ps1`, `psm1`, `psd1` |
+| `cmd` | Windows Command Prompt batch syntax | `cmd`, `bat`, `batch` |
+| `toml` | TOML 1.1 syntax and duplicate keys or tables | `toml` |
+| `ini` | INI syntax (`key = value` or `key: value`, sections, comments) | `ini`, `editorconfig` |
+| `gitconfig` | Git configuration syntax (bare boolean keys, line continuations, Git escape sequences) | `gitconfig`, `gitmodules` |
+| `css` | CSS syntax, nesting, and Selectors Level 4; unknown at-rules and unknown pseudo-classes or pseudo-elements are warnings | `css` |
+| `regex` | .NET regular expression pattern | `regex`, `regexp` |
+| `regex-js` | JavaScript regular expression pattern | `regex-js` |
+| `regex-pcre` | PCRE / Perl regular expression pattern | `regex-pcre` |
+| `robots` | `robots.txt` directives and `Crawl-delay` values; unknown directives are warnings | `robots`, and files named `robots.txt` |
+
+Some validators report warnings in addition to errors: unknown CSS at-rules (such as `@theme` or `@apply`) or unknown
+pseudo-classes, unclosed shell here-documents, and unknown `robots.txt` directives (such as `Host`). Warnings are
+logged without failing a build under `errors: fail`, and fail the build with `--warnings-as-errors`.
 
 ### douze.yml samples
 
@@ -45,8 +63,8 @@ does not show are not errors, since a sample shows part of a workflow. A sample 
 
 ### Leaving a sample out
 
-A sample that is wrong on purpose, or that uses a shortcode your site does not have, takes the `nocheck` word in its
-meta:
+A sample that is wrong on purpose, uses angle-bracket placeholders in shell commands (such as `douze -s <dir>`), or uses
+a shortcode your site does not have, takes the `nocheck` word in its meta:
 
 ````md
 ```yaml nocheck
@@ -60,8 +78,8 @@ The highlighter ignores the word. `ignore` leaves whole pages or files out.
 
 | Option | Type | Default | Meaning |
 |---|---|---|---|
-| `languages` | string or list | every language | The validators that run: `yaml`, `json`, `jsonc`, `jsonl`, `xml`, `liquid` |
-| `aliases` | mapping | none | More fence languages or extensions for a validator: `{ compose: yaml, plist: xml }`. A built-in alias (`svg`) cannot change validator |
+| `languages` | string or list | every language | The validators that run: `yaml`, `json`, `jsonc`, `jsonl`, `xml`, `liquid`, `sh`, `bash`, `zsh`, `powershell`, `cmd`, `toml`, `ini`, `gitconfig`, `css`, `regex`, `regex-js`, `regex-pcre`, `robots` |
+| `aliases` | mapping | none | More fence languages or extensions for a validator: `{ compose: yaml, plist: xml, cfg: ini }`. A built-in alias (`svg`) cannot change validator |
 | `workflow` | string or list | `douze.yml` | The fence titles and file names checked as a Douze workflow; `[]` for none. A title with folders (`site/douze.yml`) matches by its file name |
 | `skip` | string | `nocheck` | The meta word that leaves a fence out |
 | `ignore` | glob or list of globs | none | Pages and files left out, by output path |
@@ -69,9 +87,9 @@ The highlighter ignores the word. `ignore` leaves whole pages or files out.
 
 ## Caching
 
-The step checks a page again only when its content changes; an unchanged page is replayed from the cache. With
-`errors: warn`, the warnings of a replayed page are reported again, so a build from the cache shows the same warnings
-as a full build. Adding or changing a shortcode checks the Liquid samples again.
+The step checks a page again only when its content changes; an unchanged page is replayed from the cache. The warnings
+of a replayed page (whether from a validator or from `errors: warn`) are reported again, so a build from the cache shows
+the same warnings as a full build. Adding or changing a shortcode checks the Liquid samples again.
 
 ## Errors
 
@@ -89,7 +107,7 @@ Every error of a page is reported. Like any step, `check-code` stops at the firs
 checks every page and reports them all. Invalid options are errors of `douze.yml`:
 
 ```txt
-douze.yml(20,3): error: unknown language 'toml' in option 'languages' of step 'check-code'; expected 'yaml', 'json', 'jsonc', 'jsonl', 'xml', 'liquid'
+douze.yml(20,3): error: unknown language 'rust' in option 'languages' of step 'check-code'; expected 'yaml', 'json', 'jsonc', 'jsonl', 'xml', 'liquid', 'sh', 'bash', 'zsh', 'powershell', 'cmd', 'toml', 'ini', 'gitconfig', 'css', 'regex', 'regex-js', 'regex-pcre', 'robots'
 douze.yml(20,3): error: alias 'svg' of step 'check-code' is checked by 'xml' already
 ```
 

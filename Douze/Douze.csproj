@@ -82,8 +82,14 @@
   <ItemGroup>
     <None Include="..\README.md" Pack="true" PackagePath="" />
     <PackageReference Include="Markdig" />
+    <PackageReference Include="Meziantou.Framework.Language.Css" />
+    <PackageReference Include="Meziantou.Framework.Language.Ini" />
+    <PackageReference Include="Meziantou.Framework.Language.Regex" />
+    <PackageReference Include="Meziantou.Framework.Language.Shell" />
+    <PackageReference Include="Meziantou.Framework.Language.Toml" />
     <PackageReference Include="Meziantou.Framework.Markdown" />
     <PackageReference Include="Meziantou.Framework.Mermaid" />
+    <PackageReference Include="Meziantou.Framework.RobotsTxt" />
     <PackageReference Include="Meziantou.Framework.Yaml" />
     <PackageReference Include="NetVips" />
     <PackageReference Include="Fluid.Core" />
