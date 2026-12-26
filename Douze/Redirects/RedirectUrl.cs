@@ -50,7 +50,7 @@ internal static class RedirectUrl
         return CheckPath(path);
     }
 
-    private static bool HasUtf8Escapes(string value)
+    internal static bool HasUtf8Escapes(string value)
     {
         var bytes = new List<byte>(value.Length);
 
@@ -74,7 +74,7 @@ internal static class RedirectUrl
     /// <summary>
     /// Refuses what no file of the output folder can be named after.
     /// </summary>
-    private static string? CheckPath(string path)
+    internal static string? CheckPath(string path)
     {
         if (path.Contains('\\') || path.Any(char.IsControl))
         {
@@ -196,6 +196,51 @@ internal static class RedirectUrl
     /// Encodes a decoded path.
     /// </summary>
     public static string EncodePath(string path) => Encode(path, PathCharacters, keepEscapes: false);
+
+    /// <summary>
+    /// Encodes a literal segment of a pattern target, keeping valid percent-escapes.
+    /// </summary>
+    public static string EncodeTargetLiteral(string value, bool inPath) => Encode(value, inPath ? PathCharacters : PathCharacters + "?", keepEscapes: true);
+
+    /// <summary>
+    /// Encodes a captured value substituted into a target path, keeping valid percent-escapes.
+    /// </summary>
+    public static string EncodeCapturedPath(string value, bool allowSlash) => Encode(value, allowSlash ? PathCharacters : "@+,=&!()", keepEscapes: true);
+
+    /// <summary>
+    /// Encodes a captured value substituted into a target query or fragment, preventing parameter or fragment injection.
+    /// </summary>
+    public static string EncodeCapturedQueryOrFragment(string value) => Encode(value, "", keepEscapes: true);
+
+    /// <summary>
+    /// Parses the scheme and authority of an external target URL, returning the normalized origin and the remaining
+    /// path/query/fragment.
+    /// </summary>
+    public static string? ParseExternalOrigin(string value, out string origin, out string rest)
+    {
+        origin = "";
+        rest = "";
+
+        var start = value.IndexOf("//", StringComparison.Ordinal) + 2;
+        var end = value.AsSpan(start).IndexOfAny("/?#");
+        var authorityUrl = end < 0 ? value : value[..(start + end)] + "/";
+
+        if (!Uri.TryCreate(authorityUrl, UriKind.Absolute, out var uri) || uri.Host.Length == 0 || uri.UserInfo.Length > 0 || uri.Port <= 0)
+        {
+            return "is not a valid url";
+        }
+
+        rest = end < 0 ? "/" : value[(start + end)..];
+
+        if (!rest.StartsWith('/'))
+        {
+            rest = "/" + rest;
+        }
+
+        var host = uri.HostNameType == UriHostNameType.IPv6 ? uri.Host : uri.IdnHost;
+        origin = $"{uri.Scheme}://{host}{(uri.IsDefaultPort ? "" : $":{uri.Port}")}";
+        return null;
+    }
 
     /// <summary>
     /// Encodes a path with its query and its fragment, as written: escapes are kept, and <c>?</c> and the first <c>#</c>
