@@ -329,6 +329,14 @@ internal static partial class WorkflowLoader
                     options = options with { Mermaid = ReadBool(yaml, value, "mermaid", errors) ?? false };
                     break;
 
+                case "graphviz":
+                    options = options with { Graphviz = ReadBool(yaml, value, "graphviz", errors) ?? false };
+                    break;
+
+                case "charts":
+                    options = options with { Charts = ReadBool(yaml, value, "charts", errors) ?? false };
+                    break;
+
                 case "tabs":
                     foreach (var (tabsKey, _, tabsValue) in Section(yaml, value, "markdown.tabs", WorkflowSchema.TabsKeys, errors))
                     {

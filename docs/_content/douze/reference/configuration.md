@@ -201,6 +201,8 @@ markdown:
     macros:
       "\\RR": "\\mathbb{R}"
   mermaid: true
+  graphviz: true
+  charts: true
 ```
 
 | Key | Type | Default | Meaning |
@@ -217,13 +219,16 @@ markdown:
 | `math.output` | string | `assets/math` | The folder of the output for the stylesheet and the font of formulas. Written when a page has a formula. |
 | `math.macros` | mapping | none | LaTeX macros for every formula, by name (`\RR`), with `#1` to `#9` for their arguments. |
 | `mermaid` | `true` or `false` | `false` | Renders `mermaid` fences as SVG diagrams, whatever `code.passthrough` says. |
+| `graphviz` | `true` or `false` | `false` | Renders `dot` and `graphviz` fences as SVG diagrams. |
+| `charts` | `true` or `false` | `false` | Renders `chart` YAML fences as SVG charts. |
 
-See [Diagrams and math](../guide/diagrams-and-math.md) for `math` and `mermaid`.
+See [Diagrams and math](../guide/diagrams-and-math.md) for `math`, `mermaid`, `graphviz` and `charts`.
 
 | Error | Cause |
 |---|---|
 | `the macro 'RR' must start with '\'` | A macro is named like a LaTeX command. |
 | `'mermaid' must be true or false` | `mermaid` has no options: a diagram takes them from its front matter. |
+| `'graphviz' must be true or false`, `'charts' must be true or false` | Both are booleans; options go in the fence itself. |
 
 ### extensions
 

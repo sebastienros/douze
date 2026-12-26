@@ -69,6 +69,16 @@ internal sealed class RenderedMarkup(MarkdownOptions options, MarkupCache cache,
     /// </summary>
     public const string SourceTag = "<pre class=\"mermaid\" hidden>";
 
+    public const string GraphvizSourceTag = "<pre class=\"graphviz\" hidden>";
+
+    public const string ChartSourceTag = "<pre class=\"chart\" hidden>";
+
+    /// <summary>
+    /// Whether <paramref name="span"/> starts with the hidden source element of a rendered diagram or chart.
+    /// </summary>
+    public static bool IsSourceTag(ReadOnlySpan<char> span) =>
+        span.StartsWith(SourceTag) || span.StartsWith(GraphvizSourceTag) || span.StartsWith(ChartSourceTag);
+
     private readonly List<(string Text, int Line, int TextLine, int Column, string Message)> _errors = [];
     private readonly Dictionary<string, int> _ids = new(StringComparer.Ordinal);
     private bool _hasFormula;
@@ -160,7 +170,77 @@ internal sealed class RenderedMarkup(MarkdownOptions options, MarkupCache cache,
             return;
         }
 
-        // The same diagram again on the page needs other ids.
+        WriteFigure(renderer, fence, id, svg, title, "diagram", SourceTag, source);
+    }
+
+    /// <summary>
+    /// Writes a <c>dot</c> or <c>graphviz</c> fence as a light/dark merged SVG figure.
+    /// </summary>
+    public void WriteGraphviz(HtmlRenderer renderer, FencedCodeBlock fence)
+    {
+        var source = fence.Lines.ToString();
+        var title = new CodeMeta(fence.Arguments ?? "").GetString("title");
+        var diagram = Hash128.OfStrings(["graphviz", title ?? "", source]);
+        var key = Hash128.Combine(options.Hash, diagram);
+        var id = $"graphviz-{diagram.ToString()[..8]}";
+
+        var svg = cache.GetOrAdd(key, step, () =>
+        {
+            var result = GraphvizRenderer.Render(id, source, title);
+
+            if (result.Error != null)
+            {
+                return null;
+            }
+
+            foreach (var warning in result.Warnings)
+            {
+                warn?.Invoke(new MarkdownWarning(fence.Line + 1 + Math.Max(warning.Line, 1), Math.Max(warning.Column, 1), $"graphviz: {warning.Message}"));
+            }
+
+            return result.Svg;
+        });
+
+        if (svg == null)
+        {
+            var result = GraphvizRenderer.Render(id, source, title);
+            Fail(source, fence.Line + 2, Math.Max(result.Line, 1) - 1, Math.Max(result.Column, 1) - 1, $"graphviz: {result.Error}");
+            return;
+        }
+
+        WriteFigure(renderer, fence, id, svg, title, "diagram", GraphvizSourceTag, source);
+    }
+
+    /// <summary>
+    /// Writes a <c>chart</c> YAML fence as a light/dark merged SVG figure.
+    /// </summary>
+    public void WriteChart(HtmlRenderer renderer, FencedCodeBlock fence)
+    {
+        var source = fence.Lines.ToString();
+        var title = new CodeMeta(fence.Arguments ?? "").GetString("title");
+        var chart = Hash128.OfStrings(["chart", title ?? "", source]);
+        var key = Hash128.Combine(options.Hash, chart);
+        var id = $"chart-{chart.ToString()[..8]}";
+
+        var svg = cache.GetOrAdd(key, step, () =>
+        {
+            var result = ChartRenderer.Render(id, source, title);
+            return result.Error == null ? result.Svg : null;
+        });
+
+        if (svg == null)
+        {
+            var result = ChartRenderer.Render(id, source, title);
+            Fail(source, fence.Line + 2, Math.Max(result.Line, 1) - 1, Math.Max(result.Column, 1) - 1, $"chart: {result.Error}");
+            return;
+        }
+
+        WriteFigure(renderer, fence, id, svg, title, "chart", ChartSourceTag, source);
+    }
+
+    private void WriteFigure(HtmlRenderer renderer, FencedCodeBlock fence, string id, string svg, string? title, string figureClass, string sourceTag, string source)
+    {
+        // The same drawing again on the page needs other ids.
         if (_ids.TryGetValue(id, out var count))
         {
             svg = svg.Replace(id, string.Create(CultureInfo.InvariantCulture, $"{id}-{count + 1}"), StringComparison.Ordinal);
@@ -169,7 +249,7 @@ internal sealed class RenderedMarkup(MarkdownOptions options, MarkupCache cache,
         _ids[id] = count + 1;
 
         var attributes = fence.TryGetAttributes();
-        var classes = attributes?.Classes?.Where(x => x != options.CodeClassPrefix + fence.Info).Prepend("diagram") ?? ["diagram"];
+        var classes = attributes?.Classes?.Where(x => x != options.CodeClassPrefix + fence.Info).Prepend(figureClass) ?? [figureClass];
 
         renderer.Write("<figure");
 
@@ -186,7 +266,7 @@ internal sealed class RenderedMarkup(MarkdownOptions options, MarkupCache cache,
             renderer.Write("<figcaption>").WriteEscape(title).Write("</figcaption>");
         }
 
-        renderer.Write(SourceTag).WriteEscape(source).Write('\n').WriteLine("</pre></figure>");
+        renderer.Write(sourceTag).WriteEscape(source).Write('\n').WriteLine("</pre></figure>");
     }
 
     /// <summary>

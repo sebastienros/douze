@@ -34,7 +34,7 @@ internal sealed class MarkdownRenderer
         _source = source;
         _urls = urls;
         Pipeline = MarkdownPipelineFactory.Create(options);
-        _markup = options.Math != null || options.Mermaid ? new MarkupCache() : null;
+        _markup = options.Math != null || options.Mermaid || options.Graphviz || options.Charts ? new MarkupCache() : null;
         _links = options.RewriteLinks ? new LinkRewriter(source, urls) : null;
         Hash = Hash128.Combine(options.Hash, urls.Hash);
     }

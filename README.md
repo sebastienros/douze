@@ -482,6 +482,8 @@ markdown:
   tabs: { output: assets/tabs }                 # the folder of the script and styles of tabs; url: when it is served elsewhere
   math: true                                    # LaTeX: $x$ and $$ blocks, rendered by the build; or { output: assets/math, macros: { "\\RR": "\\mathbb{R}" } }
   mermaid: true                                 # mermaid fences to SVG, rendered by the build
+  graphviz: true                                # dot and graphviz fences to SVG, rendered by the build
+  charts: true                                  # chart YAML fences to SVG, rendered by the build
 ```
 
 Without the section, Markdown is CommonMark with no extension. With it, `extensions` defaults to the list above; it
@@ -501,10 +503,11 @@ step's). An unknown name is an error (`unknown Markdown extension 'tabels'; did 
   `--douze-tabs-*` CSS variables change the colors. Malformed tabs are errors.
 - Code: a fence renders as `<pre data-lang="csharp" data-meta="{3-4}"><code class="language-csharp">`, the meta being
   the rest of the info string, for highlighters; a `passthrough` language renders as `<pre class="mermaid">`.
-- Diagrams and math: with `mermaid: true`, a `mermaid` fence is an SVG that follows the light and dark theme
-  (`prefers-color-scheme`, or `data-theme` on `<html>`), its `title` a caption. With `math: true`, `$x$`, `$$` blocks and
-  `math` fences are MathML. The build renders both: no script on the page, one stylesheet with a font on the pages with
-  formulas, and an invalid one is an error with its line.
+- Diagrams, charts and math: with `mermaid: true`, `graphviz: true` (`dot`/`graphviz` fences) or `charts: true` (`chart`
+  YAML fences for bar, line, area, pie, donut, scatter, heatmap and treemap), fences become inline SVGs that follow the
+  light and dark theme (`prefers-color-scheme`, or `data-theme` on `<html>`), with their `title` as a caption. With
+  `math: true`, `$x$`, `$$` blocks and `math` fences are MathML. The build renders all of them: no script on the page,
+  one stylesheet with a font on the pages with formulas, and an invalid one is an error with its line.
 - Attributes: `{#id .class key=value key="a b"}` (`attributes`) sets the id, classes and attributes of a heading, a
   paragraph, a list, a table, a link, an image, a fence or an aside. Any other group (`/api/{name}`, `{id:int}`,
   `{download}`) is text, like a group that no element can have; `\{#id}` is too, and an attribute without a value is
@@ -845,7 +848,8 @@ The `image` tag, in a page or a layout, makes the variants of a source image and
 - Arguments take strings, numbers, `true`, `false`, lists (`[640, 1280]`) and variables (`page.hero`).
 
 `{{ "images/a.png" | image_url: width: 400, format: "webp" }}` makes one variant and returns its url (`og:image`, CSS);
-`{{ "images/a.png" | image_size }}` returns `{ width, height }`.
+`{{ "images/a.png" | image_size }}` returns `{ width, height }`; `{{ author.name | avatar: 32, shape: "rounded" }}`
+writes a deterministic inline SVG initials avatar (useful for `git` step contributors without external requests).
 
 For Markdown images (`![alt](images/x.png)`), three steps do the same without a tag:
 

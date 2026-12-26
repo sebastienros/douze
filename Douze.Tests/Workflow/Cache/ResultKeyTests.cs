@@ -110,6 +110,8 @@ public class ResultKeyTests
             "site: { shortcodes: tags, locales: { default: en, languages: { ja: {} } } }",
             "site: { shortcodes: tags, locales: { default: en, root: docs, languages: { ja: {} } } }",
             "{ site: { shortcodes: tags }, markdown: { images: { loading: eager } } }",
+            "{ site: { shortcodes: tags }, markdown: { graphviz: true } }",
+            "{ site: { shortcodes: tags }, markdown: { charts: true } }",
         ];
 
         var versions = new List<Hash128>();

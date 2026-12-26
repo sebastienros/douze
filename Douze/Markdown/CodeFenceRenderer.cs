@@ -20,6 +20,8 @@ internal sealed class CodeFenceRenderer : HtmlObjectRenderer<CodeBlock>
     private readonly FrozenSet<string> _passthrough;
     private readonly bool _math;
     private readonly bool _mermaid;
+    private readonly bool _graphviz;
+    private readonly bool _charts;
 
     public CodeFenceRenderer(MarkdownOptions options)
     {
@@ -27,6 +29,8 @@ internal sealed class CodeFenceRenderer : HtmlObjectRenderer<CodeBlock>
         _passthrough = options.PassthroughLanguages.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
         _math = options.Math != null;
         _mermaid = options.Mermaid;
+        _graphviz = options.Graphviz;
+        _charts = options.Charts;
     }
 
     protected override void Write(HtmlRenderer renderer, CodeBlock obj)
@@ -40,6 +44,18 @@ internal sealed class CodeFenceRenderer : HtmlObjectRenderer<CodeBlock>
         if (_mermaid && string.Equals(language, "mermaid", StringComparison.OrdinalIgnoreCase))
         {
             ((PooledHtmlRenderer)renderer).State!.Markup!.WriteDiagram(renderer, fence!);
+            return;
+        }
+
+        if (_graphviz && (string.Equals(language, "dot", StringComparison.OrdinalIgnoreCase) || string.Equals(language, "graphviz", StringComparison.OrdinalIgnoreCase)))
+        {
+            ((PooledHtmlRenderer)renderer).State!.Markup!.WriteGraphviz(renderer, fence!);
+            return;
+        }
+
+        if (_charts && string.Equals(language, "chart", StringComparison.OrdinalIgnoreCase))
+        {
+            ((PooledHtmlRenderer)renderer).State!.Markup!.WriteChart(renderer, fence!);
             return;
         }
 

@@ -10,7 +10,7 @@ internal static class ExtractedPageCodec
     /// <summary>
     /// Part of the key: raised when the form or what <see cref="HtmlSearchExtractor"/> extracts changes.
     /// </summary>
-    public const string Version = "1";
+    public const string Version = "2";
 
     public static byte[] Write(ExtractedPage page)
     {
