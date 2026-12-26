@@ -197,6 +197,7 @@ internal static class PictureMarkup
     {
         "webp" => ImageFormats.Webp.ContentType,
         "avif" => ImageFormats.Avif.ContentType,
+        "jxl" => ImageFormats.Jxl.ContentType,
         "png" => ImageFormats.Png.ContentType,
         "jpeg" => ImageFormats.Jpeg.ContentType,
         "gif" => ImageFormats.Gif.ContentType,

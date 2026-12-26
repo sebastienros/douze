@@ -165,6 +165,24 @@ public sealed class DoctorCommandTests : IDisposable
     }
 
     [Fact]
+    public async Task ImageAndSocialImageStepsHaveNoExternalRequirements()
+    {
+        await WriteWorkflowAsync("""
+              pages: { inputs: ["**/*.md"], uses: frontmatter }
+              images: { inputs: ["**/*.png"], uses: images }
+              og: { needs: pages, uses: social-image, with: { template: og.html.liquid, output: "og/{{ title }}.png" } }
+              md: { needs: og, uses: html-to-markdown }
+              write: { needs: [md, images], uses: write }
+
+            """);
+
+        var (exitCode, output) = await DoctorAsync();
+
+        Assert.Equal(ExitCodes.Success, exitCode);
+        Assert.Equal("No step of the workflow has requirements.\n", output.ReplaceLineEndings("\n"));
+    }
+
+    [Fact]
     public async Task ToolsInstallDownloadsTheToolsOfTheWorkflowOnce()
     {
         const string version = "0.0.1-test";

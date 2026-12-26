@@ -105,9 +105,8 @@ In PowerShell, pass them to the script block:
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/sebastienros/douze/main/install.ps1))) -Version 1.0.0-preview.36
 ```
 
-The installed files are a folder per version, `<install dir>/<version>`, with the `douze` executable and the native
-library it loads (libvips, for images). `<install dir>/bin` is a link to the
-current version.
+The installed files are a folder per version, `<install dir>/<version>`, with the `douze` executable.
+`<install dir>/bin` is a link to the current version.
 
 ## Install as a .NET tool
 
@@ -135,8 +134,6 @@ tar -xzf douze-<version>-linux-x64.tar.gz
 export PATH="$PWD/douze-<version>-linux-x64:$PATH"
 ```
 
-Keep the files of the folder together: `douze` loads the native libraries next to it.
-
 ## Check the installation
 
 Open a new terminal and run:
@@ -149,12 +146,7 @@ It prints the version, such as `1.0.0-preview.36`. If the shell says `douze: com
 not on your `PATH` yet: open a new terminal, or run the `export PATH=...` line that the script printed.
 
 `douze --help` lists the commands and options; the [command line reference](../reference/cli.md) describes them.
-
-### Image features and libvips
-
-The image features (the `image` tag, the `images` and `social-image` steps) use [libvips](https://www.libvips.org).
-It ships with Douze, next to the executable, in every native build and in the .NET tool packages: there is nothing
-else to install. `douze doctor` checks what the steps of a site need, libvips included, without building it:
+`douze doctor` checks what the steps of a site need (such as downloaded tools or external commands) without building it:
 
 ```sh
 douze doctor

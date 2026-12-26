@@ -46,8 +46,8 @@ The [showcase](https://sebastienros.github.io/douze/showcase/) has their screens
 
 # installation
 
-Douze is a native executable for Windows, Linux and macOS (x64 and arm64), with libvips for the image features (see
-"images"). There is no stable release yet: every push to `main` publishes a preview.
+Douze is a single native executable for Windows, Linux and macOS (x64 and arm64). There is no stable release yet: every
+push to `main` publishes a preview.
 
 As a .NET tool, from the preview feed (the package of the machine's platform is the native build; elsewhere it runs on
 the .NET runtime):
@@ -83,7 +83,7 @@ Or download the archive of your platform from the [releases](https://github.com/
 douze [build] [options]          build once (default command)
 douze watch [options]            build, then rebuild on changes
 douze serve [options]            watch + dev server with live reload
-douze doctor [options]           check what the steps need (libvips, tools, commands) without building
+douze doctor [options]           check what the steps need (tools, commands) without building
 douze tools install [options]    download the tools the steps need into the cache folder
 douze new docs <folder>          create a documentation site (never overwrites a file)
 douze theme [<file>]             list the files of the documentation theme, or print one
@@ -196,7 +196,7 @@ douze serve -s Sample
 
 # doctor
 
-Some steps need something outside Douze: the image steps need libvips, `twoslash` its engine, `csharp` the .NET SDK's
+Some steps need something outside Douze: `twoslash` its engine, `csharp` the .NET SDK's
 `dotnet` and the Roslyn language server, `go` the `go` executable and gopls, a command step the executable its `run`
 line starts with. Every build checks them before any unit runs, and fails at once when one is
 missing, with what to install or configure:
@@ -209,7 +209,6 @@ error: minify: esbuild is not on PATH: install esbuild and add its folder to PAT
 
 ```
 STEP      REQUIREMENT       STATUS    DETAILS
-images    libvips           ok        8.18.7
 twoslash  typescript 7.0.2  download  is not installed: it is downloaded for linux-x64 on first use, or now by 'douze tools install'
 minify    esbuild           missing   is not on PATH: install esbuild and add its folder to PATH, or change the 'run' line of step 'minify'
 og        node              ok        /usr/bin/node
@@ -427,7 +426,7 @@ entering files that its `match` selects, and the others pass through it unchange
 | `needs` | none | a step name or a list: the steps whose files, and data, enter this step |
 | `inputs` | none | a glob or a list: the source files that enter this step; `{{ vars.<name> }}` is rendered when the file is loaded |
 | `match` | the step's own | a glob or a list: the entering files the step consumes |
-| `uses` | | a built-in step: `data`, `frontmatter`, `git`, `parse`, `dotnet-api`, `api-pages`, `markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `versions`, `version-aliases`, `replace`, `fork`, `liquid`, `layout`, `images`, `image-map`, `pictures`, `social-image`, `bundle`, `hover-typescript`, `hover-csharp`, `hover-go`, `highlight`, `check-code`, `check-markdown`, `links`, `redirects`, `check-links`, `minisearch`, `sitemap`, `write` |
+| `uses` | | a built-in step: `data`, `frontmatter`, `git`, `parse`, `dotnet-api`, `api-pages`, `markdown`, `html-to-markdown`, `headings`, `paginate`, `permalink`, `collect`, `localize`, `versions`, `version-aliases`, `replace`, `fork`, `liquid`, `layout`, `images`, `image-map`, `pictures`, `social-image`, `bundle`, `hover-typescript`, `hover-csharp`, `hover-go`, `highlight`, `check-code`, `check-markdown`, `links`, `redirects`, `check-links`, `minisearch`, `sitemap`, `write` |
 | `with` | none | the options of the built-in step |
 | `group-by` | none | `file`, `dir`, or a Liquid template: processes the files in groups (`liquid` with a `template`, `minisearch`) |
 | `incremental` | `true` | `false` runs the step on every build |
@@ -840,7 +839,7 @@ The `image` tag, in a page or a layout, makes the variants of a source image and
   attribute and hides one in CSS.
 - An SVG or a GIF is copied as it is (`<name>.<hash>.<ext>`), its size read from the file (an SVG's `width` and
   `height`, or its `viewBox`).
-- `widths`, `formats` (`webp`, `avif`, `png`, `jpeg`), `quality` (default 80), `output` and `loading` default to the
+- `widths`, `formats` (`webp`, `avif`, `jxl`, `png`, `jpeg`), `quality` (default 80), `output` and `loading` default to the
   `images` settings of the `markdown` section; without widths, the source's width, without formats, its format.
 - Arguments take strings, numbers, `true`, `false`, lists (`[640, 1280]`) and variables (`page.hero`).
 
@@ -850,7 +849,7 @@ The `image` tag, in a page or a layout, makes the variants of a source image and
 For Markdown images (`![alt](images/x.png)`), three steps do the same without a tag:
 
 ```yaml
-  images:    { inputs: "docs/**/*.{png,jpg,jpeg,webp,avif,gif,svg}", uses: images, with: { widths: [640, 1280], formats: [webp] } }
+  images:    { inputs: "docs/**/*.{png,jpg,jpeg,webp,avif,jxl,gif,svg}", uses: images, with: { widths: [640, 1280], formats: [webp] } }
   image-map: { needs: images, uses: image-map }
   pictures:  { needs: [markdown, image-map], uses: pictures }
   write:     { needs: [layout, images], uses: write }
@@ -861,33 +860,46 @@ For Markdown images (`![alt](images/x.png)`), three steps do the same without a 
 `images`, by source url (`images["/docs/images/x.png"]`), for templates and `pictures`, which rewrites the `<img>` of
 the images it knows into the tag's markup, keeping their other attributes. A page depends on the images it shows only.
 
-Image processing uses libvips (NetVips), included in the native AOT packages. Without it, a workflow with an `images`
-or `social-image` step fails before building, with the steps to get it (`douze doctor` checks it); the `image` tag
-and the `image_url` and `image_size` filters fail only the pages that use them on an image other than an SVG or a
-GIF, which never need it.
+Image processing is built into Douze with no external native library required.
 
 # social images
 
-The `social-image` step renders an Open Graph image per page: an SVG Liquid template rasterized as the background,
-with text laid out over it.
+The `social-image` step renders an Open Graph PNG per page: either an HTML and CSS Liquid template rendered directly at
+`width` by `height`, or an SVG Liquid template rasterized as the background with optional text blocks laid out over it.
 
 ```yaml
   og: { needs: pages, uses: social-image, match: "docs/**/*.md",
-        with: { template: og/card.svg.liquid, width: 1200, height: 630, output: "og/{{ slug }}.png", skip: "og == false",
-                text: [ { value: "{{ title }}", font: "Outfit Bold 56", fontfile: assets/fonts/Outfit-Bold.ttf, x: 80, y: 160, width: 1040, height: 220, color: "#ffffff" },
-                        { value: "{{ description }}", font: "Outfit 30", fontfile: assets/fonts/Outfit-Regular.ttf, x: 80, y: 400, width: 1040, height: 150, color: "#c8c8d0", align: center } ] } }
+        with: { template: og/card.html.liquid, width: 1200, height: 630, output: "og/{{ slug }}.png", skip: "og == false" } }
 ```
 
-- `template` is in the includes folder and renders with the page's model; images it references by a relative path
-  (to the template's folder, or to the content folder with `/`) are inlined, and are dependencies of the page.
-- Each `text` block renders its `value` (a Liquid template) with Pango as plain text: `font` (a Pango font: family,
-  style, size in pixels), wrapped at `width`, clipped at `height`, aligned `left`, `center` or `right` in its box,
-  colored (`#rrggbb` or `#rrggbbaa`), at `x`, `y`. `fontfile` (relative to the source folder) loads a font file first:
-  containers usually have no system fonts.
+- `template` is in the includes folder and renders with the page's model. When it ends with `.html`, `.html.liquid`,
+  `.htm` or `.htm.liquid`, it is rendered as HTML and CSS with local images, stylesheets and `@font-face` web fonts
+  loaded from the source folder (external network requests are blocked). Otherwise it is rendered as SVG and relative
+  images are inlined as data URIs.
+- Each optional `text` block renders its `value` (a Liquid template) as plain text: `font` (family, weight/style, size
+  in pixels), wrapped at `width`, clipped at `height`, aligned `left`, `center` or `right` in its box, colored
+  (`#rrggbb` or `#rrggbbaa`), at `x`, `y`. `fontfile` (relative to the source folder) loads a font file (`.ttf`,
+  `.otf`, `.ttc`, `.woff`, `.woff2`) directly in memory.
 - `output` (a Liquid template) is the image's path; `skip` (a Liquid condition) leaves a page without one; `width` and
   `height` default to 1200 and 630.
 - The step passes every page through unchanged and adds the image to the page's outputs: it sits in the page chain,
   not on a branch. A layout computes the url with the same template: `{{ page | social_image_url: "og/{{ slug }}.png" }}`.
+
+# html-to-markdown
+
+The `html-to-markdown` step converts HTML pages to Markdown, optionally extracting a subtree with CSS selectors and
+stripping navigation or chrome before conversion:
+
+```yaml
+  md-twins: { needs: layout, uses: html-to-markdown,
+              with: { selector: main, exclude: [".toc", "nav"], frontmatter: true } }
+```
+
+- `selector` selects the root element to convert (falling back to `<body>`); `exclude` strips matching elements from it.
+- Emits a sibling `.md` file alongside each HTML page (`replace: true` replaces the HTML page instead); `permalink` is
+  an optional Liquid template for the output path, and `skip` a Liquid condition.
+- `frontmatter: true` prepends YAML front matter (`title`, `description`, `url` when present); `heading-style` (`atx` or
+  `setext`) and `unknown-elements` (`strip-keep-content`, `pass-through`, `strip`) configure the Markdown output.
 
 # hover-typescript
 
