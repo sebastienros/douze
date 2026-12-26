@@ -174,7 +174,9 @@ One process for every file the step consumes, or one per group with `group-by`.
 - stdout is shown with `--verbose`.
 
 The folders are `<cache>/tmp/<build>/<step>/<unit>/in` and `out` (the cache folder being `<source>/.douze` or
-`--cache-dir`), and are deleted after the run unless `--verbose`.
+`--cache-dir`), and are deleted after the run. In the errors and warnings of the command, a path in them is written as
+the path of the file in the site: `/js/main.js:2:2`. `--verbose` keeps the folders, and the paths as the command wrote
+them.
 
 ### douze-inputs.json
 
