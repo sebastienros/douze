@@ -31,11 +31,14 @@ section of `douze.yml`, and changes their extension to `.html`, so that the step
   longer ends with `.md`, so the default `match` leaves it out.
 - With `mermaid: true` in the `markdown` section, a `mermaid` fence becomes
   `<figure class="diagram"><div tabindex="0"><svg ...></div><figcaption>...</figcaption><pre class="mermaid" hidden>source</pre></figure>`,
-  the caption only when the fence has a `title`.
+  the caption only when the fence has a `title`. With `graphviz: true`, `dot` and `graphviz` fences render the same figure
+  with `<pre class="graphviz" hidden>`. With `charts: true`, a `chart` YAML fence becomes
+  `<figure class="chart"><div tabindex="0"><svg ...></div><figcaption>...</figcaption><pre class="chart" hidden>source</pre></figure>`.
 - With `math`, `$x$` becomes `<math>` and a `$$` block or a `math` fence `<div class="math"><math display="block">`. The
   first formula of a page is preceded by the link to `/assets/math/math.<hash>.css`, and the step also emits that file, the
   font and its license.
-- Markdown warnings, such as an unknown aside kind or theme of a diagram, are logged with the source file and position.
+- Markdown warnings, such as an unknown aside kind, diagram theme or unsupported Graphviz feature, are logged with the
+  source file and position.
 
 ## Links
 
@@ -136,8 +139,8 @@ again. A page also depends on what its links lead to, and on nothing else of it:
 A page that logged a broken link renders again in every build, so that the warning is not lost. The fallback copies that
 `localize` makes of a page share its result, unless the page has a link that is kept because it is right as written.
 
-Each distinct formula and diagram is rendered once, and its markup is kept in the cache: a page that changes renders its
-new ones only.
+Each distinct formula, diagram and chart is rendered once, and its markup is kept in the cache: a page that changes renders
+its new ones only.
 
 ## Errors
 
@@ -159,8 +162,10 @@ error: markdown: /docs/a/index.md(7,1): two tabs of the same group are named 'ma
 
 ```
 /_content/index.md(12,8): diagram: Unexpected '>': a node identifier is expected.
-/_content/index.md(20,3): formula: Unsupported command: '\fracc'
-/_content/index.md(24,1): formula: the block is not closed by a line that ends with $$
+/_content/index.md(16,8): graphviz: Expected node identifier
+/_content/index.md(24,10): chart: 'North' must be a finite number
+/_content/index.md(30,3): formula: Unsupported command: '\fracc'
+/_content/index.md(34,1): formula: the block is not closed by a line that ends with $$
 formula: Unsupported command: '\fracc' (line 3 of the rendered Markdown, in '\fracc{1}{2}')
 ```
 

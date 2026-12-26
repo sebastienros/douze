@@ -55,10 +55,19 @@ internal static partial class DiagramRenderer
         }
 
         // An image needs a name: accTitle, or the title of the diagram, gives one.
-        var name = Reference("title", "aria-labelledby") ?? $" aria-label=\"{WebUtility.HtmlEncode(title ?? light.DiagramType)}\"";
-        svg = $"<svg id=\"{id}\"{name}{Reference("desc", "aria-describedby")}{svg["<svg".Length..]}";
+        svg = AnnotateSvg(svg, id, title ?? light.DiagramType);
 
         return new Result(svg, [.. light.Warnings.Select(x => x.ToString()!)], null, 0, 0);
+    }
+
+    /// <summary>
+    /// Adds the root <c>id</c>, accessible name (<c>aria-labelledby</c> when the SVG starts with <c>&lt;title&gt;</c>,
+    /// else <c>aria-label</c>) and <c>aria-describedby</c> when it has a top-level <c>&lt;desc&gt;</c>.
+    /// </summary>
+    internal static string AnnotateSvg(string svg, string id, string fallbackTitle)
+    {
+        var name = Reference("title", "aria-labelledby") ?? $" aria-label=\"{WebUtility.HtmlEncode(fallbackTitle)}\"";
+        return $"<svg id=\"{id}\"{name}{Reference("desc", "aria-describedby")}{svg["<svg".Length..]}";
 
         // The <title> and <desc> of the drawing are its first elements.
         string? Reference(string element, string attribute)
@@ -101,7 +110,7 @@ internal static partial class DiagramRenderer
     /// Gives the elements that the diagram fills with a color of its own, without a color for the text, a text that is
     /// readable on it: the one of a theme is made for the fills of that theme.
     /// </summary>
-    private static void SetTextColors(Diagram diagram)
+    internal static void SetTextColors(Diagram diagram)
     {
         switch (diagram)
         {
@@ -187,7 +196,7 @@ internal static partial class DiagramRenderer
     /// (colors and their opacity): each value that differs becomes a custom property, set by a style element for the light theme and, when the reader prefers it or the root element of the page has
     /// <c>data-theme="dark"</c>, for the dark one, like the stylesheet of the <c>highlight</c> step.
     /// </summary>
-    internal static string Merge(string id, string light, string dark)
+    internal static string Merge(string id, string light, string dark, string figureClass = "diagram")
     {
         var width = double.Parse(ViewBoxWidth().Match(light).Groups[1].Value, CultureInfo.InvariantCulture);
         var lightTags = Tags().Matches(light);
@@ -206,7 +215,7 @@ internal static partial class DiagramRenderer
 
         var css = new StringBuilder();
         // :where: any rule of the site wins over the margins of the figure.
-        css.Append(":where(.diagram){margin:1.5rem 0}:where(.diagram figcaption){text-align:center}");
+        css.Append(CultureInfo.InvariantCulture, $":where(.{figureClass}){{margin:1.5rem 0}}:where(.{figureClass} figcaption){{text-align:center}}");
         // The initial values of what the drawing inherits: sites style their icons with rules such as svg { stroke: ... }.
         css.Append(CultureInfo.InvariantCulture, $"#{id}{{fill:#000;stroke:none;stroke-width:1;display:block;width:100%;max-width:{width}px;height:auto;margin:0 auto;min-width:{Math.Floor(width * Scale)}px;{lightRule}}}");
         css.Append(CultureInfo.InvariantCulture, $"@media(max-width:640px){{#{id}{{min-width:{Math.Floor(width * PhoneScale)}px}}}}");

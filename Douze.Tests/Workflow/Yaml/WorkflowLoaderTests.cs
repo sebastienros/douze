@@ -464,10 +464,14 @@ public class WorkflowLoaderTests
         var off = Load("markdown: { math: false }\n").Markdown!;
         Assert.Null(off.Math);
         Assert.False(off.Mermaid);
+        Assert.False(off.Graphviz);
+        Assert.False(off.Charts);
 
-        var on = Load("markdown: { math: true, mermaid: true }\n").Markdown!;
+        var on = Load("markdown: { math: true, mermaid: true, graphviz: true, charts: true }\n").Markdown!;
         Assert.Equal("assets/math", on.Math!.Output);
         Assert.True(on.Mermaid);
+        Assert.True(on.Graphviz);
+        Assert.True(on.Charts);
         Assert.NotEqual(off.Hash, on.Hash);
 
         var math = Load("""
@@ -482,7 +486,7 @@ public class WorkflowLoaderTests
     [Fact]
     public void MarkdownUnknownKey()
     {
-        AssertError("markdown:\n  extension: [pipetables]\n", "unknown key 'extension' in 'markdown'; expected 'extensions', 'aside', 'links', 'broken-links', 'code', 'images', 'tabs', 'math' or 'mermaid'", 2, 3);
+        AssertError("markdown:\n  extension: [pipetables]\n", "unknown key 'extension' in 'markdown'; expected 'extensions', 'aside', 'links', 'broken-links', 'code', 'images', 'tabs', 'math', 'mermaid', 'graphviz' or 'charts'", 2, 3);
     }
 
     [Theory]
@@ -502,6 +506,8 @@ public class WorkflowLoaderTests
     [InlineData("markdown:\n  images: { widths: [640, big] }", "'widths' must be a list of positive integers", 2, 27)]
     [InlineData("markdown:\n  math: maybe", "'math' must be true or false", 2, 9)]
     [InlineData("markdown:\n  mermaid: { theme: dark }", "'mermaid' must be true or false", 2, 12)]
+    [InlineData("markdown:\n  graphviz: maybe", "'graphviz' must be true or false", 2, 13)]
+    [InlineData("markdown:\n  charts: { theme: dark }", "'charts' must be true or false", 2, 11)]
     [InlineData("markdown:\n  math: { macro: {} }", "unknown key 'macro' in 'markdown.math'; expected 'output' or 'macros'", 2, 11)]
     [InlineData("markdown:\n  math: { macros: { RR: x } }", "the macro 'RR' must start with '\\'", 2, 21)]
     [InlineData("markdown:\n  images: { loading: soon }", "'loading' must be 'lazy' or 'eager'", 2, 22)]

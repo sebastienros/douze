@@ -259,7 +259,7 @@ internal sealed class HighlightStep : Step, IMapStep
 
         // Documentation comments are GitHub Flavored Markdown, their HTML shown as text; built lazily on first use.
         _docsMarkdown = new Lazy<Markdown.MarkdownRenderer>(() =>
-            context.Markdown.With(x => x with { Extensions = ["gfm-pipetables", "strikethrough", "autolinks", "tasklists", "footnotes", "nohtml"], Math = null, Mermaid = false }));
+            context.Markdown.With(x => x with { Extensions = ["gfm-pipetables", "strikethrough", "autolinks", "tasklists", "footnotes", "nohtml"], Math = null, Mermaid = false, Graphviz = false, Charts = false }));
 
         keyParts.Add(DefaultTemplateHash("block.liquid").ToString());
         keyParts.Add(DefaultTemplateHash("popup.liquid").ToString());

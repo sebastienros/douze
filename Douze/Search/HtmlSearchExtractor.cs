@@ -574,7 +574,7 @@ internal static class HtmlSearchExtractor
                         if (attrName[0] is 'h' or 'H' && attrName.Equals("hidden", StringComparison.OrdinalIgnoreCase))
                         {
                             // The source of a diagram, which its SVG shows.
-                            if ((!hasValue || !attrValue.Equals("false", StringComparison.OrdinalIgnoreCase)) && !source.AsSpan(start).StartsWith(Markdown.RenderedMarkup.SourceTag))
+                            if ((!hasValue || !attrValue.Equals("false", StringComparison.OrdinalIgnoreCase)) && !Markdown.RenderedMarkup.IsSourceTag(source.AsSpan(start)))
                             {
                                 ignored = true;
                             }
@@ -605,7 +605,7 @@ internal static class HtmlSearchExtractor
                         if (attrName[0] is 'd' or 'D' && attrName.Equals("data-search-ignore", StringComparison.OrdinalIgnoreCase))
                         {
                             // The source of a diagram, which its SVG shows.
-                            if ((!hasValue || !attrValue.Equals("false", StringComparison.OrdinalIgnoreCase)) && !source.AsSpan(start).StartsWith(Markdown.RenderedMarkup.SourceTag))
+                            if ((!hasValue || !attrValue.Equals("false", StringComparison.OrdinalIgnoreCase)) && !Markdown.RenderedMarkup.IsSourceTag(source.AsSpan(start)))
                             {
                                 ignored = true;
                             }
