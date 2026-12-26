@@ -155,8 +155,49 @@ test.describe("documentation layout", () => {
     await expect(page.locator(".sidebar")).not.toBeInViewport();
     await page.locator("[data-menu]").click();
     await expect(page.locator(".sidebar")).toBeInViewport();
-    await page.locator(".sidebar a", { hasText: "douze.yml" }).first().click();
+    // The drawer sits flush below the header, never overlapped by it.
+    const [header, sidebar] = await Promise.all([
+      page.locator(".site-header").boundingBox(),
+      page.locator(".sidebar").boundingBox()
+    ]);
+    expect(sidebar!.y).toBeGreaterThanOrEqual(header!.y + header!.height - 1);
+    await expect(page.locator(".sidebar__sections a")).toHaveText(["Tutorial", "Guide", "Reference", "Benchmarks"]);
+    await page.locator(".sidebar__nav a", { hasText: "douze.yml" }).first().click();
     await expect(page).toHaveURL(/\/douze\/reference\/configuration\/$/);
+  });
+
+  test("the mobile menu switches sections from the home, doc and 404 pages", async ({ page }) => {
+    test.skip(!isMobile(page), "mobile only");
+    for (const url of ["/douze/", "/douze/does-not-exist/"]) {
+      await page.goto(url);
+      await expect(page.locator(".sidebar")).toBeHidden();
+      await page.locator("[data-menu]").click();
+      await expect(page.locator(".sidebar")).toBeVisible();
+      await expect(page.locator(".sidebar")).toBeInViewport();
+      await expect(page.locator(".sidebar__sections a")).toHaveText(["Tutorial", "Guide", "Reference", "Benchmarks"]);
+      await page.keyboard.press("Escape");
+      await expect(page.locator("[data-menu]")).toHaveAttribute("aria-expanded", "false");
+      await expect(page.locator("[data-menu]")).toBeFocused();
+      await expect(page.locator(".sidebar")).toBeHidden();
+    }
+
+    await page.goto("/douze/");
+    await page.locator("[data-menu]").click();
+    await page.locator(".sidebar__sections a", { hasText: "Guide" }).click();
+    await expect(page).toHaveURL(/\/douze\/guide\/why-douze\/$/);
+
+    await page.locator("[data-menu]").click();
+    await page.locator(".sidebar__sections a", { hasText: "Reference" }).click();
+    await expect(page).toHaveURL(/\/douze\/reference\/$/);
+  });
+
+  test("the home and 404 pages have no visible sidebar on desktop", async ({ page }) => {
+    test.skip(isMobile(page), "desktop only");
+    for (const url of ["/douze/", "/douze/does-not-exist/"]) {
+      await page.goto(url);
+      await expect(page.locator(".sidebar")).toBeHidden();
+      await expect(page.locator("[data-menu]")).toBeHidden();
+    }
   });
 
   test("pages do not scroll sideways on a phone", async ({ page }) => {

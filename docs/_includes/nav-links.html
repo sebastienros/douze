@@ -1,0 +1,5 @@
+{%- assign nav_clean_url = url | replace: "index.html", "" -%}
+{%- for nav_item in nav %}
+<a href="{{ nav_item.href }}"{% if nav_item.href == nav_clean_url %} aria-current="page"{% elsif nav_item.open and url != "/douze/guide/benchmarks/index.html" %} aria-current="true"{% endif %}>{{ nav_item.label }}</a>
+{%- endfor %}
+<a href="{{ meta.base }}guide/benchmarks/"{% if url == "/douze/guide/benchmarks/index.html" %} aria-current="page"{% endif %}>Benchmarks</a>
