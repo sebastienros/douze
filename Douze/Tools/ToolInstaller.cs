@@ -37,7 +37,7 @@ internal sealed class ToolInstaller
 
     private const string Marker = ".douze-tool";
 
-    private static readonly HttpClient SharedClient = new(new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.All }) { Timeout = TimeSpan.FromMinutes(10) };
+    internal static readonly HttpClient SharedClient = new(new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.All }) { Timeout = TimeSpan.FromMinutes(10) };
 
     private readonly string _root;
     private readonly Uri _registry;
@@ -134,7 +134,15 @@ internal sealed class ToolInstaller
     private string GetExecutable(NpmTool tool, string version, string platform) => Path.Combine(GetFolder(tool, version, platform), GetExecutable(tool, platform));
 
     // The paths in a package use '/': they are made native, so that the path of a tool has one separator on Windows.
-    private static string GetExecutable(NpmTool tool, string platform) => ToNative(tool.Executable) + (platform.StartsWith("win-", StringComparison.Ordinal) ? ".exe" : "");
+    private static string GetExecutable(NpmTool tool, string platform)
+    {
+        if (platform.StartsWith("win-", StringComparison.Ordinal))
+        {
+            return tool.WindowsExecutable is { } win ? ToNative(win) : ToNative(tool.Executable) + ".exe";
+        }
+
+        return ToNative(tool.Executable);
+    }
 
     private static string GetExecutable(NuGetTool tool, string platform) => ToNative(tool.Executable.Replace("{platform}", platform, StringComparison.Ordinal));
 
@@ -455,14 +463,21 @@ internal sealed class ToolInstaller
         }
     }
 
-    private async Task DownloadAsync(string url, string path, string integrity, CancellationToken ct)
+    private Task DownloadAsync(string url, string path, string integrity, CancellationToken ct)
+        => DownloadAsync(_http, url, path, integrity, ct);
+
+    /// <summary>
+    /// Downloads <paramref name="url"/> to <paramref name="path"/> (creating a new file) and verifies its
+    /// <paramref name="integrity"/> (<see cref="Integrity"/>).
+    /// </summary>
+    internal static async Task DownloadAsync(HttpClient http, string url, string path, string integrity, CancellationToken ct)
     {
         var (algorithm, expected) = Integrity.Parse(integrity);
         using var hash = IncrementalHash.CreateHash(algorithm);
 
         try
         {
-            using var response = await _http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
+            using var response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
 
             if (!response.IsSuccessStatusCode)
             {
@@ -495,8 +510,10 @@ internal sealed class ToolInstaller
 
     /// <summary>
     /// Extracts a gzipped tarball into <paramref name="folder"/>: regular files and folders only, none outside it.
+    /// When <paramref name="stripTopDirectory"/> is true, the first path segment of every entry (such as npm's
+    /// <c>package/</c>) is removed, matching <c>tar --strip-components=1</c>.
     /// </summary>
-    private static void Extract(string archive, string folder)
+    internal static void Extract(string archive, string folder, bool stripTopDirectory = false)
     {
         var root = Path.GetFullPath(folder) + Path.DirectorySeparatorChar;
         Directory.CreateDirectory(root);
@@ -514,7 +531,26 @@ internal sealed class ToolInstaller
                     continue;
                 }
 
-                var path = Path.GetFullPath(Path.Combine(root, entry.Name.TrimStart('/', '\\')));
+                var relative = entry.Name.Replace('\\', '/').TrimStart('/');
+
+                while (relative.StartsWith("./", StringComparison.Ordinal))
+                {
+                    relative = relative[2..];
+                }
+
+                if (stripTopDirectory)
+                {
+                    var slash = relative.IndexOf('/', StringComparison.Ordinal);
+
+                    if (slash < 0 || slash == relative.Length - 1)
+                    {
+                        continue;
+                    }
+
+                    relative = relative[(slash + 1)..];
+                }
+
+                var path = Path.GetFullPath(Path.Combine(root, relative));
 
                 if (!path.StartsWith(root, StringComparison.Ordinal))
                 {
@@ -553,7 +589,10 @@ internal sealed class ToolInstaller
         }
     }
 
-    private async Task<IDisposable> LockAsync(string path, string name, CancellationToken ct)
+    private Task<IDisposable> LockAsync(string path, string name, CancellationToken ct)
+        => LockAsync(path, name, _log, ct);
+
+    internal static async Task<IDisposable> LockAsync(string path, string name, Action<LogLevel, string> log, CancellationToken ct)
     {
         var deadline = DateTime.UtcNow + LockTimeout;
         var waiting = false;
@@ -569,7 +608,7 @@ internal sealed class ToolInstaller
                 if (!waiting)
                 {
                     waiting = true;
-                    _log(LogLevel.Info, $"waiting for another install of {name}");
+                    log(LogLevel.Info, $"waiting for another install of {name}");
                 }
 
                 await Task.Delay(100, ct);
@@ -581,7 +620,7 @@ internal sealed class ToolInstaller
         }
     }
 
-    private static void TryDelete(string path)
+    internal static void TryDelete(string path)
     {
         try
         {

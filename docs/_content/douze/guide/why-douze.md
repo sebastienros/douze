@@ -79,8 +79,9 @@ only when its own [command steps](command-steps.md) run Node scripts.
 ## When it is not
 
 - Single page applications, or sites whose pages are mostly client-side components. Douze renders HTML at build time
-  and has no component framework or JavaScript bundler. A [command step](command-steps.md) can call one, but a
-  framework such as Astro, Next.js or SvelteKit is a better fit.
+  and has no component framework or client-side router. The [`bundle` step](../reference/steps/bundle.md) bundles
+  scripts and stylesheets for interactive pages, but a framework such as Astro, Next.js or SvelteKit is a better fit
+  for app-first sites.
 - Sites that render on the server for each request. Douze only writes static files.
 - Sites that depend on a large ecosystem of plugins of another generator. Douze's extension points are its built-in
   steps, Liquid shortcodes and command steps.

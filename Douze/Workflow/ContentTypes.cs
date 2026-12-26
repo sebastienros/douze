@@ -21,6 +21,7 @@ internal static class ContentTypes
         [".js"] = "text/javascript",
         [".mjs"] = "text/javascript",
         [".json"] = "application/json",
+        [".map"] = "application/json",
         [".xml"] = "application/xml",
         [".yml"] = "application/yaml",
         [".yaml"] = "application/yaml",

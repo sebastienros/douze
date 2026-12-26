@@ -61,6 +61,7 @@ that name.
 | [`image_url`](#image_url) | Images | The url of one variant of an image. |
 | [`image_size`](#image_size) | Images | The width and height of an image. |
 | [`social_image_url`](#social_image_url) | Images | The url of the page's social image. |
+| [`bundle_url`](#bundle_url) | Bundles | The emitted url of an entry from a `bundle` step. |
 
 :::note[Output encoding]
 The [liquid step](steps/liquid.md#output-encoding) encodes the values of output tags for the file it renders: HTML in
@@ -549,6 +550,19 @@ that is not an image is an error: `'<src>' is not an image format douze reads (p
 The url of the page's social image: the `output` template of its [social-image step](steps/social-image.md), passed
 as the argument and rendered with the page's data. The input is not read. Without an argument:
 `social_image_url needs the output template of the social-image step`.
+
+### bundle_url
+
+```liquid
+<script type="module" src="{{ '/assets/js/main.ts' | bundle_url | relative_url }}"></script>
+<script type="module" src="{{ '/admin/app.ts' | bundle_url: 'admin_bundles' }}"></script>
+```
+
+The emitted url of an entry produced by a [`bundle` step](steps/bundle.md), with its content hash when
+`fingerprint: true`. The optional argument names the step's site-data scope when its `name` option is not `bundles`.
+Reads only that entry from the manifest, so a page depends on the bundles it references rather than the whole map.
+Errors when the scope is missing (`bundle_url: no 'bundles' data is available (add a 'bundle' step upstream of this step)`)
+or when the entry does not exist (`bundle_url: unknown bundle entry '...' in 'bundles'`).
 
 ## Tags
 

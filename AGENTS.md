@@ -83,13 +83,20 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
   server (`tsc --lsp --stdio`, or tsrs, its Rust port: `engine`; `LspConnection`): one project and one language server per set of compiler options, hovers read back from the
   Markdown of the hover (`QuickInfo`), results in twoslash's shape (`TwoslashResult`). Results are memoized in the disk
   cache (`BuildCache.TryGetMemo`/`PutMemo`, kept per step).
-- `Douze/Tools/`: the language servers of the code hover steps: native tools published on npm as per-platform
-  packages (`NpmTool`: TypeScript 7, tsrs), NuGet packages (`NuGetTool`: the Roslyn language server) and Go modules
+- `Douze/Tools/`: the downloaded native tools and lockfile packages: native tools published on npm as per-platform
+  packages (`NpmTool`: TypeScript 7, tsrs, esbuild — internal to `bundle`, not in `NpmTool.Known` — plus `lightningcss`,
+  `pagefind`), NuGet packages (`NuGetTool`: the Roslyn language server) and Go modules
   (`GoTool`: gopls, built with `go install`), installed once into `<cache>/tools/<name>/<version>/[<platform>/]` by
-  `ToolInstaller` (integrity verified, pinned for the default version, a lock file for concurrent builds). A step that
-  downloads a tool declares a `ToolRequirement` (`NpmToolRequirement`, `NuGetToolRequirement`, `GoToolRequirement`),
-  which `douze tools install` installs ahead. Pin a new default version with the integrity of every platform from the
-  registry.
+  `ToolInstaller` (integrity verified, pinned for the default version, a lock file for concurrent builds), and
+  `NpmLockFile` / `NpmLockInstaller` (`NpmPackagesRequirement`), which unpacks `package-lock.json` v2/v3 runtime
+  dependencies into `<cache>/packages/` without Node or install scripts. A step that
+  downloads a tool or packages declares a `ToolRequirement`, which `douze tools install` installs ahead. Pin a new
+  default version with the integrity of every platform from the registry.
+- `Douze/Bundling/`: the `bundle` step's engine (`Workflow/Steps/BundleStep.cs`, `Liquid/Filters/BundleFilters.cs` for
+  `bundle_url`). `IBundlerEngine` abstracts the bundler so the backend can be swapped without changing `douze.yml`;
+  `EsbuildEngine` runs the pinned `NpmTool.Esbuild` binary directly against the source folder when files match disk
+  (or stages upstream-modified files), exposes `packages` via `NODE_PATH`, and reads `--metafile` to publish the
+  `bundles` site scope (or `with.name`).
 - `Douze/Highlighting/`: the `highlight` step's engine (`Workflow/Steps/HighlightStep.cs`). `TextMateBundle` reads the
   bundled grammars and themes (`textmate.zip`, written by `scripts/update-textmate.cs`: tm-grammars and tm-themes at the
   versions of Shiki); `CodeGrammar` is a grammar of the step, `CodeGrammar.Tint` those of Tint.Grammars;
