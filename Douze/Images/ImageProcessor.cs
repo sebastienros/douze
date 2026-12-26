@@ -1,31 +1,57 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Runtime.InteropServices;
-using System.Text;
 using Douze.Workflow;
-using NetVips;
+using Meziantou.Framework.Fonts;
+using Meziantou.Framework.Imaging;
+using Meziantou.Framework.Imaging.Drawing;
+using Meziantou.Framework.Imaging.Formats;
+using Meziantou.Framework.Imaging.Metadata;
+using Meziantou.Framework.Imaging.Typography;
+using Meziantou.Framework.WebPlatform.Dom;
+using Meziantou.Framework.WebPlatform.Imaging;
+using ImagingImage = Meziantou.Framework.Imaging.Image;
+using ImagingSize = Meziantou.Framework.Imaging.Size;
+using ImagingFont = Meziantou.Framework.Imaging.Typography.Font;
+using ImagingFontCollection = Meziantou.Framework.Imaging.Typography.FontCollection;
 
 namespace Douze.Images;
 
 /// <summary>
-/// The bridge to libvips (NetVips): reads image sizes, encodes variants, rasterizes SVG and lays text over images.
-/// One per build (<see cref="BuildContext.Images"/>), created on first use: a build that uses no image feature never
-/// needs the native library. Thread safe: the engine runs units in parallel, so libvips runs each operation on one
-/// thread (<c>Concurrency = 1</c>) and keeps no operation cache (<c>Cache.Max = 0</c>, which would keep the sources of
-/// recent operations alive). Variants are memoized by source content and variant for the build, so that the pages
-/// using one image (and the fallback copies of a page) encode it once.
+/// Fully managed image processor built on <c>Meziantou.Framework.Imaging</c> and
+/// <c>Meziantou.Framework.WebPlatform.Imaging</c>: reads image sizes, encodes variants (WebP, AVIF, JXL, PNG, JPEG),
+/// rasterizes SVG and HTML+CSS cards, and lays out text from in-memory or system fonts without any native library or
+/// temporary files on disk. Thread safe: the engine runs units in parallel, so each image operation runs single-threaded
+/// (<c>MaxDegreeOfParallelism = 1</c>), variants and rasters are memoized for the build, and a shared
+/// <see cref="ImagingRenderingBackend"/> caches fonts and glyph coverages across threads.
 /// </summary>
 internal sealed class ImageProcessor
 {
-    private static readonly Lock InitializationLock = new();
-    private static bool _initialized;
+    private static readonly ImageConfiguration SingleThreadedConfig = new()
+    {
+        MaxDegreeOfParallelism = 1,
+        DecodingStrictness = DecodingStrictness.Lenient,
+    };
 
-    // libvips warnings are process wide: they go to the view of the build that created the last processor.
-    private static Action<string>? _warn;
-    private static Log.LogDelegate? _logHandler;
+    private static readonly ImageIdentifyOptions IdentifyOptions = new()
+    {
+        Configuration = SingleThreadedConfig,
+    };
 
-    // libvips' largest image dimension (VIPS_MAX_COORD).
-    private const int MaxCoordinate = 10_000_000;
+    private static readonly FontLoadOptions FontLoadOptions = new()
+    {
+        Configuration = SingleThreadedConfig,
+    };
+
+    private static readonly ScreenshotOptions SvgScreenshotOptions = new()
+    {
+        OmitBackground = true,
+    };
+
+    private static readonly PngEncoder DefaultPngEncoder = new()
+    {
+        MetadataHandling = MetadataHandling.Strip,
+    };
 
     /// <summary>
     /// The most memory the memoized rasters of a build use (<see cref="Rasterize"/>): 256 MB, about 80 backgrounds of
@@ -35,6 +61,8 @@ internal sealed class ImageProcessor
 
     private readonly ConcurrentDictionary<(Hash128 Source, ImageVariant Variant), Lazy<Task<ProcessedImage>>> _variants = new();
     private readonly ConcurrentDictionary<(Hash128 Svg, int Width, int Height), Lazy<Raster>> _rasters = new();
+    private readonly ConcurrentDictionary<Hash128, Lazy<ImagingFontCollection>> _fonts = new();
+    private readonly ImagingRenderingBackend _backend = new();
     private long _rasterBytes;
 
     private ImageProcessor()
@@ -42,83 +70,22 @@ internal sealed class ImageProcessor
     }
 
     /// <summary>
-    /// The version of libvips, part of what the image steps' results depend on.
+    /// The version of <c>Meziantou.Framework.Imaging</c>, part of what the image steps' results depend on.
     /// </summary>
-    public string Version { get; } = LibraryVersion;
+    public string Version { get; } = typeof(ImagingImage).Assembly.GetName().Version?.ToString(3) ?? "1.2.30";
 
     /// <summary>
-    /// Creates the processor of a build. <paramref name="warn"/> receives the warnings of libvips.
+    /// Creates the processor of a build.
     /// </summary>
-    /// <exception cref="DouzeException">libvips cannot be loaded; the message says how to install it.</exception>
-    public static ImageProcessor Create(Action<string>? warn = null)
-    {
-        // Reading the field runs the module initializer of NetVips, which loads libvips and records a failure.
-        if (!ModuleInitializer.VipsInitialized)
-        {
-            throw new DouzeException(MissingLibraryMessage(ModuleInitializer.Exception));
-        }
-
-        lock (InitializationLock)
-        {
-            if (!_initialized)
-            {
-                FontConfiguration.EnsureConfigured();
-                Cache.Max = 0;
-                NetVips.NetVips.Concurrency = 1;
-
-                _logHandler = static (domain, level, message) => _warn?.Invoke(message);
-                Log.SetLogHandler("VIPS", Enums.LogLevelFlags.Warning, _logHandler);
-                _initialized = true;
-            }
-
-            _warn = warn;
-        }
-
-        return new ImageProcessor();
-    }
-
-    /// <summary>
-    /// How to get libvips: every package and release archive of douze includes it for the platforms it ships for, builds
-    /// from source on other platforms do not.
-    /// </summary>
-    public const string InstallHint = "douze includes it on win-x64, win-arm64, linux-x64, linux-arm64, osx-x64 and "
-        + "osx-arm64; on other platforms, put libvips 8.18 (libvips.so.42, libvips.42.dylib or libvips-42.dll) next to the "
-        + "douze executable or on the library path";
-
-    /// <summary>
-    /// libvips, which the image steps need.
-    /// </summary>
-    public static Requirement Requirement { get; } = Requirement.Create("libvips", InstallHint, static _ =>
-        ValueTask.FromResult(ModuleInitializer.VipsInitialized
-            ? RequirementStatus.Found(LibraryVersion)
-            : RequirementStatus.Missing($"cannot be loaded{Reason(ModuleInitializer.Exception)}")));
-
-    /// <summary>
-    /// The message of a missing libvips.
-    /// </summary>
-    public static string MissingLibraryMessage(Exception? exception)
-    {
-        return $"image processing needs libvips, which cannot be loaded{Reason(exception)}. {char.ToUpperInvariant(InstallHint[0])}{InstallHint[1..]}";
-    }
-
-    private static string Reason(Exception? exception) => exception?.Message is { Length: > 0 } message ? $" ({FirstSentence(message)})" : "";
-
-    private static string LibraryVersion => string.Create(CultureInfo.InvariantCulture, $"{NetVips.NetVips.Version(0)}.{NetVips.NetVips.Version(1)}.{NetVips.NetVips.Version(2)}");
-
-    private static string FirstSentence(string message)
-    {
-        var line = message.Split('\n')[0].Trim();
-        var end = line.IndexOf(". ", StringComparison.Ordinal);
-        return end > 0 ? line[..end] : line.TrimEnd('.');
-    }
+    public static ImageProcessor Create(Action<string>? warn = null) => new();
 
     /// <summary>
     /// The size, format and alpha of an image. GIF and SVG are read without decoding (<see cref="ImageFormats.ReadSize"/>).
     /// </summary>
-    /// <exception cref="DouzeException">The bytes are not an image libvips reads.</exception>
+    /// <exception cref="DouzeException">The bytes are not an image Douze reads.</exception>
     public ImageInfo Probe(ReadOnlyMemory<byte> source)
     {
-        var format = ImageFormats.Sniff(source.Span) ?? throw new DouzeException("not an image format douze reads (png, jpeg, webp, avif, gif, svg)");
+        var format = ImageFormats.Sniff(source.Span) ?? throw new DouzeException("not an image format douze reads (png, jpeg, webp, avif, jxl, gif, svg)");
 
         if (format.CopiedAsIs)
         {
@@ -128,14 +95,13 @@ internal sealed class ImageProcessor
 
         return Run(() =>
         {
-            using var image = Image.NewFromBuffer(source.Span, access: Enums.Access.Sequential);
-
-            // Variants are auto rotated: a portrait photo stored as landscape with an orientation tag is displayed portrait.
-            var rotated = image.GetTypeOf("orientation") != 0 && image.Get("orientation") is int orientation && orientation is >= 5 and <= 8;
+            var info = ImagingImage.Identify(source.Span, IdentifyOptions);
+            var rotated = IsTransposed(info.Metadata.Orientation);
+            var hasAlpha = info.MayHaveTransparency ?? false;
 
             return rotated
-                ? new ImageInfo(image.Height, image.Width, format.Name, image.HasAlpha())
-                : new ImageInfo(image.Width, image.Height, format.Name, image.HasAlpha());
+                ? new ImageInfo(info.Height, info.Width, format.Name, hasAlpha)
+                : new ImageInfo(info.Width, info.Height, format.Name, hasAlpha);
         });
     }
 
@@ -144,7 +110,7 @@ internal sealed class ImageProcessor
     /// pages that use one image (and the fallback copies of a page) encode it once, and a page that uses several
     /// encodes them in parallel when it starts them before awaiting them (<see cref="ImageBuilder.Prefetch"/>).
     /// </summary>
-    /// <exception cref="DouzeException">The format cannot be encoded, libvips cannot read the source or encode the variant.</exception>
+    /// <exception cref="DouzeException">The format cannot be encoded, or the source cannot be decoded or encoded.</exception>
     public Task<ProcessedImage> VariantAsync(ReadOnlyMemory<byte> source, ImageVariant variant)
     {
         var format = ImageFormats.Encodable(variant.Format) ?? throw new DouzeException($"cannot encode images as '{variant.Format}'; expected {ImageFormats.EncodableNames}");
@@ -157,11 +123,11 @@ internal sealed class ImageProcessor
     }
 
     /// <summary>
-    /// Encodes a variant: shrink on load, auto rotation and premultiplied alpha (<c>thumbnail</c>), never wider than the
-    /// source, metadata stripped. Not memoized: for a source processed once (the <c>images</c> step), whose variants
-    /// would only stay in memory.
+    /// Encodes a variant: shrink on load (<c>TargetSize</c>), auto-orientation, alpha-aware Lanczos3 downscaling, never
+    /// wider than the source, JPEG alpha flattened over white, metadata stripped. Not memoized: for a source processed
+    /// once (the <c>images</c> step), whose variants would only stay in memory.
     /// </summary>
-    /// <exception cref="DouzeException">The format cannot be encoded, libvips cannot read the source or encode the variant.</exception>
+    /// <exception cref="DouzeException">The format cannot be encoded, or the source cannot be decoded or encoded.</exception>
     public ProcessedImage Encode(ReadOnlyMemory<byte> source, ImageVariant variant)
     {
         var format = ImageFormats.Encodable(variant.Format) ?? throw new DouzeException($"cannot encode images as '{variant.Format}'; expected {ImageFormats.EncodableNames}");
@@ -172,27 +138,98 @@ internal sealed class ImageProcessor
     {
         return Run(() =>
         {
-            // A thumbnail is a sequential pipeline written once: one per output. The height is unbounded (it defaults
-            // to the width, which would fit a portrait image in a square).
-            var image = Image.ThumbnailBuffer(ToArray(source), variant.Width ?? MaxCoordinate, height: MaxCoordinate, size: Enums.Size.Down);
+            var info = ImagingImage.Identify(source.Span, IdentifyOptions);
+            var rotated = IsTransposed(info.Metadata.Orientation);
+            var displayW = rotated ? info.Height : info.Width;
+            var displayH = rotated ? info.Width : info.Height;
 
-            try
+            var targetW = variant.Width is { } requested ? Math.Min(requested, displayW) : displayW;
+            var targetH = targetW == displayW
+                ? displayH
+                : Math.Max(1, (int)Math.Round((double)displayH * targetW / displayW, MidpointRounding.AwayFromZero));
+
+            ImagingSize? shrinkTarget = targetW < displayW
+                ? (rotated ? new ImagingSize(targetH, targetW) : new ImagingSize(targetW, targetH))
+                : null;
+
+            var decodeOptions = new ImageDecodeOptions
             {
-                if (format == ImageFormats.Jpeg && image.HasAlpha())
+                Configuration = SingleThreadedConfig,
+                FrameLimit = 1,
+                CmykConversion = CmykConversionOptions.Default,
+                TargetSize = shrinkTarget,
+            };
+
+            using var image = ImagingImage.Load(source.Span, decodeOptions);
+            image.AutoOrient();
+
+            if (image.Width != targetW || image.Height != targetH)
+            {
+                image.Resize(new ResizeOptions(targetW, targetH)
                 {
-                    var flattened = image.Flatten(background: [255, 255, 255]);
-                    image.Dispose();
-                    image = flattened;
-                }
+                    Mode = ResizeMode.Stretch,
+                    AllowUpscaling = false,
+                    Filter = ResamplingFilter.Lanczos3,
+                });
+            }
 
-                var bytes = image.WriteToBuffer(ImageFormats.SaveOptions(format, variant.Quality));
-                return new ProcessedImage(bytes, image.Width, image.Height);
-            }
-            finally
-            {
-                image.Dispose();
-            }
+            using var output = new MemoryStream();
+            image.Frames[0].Save(output, CreateEncoder(format, variant.Quality));
+            return new ProcessedImage(output.ToArray(), image.Width, image.Height);
         });
+    }
+
+    private static ImageEncoder CreateEncoder(ImageFormat format, int quality)
+    {
+        if (format == ImageFormats.Webp)
+        {
+            return new WebPEncoder
+            {
+                Compression = WebPCompression.Lossy,
+                Quality = quality,
+                AllowBitDepthReduction = true,
+                MetadataHandling = MetadataHandling.Strip,
+            };
+        }
+
+        if (format == ImageFormats.Avif)
+        {
+            return new AvifEncoder
+            {
+                Compression = AvifCompression.Lossy,
+                Quality = quality,
+                AllowBitDepthReduction = true,
+                MetadataHandling = MetadataHandling.Strip,
+            };
+        }
+
+        if (format == ImageFormats.Jxl)
+        {
+            return new JpegXlEncoder
+            {
+                Compression = JpegXlCompression.Lossy,
+                Quality = quality,
+                MetadataHandling = MetadataHandling.Strip,
+            };
+        }
+
+        if (format == ImageFormats.Jpeg)
+        {
+            return new JpegEncoder
+            {
+                Quality = quality,
+                BackgroundColor = new Rgba32(255, 255, 255),
+                AllowBitDepthReduction = true,
+                MetadataHandling = MetadataHandling.Strip,
+            };
+        }
+
+        if (format == ImageFormats.Png)
+        {
+            return DefaultPngEncoder;
+        }
+
+        throw new DouzeException($"cannot encode images as '{format.Name}'; expected {ImageFormats.EncodableNames}");
     }
 
     /// <summary>
@@ -200,7 +237,6 @@ internal sealed class ImageProcessor
     /// as sRGB pixels with an alpha channel. Memoized by SVG and size for the build, within
     /// <see cref="RasterBudget"/>: the social images of pages with the same background SVG rasterize it once.
     /// </summary>
-    /// <exception cref="DouzeException">libvips cannot read the SVG.</exception>
     public Raster Rasterize(string svg, int width, int height)
     {
         var key = (Hash128.OfText(svg), width, height);
@@ -218,23 +254,159 @@ internal sealed class ImageProcessor
             return RasterizeOnce(svg, width, height);
         }
 
-        var lazy = _rasters.GetOrAdd(key, static (key, svg) => new Lazy<Raster>(() => RasterizeOnce(svg, key.Width, key.Height), LazyThreadSafetyMode.ExecutionAndPublication), svg);
+        var lazy = _rasters.GetOrAdd(key, static (key, state) => new Lazy<Raster>(() => state.Processor.RasterizeOnce(state.Svg, key.Width, key.Height), LazyThreadSafetyMode.ExecutionAndPublication), (Processor: this, Svg: svg));
         return lazy.Value;
     }
 
-    private static Raster RasterizeOnce(string svg, int width, int height)
+    private Raster RasterizeOnce(string svg, int width, int height)
     {
         return Run(() =>
         {
-            using var image = Image.ThumbnailBuffer(Encoding.UTF8.GetBytes(svg), width, height: height, size: Enums.Size.Force);
-            using var rgba = WithAlpha(image);
-            using var bytes = rgba.Format == Enums.BandFormat.Uchar ? rgba.Copy() : rgba.Cast(Enums.BandFormat.Uchar);
-            return new Raster(bytes.WriteToMemory<byte>(), bytes.Width, bytes.Height, bytes.Xres, bytes.Yres);
+            using var context = new BrowsingContext(new BrowsingContextOptions
+            {
+                Viewport = new ViewportOptions { Width = width, Height = height },
+                RenderingBackend = _backend,
+            });
+
+            context.Navigate("https://douze.local/card.svg", _ => new DocumentResource(svg)
+            {
+                Headers = [new KeyValuePair<string, string>("Content-Type", "image/svg+xml")],
+            });
+
+            if (context.Document.DocumentElement is { } root)
+            {
+                EnsureSvgFillsViewport(root, width, height);
+            }
+
+            context.EventLoop.RunUntilIdleAsync().GetAwaiter().GetResult();
+
+            using var image = context.TakeScreenshot(SvgScreenshotOptions);
+            return ExtractRaster(image);
         });
     }
 
     /// <summary>
-    /// Renders each text block with Pango and composites it over <paramref name="background"/>, as a PNG.
+    /// Renders an HTML+CSS document directly into a PNG at <paramref name="width"/> by <paramref name="height"/> using
+    /// <c>Meziantou.Framework.WebPlatform</c> and <c>Meziantou.Framework.WebPlatform.Imaging</c>. Subresources (local
+    /// images, CSS stylesheets, <c>@font-face</c> web fonts) are loaded through <paramref name="loader"/>.
+    /// </summary>
+    public async ValueTask<ReadOnlyMemory<byte>> RenderHtmlAsPngAsync(string html, int width, int height, DocumentLoader? loader = null, string baseUrl = "https://douze.local/card.html", CancellationToken ct = default)
+    {
+        try
+        {
+            using var context = new BrowsingContext(new BrowsingContextOptions
+            {
+                Viewport = new ViewportOptions { Width = width, Height = height },
+                RenderingBackend = _backend,
+                DocumentLoader = loader,
+            });
+
+            context.Navigate(baseUrl, _ => new DocumentResource(html)
+            {
+                Headers = [new KeyValuePair<string, string>("Content-Type", "text/html; charset=utf-8")],
+            });
+
+            await context.EventLoop.RunUntilIdleAsync(ct);
+
+            using var image = context.TakeScreenshot();
+            using var output = new MemoryStream();
+            image.Frames[0].Save(output, DefaultPngEncoder);
+            return (ReadOnlyMemory<byte>)output.ToArray();
+        }
+        catch (ImageException e)
+        {
+            throw new DouzeException(e.Message);
+        }
+    }
+
+    /// <summary>
+    /// Renders an HTML+CSS document into an RGBA <see cref="Raster"/> at <paramref name="width"/> by
+    /// <paramref name="height"/> so optional <c>with.text</c> blocks can be composited over it.
+    /// </summary>
+    public async ValueTask<Raster> RenderHtmlAsync(string html, int width, int height, DocumentLoader? loader = null, string baseUrl = "https://douze.local/card.html", CancellationToken ct = default)
+    {
+        try
+        {
+            using var context = new BrowsingContext(new BrowsingContextOptions
+            {
+                Viewport = new ViewportOptions { Width = width, Height = height },
+                RenderingBackend = _backend,
+                DocumentLoader = loader,
+            });
+
+            context.Navigate(baseUrl, _ => new DocumentResource(html)
+            {
+                Headers = [new KeyValuePair<string, string>("Content-Type", "text/html; charset=utf-8")],
+            });
+
+            await context.EventLoop.RunUntilIdleAsync(ct);
+
+            using var image = context.TakeScreenshot();
+            return ExtractRaster(image);
+        }
+        catch (ImageException e)
+        {
+            throw new DouzeException(e.Message);
+        }
+    }
+
+    private static Raster ExtractRaster(Image<Rgba32> image)
+    {
+        var pixels = new byte[image.Width * image.Height * 4];
+
+        image.Frames[0].ProcessPixelRows(pixels, static (accessor, dst) =>
+        {
+            var rowBytes = accessor.Width * 4;
+
+            for (var y = 0; y < accessor.Height; y++)
+            {
+                MemoryMarshal.AsBytes(accessor.GetRowSpan(y)).CopyTo(dst.AsSpan(y * rowBytes, rowBytes));
+            }
+        });
+
+        return new Raster(pixels, image.Width, image.Height, 72.0 / 25.4, 72.0 / 25.4);
+    }
+
+    private static void EnsureSvgFillsViewport(Element root, int width, int height)
+    {
+        var hasViewBox = root.HasAttribute("viewBox");
+        var attrW = ParseSvgLength(root.GetAttribute("width"));
+        var attrH = ParseSvgLength(root.GetAttribute("height"));
+
+        if (!hasViewBox && attrW is > 0 && attrH is > 0 && (Math.Abs(attrW.Value - width) > 0.5 || Math.Abs(attrH.Value - height) > 0.5))
+        {
+            root.SetAttribute("viewBox", string.Create(CultureInfo.InvariantCulture, $"0 0 {attrW.Value} {attrH.Value}"));
+        }
+
+        root.SetAttribute("width", width.ToString(CultureInfo.InvariantCulture));
+        root.SetAttribute("height", height.ToString(CultureInfo.InvariantCulture));
+
+        if (!root.HasAttribute("preserveAspectRatio"))
+        {
+            root.SetAttribute("preserveAspectRatio", "none");
+        }
+    }
+
+    private static double? ParseSvgLength(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return null;
+        }
+
+        var trimmed = raw.Trim();
+
+        if (trimmed.EndsWith("px", StringComparison.OrdinalIgnoreCase))
+        {
+            trimmed = trimmed[..^2].Trim();
+        }
+
+        return double.TryParse(trimmed, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) ? value : null;
+    }
+
+    /// <summary>
+    /// Renders each text block with <c>Meziantou.Framework.Imaging</c>'s <see cref="TextLayout"/> and composites it over
+    /// <paramref name="background"/>, encoded as a PNG.
     /// </summary>
     /// <exception cref="DouzeException">A color is invalid, or a font file cannot be loaded.</exception>
     public ReadOnlyMemory<byte> Compose(Raster background, IReadOnlyList<TextBlock> blocks)
@@ -243,119 +415,237 @@ internal sealed class ImageProcessor
 
         return Run(() =>
         {
-            using var loaded = Image.NewFromMemory(background.Pixels, background.Width, background.Height, 4, Enums.BandFormat.Uchar);
-            var canvas = loaded.Copy(interpretation: Enums.Interpretation.Srgb, xres: background.XResolution, yres: background.YResolution);
-
-            try
+            using var canvasImage = new Image<Rgba32>(background.Width, background.Height, SingleThreadedConfig);
+            canvasImage.Frames[0].ProcessPixelRows(background.Pixels, static (accessor, src) =>
             {
+                var rowBytes = accessor.Width * 4;
+
+                for (var y = 0; y < accessor.Height; y++)
+                {
+                    src.AsSpan(y * rowBytes, rowBytes).CopyTo(MemoryMarshal.AsBytes(accessor.GetRowSpan(y)));
+                }
+            });
+
+            if (blocks.Count > 0)
+            {
+                var prepared = new List<(TextBlock Block, TextLayout Layout, Rgba32 Color)>(blocks.Count);
+
                 for (var i = 0; i < blocks.Count; i++)
                 {
                     var block = blocks[i];
 
-                    if (string.IsNullOrWhiteSpace(block.Text))
+                    if (string.IsNullOrWhiteSpace(block.Text) || block.Width <= 0 || block.Height <= 0)
                     {
                         continue;
                     }
 
-                    using var layer = TextLayer(block, colors[i]);
+                    var (family, weight, isItalic, size) = ParseFontSpec(block.Font);
+                    var font = ResolveFont(block.FontBytes, family, weight, isItalic);
 
-                    if (layer == null)
+                    if (font == null)
                     {
                         continue;
                     }
 
-                    var x = block.Align switch
+                    var synthesis = FontSynthesis.None;
+
+                    if (weight >= 600 && font.Weight < 600)
                     {
-                        "center" or "centre" => block.X + (block.Width - layer.Width) / 2,
-                        "right" => block.X + block.Width - layer.Width,
-                        _ => block.X,
+                        synthesis |= FontSynthesis.Bold;
+                    }
+
+                    if (isItalic && !font.IsItalic)
+                    {
+                        synthesis |= FontSynthesis.Oblique;
+                    }
+
+                    var style = new TextStyle(font, size)
+                    {
+                        Synthesis = synthesis,
                     };
 
-                    var composed = canvas.Composite2(layer, Enums.BlendMode.Over, x: x, y: block.Y);
-                    canvas.Dispose();
-                    canvas = composed;
+                    var alignment = block.Align switch
+                    {
+                        "center" or "centre" => TextAlignment.Center,
+                        "right" => TextAlignment.End,
+                        _ => TextAlignment.Start,
+                    };
+
+                    var layout = TextLayout.Create(block.Text, style, new TextLayoutOptions
+                    {
+                        MaxWidth = block.Width,
+                        Alignment = alignment,
+                    });
+
+                    var c = colors[i];
+                    prepared.Add((block, layout, new Rgba32((byte)c.R, (byte)c.G, (byte)c.B, (byte)c.A)));
                 }
 
-                return (ReadOnlyMemory<byte>)canvas.WriteToBuffer(".png[keep=none]");
+                if (prepared.Count > 0)
+                {
+                    canvasImage.Draw(canvas =>
+                    {
+                        foreach (var (block, layout, color) in prepared)
+                        {
+                            var clip = new RectangleD(block.X, block.Y, block.Width, block.Height);
+                            canvas.Clip(clip, (block, layout, color), static (c, state) => c.FillText(state.color, state.layout, new PointD(state.block.X, state.block.Y)));
+                        }
+                    });
+                }
             }
-            finally
-            {
-                canvas.Dispose();
-            }
+
+            using var output = new MemoryStream();
+            canvasImage.Frames[0].Save(output, DefaultPngEncoder);
+            return (ReadOnlyMemory<byte>)output.ToArray();
         });
     }
 
-    /// <summary>
-    /// The text of a block as a colored layer with an alpha channel, wrapped at its width and clipped at its box; null
-    /// when it renders nothing.
-    /// </summary>
-    private static Image? TextLayer(TextBlock block, (double R, double G, double B, double A) color)
+    private ImagingFont? ResolveFont(ReadOnlyMemory<byte>? fontBytes, string family, int weight, bool isItalic)
     {
-        var align = block.Align switch
+        if (fontBytes is { IsEmpty: false } bytes)
         {
-            "center" or "centre" => Enums.Align.Centre,
-            "right" => Enums.Align.High,
-            _ => Enums.Align.Low,
+            var hash = Hash128.Of(bytes.Span);
+            var collection = _fonts.GetOrAdd(
+                hash,
+                static (_, data) => new Lazy<ImagingFontCollection>(() => ImagingFontCollection.Load(data.Span, FontLoadOptions), LazyThreadSafetyMode.ExecutionAndPublication),
+                bytes).Value;
+
+            if (collection.Count == 0)
+            {
+                return null;
+            }
+
+            // Pick the face closest to the requested weight and slant.
+            var best = collection[0];
+            var bestScore = int.MaxValue;
+
+            for (var i = 0; i < collection.Count; i++)
+            {
+                var face = collection[i];
+                var score = Math.Abs(face.Weight - weight) + (face.IsItalic == isItalic ? 0 : 500);
+
+                if (score < bestScore)
+                {
+                    bestScore = score;
+                    best = face;
+                }
+            }
+
+            return ApplyVariableAxes(best, weight, isItalic);
+        }
+
+        // No explicit font file: look up by family (or generic fallback) in installed system fonts.
+        ReadOnlySpan<string> candidates = family.ToLowerInvariant() switch
+        {
+            "" or "sans" or "sans-serif" => ["Arial", "DejaVu Sans", "Liberation Sans", "FreeSans", "Helvetica", "Noto Sans", "Segoe UI"],
+            "serif" => ["Times New Roman", "DejaVu Serif", "Liberation Serif", "FreeSerif", "Georgia", "Noto Serif"],
+            "mono" or "monospace" => ["Consolas", "DejaVu Sans Mono", "Liberation Mono", "FreeMono", "Courier New", "Menlo"],
+            _ => [family],
         };
 
-        // A one band mask; the text is plain text, not Pango markup. 72 dpi: a font size in points is in pixels.
-        using var rendered = Image.Text(EscapeMarkup(block.Text), font: block.Font, width: block.Width, align: align, dpi: 72, fontfile: block.FontFile);
-
-        if (rendered.Width == 0 || rendered.Height == 0)
+        foreach (var candidate in candidates)
         {
-            return null;
+            if (ImagingFont.LoadInstalled(candidate, weight: weight, isItalic: isItalic, options: FontLoadOptions) is { } loaded)
+            {
+                return loaded;
+            }
         }
 
-        // As few libvips operations as possible: each takes process wide locks, which the parallel units contend for.
-        using var cropped = rendered.Width > block.Width || rendered.Height > block.Height
-            ? rendered.Crop(0, 0, Math.Min(rendered.Width, block.Width), Math.Min(rendered.Height, block.Height))
-            : null;
+        // Last resort: any installed font on the machine so text still renders when an explicit family is missing.
+        foreach (var descriptor in SystemFontCollection.Default.Fonts)
+        {
+            try
+            {
+                return ApplyVariableAxes(ImagingFont.Load(descriptor, FontLoadOptions), weight, isItalic);
+            }
+            catch (ImageException)
+            {
+            }
+        }
 
-        var mask = cropped ?? rendered;
+        return null;
+    }
 
-        using var scaled = color.A >= 255 ? null : mask * (color.A / 255);
-        using var faded = scaled?.Cast(Enums.BandFormat.Uchar);
-        using var fill = Fill(mask.Width, mask.Height, color);
-        using var joined = fill.Bandjoin(faded ?? mask);
+    private static ImagingFont ApplyVariableAxes(ImagingFont font, int weight, bool isItalic)
+    {
+        if (font.VariationAxes.Count == 0)
+        {
+            return font;
+        }
 
-        return joined.Copy(interpretation: Enums.Interpretation.Srgb);
+        var settings = new List<FontVariationSetting>(2);
+
+        foreach (var axis in font.VariationAxes)
+        {
+            if (axis.Tag == "wght")
+            {
+                settings.Add(new FontVariationSetting("wght", Math.Clamp(weight, axis.Minimum, axis.Maximum)));
+            }
+            else if (isItalic && axis.Tag == "ital")
+            {
+                settings.Add(new FontVariationSetting("ital", Math.Clamp(1.0, axis.Minimum, axis.Maximum)));
+            }
+            else if (isItalic && axis.Tag == "slnt")
+            {
+                settings.Add(new FontVariationSetting("slnt", Math.Clamp(-14.0, axis.Minimum, axis.Maximum)));
+            }
+        }
+
+        return settings.Count > 0 ? font.WithVariations([.. settings]) : font;
     }
 
     /// <summary>
-    /// A three band image of one color, made from memory rather than by a chain of operations.
+    /// Parses a font description such as <c>"sans bold 60"</c>, <c>"Inter SemiBold Italic 48"</c> or
+    /// <c>"sans 30"</c>. Sizes are in pixels.
     /// </summary>
-    private static Image Fill(int width, int height, (double R, double G, double B, double A) color)
+    internal static (string Family, int Weight, bool IsItalic, double Size) ParseFontSpec(string spec)
     {
-        var pixels = new byte[width * height * 3];
-        var pattern = pixels.AsSpan();
-        byte[] rgb = [(byte)color.R, (byte)color.G, (byte)color.B];
+        var tokens = spec.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var size = 32.0;
+        var weight = 400;
+        var isItalic = false;
+        var end = tokens.Length;
 
-        for (var i = 0; i < pixels.Length; i += 3)
+        if (end > 0)
         {
-            rgb.CopyTo(pattern[i..]);
+            var last = tokens[end - 1];
+            var numeric = last.EndsWith("px", StringComparison.OrdinalIgnoreCase) || last.EndsWith("pt", StringComparison.OrdinalIgnoreCase)
+                ? last[..^2]
+                : last;
+
+            if (double.TryParse(numeric, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) && parsed > 0)
+            {
+                size = parsed;
+                end--;
+            }
         }
 
-        return Image.NewFromMemory(pixels, width, height, 3, Enums.BandFormat.Uchar);
-    }
+        var familyTokens = new List<string>(end);
 
-    /// <summary>
-    /// An sRGB image with an alpha channel. A synthesized or grey image is copied with the sRGB interpretation, which
-    /// compositing needs.
-    /// </summary>
-    private static Image WithAlpha(Image image)
-    {
-        using var srgb = image.Interpretation == Enums.Interpretation.Srgb ? image.Copy() : image.Colourspace(Enums.Interpretation.Srgb);
-
-        if (srgb.HasAlpha())
+        for (var i = 0; i < end; i++)
         {
-            return srgb.Copy(interpretation: Enums.Interpretation.Srgb);
+            switch (tokens[i].ToLowerInvariant())
+            {
+                case "thin": weight = 100; break;
+                case "extralight" or "ultralight": weight = 200; break;
+                case "light": weight = 300; break;
+                case "regular" or "normal": weight = 400; break;
+                case "medium": weight = 500; break;
+                case "semibold" or "demibold": weight = 600; break;
+                case "bold": weight = 700; break;
+                case "extrabold" or "ultrabold": weight = 800; break;
+                case "black" or "heavy": weight = 900; break;
+                case "italic" or "oblique": isItalic = true; break;
+                default: familyTokens.Add(tokens[i]); break;
+            }
         }
 
-        using var joined = srgb.Bandjoin(255);
-        return joined.Cast(Enums.BandFormat.Uchar).Copy(interpretation: Enums.Interpretation.Srgb);
+        var family = familyTokens.Count > 0 ? string.Join(' ', familyTokens) : "sans";
+        return (family, weight, isItalic, size);
     }
 
-    private static string EscapeMarkup(string text) => text.Replace("&", "&amp;", StringComparison.Ordinal).Replace("<", "&lt;", StringComparison.Ordinal).Replace(">", "&gt;", StringComparison.Ordinal);
+    private static bool IsTransposed(ExifOrientation orientation) =>
+        orientation is ExifOrientation.LeftTop or ExifOrientation.RightTop or ExifOrientation.RightBottom or ExifOrientation.LeftBottom;
 
     /// <summary>
     /// <c>#rgb</c>, <c>#rgba</c>, <c>#rrggbb</c> or <c>#rrggbbaa</c>.
@@ -383,15 +673,8 @@ internal sealed class ImageProcessor
         return ((value >> 24) & 0xFF, (value >> 16) & 0xFF, (value >> 8) & 0xFF, value & 0xFF);
     }
 
-    private static byte[] ToArray(ReadOnlyMemory<byte> memory)
-    {
-        return MemoryMarshal.TryGetArray(memory, out var segment) && segment.Offset == 0 && segment.Count == segment.Array!.Length
-            ? segment.Array
-            : memory.ToArray();
-    }
-
     /// <summary>
-    /// Runs a libvips operation, its errors as <see cref="DouzeException"/>s (the first line of the libvips message).
+    /// Runs an imaging operation, translating <see cref="ImageException"/> into <see cref="DouzeException"/>.
     /// </summary>
     private static T Run<T>(Func<T> operation)
     {
@@ -399,10 +682,9 @@ internal sealed class ImageProcessor
         {
             return operation();
         }
-        catch (VipsException e)
+        catch (ImageException e)
         {
-            var message = e.Message.ReplaceLineEndings("\n").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            throw new DouzeException(string.Join(": ", message.Distinct()));
+            throw new DouzeException(e.Message);
         }
     }
 }

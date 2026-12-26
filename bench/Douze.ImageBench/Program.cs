@@ -2,17 +2,17 @@ using System.Diagnostics;
 using System.Globalization;
 using Douze.ImageBench;
 
-// Compares NetVips (libvips, what Douze uses) and SkiaSharp on Douze's image work, and the buffer path of Douze (the
-// whole source and every encoded variant in memory) with a streaming path (source file to output file through small
-// buffers, hashed while written). bench/README.md, "Images: NetVips or SkiaSharp, buffers or streams".
+// Compares Meziantou.Framework.Imaging (what Douze uses) and SkiaSharp on Douze's image work, and the buffer path of
+// Douze (the whole source and every encoded variant in memory) with a streaming path (source file to output file through
+// small buffers, hashed while written).
 //
-//   variants --lib vips|skia --io buffer|stream --inputs <dir|file> --out <dir> [--parallel 4] [--widths 640,1280]
-//            [--formats webp,jpeg] [--quality 82] [--memo] [--repeat 1]
-//   svg      --lib vips|skia --svg <file> --out <dir> [--count 100] [--parallel 4]
+//   variants --lib meziantou|skia --io buffer|stream --inputs <dir|file> --out <dir> [--parallel 4] [--widths 640,1280]
+//            [--formats webp,jpeg] [--quality 82] [--effort 5] [--memo] [--repeat 1]
+//   svg      --lib meziantou|skia --svg <file> --out <dir> [--count 100] [--parallel 4]
 //   compare  <dir a> <dir b>
 //
-// Every run prints one line: wall time, managed allocations, peak native malloc (polled), libvips' own high water
-// mark, the process' peak physical footprint, and the outputs. Run each in its own process (bench/image-bench.sh).
+// Every run prints one line: wall time, managed allocations, peak native malloc (polled), the process' peak physical
+// footprint, and the outputs. Run each in its own process (bench/image-bench.sh).
 
 if (args.Length == 0)
 {
@@ -37,7 +37,8 @@ switch (args[0])
 
 static int RunVariants(Options options)
 {
-    var pipeline = Pipelines.Create(options.Get("lib", "vips"));
+    int? effort = options.Has("effort") ? int.Parse(options.Get("effort"), CultureInfo.InvariantCulture) : null;
+    var pipeline = Pipelines.Create(options.Get("lib", "meziantou"), effort);
     var stream = options.Get("io", "buffer") == "stream";
     var inputs = Options.Inputs(options.Get("inputs"));
     var root = Directory.Exists(options.Get("inputs")) ? options.Get("inputs") : Path.GetDirectoryName(options.Get("inputs"))!;
@@ -128,7 +129,8 @@ static void Warmup(IPipeline pipeline, string input, string[] formats, int quali
 
 static int RunSvg(Options options)
 {
-    var pipeline = Pipelines.Create(options.Get("lib", "vips"));
+    int? effort = options.Has("effort") ? int.Parse(options.Get("effort"), CultureInfo.InvariantCulture) : null;
+    var pipeline = Pipelines.Create(options.Get("lib", "meziantou"), effort);
     var svg = File.ReadAllText(options.Get("svg"));
     var output = options.Get("out");
     var count = int.Parse(options.Get("count", "100"), CultureInfo.InvariantCulture);

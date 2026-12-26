@@ -2,7 +2,6 @@ using Douze.FileSystems;
 using Douze.Nodes;
 using Douze.Tests.Images;
 using Douze.Workflow;
-using NetVips;
 using Xunit;
 
 namespace Douze.Tests.Workflow.Steps;
@@ -40,8 +39,6 @@ public class SocialImageStepTests : StepTestBase
 
     private async Task<NodeObject> WriteSiteAsync(bool withFont = true)
     {
-        TestImages.RequireLibvips();
-
         await Source.WriteTextFileAsync("/_includes/og/card.svg.liquid", "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" width=\"1200\" height=\"630\"><rect width=\"1200\" height=\"630\" fill=\"{{ background }}\"/><image xlink:href=\"logo.svg\" x=\"20\" y=\"20\" width=\"100\" height=\"100\"/></svg>");
         await Source.WriteTextFileAsync("/_includes/og/logo.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><rect width=\"10\" height=\"10\" fill=\"#ff0000\"/></svg>");
         await Source.WriteTextFileAsync("/_includes/page.html", "<html><head><meta property=\"og:image\" content=\"{{ page | social_image_url: 'og/{{ slug }}.png' }}\"></head><body>{{ content }}</body></html>");
@@ -75,20 +72,18 @@ public class SocialImageStepTests : StepTestBase
         Assert.Equal(["/docs/a.html", "/docs/b.html", "/og/a.png"], result.Outputs.Select(x => x.Path.FullName));
 
         var png = await Output.ReadAllBytesAsync("/og/a.png");
-        Assert.Equal((1200, 630, "pngload_buffer", 4), TestImages.Describe(png));
+        Assert.Equal((1200, 630, "png", 4), TestImages.Describe(png));
 
         // The background of the template, the logo it references (inlined), and the text of the blocks.
         Assert.Equal([32, 64, 128, 255], TestImages.Pixel(png, 600, 610));
         Assert.Equal([255, 0, 0, 255], TestImages.Pixel(png, 70, 70));
 
-        // Without a font file (a machine without fonts), Pango may render nothing.
         if (TestImages.FontFile() != null)
         {
-            using var image = Image.NewFromBuffer(png);
-            using var title = image.Crop(80, 160, 1040, 220);
-            using var description = image.Crop(80, 400, 1040, 150);
-            Assert.True(title.ExtractBand(2).Max() > 240, "no white title");
-            Assert.True(description.ExtractBand(0).Max() > 240 && description.ExtractBand(1).Max() > 240, "no yellow description");
+            var title = TestImages.RegionStats(png, 80, 160, 1040, 220);
+            var description = TestImages.RegionStats(png, 80, 400, 1040, 150);
+            Assert.True(title.MaxB > 240, "no white title");
+            Assert.True(description.MaxR > 240 && description.MaxG > 240, "no yellow description");
         }
 
         // The page goes through as it is; the image is an output of its unit; the layout finds the same url.
@@ -100,10 +95,125 @@ public class SocialImageStepTests : StepTestBase
     }
 
     [Fact]
+    public async Task RendersHtmlAndCssTemplateDirectly()
+    {
+        await Source.WriteTextFileAsync("/_includes/og/logo.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"80\" height=\"80\"><rect width=\"80\" height=\"80\" fill=\"#ff0000\"/></svg>");
+        await Source.WriteTextFileAsync("/_includes/og/card.html.liquid", """
+            <!doctype html>
+            <html>
+            <head>
+              <style>
+                * { box-sizing: border-box; margin: 0; padding: 0; }
+                body {
+                  width: 1200px;
+                  height: 630px;
+                  display: flex;
+                  flex-direction: column;
+                  justify-content: space-between;
+                  padding: 64px;
+                  background: linear-gradient(135deg, #204080, #102040);
+                  color: #ffffff;
+                  font-family: sans-serif;
+                }
+                .header { display: flex; align-items: center; gap: 24px; }
+                h1 { font-size: 64px; font-weight: 700; color: #ffffff; }
+                p { font-size: 32px; color: #ffff00; }
+              </style>
+            </head>
+            <body>
+              <div class="header"><img src="logo.svg" width="80" height="80"></div>
+              <h1>{{ title }}</h1>
+              <p>{{ description }}</p>
+            </body>
+            </html>
+            """);
+        await Source.WriteTextFileAsync("/_includes/page.html", "<html><body>{{ content }}</body></html>");
+        await Source.WriteTextFileAsync("/docs/a.md", "---\nslug: a\ntitle: HTML Social Cards\ndescription: Flexbox and gradients\nlayout: page.html\n---\nA");
+
+        var with = With(
+            ("template", NodeValue.Create("og/card.html.liquid")),
+            ("output", NodeValue.Create("og/{{ slug }}.png")));
+
+        var result = await BuildSuccessfullyAsync(Og(with));
+        Assert.Equal(["/docs/a.html", "/og/a.png"], result.Outputs.Select(x => x.Path.FullName));
+
+        var png = await Output.ReadAllBytesAsync("/og/a.png");
+        Assert.Equal((1200, 630, "png", 4), TestImages.Describe(png));
+
+        // Top-left logo (64..144, 64..144) loaded via SiteDocumentLoader is red; background gradient has blue tint.
+        Assert.Equal([255, 0, 0, 255], TestImages.Pixel(png, 100, 100));
+        var bg = TestImages.Pixel(png, 10, 10);
+        Assert.True(bg[2] > bg[0] && bg[2] > 60, $"expected blue gradient background, got ({bg[0]},{bg[1]},{bg[2]})");
+
+        // Bundled WebPlatform font renders white title and yellow subtitle even without fontfile.
+        var title = TestImages.RegionStats(png, 64, 200, 1072, 220);
+        var subtitle = TestImages.RegionStats(png, 64, 420, 1072, 160);
+        Assert.True(title.MaxR > 240 && title.MaxG > 240 && title.MaxB > 240, "no white h1 text");
+        Assert.True(subtitle.MaxR > 240 && subtitle.MaxG > 240, "no yellow p text");
+
+        // Logo asset is recorded as a template dependency of the unit.
+        var unit = result["og"].Results.Single(x => x.Key.Unit == "/docs/a.md");
+        Assert.Contains("/_includes/og/logo.svg", unit.Dependencies.Templates.Select(x => x.Path.FullName));
+    }
+
+    [Fact]
+    public async Task RendersHtmlAndCssTemplateWithWebFont()
+    {
+        if (TestImages.FontFile() is not { } systemFont)
+        {
+            return;
+        }
+
+        await Source.WriteBinaryFileAsync("/assets/fonts/custom.ttf", await File.ReadAllBytesAsync(systemFont, TestContext.Current.CancellationToken));
+        await Source.WriteTextFileAsync("/_includes/og/card-font.html.liquid", """
+            <!doctype html>
+            <html>
+            <head>
+              <style>
+                @font-face {
+                  font-family: 'DouzeCardFont';
+                  src: url('/assets/fonts/custom.ttf') format('truetype');
+                }
+                * { box-sizing: border-box; margin: 0; padding: 0; }
+                body {
+                  width: 1200px;
+                  height: 630px;
+                  display: flex;
+                  align-items: center;
+                  justify-content: center;
+                  background: #0f172a;
+                  font-family: 'DouzeCardFont', sans-serif;
+                }
+                h1 { font-size: 72px; color: #38bdf8; }
+              </style>
+            </head>
+            <body>
+              <h1>{{ title }}</h1>
+            </body>
+            </html>
+            """);
+        await Source.WriteTextFileAsync("/_includes/page.html", "<html><body>{{ content }}</body></html>");
+        await Source.WriteTextFileAsync("/docs/a.md", "---\nslug: a\ntitle: Custom Web Font\nlayout: page.html\n---\nA");
+
+        var with = With(
+            ("template", NodeValue.Create("og/card-font.html.liquid")),
+            ("output", NodeValue.Create("og/{{ slug }}.png")));
+
+        var result = await BuildSuccessfullyAsync(Og(with));
+        var png = await Output.ReadAllBytesAsync("/og/a.png");
+
+        Assert.Equal((1200, 630, "png", 4), TestImages.Describe(png));
+        Assert.Equal([15, 23, 42, 255], TestImages.Pixel(png, 10, 10));
+        var center = TestImages.RegionStats(png, 100, 200, 1000, 230);
+        Assert.True(center.MaxB > 220 && center.MaxG > 160, "expected #38bdf8 title text");
+
+        var unit = result["og"].Results.Single(x => x.Key.Unit == "/docs/a.md");
+        Assert.Contains("/assets/fonts/custom.ttf", unit.Dependencies.Templates.Select(x => x.Path.FullName));
+    }
+
+    [Fact]
     public async Task StepsShareAFontFile()
     {
-        // Each step copies the font to its own folder: on Windows, the copy of the first step is mapped by Pango and
-        // cannot be written again.
         var with = await WriteSiteAsync();
         var second = (NodeObject)with.Clone();
         second["output"] = NodeValue.Create("og/second/{{ slug }}.png");

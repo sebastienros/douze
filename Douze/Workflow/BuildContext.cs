@@ -79,7 +79,7 @@ internal sealed class BuildContext : IAsyncDisposable
         _images = new Lazy<ImageProcessor>(() => options.Images(message =>
         {
             DependencyTracker.Current?.RecordWarning();
-            view.Message(LogLevel.Warning, null, $"libvips: {message}");
+            view.Message(LogLevel.Warning, null, $"images: {message}");
         }), LazyThreadSafetyMode.ExecutionAndPublication);
     }
 
@@ -151,10 +151,8 @@ internal sealed class BuildContext : IAsyncDisposable
     public ShortcodeRegistry Shortcodes { get; }    // the shortcodes of site.shortcodes, registered on the parser of Templates
 
     /// <summary>
-    /// The libvips bridge of the image features, created on first use, once per build: a build without image features
-    /// never loads it.
+    /// The image processor of the image features, created on first use, once per build.
     /// </summary>
-    /// <exception cref="DouzeException">libvips is missing; every unit that needs it fails with the install hint.</exception>
     public ImageProcessor Images => _images.Value;
 
     /// <summary>

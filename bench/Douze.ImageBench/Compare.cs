@@ -1,13 +1,16 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
-using SkiaSharp;
+using Meziantou.Framework.Imaging;
+using ImagingImage = Meziantou.Framework.Imaging.Image;
 
 namespace Douze.ImageBench;
 
 /// <summary>
-/// Compares two output folders of <c>variants</c>, file by file (matched by name without the hash): dimensions, size,
-/// and the PSNR of their pixels (decoded by SkiaSharp, composited on white), which tells whether they look the same:
-/// above 40 dB the difference is not visible, 30 to 40 dB is resampling and encoder noise.
+/// Compares two output folders of <c>variants</c> or <c>svg</c>, file by file (matched by name without the hash):
+/// dimensions, size, and the PSNR of their pixels (decoded as 8-bit unpremultiplied sRGB RGBA, composited on white),
+/// which tells whether they look the same: above 40 dB the difference is not visible, 30 to 40 dB is resampling and
+/// encoder noise.
 /// </summary>
 internal static partial class Compare
 {
@@ -30,8 +33,8 @@ internal static partial class Compare
             bytesA += new FileInfo(pathA).Length;
             bytesB += new FileInfo(pathB).Length;
 
-            using var imageA = Decode(pathA);
-            using var imageB = Decode(pathB);
+            var imageA = Decode(pathA);
+            var imageB = Decode(pathB);
 
             if (imageA.Width != imageB.Width || imageA.Height != imageB.Height)
             {
@@ -40,14 +43,15 @@ internal static partial class Compare
                 continue;
             }
 
-            psnrs.Add((Psnr(imageA, imageB), key));
+            psnrs.Add((Psnr(imageA.Pixels, imageB.Pixels), key));
         }
 
         psnrs.Sort();
         var median = psnrs.Count > 0 ? psnrs[psnrs.Count / 2].Psnr : 0;
+        var mean = psnrs.Count > 0 ? psnrs.Average(x => x.Psnr) : 0;
 
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
-            $"{pairs} pairs ({left.Count} and {right.Count} files), {sizeMismatch} with other dimensions, bytes {bytesA / 1024.0 / 1024:F1} MB against {bytesB / 1024.0 / 1024:F1} MB ({(double)bytesB / Math.Max(1, bytesA):P0}), PSNR median {median:F1} dB, lowest {string.Join(", ", psnrs.Take(3).Select(x => $"{x.Psnr:F1} dB ({x.Key})"))}"));
+            $"{pairs} pairs ({left.Count} and {right.Count} files), {sizeMismatch} with other dimensions, bytes {bytesA / 1024.0 / 1024:F2} MB ({bytesA} B) against {bytesB / 1024.0 / 1024:F2} MB ({bytesB} B) ({(double)bytesB / Math.Max(1, bytesA):P1}), PSNR median {median:F1} dB (mean {mean:F1} dB), lowest {string.Join(", ", psnrs.Take(3).Select(x => $"{x.Psnr:F1} dB ({x.Key})"))}"));
         return 0;
     }
 
@@ -59,22 +63,25 @@ internal static partial class Compare
     }
 
     /// <summary>
-    /// The pixels of an image as unpremultiplied RGBA, 8 bits per channel, whatever its format.
+    /// The pixels of an image as unpremultiplied sRGB RGBA, 8 bits per channel, whatever its format.
     /// </summary>
-    private static SKBitmap Decode(string path)
+    private static (int Width, int Height, byte[] Pixels) Decode(string path)
     {
-        using var codec = SKCodec.Create(path) ?? throw new InvalidOperationException($"cannot read '{path}'");
-        var info = new SKImageInfo(codec.Info.Width, codec.Info.Height, SKColorType.Rgba8888, SKAlphaType.Unpremul);
-        var bitmap = new SKBitmap(info);
-        codec.GetPixels(info, bitmap.GetPixels());
-        return bitmap;
+        using var image = ImagingImage.Load<Rgba32>(path);
+        var pixels = new byte[image.Width * image.Height * 4];
+        image.Frames[0].ProcessPixelRows(pixels, static (accessor, dst) =>
+        {
+            var rowBytes = accessor.Width * 4;
+            for (var y = 0; y < accessor.Height; y++)
+            {
+                MemoryMarshal.AsBytes(accessor.GetRowSpan(y)).CopyTo(dst.AsSpan(y * rowBytes, rowBytes));
+            }
+        });
+        return (image.Width, image.Height, pixels);
     }
 
-    // Over the raw pixels: GetPixel per pixel took minutes over a site's variants.
-    private static double Psnr(SKBitmap a, SKBitmap b)
+    private static double Psnr(byte[] pixelsA, byte[] pixelsB)
     {
-        var pixelsA = a.GetPixelSpan();
-        var pixelsB = b.GetPixelSpan();
         double sum = 0;
 
         for (var i = 0; i < pixelsA.Length; i += 4)

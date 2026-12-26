@@ -8,8 +8,9 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="NetVips" />
-    <PackageReference Include="NetVips.Native.osx-arm64" />
+    <PackageReference Include="Meziantou.Framework.Imaging" />
+    <PackageReference Include="Meziantou.Framework.WebPlatform" />
+    <PackageReference Include="Meziantou.Framework.WebPlatform.Imaging" />
     <PackageReference Include="SkiaSharp" />
     <PackageReference Include="SkiaSharp.NativeAssets.macOS" />
     <PackageReference Include="Svg.Skia" />

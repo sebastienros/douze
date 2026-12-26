@@ -43,16 +43,17 @@ steps:
 | [fork](fork.md) | map | every file | | Passes each file through and adds a copy at another path. |
 | [check-markdown](check-markdown.md) | map | `**/*.md` | | Reports the mistakes that Markdown shows as text: links, headings, tables, images. |
 | [markdown](markdown.md) | map | `**/*.md` | `markdown` | Renders Markdown to HTML. |
+| [html-to-markdown](html-to-markdown.md) | map | `**/*.html` | | Converts HTML pages to Markdown, with optional CSS selector extraction. |
 | [headings](headings.md) | map | `**/*.html` | | Gives headings ids, adds anchors, sets `headings`, `toc` and `page.heading`. |
 | [highlight](highlight.md) | map | `**/*.html` | | Highlights code fences with TextMate grammars and themes. |
 | [hover-typescript](hover-typescript.md) | reduce | `**/*.html` | | Adds TypeScript type information (twoslash) to fences. |
 | [hover-csharp](hover-csharp.md) | reduce | `**/*.html` | | Adds C# hovers and errors to fences, with Roslyn. |
 | [hover-go](hover-go.md) | reduce | `**/*.html` | | Adds Go hovers and errors to fences, with gopls. |
 | [check-code](check-code.md) | map | `**/*.html` | | Checks that code samples and generated files are well formed (YAML, JSON, XML, Liquid, `douze.yml`). |
-| [images](images.md) | map | `**/*.{png,jpg,jpeg,webp,avif,gif,svg}` | | Makes the variants of images and sets `image`. |
+| [images](images.md) | map | `**/*.{png,jpg,jpeg,webp,avif,jxl,gif,svg}` | | Makes the variants of images and sets `image`. |
 | [image-map](image-map.md) | reduce | every file | | Publishes `images`, the images by source url. |
 | [pictures](pictures.md) | map | `**/*.html` | | Rewrites the `<img>` of known images into responsive markup. |
-| [social-image](social-image.md) | map | `**/*.html`, `**/*.md` | | Renders an Open Graph image per page. |
+| [social-image](social-image.md) | map | `**/*.html`, `**/*.md` | | Renders an Open Graph image per page from an SVG or HTML and CSS template. |
 | [bundle](bundle.md) | reduce | every file with `inputs`, else `**/*.{js,mjs,cjs,ts,mts,cts,jsx,tsx,css}` | | Bundles, minifies and fingerprints scripts and stylesheets, with optional `package-lock.json` packages. |
 | [layout](layout.md) | map | `**/*.html` | `layout` | Applies layouts. |
 | [links](check-links.md#links) | map | `**/*.html` | | Reads the links and anchors of pages into `links` and `anchors`, and adds the [folder a site is served under](check-links.md#base-path). |

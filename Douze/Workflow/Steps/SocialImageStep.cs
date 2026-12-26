@@ -1,31 +1,33 @@
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Text;
-using System.Text.Encodings.Web;
 using System.Text.RegularExpressions;
 using Douze.FileSystems;
 using Douze.Images;
 using Douze.Liquid;
 using Douze.Nodes;
 using Fluid;
+using Meziantou.Framework.WebPlatform.Dom;
 
 namespace Douze.Workflow.Steps;
 
 /// <summary>
 /// <c>uses: social-image</c>. Renders a social (Open Graph) image per page: <c>with.template</c> (a Liquid template of the
-/// includes folder producing SVG) rendered with the page's model and rasterized at <c>with.width</c> by
-/// <c>with.height</c> (1200 by 630 by default), then each block of <c>with.text</c> rendered with Pango and composited
-/// over it, encoded as PNG at <c>with.output</c> (a Liquid template over the page's model). Pages for which
-/// <c>with.skip</c> (a Liquid expression) is true get none. The step is inline: it passes every page through as the same
-/// instance and adds the image to the outputs of the unit. Images the SVG references by a relative path (to the
-/// template's folder, or to the content folder with <c>/</c>) are inlined as data URIs, since the SVG is rasterized
-/// from memory.
+/// includes folder producing SVG, or HTML+CSS when the template name ends with <c>.html</c>/<c>.html.liquid</c>) rendered
+/// with the page's model and rasterized at <c>with.width</c> by <c>with.height</c> (1200 by 630 by default), then each
+/// block of <c>with.text</c> (if any) laid out and composited over it, encoded as PNG at <c>with.output</c> (a Liquid
+/// template over the page's model). Pages for which <c>with.skip</c> (a Liquid expression) is true get none. The step is
+/// inline: it passes every page through as the same instance and adds the image to the outputs of the unit. Images an SVG
+/// references by a relative path (to the template's folder, or to the content folder with <c>/</c>) are inlined as data
+/// URIs; HTML+CSS templates load local images, stylesheets and <c>@font-face</c> web fonts directly from the source
+/// tree through an in-memory <see cref="DocumentLoader"/>.
 /// </summary>
 internal sealed partial class SocialImageStep : Step, IMapStep
 {
     private static readonly GlobSet Pages = GlobSet.Parse(["**/*.html", "**/*.md"]);
 
     private readonly FPath _template;
+    private readonly bool _isHtmlTemplate;
     private readonly int _width;
     private readonly int _height;
     private readonly string _output;
@@ -35,11 +37,7 @@ internal sealed partial class SocialImageStep : Step, IMapStep
     private readonly Hash128 _skipHash;
     private readonly ImmutableArray<TextOptions> _text;
 
-    // Font files copied to the temporary folder of the step, where Pango reads them, by content hash. Each step has its
-    // own folder: on Windows a font Pango has mapped cannot be written again, by another step using the same font.
-    private readonly ConcurrentDictionary<Hash128, Lazy<Task<string>>> _fonts = new();
-
-    // The files the cards read (font files, images inlined in the SVG), read once per build: every card reads the same.
+    // The files the cards read (font files, images, stylesheets), read once per build: every card reads the same.
     private readonly ConcurrentDictionary<FPath, Lazy<Task<SourceFile>>> _sources = new();
 
     private sealed record SourceFile(byte[] Bytes, Hash128 Hash)
@@ -48,7 +46,7 @@ internal sealed partial class SocialImageStep : Step, IMapStep
 
         public string DataUri(FPath path)
         {
-            var type = (ImageFormats.Sniff(Bytes) ?? ImageFormats.FromExtension(path.GetExtensionWithDot()))?.ContentType ?? "application/octet-stream";
+            var type = ContentTypeFor(path, Bytes);
             return _dataUri ??= $"data:{type};base64,{Convert.ToBase64String(Bytes)}";
         }
     }
@@ -60,6 +58,7 @@ internal sealed partial class SocialImageStep : Step, IMapStep
         var options = new WithOptions(definition, "template", "width", "height", "output", "skip", "text");
 
         _template = new FPath(options.GetRequiredString("template")).ToRelative();
+        _isHtmlTemplate = IsHtmlTemplatePath(_template.FullName);
         _width = options.GetInt("width", 1200);
         _height = options.GetInt("height", 630);
         _output = options.GetRequiredString("output");
@@ -82,9 +81,13 @@ internal sealed partial class SocialImageStep : Step, IMapStep
         }
     }
 
-    public override StepShape NativeShape => StepShape.Map;
+    private static bool IsHtmlTemplatePath(string path) =>
+        path.EndsWith(".html", StringComparison.OrdinalIgnoreCase)
+        || path.EndsWith(".html.liquid", StringComparison.OrdinalIgnoreCase)
+        || path.EndsWith(".htm", StringComparison.OrdinalIgnoreCase)
+        || path.EndsWith(".htm.liquid", StringComparison.OrdinalIgnoreCase);
 
-    public override IEnumerable<Requirement> Requirements(BuildContext context) => [ImageProcessor.Requirement];
+    public override StepShape NativeShape => StepShape.Map;
 
     public override GlobSet DefaultMatch => Pages;
 
@@ -96,7 +99,6 @@ internal sealed partial class SocialImageStep : Step, IMapStep
     public override ValueTask InitializeAsync(BuildContext context, CancellationToken ct)
     {
         _renderOptions = context.MarkdownVersion(Name);
-        _fonts.Clear();
         _sources.Clear();
         return default;
     }
@@ -196,21 +198,20 @@ internal sealed partial class SocialImageStep : Step, IMapStep
         var loaded = await build.Templates.LoadAsync(_template, context.Dependencies, ct)
             ?? throw new DouzeException($"template '{_template}' not found in '{build.Site.IncludesFolder}'");
 
-        var svgContext = context.CreateTemplateContext(model, file, ct);
-        var svg = await loaded.Template.Template.RenderAsync(svgContext, OutputEncoders.Html);
-        svg = await InlineImagesAsync(svg, loaded.Path.GetDirectory(), context);
+        var templateContext = context.CreateTemplateContext(model, file, ct);
+        var rendered = await loaded.Template.Template.RenderAsync(templateContext, OutputEncoders.Html);
 
         var blocks = new List<TextBlock>(_text.Length);
 
         foreach (var text in _text)
         {
             var value = await RenderAsync(text.Value, text.ValueHash, text.IsLiteral, $"text of step '{Name}'", model, file, context, ct);
-            var fontFile = text.FontFile == null ? null : await FontFileAsync(text.FontFile, context);
+            ReadOnlyMemory<byte>? fontBytes = text.FontFile == null ? null : await FontBytesAsync(text.FontFile, context);
 
             blocks.Add(new TextBlock(
                 value.Trim(),
                 text.Font,
-                fontFile,
+                fontBytes,
                 text.X,
                 text.Y,
                 text.Width ?? _width - text.X,
@@ -221,7 +222,22 @@ internal sealed partial class SocialImageStep : Step, IMapStep
 
         var path = OutputPath(await RenderAsync(_output, _outputHash, _outputIsLiteral, $"output of step '{Name}'", model, file, context, ct));
         var images = build.Images;
-        var png = images.Compose(images.Rasterize(svg, _width, _height), blocks);
+        ReadOnlyMemory<byte> png;
+
+        if (_isHtmlTemplate)
+        {
+            var loader = new SiteDocumentLoader(this, context);
+            var baseUrl = "https://douze.local" + loaded.Path.FullName;
+
+            png = blocks.Count == 0
+                ? await images.RenderHtmlAsPngAsync(rendered, _width, _height, loader, baseUrl, ct)
+                : images.Compose(await images.RenderHtmlAsync(rendered, _width, _height, loader, baseUrl, ct), blocks);
+        }
+        else
+        {
+            var svg = await InlineImagesAsync(rendered, loaded.Path.GetDirectory(), context);
+            png = images.Compose(images.Rasterize(svg, _width, _height), blocks);
+        }
 
         context.AddOutput(new VirtualFile(path, FileContent.FromBytes(png, isText: false), Metadata.Empty, ImageFormats.Png.ContentType, Provenance.Source));
 
@@ -308,10 +324,10 @@ internal sealed partial class SocialImageStep : Step, IMapStep
     private static partial Regex Reference();
 
     /// <summary>
-    /// A font file of the source folder, copied once per build to the temporary folder for Pango, which reads fonts
-    /// from the disk; recorded as a dependency of the unit.
+    /// Reads a font file of the source folder directly into memory (cached once per build, never written to disk)
+    /// and records it as a dependency of the unit.
     /// </summary>
-    private async ValueTask<string> FontFileAsync(string fontFile, StepContext context)
+    private async ValueTask<byte[]> FontBytesAsync(string fontFile, StepContext context)
     {
         var path = FPath.Combine(FPath.Root, new FPath(fontFile.TrimStart('/')));
         var source = context.Build.Source;
@@ -321,17 +337,7 @@ internal sealed partial class SocialImageStep : Step, IMapStep
             throw new DouzeException($"font file '{fontFile}' not found");
         }
 
-        var (bytes, hash) = await ReadAsync(path, fontFile, context);
-
-        return await _fonts.GetOrAdd(hash, static (hash, state) => new Lazy<Task<string>>(async () =>
-        {
-            var folder = Path.Combine(state.Context.Build.TempRoot, "fonts", state.Name);
-            Directory.CreateDirectory(folder);
-
-            var file = Path.Combine(folder, hash + state.Path.GetExtensionWithDot().ToLowerInvariant());
-            await File.WriteAllBytesAsync(file, state.Bytes);
-            return file;
-        }, LazyThreadSafetyMode.ExecutionAndPublication), (Context: context, Name, Path: path, Bytes: bytes)).Value;
+        return (await ReadAsync(path, fontFile, context)).Bytes;
     }
 
     /// <summary>
@@ -348,5 +354,81 @@ internal sealed partial class SocialImageStep : Step, IMapStep
 
         context.Dependencies.RecordTemplate(path, file.Hash);
         return file;
+    }
+
+    private async ValueTask<(FPath Path, SourceFile File)?> TryReadVirtualAsync(string requestPath, StepContext context)
+    {
+        var decoded = Uri.UnescapeDataString(requestPath);
+
+        if (decoded.Contains("..", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var direct = FPath.Combine(FPath.Root, new FPath(decoded.TrimStart('/')));
+        var source = context.Build.Source;
+
+        if ((await source.GetFileEntryAsync(direct)).Exists)
+        {
+            return (direct, await ReadAsync(direct, decoded, context));
+        }
+
+        context.Dependencies.RecordExistence(direct, exists: false);
+
+        // Root-relative references in HTML templates (e.g. /images/logo.png) may live under the site's content folder.
+        var inContent = FPath.Combine(context.Build.Site.ContentFolder, new FPath(decoded.TrimStart('/')));
+
+        if (inContent != direct)
+        {
+            if ((await source.GetFileEntryAsync(inContent)).Exists)
+            {
+                return (inContent, await ReadAsync(inContent, decoded, context));
+            }
+
+            context.Dependencies.RecordExistence(inContent, exists: false);
+        }
+
+        return null;
+    }
+
+    private static string ContentTypeFor(FPath path, byte[] bytes)
+    {
+        var ext = path.GetExtensionWithDot().ToLowerInvariant();
+        return ext switch
+        {
+            ".css" => "text/css; charset=utf-8",
+            ".woff2" => "font/woff2",
+            ".woff" => "font/woff",
+            ".ttf" => "font/ttf",
+            ".otf" => "font/otf",
+            ".ttc" => "font/collection",
+            _ => (ImageFormats.Sniff(bytes) ?? ImageFormats.FromExtension(ext))?.ContentType ?? "application/octet-stream",
+        };
+    }
+
+    /// <summary>
+    /// Serves local resources (images, CSS, <c>@font-face</c> web fonts) to HTML+CSS social cards from the build's
+    /// source file system while blocking all external network traffic.
+    /// </summary>
+    private sealed class SiteDocumentLoader(SocialImageStep step, StepContext context) : DocumentLoader
+    {
+        public override async ValueTask<DocumentResource?> LoadAsync(DocumentRequest request, CancellationToken cancellationToken)
+        {
+            if (!Uri.TryCreate(request.Url, UriKind.Absolute, out var uri)
+                || !string.Equals(uri.Host, "douze.local", StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            if (await step.TryReadVirtualAsync(uri.AbsolutePath, context) is not var (path, file))
+            {
+                return null;
+            }
+
+            return new DocumentResource(file.Bytes)
+            {
+                Headers = [new KeyValuePair<string, string>("Content-Type", ContentTypeFor(path, file.Bytes))],
+            };
+        }
     }
 }
