@@ -198,6 +198,8 @@ validate-html:
   run: "npx html-validate {{ inputs }}"
 ```
 
+The command reads copies in a temporary folder, but its messages name the files of the site, such as `/css/site.css`.
+
 For the syntax of code samples (YAML, JSON, XML, Liquid, `douze.yml`) and of generated feeds, the built-in
 [check-code](../reference/steps/check-code.md) step needs no tool. Neither does
 [check-markdown](../reference/steps/check-markdown.md), for the mistakes of the Markdown itself.

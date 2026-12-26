@@ -276,6 +276,8 @@ internal sealed class BundleStep : Step, IReduceStep
             {
                 _watchedFiles.Add(externalInput);
             }
+
+            await RecordExternalInputAsync(externalInput, context, ct);
         }
 
         var emitted = new VirtualFile[result.Files.Count];
@@ -313,6 +315,23 @@ internal sealed class BundleStep : Step, IReduceStep
 
         var scope = new SiteScope($"step:{Name}", new NodeObject { [_scopeName] = manifest });
         return new StepOutput(FileList.Of(emitted), scope);
+    }
+
+    /// <summary>
+    /// Makes the result depend on a file that is not an input of the step.
+    /// </summary>
+    private static async ValueTask RecordExternalInputAsync(string file, StepContext context, CancellationToken ct)
+    {
+        var relative = context.Build.Site.SourceDirectory is { } source ? Path.GetRelativePath(source, file).Replace(Path.DirectorySeparatorChar, '/') : null;
+
+        if (relative == null || relative.StartsWith("../", StringComparison.Ordinal) || Path.IsPathRooted(relative))
+        {
+            // Dependencies are files of the source folder: nothing would tell the next build that this one changed.
+            context.SkipCache = true;
+            return;
+        }
+
+        context.Dependencies.RecordTemplate(new FPath("/" + relative), Hash128.Of(await File.ReadAllBytesAsync(file, ct)));
     }
 
     private static string? ResolveLockDiskPath(BuildContext context, string packages)

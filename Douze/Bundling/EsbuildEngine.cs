@@ -139,16 +139,20 @@ internal sealed partial class EsbuildEngine : IBundlerEngine
                 "",
                 ct);
 
-            var diagnostics = ParseDiagnostics(run.Stderr, inputRoot, request.SourceDirectory);
+            // The staged files are deleted after the run: the messages name the files of the site.
+            var stderr = staged && !request.KeepTemp ? SitePaths.Restore(run.Stderr, tempDir, workingDir) : run.Stderr;
+            var diagnostics = ParseDiagnostics(stderr, inputRoot, request.SourceDirectory);
 
             if (run.ExitCode != 0)
             {
                 var errors = diagnostics.Where(d => !d.IsWarning).Select(d => d.Format()).ToArray();
-                var detail = errors.Length > 0 ? string.Join(Environment.NewLine, errors) : ProcessRunner.Tail(run.Stderr);
+                var detail = errors.Length > 0 ? string.Join(Environment.NewLine, errors) : ProcessRunner.Tail(stderr);
                 throw new DouzeException(detail.Length > 0 ? detail : $"esbuild exited with code {run.ExitCode}");
             }
 
-            return await ReadOutputsAsync(outDir, metaPath, workingDir, inputRoot, tempDir, request.NodeModulesPath, entryByDiskPath, options, diagnostics, ct);
+            var inputFiles = request.Files.Select(x => RealPath(ToDiskPath(inputRoot, x.Path))).ToHashSet(PathComparer);
+
+            return await ReadOutputsAsync(outDir, metaPath, workingDir, inputFiles, request.SourceDirectory ?? inputRoot, tempDir, request.NodeModulesPath, entryByDiskPath, options, diagnostics, ct);
         }
         finally
         {
@@ -382,7 +386,8 @@ internal sealed partial class EsbuildEngine : IBundlerEngine
         string outDir,
         string metaPath,
         string workingDir,
-        string inputRoot,
+        HashSet<string> inputFiles,
+        string sourceDirectory,
         string tempDir,
         string? nodeModulesPath,
         Dictionary<string, FPath> entryByDiskPath,
@@ -420,7 +425,6 @@ internal sealed partial class EsbuildEngine : IBundlerEngine
             using var document = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
             var root = document.RootElement;
 
-            var inputPrefix = Path.TrimEndingDirectorySeparator(RealPath(inputRoot)) + Path.DirectorySeparatorChar;
             var tempPrefix = Path.TrimEndingDirectorySeparator(RealPath(tempDir)) + Path.DirectorySeparatorChar;
             var pkgPrefix = nodeModulesPath != null
                 ? Path.TrimEndingDirectorySeparator(RealPath(nodeModulesPath)) + Path.DirectorySeparatorChar
@@ -432,12 +436,13 @@ internal sealed partial class EsbuildEngine : IBundlerEngine
                 {
                     var fullInput = RealPath(Path.Combine(workingDir, prop.Name));
 
-                    if (!fullInput.StartsWith(inputPrefix, PathComparison)
+                    if (!inputFiles.Contains(fullInput)
                         && !fullInput.StartsWith(tempPrefix, PathComparison)
                         && (pkgPrefix == null || !fullInput.StartsWith(pkgPrefix, PathComparison))
                         && File.Exists(fullInput))
                     {
-                        externalInputs.Add(fullInput);
+                        // From the source folder as the build knows it, not from its real path.
+                        externalInputs.Add(Path.GetFullPath(Path.Combine(sourceDirectory, Path.GetRelativePath(workingDir, fullInput))));
                     }
                 }
             }

@@ -15,7 +15,8 @@ namespace Douze.Workflow.Commands;
 /// <c>{{ outputs }}</c>, <c>&lt;...&gt;/out</c> is created empty and the files the command writes there (those matching
 /// <c>outputs</c>) are read back, with the metadata of an optional <c>douze-outputs.json</c>. Otherwise nothing is written
 /// to disk and the step emits no files. stdout is forwarded as debug messages. The unit folder is deleted after the run,
-/// unless <c>--verbose</c>.
+/// unless <c>--verbose</c>: what the command wrote to stderr then names the files of the site instead
+/// (<see cref="SitePaths"/>).
 /// </remarks>
 internal sealed class BatchCommandStep : CommandStep, IReduceStep, IGroupStep
 {
@@ -51,7 +52,7 @@ internal sealed class BatchCommandStep : CommandStep, IReduceStep, IGroupStep
     {
         if (!Template.UsesInputs && !Template.UsesOutputs)
         {
-            await ExecuteAsync(CreateModel(), what, context, ct);
+            await ExecuteAsync(CreateModel(), null, what, context, ct);
             return FileList.None;
         }
 
@@ -76,7 +77,7 @@ internal sealed class BatchCommandStep : CommandStep, IReduceStep, IGroupStep
 
             await ExecuteAsync(CreateModel(
                 Template.UsesInputs ? inputs : null,
-                Template.UsesOutputs ? outputs : null), what, context, ct);
+                Template.UsesOutputs ? outputs : null), folder, what, context, ct);
 
             return Template.UsesOutputs ? await ReadOutputsAsync(files, outputs, ct) : FileList.None;
         }
@@ -89,7 +90,7 @@ internal sealed class BatchCommandStep : CommandStep, IReduceStep, IGroupStep
         }
     }
 
-    private async ValueTask ExecuteAsync(CommandModel model, string what, StepContext context, CancellationToken ct)
+    private async ValueTask ExecuteAsync(CommandModel model, string? folder, string what, StepContext context, CancellationToken ct)
     {
         var info = await CreateStartInfoAsync(model, [], ct);
 
@@ -103,6 +104,12 @@ internal sealed class BatchCommandStep : CommandStep, IReduceStep, IGroupStep
             Name,
             what,
             ct);
+
+        // The folder is deleted after the run: a path in it leads nowhere.
+        if (folder != null && !Build.Options.Verbose)
+        {
+            result = result with { Stderr = SitePaths.Restore(result.Stderr, folder, WorkingDirectory) };
+        }
 
         Check(result, what, context);
     }

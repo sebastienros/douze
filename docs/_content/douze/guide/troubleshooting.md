@@ -73,9 +73,10 @@ error of the build. `--keep-going` makes the failing step process its other file
 [writes the pages that did not fail](../reference/cli.md#failures). `--fail-fast` stops everything on the first error.
 [`--warnings-as-errors`](../reference/cli.md#warnings-as-errors) makes warnings fail the build too.
 
-`-v` (`--verbose`) adds stack traces, a line per unit in the plain view, and the output of batch commands, whose working
-folders under `.douze/tmp/` it keeps. `--print-workflow` prints the workflow the build runs, the default steps
-included, to check what a `douze.yml` really does.
+`-v` (`--verbose`) adds stack traces, a line per unit in the plain view, and the output of batch commands. It keeps
+their working folders under `.douze/tmp/`, and their messages then name the files there instead of the files of the
+site. `--print-workflow` prints the workflow the build runs, the default steps included, to check what a `douze.yml`
+really does.
 
 ## Exit codes
 

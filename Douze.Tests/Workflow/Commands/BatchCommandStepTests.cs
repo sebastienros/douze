@@ -149,4 +149,32 @@ public class BatchCommandStepTests : CommandTestBase
         Assert.NotEmpty(result["group"].Errors);
         Assert.All(result["group"].Errors, x => Assert.Matches(@"^command exited with code 2 for group '/(blog|docs)/': first line\r?\nit failed$", x.Message));
     }
+
+    [Fact]
+    public async Task MessagesNameTheFilesOfTheSite()
+    {
+        await WritePagesAsync();
+
+        var result = await RunAsync(Workflow(
+            Command("fail", Tool("report", "{{ inputs }}", "1"), CommandMode.Batch, inputs: ["blog/*.html"]),
+            Command("group", Tool("report", "{{ inputs }}", "1"), CommandMode.Batch, inputs: ["docs/*.html"], groupBy: "dir"),
+            Command("warn", Tool("report", "{{ inputs }}", "0"), CommandMode.Batch, inputs: ["docs/*.html"], stderr: StderrPolicy.Warn)));
+
+        Assert.Equal($"command exited with code 1: /blog/a.html(1,2): broken{Environment.NewLine}/blog/b.html(1,2): broken", result["fail"].Errors.Single().Message);
+        Assert.Equal("command exited with code 1 for group '/docs/': /docs/c.html(1,2): broken", result["group"].Errors.Single().Message);
+        Assert.Contains(Messages, x => x is { Level: LogLevel.Warning, Step: "warn", Message: "command wrote to stderr: /docs/c.html(1,2): broken" });
+    }
+
+    [Fact]
+    public async Task MessagesNameTheTemporaryFilesThatVerboseKeeps()
+    {
+        await WritePagesAsync();
+
+        var result = await RunAsync(Workflow(
+            Command("fail", Tool("report", "{{ inputs }}", "1"), CommandMode.Batch, inputs: ["docs/*.html"])), verbose: true);
+
+        var file = Path.Combine(Assert.Single(Directory.GetDirectories(TempRoot)), "fail", "all", "in", "docs", "c.html");
+        Assert.True(File.Exists(file));
+        Assert.Equal($"command exited with code 1: {file}(1,2): broken", result["fail"].Errors.Single().Message);
+    }
 }

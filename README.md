@@ -1288,7 +1288,8 @@ When it references `{{ outputs }}`, that folder starts empty, and once the comma
 outputs: a step that should keep them uses `match` to consume only what it needs. A command that uses neither (the
 Pagefind example) gets nothing on disk, and its step emits no files. stdout is shown with `--verbose`.
 
-The folders are under `<source>/.douze/tmp/` (`--cache-dir`), and are deleted after the run unless `--verbose`.
+The folders are under `<source>/.douze/tmp/` (`--cache-dir`), and are deleted after the run unless `--verbose`. The errors
+and warnings of the command name the files of the site (`/js/main.js:2:2`) instead of their copies in a deleted folder.
 
 ## worker
 
