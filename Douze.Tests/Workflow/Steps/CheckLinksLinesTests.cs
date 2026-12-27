@@ -95,6 +95,68 @@ public class CheckLinksLinesTests : CacheTestBase
     }
 
     [Fact]
+    public async Task FrontMatterLinks()
+    {
+        const string Page = "---\nlayout: page.html\nhero:\n  - label: a\n    link: /gone/\n  - link: setup.md\n---\n";
+        await Source.WriteTextFileAsync("/_includes/page.html", "{% for x in hero %}<a href=\"{{ x.link }}\">x</a>{% endfor %}\n{{ content }}");
+        await Source.WriteTextFileAsync("/_content/setup.md", "# Setup\n");
+        await Source.WriteTextFileAsync("/_content/a.md", Page);
+        await Source.WriteTextFileAsync("/_content/b.html", Page);
+        // The text of the page has the link: the front matter may have the url for something else.
+        await Source.WriteTextFileAsync("/_content/c.md", Page + "\n[x](/gone/)\n");
+        // Rendered in the text, where a link to a file is rewritten.
+        await Source.WriteTextFileAsync("/_content/d.md", "+++\nnext = \"setup.md#gone\"\n+++\n\n\n[x]({{ next }})\n");
+
+        Assert.Equal(
+            [
+                "/a/index.html (/_content/a.md): broken link '/gone/' (line 5)",
+                "/a/index.html (/_content/a.md): broken link 'setup.md' (line 6)",
+                "/b/index.html (/_content/b.html): broken link '/gone/' (line 5)",
+                "/b/index.html (/_content/b.html): broken link 'setup.md' (line 6)",
+                "/c/index.html (/_content/c.md): broken link 'setup.md' (line 6)",
+                "/c/index.html (/_content/c.md): broken link '/gone/' (line 9)",
+                "/d/index.html (/_content/d.md): missing anchor '#gone' in '/setup/' (line 2)",
+            ],
+            await ErrorsAsync());
+    }
+
+    /// <summary>
+    /// The home page of the theme, whose links are all in its front matter.
+    /// </summary>
+    [Fact]
+    public async Task HomePageOfTheTheme()
+    {
+        await Source.WriteTextFileAsync("/_content/index.md", """
+            ---
+            title: Home
+            layout: theme/home.html
+            hero:
+              title: Hello
+              image: gone.png
+              actions:
+                - label: Start
+                  link: /start/
+            features:
+              - title: Fast
+                link: /setup/#gone
+            ---
+            """);
+        await Source.WriteTextFileAsync("/_content/setup.md", "---\ntitle: Setup\n---\n");
+        var settings = WorkflowLoader.Load("site: { theme: docs }\n", "douze.yml");
+        Site = await SiteOptions.DetectAsync(Source, Output, null, null, settings.Site, settings.Markdown);
+
+        var result = await BuildAsync(settings.Workflow, Options());
+
+        Assert.Equal(
+            [
+                "/index.html (/_content/index.md): broken link 'gone.png' (line 6)",
+                "/index.html (/_content/index.md): broken link '/start/' (line 9)",
+                "/index.html (/_content/index.md): missing anchor '#gone' in '/setup/' (line 12)",
+            ],
+            Assert.Single(result.Errors).Message.Split(Environment.NewLine));
+    }
+
+    [Fact]
     public async Task HtmlPages()
     {
         await Source.WriteTextFileAsync("/_content/page.html", "---\ntitle: Page\n---\n{% for i in (1..5) %}\n<br>\n{% endfor %}\n<a href=\"/gone/\">x</a>");

@@ -109,6 +109,53 @@ internal static class TomlHelper
         }
     }
 
+    /// <summary>
+    /// Reads the strings of a TOML text, at any depth, each with its top level key and the line it starts at, 1 based.
+    /// </summary>
+    /// <exception cref="TomlSyntaxException">The text is not valid TOML.</exception>
+    public static void ReadStrings(string content, Action<string, string, int> add)
+    {
+        try
+        {
+            using var document = TomlDocument.Parse(Encoding.UTF8.GetBytes(content), DocumentOptions);
+
+            foreach (var property in document.RootElement.EnumerateTable())
+            {
+                Read(property.Name, property.Value);
+            }
+        }
+        catch (TomlException e)
+        {
+            throw ToSyntaxException(e);
+        }
+
+        void Read(string key, TomlElement element)
+        {
+            switch (element.ValueKind)
+            {
+                case TomlValueKind.String when element.GetSourceSpan() is { } span:
+                    add(key, element.GetString(), span.Start.Line + 1);
+                    break;
+
+                case TomlValueKind.Array:
+                    foreach (var item in element.EnumerateArray())
+                    {
+                        Read(key, item);
+                    }
+
+                    break;
+
+                case TomlValueKind.Table:
+                    foreach (var property in element.EnumerateTable())
+                    {
+                        Read(key, property.Value);
+                    }
+
+                    break;
+            }
+        }
+    }
+
     private static NodeObject ConvertTable(TomlElement table)
     {
         var count = table.GetPropertyCount();

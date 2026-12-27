@@ -176,9 +176,11 @@ error: check-links: /docs/guide/index.html (/_content/docs/guide.md): broken lin
 /docs/guide/index.html (/_content/docs/guide.md): broken link '/about-us/' (line 96 of the HTML)
 ```
 
-- A link that is not in the text of the source file has its line in the HTML of the page, and the message says so: the
-  link of a layout, an include or a shortcode, one in the front matter, or a url that a Liquid expression builds. So does
-  a page without a source file, such as those of an API reference.
+- A url in the front matter that a template makes a link, such as the `hero` of a home page, has its line there, unless
+  the text of the page has a link with the same url.
+- A link that is not in the source file has its line in the HTML of the page, and the message says so: the link of a
+  layout, an include or a shortcode, or a url that a Liquid expression builds. So does a page without a source file, such
+  as those of an API reference.
 - A url that the file has at several lines is reported at each of them.
 - The line of a reference link (`[setup][s]`) is the one of its definition (`[s]: /docs/setup/`), where the url is.
 - The link to a page is shown with the url of the page: `setup.md#install` is `#install` in `/docs/setup/`.

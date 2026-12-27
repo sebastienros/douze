@@ -1,12 +1,13 @@
 using Douze.FileSystems;
 using Douze.Workflow;
+using Douze.Workflow.Steps;
 
 namespace Douze.Markdown;
 
 /// <summary>
 /// The links that the source file of a page has, with their lines in that file: in the HTML of the page, the front matter
 /// is gone, Liquid and a layout added lines, and <see cref="LinkRewriter"/> changed the urls of the links to files. A link
-/// that something else wrote (a layout, an include, a shortcode) is not in the file.
+/// that something else wrote (a layout, an include, a shortcode) is not in the file, unless its url is in the front matter.
 /// </summary>
 internal sealed class SourceLinks
 {
@@ -17,6 +18,9 @@ internal sealed class SourceLinks
     // By url, decoded; and for a link to a file, by that file and what follows the path of the url.
     private readonly Dictionary<string, SortedSet<int>> _urls = new(StringComparer.Ordinal);
     private readonly Dictionary<(FPath File, string Suffix), SortedSet<int>> _files = [];
+
+    // The urls of the front matter. Only a template knows whether they are links: they count when the text has no such link.
+    private SourceLinks? _frontMatter;
 
     private SourceLinks(LocaleSet locales)
     {
@@ -42,9 +46,10 @@ internal sealed class SourceLinks
         context.Dependencies.RecordTemplate(path, Hash128.Of(bytes));
         var text = await FileContent.FromBytes(bytes, isText: true).ReadTextAsync(ct);
 
-        return path.GetExtensionWithDot() == ".md"
-            ? OfMarkdown(text, page.Metadata.Directory, context.Build.Markdown, context.Build.Urls)
-            : OfHtml(text);
+        var directory = page.Metadata.Directory;
+        var links = path.GetExtensionWithDot() == ".md" ? OfMarkdown(text, directory, context.Build.Markdown, context.Build.Urls) : OfHtml(text);
+        links._frontMatter = OfFrontMatter(text, directory, context.Build.Urls);
+        return links;
     }
 
     /// <param name="text">The source file, with its front matter.</param>
@@ -57,21 +62,34 @@ internal sealed class SourceLinks
         var markdown = FrontMatter.Split(text).Content;
         var above = text.AsSpan(0, text.Length - markdown.Length).Count('\n');
 
-        foreach (var (url, markdownLine) in renderer.FindLinks(markdown))
+        foreach (var (url, line) in renderer.FindLinks(markdown))
         {
-            var line = above + markdownLine;
-            Add(result._urls, Decode(url), line);
+            result.Add(url, above + line, directory, urls);
+        }
 
-            // What LinkRewriter makes of a link to a file. The url of a page can be any: it is known by its source file.
-            if (LinkRewriter.TrySplit(url, out var path, out var suffix) && LinkRewriter.Resolve(directory, path) is { } file)
+        return result;
+    }
+
+    /// <summary>
+    /// The values of the front matter that a template can make a link.
+    /// </summary>
+    internal static SourceLinks OfFrontMatter(string text, FPath directory, SourceUrls urls)
+    {
+        var result = new SourceLinks(urls.Locales);
+        var lines = text.Split('\n');
+
+        foreach (var (key, value, line) in FrontMatter.Strings(text))
+        {
+            // The addresses of the page and its layout are not links.
+            var isLink = key is not (PermalinkResolver.Key or RedirectsStep.DefaultKey or VersionsStep.MovedFromKey or LayoutStep.Key)
+                // Neither is a word, such as a tag or a title.
+                && value.AsSpan().IndexOfAny("/#.") >= 0
+                // The line of a value on several lines is the one it starts at, which does not show it.
+                && line <= lines.Length && lines[line - 1].Contains(value, StringComparison.Ordinal);
+
+            if (isLink)
             {
-                suffix = Decode(suffix);
-                Add(result._files, (urls.Locales.OriginalOf(file), suffix), line);
-
-                if (urls.IsContent(file))
-                {
-                    Add(result._urls, urls.Of(file) + suffix, line);
-                }
+                result.Add(value, line, directory, urls);
             }
         }
 
@@ -118,7 +136,24 @@ internal sealed class SourceLinks
             }
         }
 
-        return lines;
+        return lines.Count == 0 && _frontMatter != null ? _frontMatter.Find(url, target) : lines;
+    }
+
+    private void Add(string url, int line, FPath directory, SourceUrls urls)
+    {
+        Add(_urls, Decode(url), line);
+
+        // What LinkRewriter makes of a link to a file. The url of a page can be any: it is known by its source file.
+        if (LinkRewriter.TrySplit(url, out var path, out var suffix) && LinkRewriter.Resolve(directory, path) is { } file)
+        {
+            suffix = Decode(suffix);
+            Add(_files, (urls.Locales.OriginalOf(file), suffix), line);
+
+            if (urls.IsContent(file))
+            {
+                Add(_urls, urls.Of(file) + suffix, line);
+            }
+        }
     }
 
     private static void Add<TKey>(Dictionary<TKey, SortedSet<int>> lines, TKey key, int line) where TKey : notnull

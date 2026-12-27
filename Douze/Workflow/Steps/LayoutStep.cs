@@ -16,6 +16,7 @@ namespace Douze.Workflow.Steps;
 /// </summary>
 internal sealed class LayoutStep : Step, IMapStep
 {
+    public const string Key = "layout";
     public const int MaxDepth = 32;
 
     private static readonly GlobSet HtmlFiles = GlobSet.Parse(["**/*.html"]);
@@ -58,7 +59,7 @@ internal sealed class LayoutStep : Step, IMapStep
 
     public async ValueTask<FileList> ProcessAsync(VirtualFile file, StepContext context, CancellationToken ct)
     {
-        if (!context.Scopes.TryResolve(file.Metadata, "layout", null, context.Dependencies, out var node, out _) || LayoutName(node) is not { } layout)
+        if (!context.Scopes.TryResolve(file.Metadata, Key, null, context.Dependencies, out var node, out _) || LayoutName(node) is not { } layout)
         {
             return FileList.Of(file);
         }
@@ -141,7 +142,7 @@ internal sealed class LayoutStep : Step, IMapStep
             fallback = Layer(loaded.FrontMatter, fallback);
             entries.Add(new ChainEntry(loaded, fallback));
 
-            if (LayoutName(loaded.FrontMatter["layout"]) is not { } next)
+            if (LayoutName(loaded.FrontMatter[Key]) is not { } next)
             {
                 break;
             }

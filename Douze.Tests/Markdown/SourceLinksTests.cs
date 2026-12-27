@@ -6,7 +6,8 @@ using Xunit;
 namespace Douze.Tests.Markdown;
 
 /// <summary>
-/// <see cref="MarkdownRenderer.FindLinks"/> and <see cref="SourceLinks"/>: the lines of the links of a source file.
+/// <see cref="MarkdownRenderer.FindLinks"/> and <see cref="SourceLinks"/>: the lines of the links of a source file, those of
+/// its front matter included.
 /// </summary>
 public class SourceLinksTests
 {
@@ -15,11 +16,10 @@ public class SourceLinksTests
 
     private static MarkdownRenderer Renderer(MarkdownOptions? options = null) => new(options ?? new MarkdownOptions(), new MemoryFileSystem(), TestUrls.Content);
 
-    private static SourceLinks Links(string text, LocaleSet? locales = null)
-    {
-        var urls = new SourceUrls("/_content/", (locales ?? LocaleSet.None).WithContentFolder("/_content/"), [new UrlRoot("/_content/", FPath.Root)], IndexNames.Default);
-        return SourceLinks.OfMarkdown(text, "/_content/docs/", Renderer(), urls);
-    }
+    private static SourceUrls Urls(LocaleSet? locales = null) =>
+        new("/_content/", (locales ?? LocaleSet.None).WithContentFolder("/_content/"), [new UrlRoot("/_content/", FPath.Root)], IndexNames.Default);
+
+    private static SourceLinks Links(string text, LocaleSet? locales = null) => SourceLinks.OfMarkdown(text, "/_content/docs/", Renderer(), Urls(locales));
 
     /// <summary>
     /// The lines of the links to <c>u</c>, whatever the line endings and the extensions.
@@ -129,5 +129,56 @@ public class SourceLinksTests
         Assert.Equal([4], links.Find("/a?b&c", null));
         Assert.Equal([6], links.Find("my pic.png", null));
         Assert.Empty(links.Find("/b", null));
+    }
+
+    /// <summary>
+    /// The lines of <c>/u/</c> in the front matter, whatever the line endings.
+    /// </summary>
+    [Theory]
+    [InlineData("---\ntitle: a\nhero:\n  actions:\n    - label: b\n      link: /u/\n    - { label: c, link: \"/u/\" }\n---\n", "6,7")]
+    [InlineData("\n\n---\n# /u/\nlink: '/u/' # /u/\n---\n", "5")]
+    [InlineData("---\na: &link /u/\nb: *link\n---\n", "2")]
+    [InlineData("+++\ntitle = \"a\"\n# /u/\n[hero]\nactions = [\n  { link = \"/u/\" },\n  { link = '/u/' },\n]\n+++\n", "6,7")]
+    [InlineData("\n+++\n[[links]]\nurl = \"/u/\"\n\n[[links]]\nurl = \"/v/\"\n+++\n", "4")]
+    // What names the page or its layout, at the top level only.
+    [InlineData("---\npermalink: /u/\naliases: [/u/]\nmoved_from: /u/\nlayout: /u/\n---\n", "")]
+    [InlineData("+++\npermalink = \"/u/\"\naliases = [\"/u/\"]\n+++\n", "")]
+    [InlineData("---\nnext: { permalink: /u/ }\n---\n", "2")]
+    // A value that is not at the line it starts at.
+    [InlineData("---\nlink: >-\n  /u/\n---\n", "")]
+    [InlineData("+++\nlink = \"\"\"\n/u/\"\"\"\n+++\n", "")]
+    // A key, a part of a value, a front matter that is not valid, none.
+    [InlineData("---\n/u/: a\nb: see /u/\n---\n", "")]
+    [InlineData("---\na: /u/\nb: [\n---\n", "")]
+    [InlineData("+++\na = \"/u/\"\nb = [\n+++\n", "")]
+    [InlineData("---\n- /u/\n---\n", "")]
+    [InlineData("---\n---\n/u/", "")]
+    [InlineData("/u/", "")]
+    public void LinesOfTheFrontMatter(string text, string expected)
+    {
+        foreach (var source in new[] { text, text.Replace("\n", "\r\n") })
+        {
+            Assert.Equal(expected, string.Join(',', SourceLinks.OfFrontMatter(source, "/_content/docs/", Urls()).Find("/u/", null)));
+        }
+    }
+
+    [Fact]
+    public void ValuesOfTheFrontMatter()
+    {
+        var links = SourceLinks.OfFrontMatter("---\nnext: other.md#x\nimage: my pic.png\ntags: [setup]\n---\n", "/_content/docs/", Urls());
+
+        Assert.Equal([2], links.Find("/any/url/#x", "/_content/docs/other.md"));
+        Assert.Equal([3], links.Find("my%20pic.png", null));
+        // A word is not a url.
+        Assert.Empty(links.Find("setup", null));
+    }
+
+    /// <summary>
+    /// YAML has line ends that the lines of the file do not count.
+    /// </summary>
+    [Fact]
+    public void AFrontMatterWithOtherLineEnds()
+    {
+        Assert.Empty(SourceLinks.OfFrontMatter("---\na: b\r\r\r\r\rlink: /u/\n---\n", "/_content/docs/", Urls()).Find("/u/", null));
     }
 }
