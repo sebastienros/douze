@@ -102,6 +102,16 @@ public class SnippetTests : CacheTestBase
     }
 
     [Fact]
+    public async Task AFolderWhoseNameStartsWithAnAtSignIsRelativeToThePage()
+    {
+        await Source.WriteTextFileAsync("/types/a.cs", "of the code");
+        await Source.WriteTextFileAsync("/_content/@types/a.cs", "of the page");
+
+        Assert.Contains("of the page", await RenderAsync("<<< @types/a.cs\n"));
+        Assert.Contains("of the code", await RenderAsync("<<< @/types/a.cs\n"));
+    }
+
+    [Fact]
     public async Task ARegionWithSpacesInItsNameAndOptions()
     {
         await Source.WriteTextFileAsync("/src/Client.cs", Client);
@@ -350,6 +360,9 @@ public class SnippetTests : CacheTestBase
 
         await Source.WriteTextFileAsync("/_includes/group.html", "{% markdown %}\n<<< ./a.cs\n{% endmarkdown %}");
         Assert.Contains("'./a.cs' is relative to a page, and there is none here: start it with '@/'", Assert.Single((await GroupAsync()).Errors).ToString());
+
+        await Source.WriteTextFileAsync("/_includes/group.html", "{% markdown %}\n<<< @src/a.cs\n{% endmarkdown %}");
+        Assert.Contains("'@src/a.cs' is relative to a page", Assert.Single((await GroupAsync()).Errors).ToString());
     }
 
     [Fact]

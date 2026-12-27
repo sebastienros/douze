@@ -121,7 +121,7 @@ internal sealed partial class SnippetExtension(string classPrefix) : IMarkdownEx
 
     private static async ValueTask<string> ReadAsync(SnippetBlock snippet, SnippetFiles files, FPath? directory, DependencyTracker? dependencies)
     {
-        if (directory == null && snippet.Path[0] is not ('@' or '/'))
+        if (directory == null && !SnippetFiles.IsFromFolder(snippet.Path))
         {
             throw Error($"'{snippet.Path}' is relative to a page, and there is none here: start it with '@/'");
         }

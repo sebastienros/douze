@@ -47,12 +47,17 @@ internal sealed class SnippetFiles
     /// </summary>
     public FPath? Resolve(FPath directory, string path)
     {
-        var fullPath = path[0] is '@' or '/'
+        var fullPath = IsFromFolder(path)
             ? Path.GetFullPath(Path.Join(_folder, path.AsSpan(1).TrimStart('/')))
             : Path.GetFullPath(Path.Join(_source, directory.FullName, path));
 
         return DiskPath.IsIn(_folder, fullPath) ? new FPath(Prefix + "/" + Path.GetRelativePath(_folder, fullPath).Replace(Path.DirectorySeparatorChar, '/'), validate: false) : (FPath?)null;
     }
+
+    /// <summary>
+    /// Whether a path starts from the folder of <c>site.code</c>. The one of a folder named <c>@types</c> does not.
+    /// </summary>
+    public static bool IsFromFolder(string path) => path.StartsWith("@/", StringComparison.Ordinal) || path.StartsWith('/');
 
     public static bool IsDependency(FPath path) => path.FullName.StartsWith(Prefix + "/", StringComparison.Ordinal);
 
