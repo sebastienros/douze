@@ -301,7 +301,7 @@ A link to an image or a file that does not exist is left as you wrote it, withou
 the [check-links step](../reference/steps/check-links.md) to fail the build on it:
 
 ```txt
-error: check-links: /docs/setup/index.html (/_content/docs/setup.md): broken link 'screen.pgn' (line 4)
+error: check-links: /docs/setup/index.html (/_content/docs/setup.md): broken link 'screen.pgn' (line 1)
 ```
 
 The HTML of shortcodes and includes, and the Markdown of `include_markdown`, resolve from the page that uses them, not

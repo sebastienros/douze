@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
 using Douze.FileSystems;
+using Douze.Markdown;
 using Douze.Nodes;
 using Douze.Progress;
 using Meziantou.Framework.Http.Caching;
@@ -15,6 +16,8 @@ namespace Douze.Workflow.Steps;
 /// target when the target is a page <c>links</c> scanned (<c>anchors</c>). A reduce over metadata only (no content):
 /// a body edit that changes no link nor anchor replays it. It emits no file and contributes nothing, so it is a branch
 /// of the workflow that <c>write</c> does not wait for; an error fails the build all the same.
+/// <para>A link is reported at its line in the source file of the page, which is read only then
+/// (<see cref="SourceLinks"/>), or at its line in the HTML when the file does not have it.</para>
 /// </summary>
 /// <remarks>
 /// Options: <c>ignore</c> (globs of the internal targets left unchecked, or url prefixes, <c>https://...</c>, of the
@@ -36,6 +39,17 @@ internal sealed class CheckLinksStep : Step, IReduceStep, IReplayObserver
     private readonly bool _external;
     private readonly bool _warn;
     private BuildContext? _build;
+
+    /// <summary>
+    /// A link to report, or an external one to check.
+    /// </summary>
+    /// <param name="Page">The file that has the link.</param>
+    /// <param name="Url">The url in the HTML.</param>
+    /// <param name="Line">Its line there.</param>
+    /// <param name="Target">The file that the url leads to, whose anchor is missing; null when there is none.</param>
+    /// <param name="Message">What is wrong, before the line.</param>
+    /// <param name="Details">What follows the line.</param>
+    private readonly record struct Problem(VirtualFile Page, string Url, int Line, VirtualFile? Target, string Message, string Details = "");
 
     public CheckLinksStep(StepDefinition definition) : base(definition)
     {
@@ -91,25 +105,25 @@ internal sealed class CheckLinksStep : Step, IReduceStep, IReplayObserver
         }
 
         var anchorSets = new ConcurrentDictionary<VirtualFile, HashSet<string>>();
-        var errors = new List<string>();
-        var external = new List<(string Page, string Url, int Line)>();
+        var broken = new List<Problem>();
+        var external = new List<Problem>();
 
         // Files are sorted by path and links by line: check files in parallel and merge in file order to stay deterministic.
         if (files.Count >= 64)
         {
-            var perFileErrors = new List<string>?[files.Count];
-            var perFileExternal = new List<(string Page, string Url, int Line)>?[files.Count];
+            var perFileBroken = new List<Problem>?[files.Count];
+            var perFileExternal = new List<Problem>?[files.Count];
 
             Parallel.For(0, files.Count, new ParallelOptions { MaxDegreeOfParallelism = context.Build.MaxDegreeOfParallelism, CancellationToken = ct }, i =>
             {
-                CheckFile(files[i], targets, anchorSets, ref perFileErrors[i], ref perFileExternal[i]);
+                CheckFile(files[i], targets, anchorSets, ref perFileBroken[i], ref perFileExternal[i]);
             });
 
             for (var i = 0; i < files.Count; i++)
             {
-                if (perFileErrors[i] is { } fileErrors)
+                if (perFileBroken[i] is { } fileBroken)
                 {
-                    errors.AddRange(fileErrors);
+                    broken.AddRange(fileBroken);
                 }
 
                 if (perFileExternal[i] is { } fileExternal)
@@ -122,25 +136,29 @@ internal sealed class CheckLinksStep : Step, IReduceStep, IReplayObserver
         {
             for (var i = 0; i < files.Count; i++)
             {
-                List<string>? fileErrors = errors;
-                List<(string Page, string Url, int Line)>? fileExternal = external;
-                CheckFile(files[i], targets, anchorSets, ref fileErrors, ref fileExternal);
+                List<Problem>? fileBroken = broken;
+                List<Problem>? fileExternal = external;
+                CheckFile(files[i], targets, anchorSets, ref fileBroken, ref fileExternal);
             }
         }
 
+        var errors = await DescribeAsync(broken, context, ct);
         var warnings = new List<string>();
 
         if (_external && external.Count > 0)
         {
             var failures = await CheckExternalAsync(external.Select(x => WithoutFragment(x.Url)).Distinct(StringComparer.Ordinal), context, ct);
+            var failed = new List<Problem>();
 
-            foreach (var (page, url, line) in external)
+            foreach (var link in external)
             {
-                if (failures[WithoutFragment(url)] is { } failure)
+                if (failures[WithoutFragment(link.Url)] is { } failure)
                 {
-                    warnings.Add($"{page}: external link '{url}' (line {line}): {failure}");
+                    failed.Add(link with { Message = $"external link '{link.Url}'", Details = $": {failure}" });
                 }
             }
+
+            warnings = await DescribeAsync(failed, context, ct);
         }
 
         if (_warn)
@@ -171,15 +189,13 @@ internal sealed class CheckLinksStep : Step, IReduceStep, IReplayObserver
         VirtualFile file,
         Dictionary<string, VirtualFile> targets,
         ConcurrentDictionary<VirtualFile, HashSet<string>> anchorSets,
-        ref List<string>? errors,
-        ref List<(string Page, string Url, int Line)>? external)
+        ref List<Problem>? broken,
+        ref List<Problem>? external)
     {
         if (_skip?.IsMatch(file.Path) == true || !file.Metadata.TryGetOwn(LinksStep.LinksKey, out var node) || node is not NodeArray links)
         {
             return;
         }
-
-        string? page = null;
 
         for (var i = 0; i < links.Count; i++)
         {
@@ -188,21 +204,68 @@ internal sealed class CheckLinksStep : Step, IReduceStep, IReplayObserver
                 continue;
             }
 
-            if (Check(file, url, targets, anchorSets) is { } error)
+            if (Check(file, url, targets, anchorSets, out var target) is { } error)
             {
-                page ??= file.SourcePath is { } source && source != file.Path ? $"{file.Path.FullName} ({source.FullName})" : file.Path.FullName;
                 var line = link["line"] switch { NodeValue<int> { Value: var n } => n, NodeValue<long> { Value: var l } => (int)l, _ => 0 };
+                var problem = new Problem(file, url, line, target, error);
 
                 if (error.Length == 0)
                 {
-                    (external ??= []).Add((page, url, line));
+                    (external ??= []).Add(problem);
                 }
                 else
                 {
-                    (errors ??= []).Add($"{page}: {error} (line {line})");
+                    (broken ??= []).Add(problem);
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// The messages of <paramref name="problems"/>, in the order of the pages.
+    /// </summary>
+    private static async ValueTask<List<string>> DescribeAsync(List<Problem> problems, StepContext context, CancellationToken ct)
+    {
+        var pages = problems.GroupBy(x => x.Page).ToArray();
+        var messages = new IEnumerable<string>[pages.Length];
+
+        // A broken link of a layout is in every page: their source files are read and parsed on the free slots too.
+        await context.Build.ForEachAsync(pages.Length, batch: 8, async i => messages[i] = await DescribeAsync(pages[i].Key, pages[i], context, ct));
+
+        return [.. messages.SelectMany(x => x)];
+    }
+
+    /// <summary>
+    /// The messages of the <paramref name="problems"/> of a page, by line: those of its source file, then those of the HTML.
+    /// Whether a link is broken depends on the page and on its url only, so a url is reported at every line of the source
+    /// file that has it, however many times the HTML does (a loop, or a layout that has it too).
+    /// </summary>
+    private static async ValueTask<IEnumerable<string>> DescribeAsync(VirtualFile page, IEnumerable<Problem> problems, StepContext context, CancellationToken ct)
+    {
+        // The list of redirects is not a page that 'links' scanned: its lines are those of the data file already.
+        var isHtml = page.Metadata.TryGetOwn(LinksStep.AnchorsKey, out _);
+        var source = isHtml ? await SourceLinks.LoadAsync(page, context, ct) : null;
+        var located = new List<(bool InHtml, int Line, Problem Problem)>();
+
+        foreach (var link in problems.GroupBy(x => x.Url, StringComparer.Ordinal))
+        {
+            var first = link.First();
+
+            if (source?.Find(first.Url, first.Target?.SourcePath) is { Count: > 0 } lines)
+            {
+                located.AddRange(lines.Select(x => (false, x, first)));
+            }
+            else
+            {
+                located.AddRange(link.Select(x => (isHtml, x.Line, x)));
+            }
+        }
+
+        var name = page.SourcePath is { } path && path != page.Path ? $"{page.Path.FullName} ({path.FullName})" : page.Path.FullName;
+
+        return located
+            .OrderBy(x => x.InHtml).ThenBy(x => x.Line).ThenBy(x => x.Problem.Url, StringComparer.Ordinal)
+            .Select(x => $"{name}: {x.Problem.Message} (line {x.Line}{(x.InHtml ? " of the HTML" : "")}){x.Problem.Details}");
     }
 
     /// <summary>
@@ -223,10 +286,13 @@ internal sealed class CheckLinksStep : Step, IReduceStep, IReplayObserver
 
     /// <summary>
     /// Checks one link of <paramref name="page"/>: returns <c>null</c> when it is valid or not checked, the empty string
-    /// when it is an external link to check over the network, an error otherwise.
+    /// when it is an external link to check over the network, an error otherwise, with the file it leads to when there is
+    /// one.
     /// </summary>
-    private string? Check(VirtualFile page, string url, Dictionary<string, VirtualFile> targets, ConcurrentDictionary<VirtualFile, HashSet<string>> anchorSets)
+    private string? Check(VirtualFile page, string url, Dictionary<string, VirtualFile> targets, ConcurrentDictionary<VirtualFile, HashSet<string>> anchorSets, out VirtualFile? target)
     {
+        target = null;
+
         if (url.StartsWith("//", StringComparison.Ordinal))
         {
             url = "https:" + url;
@@ -243,7 +309,6 @@ internal sealed class CheckLinksStep : Step, IReduceStep, IReplayObserver
         var query = rest.IndexOf('?');
         var path = query < 0 ? rest : rest[..query];
 
-        VirtualFile? target;
         string? display = null;
 
         if (path.Length == 0)

@@ -558,7 +558,7 @@ internal sealed class LinkRewriter
                     return null;
                 }
 
-                original = root + target.FullName[folder.Length..];
+                original = _locales.OriginalOf(target).FullName;
             }
             else if (Url(Entry(folder + target.FullName[root.Length..])) is { } translation)
             {

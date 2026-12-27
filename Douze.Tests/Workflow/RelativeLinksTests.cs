@@ -212,7 +212,7 @@ public class RelativeLinksTests : CacheTestBase
         Assert.Equal(
             [
                 "/a/page/index.html (/_content/a/page.md): broken link 'img/my%20pic.png?v=1' (line 1)",
-                "/a/page/index.html (/_content/a/page.md): broken link 'files/x.pdf' (line 2)",
+                "/a/page/index.html (/_content/a/page.md): broken link 'files/x.pdf' (line 3)",
             ],
             result.Errors.Single().Message.Split(Environment.NewLine));
     }

@@ -153,9 +153,11 @@ the line of the data file.
 `check-links` reads the data of the files, not their content, so it runs again only when a link, an anchor or the
 data of a file changes, or a file is added or removed. Editing a layout or an include that moves no link replays it
 from the cache. Editing a page usually runs it again: the page's date (`page.date`, from the file) changes, and so do
-the lines of the links below the edit. The check reads no content, so running it again takes milliseconds.
+the lines of the links below the edit. The check reads the source file of the pages with a broken link only, so running it
+again takes milliseconds.
 
-With `errors: warn`, and for external links, the warnings of a replayed check are reported again. External links are
+With `errors: warn`, and for external links, the warnings of a replayed check are reported again. The check runs again
+when the source file of a page with a warning changes, so that the line stays right. External links are
 not requested again until the check runs again: to run the check on every build, add `incremental: false` to the step.
 
 When `external: true` runs, HTTP responses are cached on disk under `<cache>/http-links/cache.bin` (RFC 9111). Fresh
@@ -165,14 +167,21 @@ the same url are coalesced. `--no-cache` bypasses and does not write the HTTP ca
 
 ## Errors
 
-Each error names the page by its output path and its source file, the link as written, and its line in the output
-page:
+Each error names the page by its output path and its source file, then the link, with its line in the source file:
 
 ```txt
-error: check-links: /docs/guide/index.html (/_content/docs/guide.md): broken link '/docs/setup/' (line 42)
-/docs/guide/index.html (/_content/docs/guide.md): missing anchor '#install' in '/docs/setup/' (line 57)
-/docs/guide/index.html (/_content/docs/guide.md): missing anchor '#options' (line 80)
+error: check-links: /docs/guide/index.html (/_content/docs/guide.md): broken link '/docs/setup/' (line 12)
+/docs/guide/index.html (/_content/docs/guide.md): missing anchor '#install' in '/docs/setup/' (line 17)
+/docs/guide/index.html (/_content/docs/guide.md): missing anchor '#options' (line 31)
+/docs/guide/index.html (/_content/docs/guide.md): broken link '/about-us/' (line 96 of the HTML)
 ```
+
+- A link that is not in the text of the source file has its line in the HTML of the page, and the message says so: the
+  link of a layout, an include or a shortcode, one in the front matter, or a url that a Liquid expression builds. So does
+  a page without a source file, such as those of an API reference.
+- A url that the file has at several lines is reported at each of them.
+- The line of a reference link (`[setup][s]`) is the one of its definition (`[s]: /docs/setup/`), where the url is.
+- The link to a page is shown with the url of the page: `setup.md#install` is `#install` in `/docs/setup/`.
 
 A relative link or image of a Markdown page whose file does not exist is not rewritten, so it is reported as the author
 wrote it:
