@@ -256,12 +256,16 @@ public class ChangeSetTests
         }
     }
 
-    [Fact]
-    public async Task TheWatcherSeesAFolderThatIsReplaced()
+    [Theory]
+    [InlineData(false, "src")]
+    [InlineData(true, "src")]
+    [InlineData(false, "src/lib")]
+    [InlineData(true, "src/lib")]
+    public async Task TheWatcherSeesAFolderThatIsReplaced(bool renamed, string path)
     {
         var root = Path.Combine(Path.GetTempPath(), "douze-tests", Guid.NewGuid().ToString("N"));
         var docs = Directory.CreateDirectory(Path.Combine(root, "docs")).FullName;
-        var folder = Directory.CreateDirectory(Path.Combine(root, "src")).FullName;
+        var folder = Directory.CreateDirectory(Path.Combine(root, path)).FullName;
         var file = Path.Combine(folder, "a.cs");
         var ct = TestContext.Current.CancellationToken;
 
@@ -271,8 +275,19 @@ public class ChangeSetTests
             using var watcher = new FileWatcher(docs, _ => false, TimeSpan.FromMilliseconds(100));
             watcher.WatchFile(file);
 
-            // Within the debounce time: the folder is there again when the batch completes.
-            Directory.Delete(folder, recursive: true);
+            // Within the debounce time: the folder is there again when the batch completes. A renamed folder keeps its files.
+            // Windows does not rename a folder with a watched one in it.
+            var top = Path.Combine(root, OperatingSystem.IsWindows() ? path : "src");
+
+            if (renamed)
+            {
+                Directory.Move(top, top + ".old");
+            }
+            else
+            {
+                Directory.Delete(top, recursive: true);
+            }
+
             Directory.CreateDirectory(folder);
             await File.WriteAllTextAsync(file, "b", ct);
             Assert.True(await SeesAsync(TimeSpan.FromSeconds(30)));
