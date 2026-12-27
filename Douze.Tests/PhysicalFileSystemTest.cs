@@ -29,6 +29,41 @@ public class PhysicalFileSystemTest : FilesystemBaseTest, IDisposable
     }
 
     [Fact]
+    public async Task WritesManyFilesToNewFoldersOfOneParentConcurrently()
+    {
+        await Parallel.ForAsync(0, 400, async (i, _) => await _fs.WriteFileAsync($"blog/{i % 200}/{i}.html", BitConverter.GetBytes(i)));
+
+        for (var i = 0; i < 400; i++)
+        {
+            Assert.Equal(BitConverter.GetBytes(i), await _fs.ReadFileAsync($"blog/{i % 200}/{i}.html"));
+        }
+    }
+
+    [Fact]
+    public async Task WritingBelowAFileThrows()
+    {
+        await _fs.WriteFileAsync("a/page", "1"u8.ToArray());
+
+        await Assert.ThrowsAnyAsync<IOException>(async () => await _fs.WriteFileAsync("a/page/index.html", "2"u8.ToArray()));
+        Assert.Equal("1"u8.ToArray(), await _fs.ReadFileAsync("a/page"));
+    }
+
+    [Fact]
+    public async Task WritesToFoldersThatExistOrHaveLongNames()
+    {
+        Directory.CreateDirectory(Path.Combine(_folder, "a", "b"));
+        var deep = string.Join('/', Enumerable.Repeat("segment-0123456789", 20));
+
+        await _fs.WriteFileAsync("a/first.html", "1"u8.ToArray());
+        await _fs.WriteFileAsync("a/b/second.html", "2"u8.ToArray());
+        var written = await _fs.WriteFileAndStatAsync(deep + "/third.html", "3"u8.ToArray());
+
+        Assert.Equal("2"u8.ToArray(), await _fs.ReadFileAsync("a/b/second.html"));
+        Assert.Equal(written, await _fs.TryGetFileMetadataAsync(deep + "/third.html"));
+        Assert.Null(await _fs.TryGetFileMetadataAsync(deep + "/missing.html"));
+    }
+
+    [Fact]
     public async Task ReadingAMissingFileThrows()
     {
         await Assert.ThrowsAsync<FileNotFoundException>(async () => await _fs.ReadFileAsync("missing.md"));

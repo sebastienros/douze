@@ -25,6 +25,10 @@ internal sealed class PhysicalFileSystem : IFileSystem
     // The directories created or found: a site writes many files to one folder, which it checks once.
     private readonly ConcurrentDictionary<string, byte> _directories = new(StringComparer.Ordinal);
 
+    // Creating a folder takes the lock of its parent in the kernel, where Linux waits by spinning: the threads that
+    // create folders in one parent wait here instead.
+    private readonly Lock[] _parentLocks = [.. Enumerable.Range(0, 16).Select(_ => new Lock())];
+
     public PhysicalFileSystem(FPath basePath)
     {
         _basePathWithoutTrailingSeparator = new FPath(basePath.FullName.TrimEnd(FPath.DirectorySeparator));
@@ -227,12 +231,26 @@ internal sealed class PhysicalFileSystem : IFileSystem
 
         if (!_directories.GetAlternateLookup<ReadOnlySpan<char>>().ContainsKey(dirSpan))
         {
-            var directory = dirSpan.ToString();
-            Directory.CreateDirectory(directory);
-            RecordDirectoryChain(directory);
+            CreateDirectory(dirSpan.ToString());
         }
 
         return sep;
+    }
+
+    private void CreateDirectory(string directory)
+    {
+        var parent = directory.AsSpan(0, Math.Max(directory.LastIndexOf('/'), 0));
+
+        lock (_parentLocks[(int)((uint)string.GetHashCode(parent) % (uint)_parentLocks.Length)])
+        {
+            // The parent is there: one call creates the folder, without looking for the folders above it first.
+            if (!_directories.GetAlternateLookup<ReadOnlySpan<char>>().ContainsKey(parent) || !NativeFile.TryCreateDirectory(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+        }
+
+        RecordDirectoryChain(directory);
     }
 
     private void RecreateParentDirectory(string fullPath, int sep)
