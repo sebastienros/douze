@@ -184,6 +184,9 @@ error: markdown: /docs/a/index.md(9,1): snippet: region 'create' of '@/src/clien
 error: markdown: /docs/a/index.md(9,1): snippet: '@/src/client.dll' is not a text file
 ```
 
+In the template of a group of a [liquid](liquid.md) step, there is no page for a path to be relative to: it starts with
+`@/`.
+
 ## Example
 
 ```yaml title="douze.yml"

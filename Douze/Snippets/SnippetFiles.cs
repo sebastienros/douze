@@ -30,6 +30,11 @@ internal sealed class SnippetFiles
     }
 
     /// <summary>
+    /// The folder of <c>site.code</c>, from the source folder: what a path of <see cref="Resolve"/> means depends on it.
+    /// </summary>
+    public string Folder => Path.GetRelativePath(_source, _folder).Replace(Path.DirectorySeparatorChar, '/');
+
+    /// <summary>
     /// The files read so far that are outside the source folder, found or not, by full path, sorted: a watch session
     /// watches them.
     /// </summary>

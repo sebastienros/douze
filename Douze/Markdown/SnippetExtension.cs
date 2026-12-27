@@ -84,10 +84,10 @@ internal sealed partial class SnippetExtension(string classPrefix) : IMarkdownEx
     /// </summary>
     /// <param name="document">The parsed Markdown.</param>
     /// <param name="files">The files of the build.</param>
-    /// <param name="directory">The folder of the page's source file, which relative paths start from.</param>
+    /// <param name="directory">The folder of the page's source file, which relative paths start from; null without a page.</param>
     /// <param name="dependencies">Records the files.</param>
     /// <exception cref="MarkdownException">A file or a region does not exist.</exception>
-    public static async ValueTask LoadAsync(MarkdownDocument document, SnippetFiles files, FPath directory, DependencyTracker? dependencies)
+    public static async ValueTask LoadAsync(MarkdownDocument document, SnippetFiles files, FPath? directory, DependencyTracker? dependencies)
     {
         foreach (var snippet in document.Descendants<SnippetBlock>())
         {
@@ -118,9 +118,14 @@ internal sealed partial class SnippetExtension(string classPrefix) : IMarkdownEx
         return builder == null ? markdown : builder.Append(markdown, copied, markdown.Length - copied).ToString();
     }
 
-    private static async ValueTask<string> ReadAsync(SnippetBlock snippet, SnippetFiles files, FPath directory, DependencyTracker? dependencies)
+    private static async ValueTask<string> ReadAsync(SnippetBlock snippet, SnippetFiles files, FPath? directory, DependencyTracker? dependencies)
     {
-        if (files.Resolve(directory, snippet.Path) is not { } file)
+        if (directory == null && snippet.Path[0] is not ('@' or '/'))
+        {
+            throw Error($"'{snippet.Path}' is relative to a page, and there is none here: start it with '@/'");
+        }
+
+        if (files.Resolve(directory ?? FPath.Root, snippet.Path) is not { } file)
         {
             throw Error($"'{snippet.Path}' is outside the folder of 'site.code'");
         }
@@ -246,6 +251,6 @@ internal sealed partial class SnippetExtension(string classPrefix) : IMarkdownEx
     [GeneratedRegex(@"^<<<\s*(?<path>[^<\s].*?)(?:#(?<region>[^#/\\{}\[\]]+?))?\s*(?:\{(?<options>(?>(?<![^\s={])(?:""(?:[^""\\]|\\.)*""|'(?:[^'\\]|\\.)*'|/(?:[^/\\]|\\.)*/)(?=[\s}:])|\{(?>(?<![^\s={])(?:""(?:[^""\\]|\\.)*""|'(?:[^'\\]|\\.)*'|/(?:[^/\\]|\\.)*/)(?=[\s}:])|[^{}])*\}|[^{}])*)\})?\s*(?:\[(?<title>.+)\])?\s*$", RegexOptions.CultureInvariant)]
     private static partial Regex Import();
 
-    [GeneratedRegex(@"^(?<lines>\d+(?:\s*[,-]\s*\d+)*(?=\s|$))?\s*(?<lang>[^\s={}""/]+(?=\s|$))?\s*(?<meta>.*)$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^(?<lines>\d+(?:\s*[,-]\s*\d+)*(?=\s|$))?\s*(?<lang>[^\s={}""'/]+(?=\s|$))?\s*(?<meta>.*)$", RegexOptions.CultureInvariant)]
     private static partial Regex Options();
 }

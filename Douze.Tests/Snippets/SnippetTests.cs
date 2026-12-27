@@ -2,6 +2,7 @@ using System.Text;
 using Douze.FileSystems;
 using Douze.Markdown;
 using Douze.Tests.Workflow.Cache;
+using Douze.Workflow;
 using Douze.Workflow.Yaml;
 using Xunit;
 
@@ -74,6 +75,8 @@ public class SnippetTests : CacheTestBase
     [InlineData("a.cs{cs \"{\"}", "cs", "&quot;{&quot;")]
     [InlineData("a.cs{ts '}' ins=/\\{\\/}/ del={\"}\":3}}[A]", "ts", "'}' ins=/\\{\\/}/ del={&quot;}&quot;:3} title=&quot;A&quot;")]
     [InlineData("a.cs{2 \"a \\\" }\" wrap}", "cs", "{2} &quot;a \\&quot; }&quot; wrap")]
+    [InlineData("a.cs{'TODO'}", "cs", "'TODO'")]
+    [InlineData("a.cs{2 'TODO'}", "cs", "{2} 'TODO'")]
     [InlineData("a.cs{2 del={3}}", "cs", "{2} del={3}")]
     [InlineData("a.cs[The client]", "cs", "title=&quot;The client&quot;")]
     [InlineData("a.cs {2 ts wrap} [a.ts]", "ts", "{2} wrap title=&quot;a.ts&quot;")]
@@ -254,6 +257,71 @@ public class SnippetTests : CacheTestBase
                 "error: markdown: /guide/page/index.md(1,1): snippet: '../../../src/a.cs' is outside the folder of 'site.code'",
                 Assert.Single((await BuildAsync(options: Options())).Errors).ToString());
         }
+    }
+
+    [Fact]
+    public async Task AnotherFolderIsAnotherResult()
+    {
+        var root = Path.Combine(CacheDirectory, "repository");
+        var docs = Directory.CreateDirectory(Path.Combine(root, "docs")).FullName;
+        Directory.CreateDirectory(Path.Combine(root, "pkg"));
+        await File.WriteAllTextAsync(Path.Combine(root, "pkg", "a.cs"), "same", TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(root, "a.cs"), "same", TestContext.Current.CancellationToken);
+        await Source.WriteTextFileAsync("/_content/page.md", "<<< ../../pkg/a.cs\n");
+
+        await DetectAsync(docs, "site:\n  code: ../pkg\n");
+        await BuildCachedAsync();
+        await DetectAsync(docs, "site:\n  code: ..\n");
+        await BuildCachedAsync();
+
+        // The dependency is the file of the page, not the one at the same path of the other folder.
+        await File.WriteAllTextAsync(Path.Combine(root, "pkg", "a.cs"), "changed", TestContext.Current.CancellationToken);
+        await BuildCachedAsync();
+        Assert.Contains("changed", await Output.ReadAllTextAsync("/page/index.html"));
+    }
+
+    [Fact]
+    public async Task AGroupThatHasNoPageImportsFromTheFolder()
+    {
+        await Source.WriteTextFileAsync("/_content/a.html", "a");
+        await Source.WriteTextFileAsync("/src/a.cs", "one");
+        await Source.WriteTextFileAsync("/_includes/group.html", "{% markdown %}\n<<< @/src/a.cs\n{% endmarkdown %}");
+
+        const string workflow = """
+            markdown:
+              extensions: [snippets]
+            steps:
+              pages:
+                inputs: "_content/**"
+                uses: frontmatter
+              groups:
+                needs: pages
+                uses: liquid
+                group-by: dir
+                with:
+                  template: group.html
+                  permalink: /all.html
+              write:
+                needs: groups
+                uses: write
+            """;
+
+        async Task<BuildResult> GroupAsync()
+        {
+            var loaded = WorkflowLoader.Load(workflow, "douze.yml");
+            Site = await SiteOptions.DetectAsync(Source, Output, null, null, loaded.Site, loaded.Markdown);
+            return await BuildAsync(loaded.Workflow, Options());
+        }
+
+        Assert.Empty((await GroupAsync()).Errors);
+        Assert.Contains("one", await Output.ReadAllTextAsync("/all.html"));
+
+        await Source.WriteTextFileAsync("/src/a.cs", "two");
+        Assert.Empty((await GroupAsync()).Errors);
+        Assert.Contains("two", await Output.ReadAllTextAsync("/all.html"));
+
+        await Source.WriteTextFileAsync("/_includes/group.html", "{% markdown %}\n<<< ./a.cs\n{% endmarkdown %}");
+        Assert.Contains("'./a.cs' is relative to a page, and there is none here: start it with '@/'", Assert.Single((await GroupAsync()).Errors).ToString());
     }
 
     [Fact]

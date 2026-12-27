@@ -73,9 +73,11 @@ internal sealed class MarkdownRenderer
     {
         var document = Markdig.Markdown.Parse(markdown, Pipeline);
 
-        if (_snippets && links != null && step != null && SnippetExtension.IsIn(markdown))
+        if (_snippets && step != null && SnippetExtension.IsIn(markdown))
         {
-            await SnippetExtension.LoadAsync(document, step.Build.Snippets, SnippetDirectory(links.Page, links.Dependencies, file), links.Dependencies);
+            // The template of a group has no page.
+            var dependencies = links?.Dependencies ?? step.Dependencies;
+            await SnippetExtension.LoadAsync(document, step.Build.Snippets, links == null ? (FPath?)null : SnippetDirectory(links.Page, dependencies, file), dependencies);
         }
 
         if (_links != null && links != null && await _links.RewriteAsync(document, links) is { } broken)
