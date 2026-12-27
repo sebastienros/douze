@@ -23,10 +23,11 @@ internal sealed class FileWatcher : IDisposable
     private readonly FileSystemWatcher? _source;
     private readonly Dictionary<string, FileSystemWatcher?> _directories = new(StringComparer.Ordinal);
     private readonly Dictionary<string, HashSet<string>> _missing = new(StringComparer.Ordinal);   // the files by the first folder of their path that does not exist
-    private readonly HashSet<string> _files = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, DateTime> _files = new(StringComparer.Ordinal);   // with the time of their last change when they were watched
     private readonly Lock _lock = new();
     private readonly Timer _timer;
     private readonly Channel<ChangeSet> _batches = Channel.CreateUnbounded<ChangeSet>(new UnboundedChannelOptions { SingleReader = true });
+    private readonly HashSet<string> _replaced = new(StringComparer.Ordinal);   // the watched folders that may have been deleted
     private ChangeSet _pending = new();
     private bool _disposed;
 
@@ -66,7 +67,7 @@ internal sealed class FileWatcher : IDisposable
 
         lock (_lock)
         {
-            _files.Add(fullPath);
+            _files[fullPath] = File.GetLastWriteTimeUtc(fullPath);
 
             if (Directory.Exists(directory))
             {
@@ -170,11 +171,81 @@ internal sealed class FileWatcher : IDisposable
 
         watcher.Created += (_, e) => Report(ChangeKind.Added, e.FullPath);
         watcher.Changed += (_, e) => Report(ChangeKind.Modified, e.FullPath);
-        watcher.Deleted += (_, e) => Report(ChangeKind.Deleted, e.FullPath);
+        watcher.Deleted += (_, e) =>
+        {
+            ReportReplaced();
+            Report(ChangeKind.Deleted, e.FullPath);
+        };
         watcher.Renamed += (_, e) => ReportRename(e.OldFullPath, e.FullPath);
-        watcher.Error += (_, _) => ReportLost();
+        watcher.Error += (_, _) =>
+        {
+            ReportReplaced();
+            ReportLost();
+        };
         watcher.EnableRaisingEvents = true;
         return watcher;
+
+        // The deletion of a watched folder is only seen as that of its files, or as an error. The source folder stays.
+        void ReportReplaced()
+        {
+            if (recursive)
+            {
+                return;
+            }
+
+            lock (_lock)
+            {
+                _replaced.Add(directory);
+            }
+
+            Delay();
+        }
+    }
+
+    /// <summary>
+    /// Watches the folders that may have been deleted again, since a watcher does not follow one that is created again.
+    /// Done before a batch is reported, so that the build reads the files once they are watched: those that changed meanwhile
+    /// are part of the batch.
+    /// </summary>
+    private void WatchReplaced()
+    {
+        List<FileSystemWatcher?> watchers = [];
+        List<(string Path, DateTime Time)> files = [];
+
+        lock (_lock)
+        {
+            foreach (var directory in _replaced)
+            {
+                if (_directories.Remove(directory, out var watcher))
+                {
+                    watchers.Add(watcher);
+                    files.AddRange(_files.Where(x => x.Key.StartsWith(directory + Path.DirectorySeparatorChar, StringComparison.Ordinal)).Select(x => (x.Key, x.Value)));
+                }
+            }
+
+            _replaced.Clear();
+        }
+
+        foreach (var watcher in watchers)
+        {
+            watcher?.Dispose();
+        }
+
+        foreach (var (file, time) in files)
+        {
+            WatchFile(file);
+
+            if (File.Exists(file) && TryToVirtual(file, out var path) && path is { } added)
+            {
+                lock (_lock)
+                {
+                    if (_files[file] != time || _pending.Contains(added))
+                    {
+                        _pending.Add(added, ChangeKind.Added);
+                    }
+                }
+            }
+        }
     }
 
     /// <summary>
@@ -271,6 +342,19 @@ internal sealed class FileWatcher : IDisposable
     {
         ChangeSet batch;
 
+        try
+        {
+            WatchReplaced();
+        }
+        catch (Exception)
+        {
+            // A folder was deleted while it was being watched: the build after the rescan watches its files again.
+            lock (_lock)
+            {
+                _pending.AddRescan();
+            }
+        }
+
         lock (_lock)
         {
             if (_pending.IsEmpty)
@@ -307,7 +391,7 @@ internal sealed class FileWatcher : IDisposable
 
             lock (_lock)
             {
-                watched = _files.Contains(fullPath);
+                watched = _files.ContainsKey(fullPath);
             }
 
             if (!fullPath.StartsWith(_root + Path.DirectorySeparatorChar, StringComparison.Ordinal))

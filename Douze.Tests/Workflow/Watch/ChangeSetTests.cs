@@ -257,6 +257,66 @@ public class ChangeSetTests
     }
 
     [Fact]
+    public async Task TheWatcherSeesAFolderThatIsReplaced()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "douze-tests", Guid.NewGuid().ToString("N"));
+        var docs = Directory.CreateDirectory(Path.Combine(root, "docs")).FullName;
+        var folder = Directory.CreateDirectory(Path.Combine(root, "src")).FullName;
+        var file = Path.Combine(folder, "a.cs");
+        var ct = TestContext.Current.CancellationToken;
+
+        try
+        {
+            await File.WriteAllTextAsync(file, "a", ct);
+            using var watcher = new FileWatcher(docs, _ => false, TimeSpan.FromMilliseconds(100));
+            watcher.WatchFile(file);
+
+            // Within the debounce time: the folder is there again when the batch completes.
+            Directory.Delete(folder, recursive: true);
+            Directory.CreateDirectory(folder);
+            await File.WriteAllTextAsync(file, "b", ct);
+            Assert.True(await SeesAsync(TimeSpan.FromSeconds(30)));
+
+            while (await SeesAsync(TimeSpan.FromSeconds(1)))
+            {
+            }
+
+            await File.WriteAllTextAsync(file, "c", ct);
+            Assert.True(await SeesAsync(TimeSpan.FromSeconds(30)));
+            watcher.WatchFile(file);   // after the build
+
+            while (await SeesAsync(TimeSpan.FromSeconds(1)))
+            {
+            }
+
+            // The deletion of another file is not a change.
+            await File.WriteAllTextAsync(Path.Combine(folder, "a.cs~"), "c", ct);
+            File.Delete(Path.Combine(folder, "a.cs~"));
+            Assert.False(await SeesAsync(TimeSpan.FromSeconds(1)));
+
+            async Task<bool> SeesAsync(TimeSpan timeout)
+            {
+                using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                stop.CancelAfter(timeout);
+
+                try
+                {
+                    await watcher.WaitAsync(stop.Token);
+                    return true;
+                }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                {
+                    return false;
+                }
+            }
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task TheWatcherSeesTheFilesOutsideTheSourceFolder()
     {
         var root = Path.Combine(Path.GetTempPath(), "douze-tests", Guid.NewGuid().ToString("N"));

@@ -241,8 +241,9 @@ internal sealed partial class SnippetExtension(string classPrefix) : IMarkdownEx
         }
     }
 
-    // The path can have spaces, dots and '#': what follows is read from the end.
-    [GeneratedRegex(@"^<<<\s*(?<path>[^<\s].*?)(?:#(?<region>[^#/\\{}\[\]]+?))?\s*(?:\{(?<options>(?:[^{}]|\{[^{}]*\})*)\})?\s*(?:\[(?<title>.+)\])?\s*$", RegexOptions.CultureInvariant)]
+    // The path can have spaces, dots and '#': what follows is read from the end. A brace in the options is that of a range,
+    // or in quotes or a regular expression, as CodeMeta reads them.
+    [GeneratedRegex(@"^<<<\s*(?<path>[^<\s].*?)(?:#(?<region>[^#/\\{}\[\]]+?))?\s*(?:\{(?<options>(?>(?<![^\s={])(?:""(?:[^""\\]|\\.)*""|'(?:[^'\\]|\\.)*'|/(?:[^/\\]|\\.)*/)(?=[\s}:])|\{(?>(?<![^\s={])(?:""(?:[^""\\]|\\.)*""|'(?:[^'\\]|\\.)*'|/(?:[^/\\]|\\.)*/)(?=[\s}:])|[^{}])*\}|[^{}])*)\})?\s*(?:\[(?<title>.+)\])?\s*$", RegexOptions.CultureInvariant)]
     private static partial Regex Import();
 
     [GeneratedRegex(@"^(?<lines>\d+(?:\s*[,-]\s*\d+)*(?=\s|$))?\s*(?<lang>[^\s={}""/]+(?=\s|$))?\s*(?<meta>.*)$", RegexOptions.CultureInvariant)]
