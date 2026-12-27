@@ -24,9 +24,11 @@ section of `douze.yml`, and changes their extension to `.html`, so that the step
 - Changes the path's extension to `.html` (`/blog/post.md` becomes `/blog/post.html`, or `/blog/post/index.md`
   becomes `/blog/post/index.html` when `permalink` ran first). The data does not change.
 - Adds `tabs.js` and `tabs.css` to the site when a page has [tabs](../configuration.md#tabs).
+- With the `snippets` extension, an [import](../../guide/markdown.md#import-code) (`<<< @/src/client.cs#create`) renders as a fence with
+  the code of the file.
 - A file whose `markdown` resolves to `false` (front matter, folder data or site data) stays Markdown and keeps its path.
-  Only its [raw regions](../../guide/markdown.md#raw-regions) change: they are replaced with what the tags and shortcodes
-  wrote.
+  Only its [raw regions](../../guide/markdown.md#raw-regions) change, replaced with what the tags and shortcodes wrote, and
+  its imports of code, replaced with fences.
 - A Markdown page whose `permalink` is not HTML (`feed.xml`) is not rendered: after the `permalink` step its path no
   longer ends with `.md`, so the default `match` leaves it out.
 - With `mermaid: true` in the `markdown` section, a `mermaid` fence becomes
@@ -134,7 +136,8 @@ again. A page also depends on what its links lead to, and on nothing else of it:
 - the urls of the `.md` files it links to: when a page gets another `permalink`, the pages that link to it render again,
   and no others;
 - whether the other files exist: the page renders again when one is created, renamed or deleted, not when its content
-  changes (but for a linked `.html` page, whose front matter is read).
+  changes (but for a linked `.html` page, whose front matter is read);
+- the content of the files whose code it imports.
 
 A page that logged a broken link renders again in every build, so that the warning is not lost. The fallback copies that
 `localize` makes of a page share its result, unless the page has a link that is kept because it is right as written.
@@ -170,6 +173,16 @@ formula: Unsupported command: '\fracc' (line 3 of the rendered Markdown, in '\fr
 ```
 
 The last one is for a formula that is not in the file: a template or an include wrote it.
+
+An [import of code](../../guide/markdown.md#import-code) that cannot be read fails the page:
+
+```
+error: markdown: /docs/a/index.md(9,1): snippet: '@/src/client.cs' does not exist
+error: markdown: /docs/a/index.md(9,1): snippet: '../../../client.cs' is outside the folder of 'site.code'
+error: markdown: /docs/a/index.md(9,1): snippet: '@/src/client.cs' has no region 'crate'; did you mean 'create'?
+error: markdown: /docs/a/index.md(9,1): snippet: region 'create' of '@/src/client.cs' has no end
+error: markdown: /docs/a/index.md(9,1): snippet: '@/src/client.dll' is not a text file
+```
 
 ## Example
 

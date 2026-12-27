@@ -26,6 +26,7 @@ internal sealed class MarkdownRenderer
     private readonly LinkRewriter? _links;
     private readonly ConcurrentBag<PooledHtmlRenderer> _pool = [];
     private readonly MarkupCache? _markup;
+    private readonly bool _snippets;
 
     /// <exception cref="ArgumentException">An extension name is invalid (the loader validates them first).</exception>
     public MarkdownRenderer(MarkdownOptions options, IFileSystem source, SourceUrls urls)
@@ -35,6 +36,7 @@ internal sealed class MarkdownRenderer
         _urls = urls;
         Pipeline = MarkdownPipelineFactory.Create(options);
         _markup = options.Math != null || options.Mermaid || options.Graphviz || options.Charts ? new MarkupCache() : null;
+        _snippets = options.HasExtension(SnippetExtension.Name);
         _links = options.RewriteLinks ? new LinkRewriter(source, urls) : null;
         Hash = Hash128.Combine(options.Hash, urls.Hash);
     }
@@ -65,11 +67,16 @@ internal sealed class MarkdownRenderer
     /// <param name="file">The page, whose source positions the errors of formulas and diagrams are reported at.</param>
     /// <exception cref="TemplateRenderException">A formula or a diagram is invalid (a <see cref="DouzeException"/> when several are).</exception>
     /// <exception cref="DouzeException">A link is broken, with <see cref="BrokenLinks.Fail"/>.</exception>
-    /// <exception cref="MarkdownException">Tabs are malformed.</exception>
+    /// <exception cref="MarkdownException">Tabs are malformed, or the code that the page imports does not exist.</exception>
     /// <exception cref="ApiLinkException">An <c>api:</c> link names nothing.</exception>
     public async ValueTask<string> RenderAsync(string markdown, LinkContext? links, IReadOnlyDictionary<string, string>? asideTitles = null, Action<MarkdownWarning>? warn = null, Action<VirtualFile>? addOutput = null, bool truncated = false, ApiLinkContext? api = null, StepContext? step = null, VirtualFile? file = null)
     {
         var document = Markdig.Markdown.Parse(markdown, Pipeline);
+
+        if (_snippets && links != null && step != null && SnippetExtension.IsIn(markdown))
+        {
+            await SnippetExtension.LoadAsync(document, step.Build.Snippets, SnippetDirectory(links.Page, links.Dependencies, file), links.Dependencies);
+        }
 
         if (_links != null && links != null && await _links.RewriteAsync(document, links) is { } broken)
         {
@@ -123,6 +130,37 @@ internal sealed class MarkdownRenderer
         }
 
         return RawRegionExtension.StripMarkers(html);
+    }
+
+    /// <summary>
+    /// What a page that stays Markdown (<c>markdown: false</c>) is written as: with the output of its tags as they wrote it,
+    /// and the code it imports in fences.
+    /// </summary>
+    /// <exception cref="MarkdownException">The code that the page imports does not exist.</exception>
+    public async ValueTask<string> ToPlainAsync(string markdown, VirtualFile file, StepContext step)
+    {
+        // The output of a shortcode is part of the page, with its imports.
+        markdown = RawRegionExtension.StripMarkers(markdown);
+
+        if (_snippets && SnippetExtension.IsIn(markdown))
+        {
+            markdown = await SnippetExtension.ExpandAsync(markdown, Pipeline, step.Build.Snippets, SnippetDirectory(file.Metadata, step.Dependencies, file), step.Dependencies);
+        }
+
+        return markdown;
+    }
+
+    /// <summary>
+    /// The folder of the source file of a page. For a page without one, it comes from its path, which its variants do not share.
+    /// </summary>
+    private static FPath SnippetDirectory(Metadata page, DependencyTracker? dependencies, VirtualFile? file)
+    {
+        if (file is { SourcePath: null })
+        {
+            dependencies?.RecordPath();
+        }
+
+        return page.Directory;
     }
 }
 

@@ -24,6 +24,8 @@ internal sealed class SiteOptions
     public FPath DataFolder { get; init; } = DefaultDataFolder;
     public FPath IncludesFolder { get; init; } = DefaultIncludesFolder;
     public FPath ShortcodesFolder { get; init; } = FPath.Combine(DefaultIncludesFolder, "shortcodes/");   // site.shortcodes, default <includes>/shortcodes/
+    public string? CodeDirectory { get; init; }         // site.code: absolute disk path of the folder of the code that pages import; SourceDirectory by default
+    public IFileSystem Code { get => field ?? Source; init; }   // the files of CodeDirectory
     public string? Url { get; init; }                   // site.url
     public int? Parallelism { get; init; }              // site.parallelism, used when -p is not given
     public bool LiquidTag { get; init; }                // site.liquid-tag: whether templates can use {% liquid %}, which makes parsing every template slower
@@ -42,6 +44,16 @@ internal sealed class SiteOptions
     public static async Task<SiteOptions> DetectAsync(IFileSystem source, IFileSystem output, string? sourceDir, string? outputDir, SiteSettings? settings = null, MarkdownOptions? markdown = null, NodeObject? vars = null)
     {
         settings ??= SiteSettings.None;
+
+        // The files of a theme are not code of the site.
+        var code = source;
+        var codeDirectory = sourceDir;
+
+        if (settings.Code != null && sourceDir != null)
+        {
+            codeDirectory = Path.GetFullPath(settings.Code, sourceDir);
+            code = new PhysicalFileSystem(codeDirectory);
+        }
 
         // A theme has files in the three folders: they exist, whether or not the site has them.
         if (settings.Theme is { } theme)
@@ -69,6 +81,8 @@ internal sealed class SiteOptions
             Output = output,
             SourceDirectory = sourceDir,
             OutputDirectory = outputDir,
+            CodeDirectory = codeDirectory,
+            Code = code,
             ContentFolder = contentFolder,
             DataFolder = settings.DataFolder ?? await DetectAsync(source, DefaultDataFolder),
             IncludesFolder = includes,

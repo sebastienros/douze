@@ -201,4 +201,42 @@ public class ChangeSetTests
             Directory.Delete(root, recursive: true);
         }
     }
+
+    [Fact]
+    public async Task TheWatcherSeesTheFilesOutsideTheSourceFolder()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "douze-tests", Guid.NewGuid().ToString("N"));
+        var docs = Directory.CreateDirectory(Path.Combine(root, "docs")).FullName;
+        var src = Directory.CreateDirectory(Path.Combine(root, "src")).FullName;
+        var files = new[] { "a.cs", "b.cs" }.Select(x => Path.Combine(src, x)).ToArray();
+        var ct = TestContext.Current.CancellationToken;
+
+        try
+        {
+            using var watcher = new FileWatcher(docs, _ => false, TimeSpan.FromMilliseconds(100));
+
+            // Two files of a folder, one of them not there yet.
+            await File.WriteAllTextAsync(files[0], "a", ct);
+            watcher.WatchFile(files[0]);
+            watcher.WatchFile(files[1]);
+
+            await File.WriteAllTextAsync(Path.Combine(src, "other.cs"), "other", ct);
+            await File.WriteAllTextAsync(files[0], "changed", ct);
+            await File.WriteAllTextAsync(files[1], "b", ct);
+
+            var expected = files.Select(x => x.Replace(Path.DirectorySeparatorChar, '/')).ToHashSet();
+            var seen = new ChangeSet();
+
+            while (!expected.IsSubsetOf(seen.Changes.Select(x => x.Path.FullName)))
+            {
+                seen.Merge(await watcher.WaitAsync(ct).WaitAsync(TimeSpan.FromSeconds(30), ct));
+            }
+
+            Assert.Equal(expected.Order(StringComparer.Ordinal), seen.Changes.Select(x => x.Path.FullName).Order(StringComparer.Ordinal));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
 }

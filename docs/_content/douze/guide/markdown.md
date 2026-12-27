@@ -395,6 +395,88 @@ the list item or block quote of the tag. You rarely write one yourself, but it e
 list keeps the list together. In a page that stays Markdown (`markdown: false`), the `markdown` step replaces the
 region with the HTML that the tag or shortcode wrote. See [Includes and shortcodes](shortcodes.md).
 
+## Import code
+
+A sample copied into a page is out of date when the code changes. With the `snippets` extension, `<<<` and the path of a
+file is a fence with its code as it is when the site builds, so that the samples can come from code that is compiled and
+tested:
+
+```yaml title="docs/douze.yml"
+site:
+  code: ..
+markdown:
+  extensions: [pipetables, alerts, attributes, snippets]
+```
+
+```md title="docs/_content/orders.md"
+<<< @/tests/OrderTests.cs#create-order
+```
+
+```cs title="tests/OrderTests.cs"
+[Fact]
+public async Task CreatesAnOrder()
+{
+    #region create-order
+    var client = new OrderClient();
+    var order = await client.CreateAsync("Coffee");
+    #endregion
+
+    Assert.Equal("Coffee", order.Product);
+}
+```
+
+The page shows the two lines of the region. The path starts from:
+
+- the folder of `site.code` with `@/`. It is the source folder by default, and here the repository that has the `docs`
+  folder;
+- the folder of the page otherwise (`<<< ./samples/client.cs`), also in an included file. The file must still be in the
+  folder of `site.code`.
+
+`#name` after the path takes the region with that name, and without it the import is the whole file. What a fence has
+after its opening can follow, in this order, all of it optional:
+
+| Import | Fence |
+|---|---|
+| `<<< @/src/client.ts` | ` ```ts ` |
+| `<<< @/src/client.ts#create{2,4-6}` | ` ```ts {2,4-6} ` |
+| `<<< @/src/client.txt{http}` | ` ```http ` |
+| `<<< @/src/client.ts{2 js showLineNumbers}` | ` ```js {2} showLineNumbers ` |
+| `<<< @/src/client.ts#create{2}[Create an order]` | ` ```ts {2} title="Create an order" ` |
+
+The import is on a line of its own, after a blank line when text comes before, in a list item or an aside too.
+[Highlighting](syntax-highlighting.md), [checks](syntax-highlighting.md#check-the-samples) and
+[hovers](code-hovers.md) see a fence like any other, and a page that stays Markdown (`markdown: false`) has the fence.
+The code is neither Liquid nor Markdown. The page renders again when the file changes, in `douze serve` too. A CI
+workflow that only runs for changes in `docs/` has to run for the folders of the code as well.
+
+### Regions
+
+A region is between two lines that only have its markers, in the form that editors fold for the language:
+
+| Languages | Start | End |
+|---|---|---|
+| C#, PowerShell | `#region name` | `#endregion` |
+| Visual Basic | `#Region "name"` | `#End Region` |
+| C and C++ | `#pragma region name` | `#pragma endregion` |
+| JavaScript, TypeScript, Java, Go, Rust... | `// #region name` or `// region name` | `// #endregion` |
+| CSS and other block comments | `/* #region name */` | `/* #endregion */` |
+| HTML, XML, Markdown | `<!-- #region name -->` | `<!-- #endregion -->` |
+| Python, YAML, shell | `# region name` or `# #region name` | `# endregion` |
+| SQL, Lua | `-- #region name` | `-- #endregion` |
+| Batch files | `:: #region name` or `REM #region name` | `:: #endregion` |
+| F#, OCaml | `(* #region name *)` | `(* #endregion *)` |
+| JSON | `"// #region name": ""` | `"// #endregion": ""` |
+
+The markers, the blank lines around the code and the indentation that its lines share are left out. Regions nest, and an
+end without a name closes the innermost one. Regions of a file with the same name are joined, to leave out the code
+between them.
+
+A file or a region that does not exist fails the build:
+
+```txt
+error: markdown: /orders/index.md(12,1): snippet: '@/tests/OrderTests.cs' has no region 'create-oder'; did you mean 'create-order'?
+```
+
 ## Markdown includes
 
 `include_markdown` renders a Markdown file of the content folder, or of the including file's folder with `./` and

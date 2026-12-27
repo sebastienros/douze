@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using Douze.FileSystems;
+using Douze.Snippets;
 using Douze.Workflow.Cache;
 
 namespace Douze.Workflow.Scheduling;
@@ -197,7 +198,7 @@ internal sealed class ReplayState
     }
 
     /// <summary>
-    /// The hash of a template file of the source folder as units that run would see it, or
+    /// The hash of a template file of the source folder, or of a file that pages import, as units that run would see it, or
     /// <see cref="DependencySet.Absent"/>: the template loader's when it read the file already (a watch session keeps it
     /// across rebuilds), otherwise as it is now, read once per build.
     /// </summary>
@@ -208,6 +209,11 @@ internal sealed class ReplayState
             if (context.Templates.TryGetHash(path, out var known))
             {
                 return known;
+            }
+
+            if (SnippetFiles.IsDependency(path))
+            {
+                return await context.Snippets.TryReadAsync(path) is { } code ? Hash128.Of(code) : DependencySet.Absent;
             }
 
             // A page whose content a list shows: a source file of the build, which is not read to be hashed again.

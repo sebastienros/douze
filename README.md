@@ -239,6 +239,7 @@ douze tools install -s site --cache-dir .cache/douze
 | data | `_data` if it exists, else none | site data |
 | includes | `_includes` if it exists, else the source folder | layouts, includes and templates |
 | shortcodes | `shortcodes` in the includes folder | shortcodes, see "shortcodes" |
+| code | the source folder | the code that pages import, see "code imports" |
 
 The output folder and the `.douze` folder are skipped when they are inside the source folder.
 
@@ -356,6 +357,7 @@ site:
   data: data             # default: _data if it exists, else none
   includes: templates    # default: _includes if it exists, else the source folder
   shortcodes: templates/components  # default: shortcodes in the includes folder
+  code: ..               # the code that pages import; default: the source folder, and it can be outside it
   output: public         # relative to the source folder; -o wins
   url: https://example.com  # site.url in templates
   parallelism: 8         # -p wins
@@ -813,6 +815,26 @@ Install it with {% badge "v2", variant: "note" %}.
 - `{{ text | markdownify }}` renders a string as Markdown; `markdownify: inline: true` leaves a single paragraph without
   `<p>`. `{{ text | strip_markdown }}` is its plain text, `{{ text | excerpt }}` the first paragraph as HTML, or
   what comes before `<!-- more -->`.
+
+# code imports
+
+With the `snippets` extension, a line of a Markdown page can import code, so that its samples come from files that are
+compiled and tested:
+
+```md
+<<< @/src/Client.cs
+<<< @/src/Client.cs#create-order
+<<< @/src/Client.cs#create-order{2,4-6 cs showLineNumbers}[Create an order]
+```
+
+- `@/` is the folder of `site.code` (the source folder by default, `..` for the repository of a `docs` folder). Other
+  paths start from the folder of the page, and must lead inside the folder of `site.code`.
+- `#create-order` is the code between `#region create-order` and `#endregion`, also in comments (`// #region`,
+  `# region`, `/* #region */`, `<!-- #region -->`, `-- #region`), without the markers and the shared indentation. Regions
+  of the same name are joined.
+- The braces have the lines to mark, the language (that of the file by default) and other options of a fence, and the
+  brackets its title. The result is a fence for every step (`highlight`, `check-code`), and in a page that stays Markdown.
+- A missing file or region is an error, and the page renders again when the file changes.
 
 # diagnostics
 

@@ -196,6 +196,10 @@ internal static partial class WorkflowLoader
                     };
                     break;
 
+                case "code":
+                    site = site with { Code = text };
+                    break;
+
                 case "output":
                     site = site with { Output = text };
                     break;

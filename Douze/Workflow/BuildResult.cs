@@ -62,6 +62,12 @@ internal sealed class BuildResult
     public IReadOnlyList<FPath> Deleted { get; init; } = [];
 
     /// <summary>
+    /// The files outside the source folder that pages import (<c>site.code</c>), by full path, sorted. A watch session
+    /// watches them.
+    /// </summary>
+    public IReadOnlyList<string> SnippetFiles { get; init; } = [];
+
+    /// <summary>
     /// The snapshot of the source folder the build used: a watch session updates it for the next build.
     /// </summary>
     public SourceSnapshot? Sources { get; init; }

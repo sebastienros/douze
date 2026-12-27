@@ -99,6 +99,7 @@ internal static class SiteBuilder
             Written = written,
             Deleted = deleted,
             Sources = result.Sources,
+            SnippetFiles = context.Snippets.Outside,
             LeftOut = context.LeftOut.Summary(),
         };
 

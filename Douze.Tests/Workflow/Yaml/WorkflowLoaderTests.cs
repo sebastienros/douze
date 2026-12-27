@@ -398,7 +398,7 @@ public class WorkflowLoaderTests
         AssertError("""
             site:
               contnt: docs
-            """, "unknown key 'contnt' in 'site'; expected 'content', 'data', 'includes', 'shortcodes', 'output', 'url', 'theme', 'parallelism', 'liquid-tag', 'locales' or 'sitemap'", 2, 3);
+            """, "unknown key 'contnt' in 'site'; expected 'content', 'data', 'includes', 'shortcodes', 'code', 'output', 'url', 'theme', 'parallelism', 'liquid-tag', 'locales' or 'sitemap'", 2, 3);
     }
 
     [Theory]
@@ -658,6 +658,7 @@ public class WorkflowLoaderTests
               data: /data/
               includes: .
               shortcodes: templates/components
+              code: ..
               output: ../public
               url: https://example.com
               parallelism: 8
@@ -668,6 +669,7 @@ public class WorkflowLoaderTests
         Assert.Equal(new FPath("/data/"), site.DataFolder);
         Assert.Equal(FPath.Root, site.IncludesFolder);
         Assert.Equal(new FPath("/templates/components/"), site.ShortcodesFolder);
+        Assert.Equal("..", site.Code);
         Assert.Equal("../public", site.Output);
         Assert.Equal("https://example.com", site.Url);
         Assert.Equal(8, site.Parallelism);

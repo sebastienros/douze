@@ -1,0 +1,256 @@
+using System.Text;
+using Douze.FileSystems;
+using Douze.Markdown;
+using Douze.Tests.Workflow.Cache;
+using Douze.Workflow.Yaml;
+using Xunit;
+
+namespace Douze.Tests.Snippets;
+
+public class SnippetTests : CacheTestBase
+{
+    private const string Client = """
+        namespace Acme;
+
+        class Client
+        {
+            #region create-order
+            var client = new Client();
+
+            await client.OrderAsync("Coffee");
+            #endregion
+
+            #region Cancel an order
+            await client.CancelAsync(id);
+            #endregion
+        }
+        """;
+
+    private static readonly MarkdownOptions Markdown = new() { Extensions = [.. MarkdownOptions.DefaultExtensions, "snippets"] };
+
+    private async Task DetectAsync(string? directory = null, string settings = "")
+    {
+        Site = await SiteOptions.DetectAsync(Source, Output, directory, null, WorkflowLoader.Load(settings, "douze.yml").Site, Markdown);
+    }
+
+    private async Task<string> RenderAsync(string content, string page = "/_content/page.md", string output = "/page/index.html")
+    {
+        await Source.WriteTextFileAsync(page, content);
+        await DetectAsync();
+        await BuildSuccessfullyAsync();
+        return await Output.ReadAllTextAsync(output);
+    }
+
+    private async Task<string> ErrorAsync(string content)
+    {
+        await Source.WriteTextFileAsync("/_content/page.md", content);
+        await DetectAsync();
+        return Assert.Single((await BuildAsync()).Errors).ToString();
+    }
+
+    [Theory]
+    [InlineData("<<< @/src/Client.cs#create-order")]
+    [InlineData("<<<@/src/Client.cs#create-order  ")]
+    [InlineData("<<< /src/Client.cs#create-order")]
+    [InlineData("<<< ../src/Client.cs#create-order")]
+    public async Task ANamedRegionOfACSharpFile(string import)
+    {
+        await Source.WriteTextFileAsync("/src/Client.cs", Client);
+
+        Assert.Equal(
+            "<p>Before</p>\n<pre data-lang=\"cs\"><code class=\"language-cs\">var client = new Client();\n\nawait client.OrderAsync(&quot;Coffee&quot;);\n</code></pre>\n<p>After</p>\n",
+            await RenderAsync($"Before\n\n{import}\n\nAfter\n"));
+    }
+
+    [Theory]
+    [InlineData("a.cs", "cs", null)]
+    [InlineData("a.cs{2}", "cs", "{2}")]
+    [InlineData("a.cs{2, 4-6}", "cs", "{2,4-6}")]
+    [InlineData("a.cs{ts}", "ts", null)]
+    [InlineData("a.cs{2 ts}", "ts", "{2}")]
+    [InlineData("a.cs{2 ts showLineNumbers wrap}", "ts", "{2} showLineNumbers wrap")]
+    [InlineData("a.cs[The client]", "cs", "title=&quot;The client&quot;")]
+    [InlineData("a.cs {2 ts wrap} [a.ts]", "ts", "{2} wrap title=&quot;a.ts&quot;")]
+    [InlineData("b.JSON", "json", null)]
+    [InlineData("b.csproj", "xml", null)]
+    [InlineData("Dockerfile", "dockerfile", null)]
+    [InlineData("C# samples/a.b.ts", "ts", null)]
+    [InlineData("samples\\a.b.ts", "ts", null)]
+    public async Task WhatFollowsThePath(string import, string lang, string? meta)
+    {
+        foreach (var path in new[] { "a.cs", "b.JSON", "b.csproj", "Dockerfile", "C# samples/a.b.ts", "samples/a.b.ts" })
+        {
+            await Source.WriteTextFileAsync("/" + path, "code\n");
+        }
+
+        Assert.Equal($"<pre data-lang=\"{lang}\"{(meta == null ? "" : $" data-meta=\"{meta}\"")}><code class=\"language-{lang}\">code\n</code></pre>\n", await RenderAsync($"<<< @/{import}\n"));
+    }
+
+    [Fact]
+    public async Task ARegionWithSpacesInItsNameAndOptions()
+    {
+        await Source.WriteTextFileAsync("/src/Client.cs", Client);
+
+        Assert.Equal(
+            "<pre data-lang=\"cs\" data-meta=\"{1} title=&quot;Cancel&quot;\"><code class=\"language-cs\">await client.CancelAsync(id);\n</code></pre>\n",
+            await RenderAsync("<<< @/src/Client.cs#Cancel an order{1}[Cancel]"));
+    }
+
+    [Theory]
+    [InlineData("text\n<<< @/a.cs", "<p>text\n&lt;&lt;&lt; @/a.cs</p>\n")]
+    [InlineData("    <<< @/a.cs", "<pre><code>&lt;&lt;&lt; @/a.cs\n</code></pre>\n")]
+    [InlineData("```\n<<< @/a.cs\n```", "<pre><code>&lt;&lt;&lt; @/a.cs\n</code></pre>\n")]
+    [InlineData("<<<<<<< HEAD", "<p>&lt;&lt;&lt;&lt;&lt;&lt;&lt; HEAD</p>\n")]
+    [InlineData("<<<", "<p>&lt;&lt;&lt;</p>\n")]
+    public async Task OtherTextIsNotAnImport(string markdown, string html)
+    {
+        Assert.Equal(html, await RenderAsync(markdown));
+    }
+
+    [Fact]
+    public async Task WithoutTheExtensionItIsText()
+    {
+        await Source.WriteTextFileAsync("/_content/page.md", "<<< @/a.cs");
+        await BuildSuccessfullyAsync();
+
+        Assert.Equal("<p>&lt;&lt;&lt; @/a.cs</p>\n", await Output.ReadAllTextAsync("/page/index.html"));
+    }
+
+    [Fact]
+    public async Task TheCodeIsNeitherLiquidNorMarkdown()
+    {
+        await Source.WriteTextFileAsync("/a.liquid", "{{ title }} {% nope %}\n\n```\n<b> *a*");
+
+        Assert.Contains(">{{ title }} {% nope %}\n\n```\n&lt;b&gt; *a*\n<", await RenderAsync("---\ntitle: T\n---\n<<< @/a.liquid"));
+    }
+
+    [Fact]
+    public async Task InListItemsAsidesAndPartials()
+    {
+        await Source.WriteTextFileAsync("/a.cs", "1\n\n2");
+        await Source.WriteTextFileAsync("/_content/partial.md", "---\npermalink: false\n---\n<<< @/a.cs");
+
+        const string code = "<pre data-lang=\"cs\"><code class=\"language-cs\">1\n\n2\n</code></pre>";
+
+        Assert.Equal(
+            $"<ol>\n<li><p>One</p>\n{code}\n</li>\n<li><p>Two</p>\n</li>\n</ol>\n<aside aria-label=\"Tip\" class=\"aside aside--tip\"><p class=\"aside__title\" aria-hidden=\"true\">Tip</p>\n<div class=\"aside__content\">\n{code}\n</div>\n</aside>\n{code}\n",
+            await RenderAsync("1. One\n\n   <<< @/a.cs\n2. Two\n\n:::tip\n<<< @/a.cs\n:::\n\n{% include_markdown \"./partial.md\" %}\n"));
+    }
+
+    [Fact]
+    public async Task APageThatStaysMarkdownHasAFence()
+    {
+        await Source.WriteTextFileAsync("/src/Client.cs", Client);
+        await Source.WriteTextFileAsync("/b.md", "````md\n```\n````\n");
+
+        Assert.Equal(
+            "- Create\n\n  ```cs {1} title=\"Client.cs\"\n  var client = new Client();\n  \n  await client.OrderAsync(\"Coffee\");\n  ```\n\n> ~~~md title=\"`b`\"\n> ````md\n> ```\n> ````\n> ~~~\n\n`````md\n````md\n```\n````\n`````\n\n```\n<<< @/b.md\n```\n",
+            await RenderAsync("---\nmarkdown: false\n---\n- Create\n\n  <<< @/src/Client.cs#create-order{1}[Client.cs]\n\n> <<< @/b.md[`b`]\n\n<<< @/b.md\n\n```\n<<< @/b.md\n```\n", output: "/page/index.md"));
+    }
+
+    [Fact]
+    public async Task APageThatStaysMarkdownHasTheImportsOfItsShortcodes()
+    {
+        await Source.WriteTextFileAsync("/a.cs", "class A;");
+        await Source.WriteTextFileAsync("/_includes/shortcodes/group.liquid", "---\nblock: true\n---\n{{ source | raw }}");
+
+        Assert.Equal(
+            "Before\n\n\n```cs title=\"A\"\nclass A;\n```\n\nAfter\n",
+            await RenderAsync("---\nmarkdown: false\n---\nBefore\n\n{% group %}\n<<< @/a.cs[A]\n{% endgroup %}\n\nAfter\n", output: "/page/index.md"));
+    }
+
+    [Theory]
+    [InlineData("<<< @/nope.cs#x", "'@/nope.cs' does not exist")]
+    [InlineData("<<< ./nope.cs", "'./nope.cs' does not exist")]
+    [InlineData("<<< @/a.cs#create-oder", "'@/a.cs' has no region 'create-oder'; did you mean 'create-order'?")]
+    [InlineData("<<< @/open.cs#a", "region 'a' of '@/open.cs' has no end")]
+    [InlineData("<<< @/a.bin", "'@/a.bin' is not a text file")]
+    public async Task WhatDoesNotExistIsAnError(string import, string message)
+    {
+        await Source.WriteTextFileAsync("/a.cs", Client);
+        await Source.WriteTextFileAsync("/open.cs", "#region a");
+        await Source.WriteFileAsync("/a.bin", new byte[] { 1, 0, 2 });
+
+        Assert.Equal($"error: markdown: /page/index.md(6,3): snippet: {message}", await ErrorAsync($"---\ntitle: T\n---\n- a\n\n  {import}\n"));
+        Assert.Equal($"error: markdown: /page/index.md(6,3): snippet: {message}", await ErrorAsync($"---\nmarkdown: false\n---\n- a\n\n  {import}\n"));
+    }
+
+    // A folder outside the source folder.
+
+    [Fact]
+    public async Task OnlyThePagesThatImportAFileRunAgainWhenItChanges()
+    {
+        var code = new MemoryFileSystem();
+        await code.WriteTextFileAsync("/src/a.cs", Client);
+        await code.WriteTextFileAsync("/src/b.cs", "b");
+        await Source.WriteTextFileAsync("/_content/a.md", "<<< @/src/a.cs#create-order");
+        await Source.WriteTextFileAsync("/_content/b.md", "<<< @/src/b.cs");
+
+        // The same path in the source folder is another file.
+        await Source.WriteTextFileAsync("/src/a.cs", "of the source folder");
+        Site = new SiteOptions { Source = Source, Output = Output, Code = code, Markdown = Markdown };
+
+        await BuildCachedAsync();
+        Assert.Contains("OrderAsync", await Output.ReadAllTextAsync("/a/index.html"));
+        Assert.Empty(StepsThatRan(await BuildCachedAsync()));
+
+        await code.WriteTextFileAsync("/src/a.cs", Client.Replace("OrderAsync", "BuyAsync", StringComparison.Ordinal));
+        var changed = await BuildCachedAsync();
+
+        Assert.Empty(Executed(changed, "render"));
+        Assert.Equal(["/a/index.md"], Executed(changed, "markdown"));
+        Assert.Contains("BuyAsync", await Output.ReadAllTextAsync("/a/index.html"));
+
+        // A file that is deleted fails the page, which is built again once it is back.
+        await code.DeleteFileAsync("/src/b.cs");
+        Assert.Contains("'@/src/b.cs' does not exist", Assert.Single((await BuildAsync(options: Options())).Errors).Message);
+
+        await code.WriteTextFileAsync("/src/b.cs", "back");
+        await BuildCachedAsync();
+        Assert.Contains("back", await Output.ReadAllTextAsync("/b/index.html"));
+    }
+
+    [Fact]
+    public async Task TheFolderIsRelativeToTheSourceFolder()
+    {
+        var root = Path.Combine(CacheDirectory, "repository");
+        var docs = Path.Combine(root, "docs");
+        Directory.CreateDirectory(Path.Combine(docs, "samples"));
+        Directory.CreateDirectory(Path.Combine(root, "src"));
+        await File.WriteAllTextAsync(Path.Combine(root, "src", "a.cs"), "outside", Encoding.UTF8, TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(docs, "samples", "b.cs"), "inside", TestContext.Current.CancellationToken);
+
+        await Source.WriteTextFileAsync("/_content/guide/page.md", "<<< ../../../src/a.cs\n\n<<< @/src/a.cs\n\n<<< ../../samples/b.cs\n");
+        await DetectAsync(docs, "site:\n  code: ..\n");
+
+        var result = await BuildCachedAsync();
+
+        const string a = "<pre data-lang=\"cs\"><code class=\"language-cs\">outside\n</code></pre>\n";
+        Assert.Equal($"{a}{a}<pre data-lang=\"cs\"><code class=\"language-cs\">inside\n</code></pre>\n", await Output.ReadAllTextAsync("/guide/page/index.html"));
+
+        // A watch session watches the source folder already. A replayed page has the file too, and so does one that failed.
+        var outside = Path.Combine(root, "src", "a.cs");
+        Assert.Equal([outside], result.SnippetFiles);
+        Assert.Equal([outside], (await BuildCachedAsync()).SnippetFiles);
+
+        File.Delete(outside);
+        var failed = await BuildAsync(options: Options());
+        Assert.False(failed.Succeeded);
+        Assert.Equal([outside], failed.SnippetFiles);
+
+        // By default, it is the source folder. A folder whose name only starts the same is another one.
+        foreach (var settings in new[] { "", "site:\n  code: ../sr\n" })
+        {
+            await DetectAsync(docs, settings);
+            Assert.Equal(
+                "error: markdown: /guide/page/index.md(1,1): snippet: '../../../src/a.cs' is outside the folder of 'site.code'",
+                Assert.Single((await BuildAsync(options: Options())).Errors).ToString());
+        }
+    }
+
+    [Fact]
+    public void AnImportIsNotAMistake()
+    {
+        Assert.Empty(new MarkdownChecker(Markdown).Check("<<< @/a.cs#b{1}[c][d]\n"));
+    }
+}

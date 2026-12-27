@@ -185,6 +185,7 @@ permalink: false
 | A tag that authors use in Markdown, with a body | A block shortcode |
 | A small inline element (badge, key, icon) | An inline shortcode |
 | The same Markdown section in several pages | `{% include_markdown %}` |
+| Code from a file of the repository | [`<<< @/src/client.cs`](markdown.md#import-code) |
 
 ## See also
 

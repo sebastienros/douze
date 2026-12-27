@@ -21,6 +21,7 @@ internal sealed class FileWatcher : IDisposable
     private readonly TimeSpan _debounce;
     private readonly bool _start;
     private readonly List<FileSystemWatcher> _watchers = [];
+    private readonly HashSet<string> _directories = new(StringComparer.Ordinal);
     private readonly HashSet<string> _files = new(StringComparer.Ordinal);
     private readonly Lock _lock = new();
     private readonly Timer _timer;
@@ -41,26 +42,27 @@ internal sealed class FileWatcher : IDisposable
 
         if (start)
         {
-            Watch(_root, filter: null);
+            Watch(_root, recursive: true);
         }
     }
 
     /// <summary>
     /// Also watches a file outside the source folder, or ignored in it, reported by its full path. Does nothing when the
-    /// file is watched already, or when its folder does not exist.
+    /// file is watched already, or when its folder does not exist. The files of a folder share a watcher: systems limit
+    /// their number.
     /// </summary>
     public void WatchFile(string path)
     {
         var fullPath = Path.GetFullPath(path);
 
-        if (!Directory.Exists(Path.GetDirectoryName(fullPath)))
+        if (Path.GetDirectoryName(fullPath) is not { } directory || !Directory.Exists(directory))
         {
             return;
         }
 
         lock (_lock)
         {
-            if (!_files.Add(fullPath))
+            if (!_files.Add(fullPath) || !_directories.Add(directory))
             {
                 return;
             }
@@ -68,23 +70,18 @@ internal sealed class FileWatcher : IDisposable
 
         if (_start)
         {
-            Watch(Path.GetDirectoryName(fullPath)!, Path.GetFileName(fullPath));
+            Watch(directory, recursive: false);
         }
     }
 
-    private void Watch(string directory, string? filter)
+    private void Watch(string directory, bool recursive)
     {
         var watcher = new FileSystemWatcher(directory)
         {
-            IncludeSubdirectories = filter == null,
+            IncludeSubdirectories = recursive,
             NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.CreationTime,
             InternalBufferSize = 64 * 1024,
         };
-
-        if (filter != null)
-        {
-            watcher.Filter = filter;
-        }
 
         watcher.Created += (_, e) => Report(ChangeKind.Added, e.FullPath);
         watcher.Changed += (_, e) => Report(ChangeKind.Modified, e.FullPath);

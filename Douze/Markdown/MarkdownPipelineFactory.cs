@@ -34,6 +34,7 @@ internal static class MarkdownPipelineFactory
         "tasklists", "diagrams", "nofollowlinks", "noopenerlinks", "noreferrerlinks", "nohtml", "yaml",
         "nonascii-noescape", "autolinks", "globalization", "cjk-friendly-emphasis",
         "strikethrough",   // Douze's: emphasisextras without subscript, superscript, inserted and marked
+        SnippetExtension.Name,   // Douze's: imports of code
     }.ToFrozenSet(StringComparer.Ordinal);
 
     // Other spellings people use for an extension, for the suggestion of an unknown name.
@@ -48,6 +49,7 @@ internal static class MarkdownPipelineFactory
         ["math"] = "mathematics",
         ["genericattributes"] = "attributes",
         ["definitions"] = "definitionlists",
+        ["imports"] = SnippetExtension.Name,
     }.ToFrozenDictionary(StringComparer.Ordinal);
 
     /// <summary>
@@ -97,6 +99,12 @@ internal static class MarkdownPipelineFactory
             {
                 // The ~~ of emphasisextras alone: its ~ subscript would turn "~1 minute, up to ~" into one.
                 builder.UseEmphasisExtras(Markdig.Extensions.EmphasisExtras.EmphasisExtraOptions.Strikethrough);
+                continue;
+            }
+
+            if (name == SnippetExtension.Name)
+            {
+                builder.Extensions.Add(new SnippetExtension(options.CodeClassPrefix));
                 continue;
             }
 

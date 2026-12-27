@@ -7,6 +7,7 @@ using Douze.Liquid;
 using Douze.Liquid.Tags;
 using Douze.Images;
 using Douze.Markdown;
+using Douze.Snippets;
 using Douze.Tracing;
 using Douze.FileSystems;
 using Douze.Nodes;
@@ -51,6 +52,7 @@ internal sealed class BuildContext : IAsyncDisposable
         ProcessSlots = new SemaphoreSlim(parallelism, parallelism);
 
         Shortcodes = shortcodes;
+        Snippets = new SnippetFiles(site);
         Templates = options.Templates ?? new TemplateLoader(site.Source, [site.IncludesFolder], parser);
         LiquidOptions = Liquid.LiquidOptions.Create(Templates, options.Date);
         Urls = SourceUrls.Create(site, graph);
@@ -150,6 +152,7 @@ internal sealed class BuildContext : IAsyncDisposable
     public TemplateLoader Templates { get; }        // shared parsed template cache + include file provider
     public TemplateOptions LiquidOptions { get; }   // built once by LiquidOptions.Create
     public MarkdownRenderer Markdown { get; }       // the site's Markdown pipeline (the markdown section of douze.yml), built once
+    public SnippetFiles Snippets { get; }           // the files that pages import, in the folder of site.code
     public ShortcodeRegistry Shortcodes { get; }    // the shortcodes of site.shortcodes, registered on the parser of Templates
 
     /// <summary>

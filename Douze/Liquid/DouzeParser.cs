@@ -106,38 +106,39 @@ internal sealed class TagPosition
     /// spaces. It stops at the first other text: a tag in the middle of a paragraph keeps the paragraph's container
     /// only.
     /// </summary>
-    public string ContainerPrefix
+    public string ContainerPrefix => PrefixOf(TextBefore);
+
+    /// <summary>
+    /// <see cref="ContainerPrefix"/> of the text <paramref name="before"/> something on its line.
+    /// </summary>
+    public static string PrefixOf(ReadOnlySpan<char> before)
     {
-        get
+        var prefix = new System.Text.StringBuilder();
+        var i = 0;
+
+        while (i < before.Length)
         {
-            var before = TextBefore;
-            var prefix = new System.Text.StringBuilder();
-            var i = 0;
+            var c = before[i];
 
-            while (i < before.Length)
+            if (c is ' ' or '\t' or '>')
             {
-                var c = before[i];
-
-                if (c is ' ' or '\t' or '>')
-                {
-                    prefix.Append(c);
-                    i++;
-                    continue;
-                }
-
-                var marker = MarkerLength(before[i..]);
-
-                if (marker == 0)
-                {
-                    break;
-                }
-
-                prefix.Append(' ', marker);
-                i += marker;
+                prefix.Append(c);
+                i++;
+                continue;
             }
 
-            return prefix.ToString();
+            var marker = MarkerLength(before[i..]);
+
+            if (marker == 0)
+            {
+                break;
+            }
+
+            prefix.Append(' ', marker);
+            i += marker;
         }
+
+        return prefix.ToString();
     }
 
     /// <summary>
