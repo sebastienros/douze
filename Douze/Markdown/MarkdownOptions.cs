@@ -120,9 +120,9 @@ internal sealed record MarkdownOptions
     /// renders Markdown folds <see cref="Hash"/> into its cache version. Version 2: typographic apostrophes. Version 3:
     /// <see cref="AttributesExtension"/>, relative images and files, links that follow permalinks. Version 4: tabs, whose
     /// script and styles are part of the rendering. Version 5: task markers only where GitHub reads them
-    /// (<see cref="TaskListMarkerExtension"/>).
+    /// (<see cref="TaskListMarkerExtension"/>). Version 6: code groups.
     /// </summary>
-    private static readonly Hash128 RenderingVersion = Hash128.Combine(Hash128.OfText("markdown-5"), TabsAssets.Hash);
+    private static readonly Hash128 RenderingVersion = Hash128.Combine(Hash128.OfText("markdown-6"), TabsAssets.Hash);
 
     /// <summary>
     /// A hash of every option: a result rendered with other options is not reused.

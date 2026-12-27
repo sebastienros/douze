@@ -35,7 +35,7 @@ namespace Douze.Workflow.Steps;
 /// </remarks>
 internal sealed class HighlightStep : Step, IMapStep
 {
-    private const string Version = "1";
+    private const string Version = "2";
 
     private static readonly SearchValues<char> NonLfLineEndings = SearchValues.Create("\r\u0085\u2028\u2029");
 

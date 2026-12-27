@@ -13,6 +13,7 @@ namespace Douze.Markdown;
 /// A passthrough language (<c>mermaid</c>) renders as <c>&lt;pre class="mermaid"&gt;...&lt;/pre&gt;</c>, without a
 /// <c>code</c> element, a <c>mermaid</c> fence as a diagram and a <c>math</c> fence as a formula when the site turns them
 /// on (<see cref="RenderedMarkup"/>), and an indented block as <c>&lt;pre&gt;&lt;code&gt;</c>. The content is always escaped.
+/// A fence of a code group has the option <c>tab</c> in its meta (<see cref="TabsMarkup"/>).
 /// </summary>
 internal sealed class CodeFenceRenderer : HtmlObjectRenderer<CodeBlock>
 {
@@ -72,6 +73,11 @@ internal sealed class CodeFenceRenderer : HtmlObjectRenderer<CodeBlock>
             renderer.WriteLeafRawLines(obj, writeEndOfLines: true, escape: true);
             renderer.WriteLine("</pre>");
             return;
+        }
+
+        if (TabsMarkup.IsTab(obj))
+        {
+            meta = string.IsNullOrEmpty(meta) ? TabsMarkup.TabOption : $"{meta} {TabsMarkup.TabOption}";
         }
 
         renderer.Write("<pre");

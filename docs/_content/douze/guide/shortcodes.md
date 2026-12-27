@@ -129,7 +129,7 @@ Write a `douze.yml`.
 ```
 
 :::tip
-Tabs need no shortcode: Markdown has [`::::tabs`](markdown.md#tabs).
+Tabs need no shortcode: Markdown has [`::::tabs`](markdown.md#tabs) and [`:::code-group`](markdown.md#code-groups).
 :::
 
 ### Errors

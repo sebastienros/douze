@@ -130,7 +130,7 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
 - `Douze/Markdown/`: Markdown rendering. `MarkdownOptions` is the `markdown:` section of `douze.yml`;
   `MarkdownPipelineFactory` builds the one Markdig pipeline of a build, which `MarkdownRenderer` (`BuildContext.Markdown`)
   renders with pooled renderers: anything that renders Markdown uses it, never a second configuration. Douze's own
-  markup: raw regions (`RawRegionExtension`), asides (`AsideExtension`), tabs (`TabsMarkup`, with `tabs.js` and `tabs.css`), code fences (`CodeFenceRenderer`), relative
+  markup: raw regions (`RawRegionExtension`), asides (`AsideExtension`), tabs and code groups (`TabsMarkup`, with `tabs.js` and `tabs.css`), code fences (`CodeFenceRenderer`), relative
   links and images (`LinkRewriter`), `{#id .class key=value}` (`AttributesExtension`, in place of Markdig's generic
   attributes: anything else in braces stays text). `Workflow/SourceUrls` is the one place that turns a source file into
   its url; a unit that only looks whether a file exists records it with `DependencyTracker.RecordExistence`.

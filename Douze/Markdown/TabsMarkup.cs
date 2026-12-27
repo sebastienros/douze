@@ -1,3 +1,4 @@
+using Douze.Highlighting;
 using Markdig.Extensions.CustomContainers;
 using Markdig.Renderers;
 using Markdig.Renderers.Html;
@@ -6,7 +7,8 @@ using Markdig.Syntax;
 namespace Douze.Markdown;
 
 /// <summary>
-/// Renders <c>::::tabs[Group]</c> containers of <c>:::tab[Label]</c> containers (<c>customcontainers</c>). The HTML is
+/// Renders <c>::::tabs[Group]</c> containers of <c>:::tab[Label]</c> containers, and <c>:::code-group[Group]</c>
+/// containers of fences, each a tab named by its title or its language (<c>customcontainers</c>). The HTML is
 /// every panel under its label, which is what a page without JavaScript, a printed page and a search index need;
 /// <c>tabs.js</c> makes it a tab list. The first tabs of a render load the script and the styles
 /// (<see cref="TabsAssets"/>), before the panels so that the browser never paints the wrong one.
@@ -15,6 +17,35 @@ internal static class TabsMarkup
 {
     public const string GroupKind = "tabs";
     public const string TabKind = "tab";
+    public const string CodeGroupKind = "code-group";
+
+    /// <summary>
+    /// The option in the meta of a fence that is a tab: the tab has its title and its frame, so highlighters write neither.
+    /// </summary>
+    public const string TabOption = "tab";
+
+    /// <summary>
+    /// Whether a kind of container is written here, and is not an aside.
+    /// </summary>
+    public static bool IsKind(ReadOnlySpan<char> kind) =>
+        kind.Equals(GroupKind, StringComparison.OrdinalIgnoreCase) || kind.Equals(TabKind, StringComparison.OrdinalIgnoreCase) || kind.Equals(CodeGroupKind, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Whether a fence is a tab of a code group.
+    /// </summary>
+    /// <remarks>
+    /// Asked for every fence, so that it only looks at the kind, in place.
+    /// </remarks>
+    public static bool IsTab(CodeBlock fence)
+    {
+        if (fence.Parent is not CustomContainer { Info: { } info })
+        {
+            return false;
+        }
+
+        var end = info.AsSpan().IndexOfAny('[', ' ', '\t');
+        return info.AsSpan(0, end < 0 ? info.Length : end).Equals(CodeGroupKind, StringComparison.OrdinalIgnoreCase);
+    }
 
     /// <summary>
     /// Writes <paramref name="block"/> when it is a container of this syntax.
@@ -28,6 +59,10 @@ internal static class TabsMarkup
         {
             case GroupKind:
                 WriteGroup(renderer, block, info, assetsUrl);
+                return true;
+
+            case CodeGroupKind:
+                WriteCodeGroup(renderer, block, info, assetsUrl);
                 return true;
 
             case TabKind:
@@ -44,10 +79,10 @@ internal static class TabsMarkup
     private static void WriteGroup(HtmlRenderer renderer, CustomContainer block, string info, string assetsUrl)
     {
         var group = Name(block, info);
-        var tabs = new List<(CustomContainer Block, string Label)>();
+        var tabs = new List<(Block Block, string Label)>();
+        var labels = new HashSet<string>(StringComparer.Ordinal);
         var colons = new string(':', block.OpeningFencedCharCount);
-        var state = (renderer as PooledHtmlRenderer)?.State;
-        var truncated = state is { Truncated: true };
+        var truncated = IsTruncated(renderer);
 
         foreach (var child in block)
         {
@@ -73,7 +108,7 @@ internal static class TabsMarkup
                     : $"':::{tabInfo}' is not closed; add ':::' after its content");
             }
 
-            if (tabs.Exists(x => x.Label == label))
+            if (!labels.Add(label))
             {
                 throw Error(tab, $"two tabs of the same group are named '{label}'");
             }
@@ -96,6 +131,76 @@ internal static class TabsMarkup
             throw Error(block, $"'{colons}{info}' has no ':::tab[Label]' block");
         }
 
+        WritePanels(renderer, block, "douze-tabs", group, tabs, assetsUrl);
+    }
+
+    private static void WriteCodeGroup(HtmlRenderer renderer, CustomContainer block, string info, string assetsUrl)
+    {
+        var group = Name(block, info);
+        var tabs = new List<(Block Block, string Label)>();
+        var labels = new HashSet<string>(StringComparer.Ordinal);
+        var colons = new string(':', block.OpeningFencedCharCount);
+        var truncated = IsTruncated(renderer);
+
+        foreach (var child in block)
+        {
+            if (child is HtmlBlock { Type: HtmlBlockType.Comment })
+            {
+                continue;
+            }
+
+            if (child is not FencedCodeBlock fence)
+            {
+                throw Error(child, $"'{colons}{info}' can only contain code fences; use '::::tabs' for other content");
+            }
+
+            if (fence is { OpeningFencedCharCount: > 0, ClosingFencedCharCount: 0 } && !truncated)
+            {
+                throw Error(fence, $"this fence is not closed in '{colons}{info}'; when its code has a '{colons}' line, give the group more colons");
+            }
+
+            var title = CodeMeta.ParseOrEmpty(fence.Arguments ?? "").GetString("title");
+            var label = string.IsNullOrWhiteSpace(title) ? fence.Info : title.Trim();
+
+            if (string.IsNullOrEmpty(label))
+            {
+                throw Error(fence, "a fence of a code group needs a title or a language: '```sh title=\"npm\"'");
+            }
+
+            if (!labels.Add(label))
+            {
+                throw Error(fence, $"two fences of the same code group are named '{label}'; give each its own title");
+            }
+
+            tabs.Add((fence, label));
+        }
+
+        if (block.ClosingFencedCharCount == 0 && !truncated)
+        {
+            throw Error(block, $"'{colons}{info}' is not closed; add '{colons}' after its last fence");
+        }
+
+        if (tabs.Count == 0)
+        {
+            if (truncated)
+            {
+                return;   // cut before the first fence
+            }
+
+            throw Error(block, $"'{colons}{info}' has no code fence");
+        }
+
+        WritePanels(renderer, block, "douze-tabs douze-tabs--code", group, tabs, assetsUrl);
+    }
+
+    private static bool IsTruncated(HtmlRenderer renderer) => (renderer as PooledHtmlRenderer)?.State is { Truncated: true };
+
+    /// <summary>
+    /// Writes the panels under their labels: a tab's is its container, a fence has one of its own.
+    /// </summary>
+    private static void WritePanels(HtmlRenderer renderer, CustomContainer block, string cls, string? group, List<(Block Block, string Label)> tabs, string assetsUrl)
+    {
+        var state = (renderer as PooledHtmlRenderer)?.State;
         renderer.EnsureLine();
 
         if (state is { HasTabs: false })
@@ -105,7 +210,7 @@ internal static class TabsMarkup
             renderer.Write("<script src=\"").WriteEscape(assetsUrl).WriteLine("tabs.js\"></script>");
         }
 
-        renderer.Write("<div").WriteAttributes(Attributes(block, "douze-tabs"));
+        renderer.Write("<div").WriteAttributes(Attributes(block, cls));
 
         if (group != null)
         {
@@ -119,9 +224,28 @@ internal static class TabsMarkup
 
         foreach (var (tab, label) in tabs)
         {
-            renderer.Write("<div").WriteAttributes(Attributes(tab, "douze-tabs__panel")).WriteLine(">");
+            var container = tab as CustomContainer;
+
+            if (container != null)
+            {
+                renderer.Write("<div").WriteAttributes(Attributes(container, "douze-tabs__panel")).WriteLine(">");
+            }
+            else
+            {
+                renderer.WriteLine("<div class=\"douze-tabs__panel\">");
+            }
+
             renderer.Write("<div class=\"douze-tabs__label\">").WriteEscape(label).WriteLine("</div>");
-            renderer.WriteChildren(tab);
+
+            if (container != null)
+            {
+                renderer.WriteChildren(container);
+            }
+            else
+            {
+                renderer.Write(tab);
+            }
+
             renderer.EnsureLine();
             renderer.WriteLine("</div>");
         }

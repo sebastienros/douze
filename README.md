@@ -501,6 +501,8 @@ step's). An unknown name is an error (`unknown Markdown extension 'tabels'; did 
   remembered. Without JavaScript and in print, every panel shows under its label. The first tabs of a page load
   `tabs.js` and `tabs.css` (3 KB compressed), which Douze writes to `tabs.output` when a page has tabs; the
   `--douze-tabs-*` CSS variables change the colors. Malformed tabs are errors.
+- Code groups: `:::code-group[Group]` ... `:::` around code fences is a group of tabs with a tab per fence, named by its
+  `title`, or else its language. Its fences have the option `tab` in their meta, for `highlight` to leave out the title.
 - Code: a fence renders as `<pre data-lang="csharp" data-meta="{3-4}"><code class="language-csharp">`, the meta being
   the rest of the info string, for highlighters; a `passthrough` language renders as `<pre class="mermaid">`.
 - Diagrams, charts and math: with `mermaid: true`, `graphviz: true` (`dot`/`graphviz` fences) or `charts: true` (`chart`
@@ -1081,7 +1083,7 @@ grammars and themes (the grammars of VS Code and of most highlighters for the we
   removed: `title-from-comment`), `frame=code|terminal|none` (terminal languages get a terminal frame), line markers
   `{1,3-5}`, `ins={2}`, `del={3}` (`{"Label":2-3}` labels them), inline markers `"text"` and `/regex/` (keyed the same
   way), `diff` fences (with `lang=ts` to highlight the code), `collapse={4-10}` with `collapseStyle`,
-  `showLineNumbers` and `startLineNumber=`, `wrap`. Every option is also given to the template.
+  `showLineNumbers` and `startLineNumber=`, `wrap`, and `tab` (in a code group: no title nor terminal frame). Every option is also given to the template.
 - Twoslash: a fence with a `data-twoslash` attribute (from `hover-typescript`, `hover-csharp` or `hover-go`) gets its
   popups: the hovered code wraps the hover's type (highlighted as a block of its own, in the fence's language),
   documentation (Markdown) and tags; errors, queries, highlights and custom tags too.

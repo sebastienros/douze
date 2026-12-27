@@ -17,8 +17,8 @@ namespace Douze.Markdown;
 /// one markup (<see cref="AsideOptions"/>), in place of Markdig's renderers. A container's title is the text in brackets after its kind
 /// (<c>:::tip[Before you start]</c>) or after a space (<c>:::tip Before you start</c>), and is Markdown, whose HTML is text;
 /// an alert has the default title of its kind. GitHub's alert kinds that are not aside kinds map to one: <c>important</c> to <c>note</c>, <c>warning</c>
-/// to <c>caution</c>. Any other kind renders as the first kind (<c>note</c>) with a warning. The <c>tabs</c> and
-/// <c>tab</c> containers are not asides: <see cref="TabsMarkup"/>.
+/// to <c>caution</c>. Any other kind renders as the first kind (<c>note</c>) with a warning. The <c>tabs</c>,
+/// <c>tab</c> and <c>code-group</c> containers are not asides: <see cref="TabsMarkup"/>.
 /// </summary>
 internal sealed class AsideExtension(AsideOptions options, string tabsAssetsUrl) : IMarkdownExtension
 {
@@ -71,7 +71,7 @@ internal sealed class AsideExtension(AsideOptions options, string tabsAssetsUrl)
         var (kind, range) = SplitInfo(info);
         var (offset, length) = range.GetOffsetAndLength(info.Length);
 
-        if (length == 0 || info[kind] is var name && (name.Equals(TabsMarkup.GroupKind, StringComparison.OrdinalIgnoreCase) || name.Equals(TabsMarkup.TabKind, StringComparison.OrdinalIgnoreCase)))
+        if (length == 0 || TabsMarkup.IsKind(info[kind]))
         {
             return;
         }
