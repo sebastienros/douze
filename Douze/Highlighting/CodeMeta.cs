@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -20,6 +21,18 @@ internal sealed record MetaOption(int Index, string Key, MetaKind Kind, string V
 internal sealed partial class CodeMeta
 {
     public static readonly CodeMeta Empty = new("");
+
+    /// <summary>
+    /// The options that are a word alone, to tell them from a language where both can come first.
+    /// </summary>
+    public static readonly FrozenSet<string> Flags = FrozenSet.Create(StringComparer.OrdinalIgnoreCase,
+        "collapsePreserveIndent", "preserveIndent", "showLineNumbers", "twoslash", "useDiffSyntax", "wrap");
+
+    /// <summary>
+    /// The option of a key and a text, which reads back as the text whatever it has.
+    /// </summary>
+    public static string Format(string key, string value) =>
+        $"{key}=\"{value.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal)}\"";
 
     public static CodeMeta ParseOrEmpty(string meta) => string.IsNullOrWhiteSpace(meta) ? Empty : new CodeMeta(meta);
 

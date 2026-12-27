@@ -2,6 +2,7 @@ using System.Collections.Frozen;
 using System.Text;
 using System.Text.RegularExpressions;
 using Douze.FileSystems;
+using Douze.Highlighting;
 using Douze.Liquid;
 using Douze.Snippets;
 using Douze.Workflow;
@@ -222,7 +223,7 @@ internal sealed partial class SnippetExtension(string classPrefix) : IMarkdownEx
                 Path = path,
                 Region = match.Groups["region"] is { Success: true } region ? region.Value : null,
                 Info = lang,
-                Arguments = string.Join(' ', new[] { lines, meta, title.Success ? $"title=\"{title.Value}\"" : "" }.Where(x => x.Length > 0)),
+                Arguments = string.Join(' ', new[] { lines, meta, title.Success ? CodeMeta.Format("title", title.Value) : "" }.Where(x => x.Length > 0)),
                 Column = processor.Column,
                 Line = processor.LineIndex,
                 Span = new SourceSpan(processor.Start, processor.Line.End),
@@ -242,7 +243,14 @@ internal sealed partial class SnippetExtension(string classPrefix) : IMarkdownEx
         {
             var match = Options().Match(options);
             var lines = match.Groups["lines"].Value.Replace(" ", "", StringComparison.Ordinal);
-            return (lines.Length > 0 ? $"{{{lines}}}" : "", match.Groups["lang"].Value, match.Groups["meta"].Value);
+            var (lang, meta) = (match.Groups["lang"].Value, match.Groups["meta"].Value);
+
+            if (CodeMeta.Flags.Contains(lang))
+            {
+                (lang, meta) = ("", $"{lang} {meta}".TrimEnd());
+            }
+
+            return (lines.Length > 0 ? $"{{{lines}}}" : "", lang, meta);
         }
     }
 

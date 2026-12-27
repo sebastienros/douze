@@ -440,8 +440,12 @@ after its opening can follow, in this order, all of it optional:
 | `<<< @/src/client.ts` | ` ```ts ` |
 | `<<< @/src/client.ts#create{2,4-6}` | ` ```ts {2,4-6} ` |
 | `<<< @/src/client.txt{http}` | ` ```http ` |
+| `<<< @/src/client.ts{2 showLineNumbers}` | ` ```ts {2} showLineNumbers ` |
 | `<<< @/src/client.ts{2 js showLineNumbers}` | ` ```js {2} showLineNumbers ` |
 | `<<< @/src/client.ts#create{2}[Create an order]` | ` ```ts {2} title="Create an order" ` |
+
+The first word is the language, unless it is an option such as `wrap`. The language comes before any other word, such
+as the `trigger` of a check: `{cs check}`.
 
 The import is on a line of its own, after a blank line when text comes before, in a list item or an aside too.
 [Highlighting](syntax-highlighting.md), [checks](syntax-highlighting.md#check-the-samples) and
