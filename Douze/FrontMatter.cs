@@ -132,6 +132,36 @@ internal static class FrontMatter
         }
     }
 
+    /// <summary>
+    /// The position in <paramref name="text"/>, 1 based, of the item <paramref name="index"/> of a top level key, or of the
+    /// value of the key when it is not a list. Null when the front matter does not have the key or is not valid.
+    /// </summary>
+    public static (int Line, int Column)? Locate(string text, string key, int index)
+    {
+        var (rawBlock, _, format, blockStart) = SplitCore(text);
+        (int Line, int Column)? position = null;
+
+        try
+        {
+            if (format == Format.Toml)
+            {
+                position = TomlHelper.Locate(rawBlock, key, index);
+            }
+            else if (format == Format.Yaml && YamlElement.ParseAll(rawBlock) is [YamlMapping values, ..]
+                && values.FirstOrDefault(x => x.Key is YamlValue { Value: var name } && name == key).Value is { } value)
+            {
+                var item = value is YamlSequence items && index < items.Count ? items[index] : value;
+                position = (item.Line, item.Column);
+            }
+        }
+        catch (Exception e) when (e is YamlSyntaxException or TomlSyntaxException)
+        {
+            return null;
+        }
+
+        return position is var (line, column) ? (text.AsSpan(0, blockStart).Count('\n') + line, column) : null;
+    }
+
     private static (string RawBlock, string Content, Format Format, int BlockStart) SplitCore(string content)
     {
         if (content.Length < 6)

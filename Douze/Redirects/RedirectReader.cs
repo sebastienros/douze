@@ -166,35 +166,20 @@ internal static class RedirectReader
     /// </summary>
     public static RedirectOrigin Locate(IFileSystem source, FPath page, string key, int index)
     {
-        var unknown = new RedirectOrigin(page.FullName, 0, 0);
-
         try
         {
             using var reader = new StreamReader(source.OpenFileAsync(page).AsTask().GetAwaiter().GetResult());
-            var text = reader.ReadToEnd();
-            var (frontMatter, _) = FrontMatter.Split(text);
 
-            if (frontMatter.Length == 0 || YamlElement.ParseAll(frontMatter) is not [YamlMapping mapping, ..])
+            if (FrontMatter.Locate(reader.ReadToEnd(), key, index) is var (line, column))
             {
-                return unknown;
-            }
-
-            var offset = text.AsSpan(0, text.IndexOf(frontMatter, StringComparison.Ordinal)).Count('\n');
-
-            foreach (var (name, value) in mapping)
-            {
-                if (name is YamlValue { Value: var n } && n == key)
-                {
-                    var element = value is YamlSequence sequence && index < sequence.Count ? sequence[index] : value;
-                    return new RedirectOrigin(page.FullName, offset + element.Line, element.Column);
-                }
+                return new RedirectOrigin(page.FullName, line, column);
             }
         }
-        catch (Exception e) when (e is IOException or YamlSyntaxException)
+        catch (IOException)
         {
             // The page is reported without a position.
         }
 
-        return unknown;
+        return new RedirectOrigin(page.FullName, 0, 0);
     }
 }

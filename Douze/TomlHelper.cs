@@ -156,6 +156,31 @@ internal static class TomlHelper
         }
     }
 
+    /// <summary>
+    /// The position, 1 based, of the item <paramref name="index"/> of a top level key, or of the value of the key when it is
+    /// not a list. Null when the text does not have the key.
+    /// </summary>
+    /// <exception cref="TomlSyntaxException">The text is not valid TOML.</exception>
+    public static (int Line, int Column)? Locate(string content, string key, int index)
+    {
+        try
+        {
+            using var document = TomlDocument.Parse(Encoding.UTF8.GetBytes(content), DocumentOptions);
+
+            if (!document.RootElement.TryGetProperty(key, out var value))
+            {
+                return null;
+            }
+
+            var item = value.ValueKind == TomlValueKind.Array && index < value.GetArrayLength() ? value.EnumerateArray().ElementAt(index) : value;
+            return item.GetSourceSpan() is { Start: var start } ? (start.Line + 1, start.Column + 1) : null;
+        }
+        catch (TomlException e)
+        {
+            throw ToSyntaxException(e);
+        }
+    }
+
     private static NodeObject ConvertTable(TomlElement table)
     {
         var count = table.GetPropertyCount();
