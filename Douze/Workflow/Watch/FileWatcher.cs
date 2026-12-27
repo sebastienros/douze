@@ -21,13 +21,13 @@ internal sealed class FileWatcher : IDisposable
     private readonly TimeSpan _debounce;
     private readonly bool _start;
     private readonly FileSystemWatcher? _source;
-    private readonly Dictionary<string, FileSystemWatcher?> _directories = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _parents = new(StringComparer.Ordinal);   // the folders of the watched files and those around them, there or not
-    private readonly Dictionary<string, DateTime> _files = new(StringComparer.Ordinal);   // with the time of their last change when they were watched
+    private readonly Dictionary<string, FileSystemWatcher?> _directories = new(DiskPath.Comparer);
+    private readonly HashSet<string> _parents = new(DiskPath.Comparer);   // the folders of the watched files and those around them, there or not
+    private readonly HashSet<string> _files = new(DiskPath.Comparer);
     private readonly Lock _lock = new();
     private readonly Timer _timer;
     private readonly Channel<ChangeSet> _batches = Channel.CreateUnbounded<ChangeSet>(new UnboundedChannelOptions { SingleReader = true });
-    private readonly HashSet<string> _replaced = new(StringComparer.Ordinal);   // those that were created, deleted or renamed
+    private readonly HashSet<string> _replaced = new(DiskPath.Comparer);   // those that were created, deleted or renamed
     private ChangeSet _pending = new();
     private bool _disposed;
 
@@ -61,10 +61,10 @@ internal sealed class FileWatcher : IDisposable
 
         lock (_lock)
         {
-            _files[fullPath] = File.GetLastWriteTimeUtc(fullPath);
+            _files.Add(fullPath);
 
             // The watcher of the source folder sees all of it.
-            if (IsIn(_root, fullPath))
+            if (DiskPath.IsIn(_root, fullPath))
             {
                 return;
             }
@@ -75,7 +75,7 @@ internal sealed class FileWatcher : IDisposable
             {
                 directories.Add(directory);
 
-                if (IsIn(directory, _root))
+                if (DiskPath.IsIn(directory, _root))
                 {
                     break;
                 }
@@ -109,11 +109,6 @@ internal sealed class FileWatcher : IDisposable
         {
             _directories[directory] = null;
         }
-    }
-
-    private static bool IsIn(string directory, string fullPath)
-    {
-        return fullPath.StartsWith(Path.EndsInDirectorySeparator(directory) ? directory : directory + Path.DirectorySeparatorChar, StringComparison.Ordinal);
     }
 
     private FileSystemWatcher Watch(string directory, bool recursive)
@@ -153,13 +148,14 @@ internal sealed class FileWatcher : IDisposable
     }
 
     /// <summary>
-    /// Watches the files of the folders of <see cref="ReportReplaced"/> again. Done before a batch is reported, so that the
-    /// build reads the files once they are watched: those that changed meanwhile are part of the batch.
+    /// Watches the files of the folders of <see cref="ReportReplaced"/> again, and reports them: a folder that takes the
+    /// place of another has no event for its files, whose times can be the same. Done before a batch is reported, so that
+    /// the build reads the files once they are watched.
     /// </summary>
     private void WatchReplaced()
     {
         List<FileSystemWatcher?> watchers = [];
-        List<(string Path, DateTime Time)> files = [];
+        List<string> files = [];
 
         lock (_lock)
         {
@@ -168,13 +164,13 @@ internal sealed class FileWatcher : IDisposable
                 return;
             }
 
-            foreach (var directory in _directories.Keys.Where(x => _replaced.Any(y => x == y || IsIn(y, x))).ToList())
+            foreach (var directory in _directories.Keys.Where(x => _replaced.Contains(x) || _replaced.Any(y => DiskPath.IsIn(y, x))).ToList())
             {
                 _directories.Remove(directory, out var watcher);
                 watchers.Add(watcher);
             }
 
-            files.AddRange(_files.Where(x => _replaced.Any(y => IsIn(y, x.Key))).Select(x => (x.Key, x.Value)));
+            files.AddRange(_files.Where(x => _replaced.Any(y => DiskPath.IsIn(y, x))));
             _replaced.Clear();
         }
 
@@ -184,7 +180,7 @@ internal sealed class FileWatcher : IDisposable
             watcher?.Dispose();
         }
 
-        foreach (var (file, time) in files)
+        foreach (var file in files)
         {
             WatchFile(file);
 
@@ -192,10 +188,7 @@ internal sealed class FileWatcher : IDisposable
             {
                 lock (_lock)
                 {
-                    if (_files[file] != time || _pending.Contains(changed))
-                    {
-                        _pending.Add(changed, File.Exists(file) ? ChangeKind.Added : ChangeKind.Deleted);
-                    }
+                    _pending.Add(changed, File.Exists(file) ? ChangeKind.Added : ChangeKind.Deleted);
                 }
             }
         }
@@ -342,10 +335,10 @@ internal sealed class FileWatcher : IDisposable
 
             lock (_lock)
             {
-                watched = _files.ContainsKey(fullPath);
+                watched = _files.Contains(fullPath);
             }
 
-            if (!fullPath.StartsWith(_root + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            if (!DiskPath.IsIn(_root, fullPath))
             {
                 if (watched)
                 {

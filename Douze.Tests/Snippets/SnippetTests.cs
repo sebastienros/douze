@@ -266,6 +266,28 @@ public class SnippetTests : CacheTestBase
     }
 
     [Fact]
+    public async Task TheCaseOfTheFoldersIsThatOfTheSystem()
+    {
+        var root = Path.Combine(CacheDirectory, "repository");
+        var docs = Directory.CreateDirectory(Path.Combine(root, "docs")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(root, "a.cs"), "code", TestContext.Current.CancellationToken);
+        await Source.WriteTextFileAsync("/_content/page.md", "<<< ../../a.cs\n");
+        await DetectAsync(docs, "site:\n  code: ../../REPOSITORY\n");
+
+        var result = await BuildAsync();
+
+        if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
+        {
+            Assert.Empty(result.Errors);
+            Assert.Contains("code", await Output.ReadAllTextAsync("/page/index.html"));
+        }
+        else
+        {
+            Assert.False(result.Succeeded);
+        }
+    }
+
+    [Fact]
     public async Task AnotherFolderIsAnotherResult()
     {
         var root = Path.Combine(CacheDirectory, "repository");

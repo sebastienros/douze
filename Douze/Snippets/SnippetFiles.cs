@@ -17,7 +17,7 @@ internal sealed class SnippetFiles
     private readonly string _source;
     private readonly string _folder;
     private readonly bool _onDisk;
-    private readonly ConcurrentDictionary<string, byte> _outside = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, byte> _outside = new(DiskPath.Comparer);
 
     public SnippetFiles(SiteOptions site)
     {
@@ -51,7 +51,7 @@ internal sealed class SnippetFiles
             ? Path.GetFullPath(Path.Join(_folder, path.AsSpan(1).TrimStart('/')))
             : Path.GetFullPath(Path.Join(_source, directory.FullName, path));
 
-        return IsIn(_folder, fullPath) ? new FPath(Prefix + "/" + Path.GetRelativePath(_folder, fullPath).Replace(Path.DirectorySeparatorChar, '/'), validate: false) : (FPath?)null;
+        return DiskPath.IsIn(_folder, fullPath) ? new FPath(Prefix + "/" + Path.GetRelativePath(_folder, fullPath).Replace(Path.DirectorySeparatorChar, '/'), validate: false) : (FPath?)null;
     }
 
     public static bool IsDependency(FPath path) => path.FullName.StartsWith(Prefix + "/", StringComparison.Ordinal);
@@ -63,17 +63,11 @@ internal sealed class SnippetFiles
     {
         var path = new FPath(dependency.FullName[Prefix.Length..], validate: false);
 
-        if (_onDisk && Path.GetFullPath(Path.Join(_folder, path.FullName)) is var fullPath && !IsIn(_source, fullPath))
+        if (_onDisk && Path.GetFullPath(Path.Join(_folder, path.FullName)) is var fullPath && !DiskPath.IsIn(_source, fullPath))
         {
             _outside.TryAdd(fullPath, 0);
         }
 
         return _files.TryReadFileAsync(path);
-    }
-
-    private static bool IsIn(string folder, string fullPath)
-    {
-        return fullPath.Length > folder.Length && fullPath.StartsWith(folder, StringComparison.Ordinal)
-            && (Path.EndsInDirectorySeparator(folder) || fullPath[folder.Length] == Path.DirectorySeparatorChar);
     }
 }

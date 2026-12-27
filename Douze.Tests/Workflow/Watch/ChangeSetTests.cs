@@ -332,6 +332,23 @@ public class ChangeSetTests
     }
 
     [Fact]
+    public async Task AFolderThatTakesThePlaceOfAnotherReportsItsFiles()
+    {
+        // Only the events of the folders: on some systems, the watcher of a folder that is renamed asks for a rescan too.
+        using var watcher = new FileWatcher(Disk("/docs"), _ => false, TimeSpan.FromMilliseconds(10), start: false);
+        var file = Disk("/src/a.cs");
+        watcher.WatchFile(file);
+        watcher.ReportRename(Disk("/src"), Disk("/src.old"));
+        watcher.ReportRename(Disk("/src.new"), Disk("/src"));
+
+        var ct = TestContext.Current.CancellationToken;
+        var batch = await watcher.WaitAsync(ct).WaitAsync(TimeSpan.FromSeconds(30), ct);
+
+        Assert.False(batch.Rescan);
+        Assert.Equal(file.Replace(Path.DirectorySeparatorChar, '/'), Assert.Single(batch.Changes).Path.FullName);
+    }
+
+    [Fact]
     public async Task TheWatcherSeesTheFilesOutsideTheSourceFolder()
     {
         var root = Path.Combine(Path.GetTempPath(), "douze-tests", Guid.NewGuid().ToString("N"));
