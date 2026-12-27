@@ -20,13 +20,15 @@ internal sealed class FileWatcher : IDisposable
     private readonly Func<FPath, bool> _ignore;
     private readonly TimeSpan _debounce;
     private readonly bool _start;
-    private readonly List<FileSystemWatcher> _watchers = [];
-    private readonly HashSet<string> _directories = new(StringComparer.Ordinal);
+    private readonly FileSystemWatcher? _source;
+    private readonly Dictionary<string, FileSystemWatcher?> _directories = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, HashSet<string>> _missing = new(StringComparer.Ordinal);   // the files by the first folder of their path that does not exist
     private readonly HashSet<string> _files = new(StringComparer.Ordinal);
     private readonly Lock _lock = new();
     private readonly Timer _timer;
     private readonly Channel<ChangeSet> _batches = Channel.CreateUnbounded<ChangeSet>(new UnboundedChannelOptions { SingleReader = true });
     private ChangeSet _pending = new();
+    private bool _disposed;
 
     /// <param name="root">The source folder.</param>
     /// <param name="ignore">Whether to drop the changes of a path.</param>
@@ -42,39 +44,116 @@ internal sealed class FileWatcher : IDisposable
 
         if (start)
         {
-            Watch(_root, recursive: true);
+            _source = Watch(_root, recursive: true);
         }
     }
 
     /// <summary>
-    /// Also watches a file outside the source folder, or ignored in it, reported by its full path. Does nothing when the
-    /// file is watched already, or when its folder does not exist. The files of a folder share a watcher: systems limit
-    /// their number.
+    /// Also watches a file outside the source folder, or ignored in it, reported by its full path. The files of a folder
+    /// share a watcher: systems limit their number. When the folder does not exist, its nearest parent that does is
+    /// watched until it is created. Does nothing for a file that is watched already.
     /// </summary>
     public void WatchFile(string path)
     {
         var fullPath = Path.GetFullPath(path);
 
-        if (Path.GetDirectoryName(fullPath) is not { } directory || !Directory.Exists(directory))
+        if (Path.GetDirectoryName(fullPath) is not { } directory)
         {
             return;
         }
 
+        FileSystemWatcher? deleted = null;
+
         lock (_lock)
         {
-            if (!_files.Add(fullPath) || !_directories.Add(directory))
+            _files.Add(fullPath);
+
+            if (Directory.Exists(directory))
+            {
+                WatchFolder(directory);
+                return;
+            }
+
+            // A watcher does not follow a folder that is deleted and created again.
+            _directories.Remove(directory, out deleted);
+
+            var missing = directory;
+
+            while (Path.GetDirectoryName(missing) is { } parent)
+            {
+                if (Directory.Exists(parent))
+                {
+                    if (!_missing.TryGetValue(missing, out var files))
+                    {
+                        _missing[missing] = files = new HashSet<string>(StringComparer.Ordinal);
+                    }
+
+                    files.Add(fullPath);
+                    WatchFolder(parent);
+                    break;
+                }
+
+                missing = parent;
+            }
+        }
+
+        // Not in the lock, which a callback may be waiting for.
+        deleted?.Dispose();
+    }
+
+    private void WatchFolder(string directory)
+    {
+        if (!_disposed && !_directories.ContainsKey(directory))
+        {
+            _directories[directory] = _start ? Watch(directory, recursive: false) : null;
+        }
+    }
+
+    /// <summary>
+    /// Watches the files whose folder, or a parent of it, was just created. They may have been written before their
+    /// folder was watched: those that exist are reported.
+    /// </summary>
+    private void WatchCreated(string? fullPath)
+    {
+        HashSet<string>? files;
+
+        lock (_lock)
+        {
+            if (fullPath == null || !_missing.Remove(fullPath, out files))
             {
                 return;
             }
         }
 
-        if (_start)
+        foreach (var file in files)
         {
-            Watch(directory, recursive: false);
+            WatchFile(file);
+
+            if (File.Exists(file))
+            {
+                Report(ChangeKind.Added, file);
+            }
         }
     }
 
-    private void Watch(string directory, bool recursive)
+    /// <summary>
+    /// <see cref="WatchCreated"/> in a callback, which must not throw: a folder can be deleted while it is being watched.
+    /// </summary>
+    private bool TryWatchCreated(string? fullPath)
+    {
+        try
+        {
+            WatchCreated(fullPath);
+            return true;
+        }
+        catch (Exception)
+        {
+            ReportLost();
+            return false;
+        }
+    }
+
+    private FileSystemWatcher Watch(string directory, bool recursive)
     {
         var watcher = new FileSystemWatcher(directory)
         {
@@ -89,8 +168,7 @@ internal sealed class FileWatcher : IDisposable
         watcher.Renamed += (_, e) => ReportRename(e.OldFullPath, e.FullPath);
         watcher.Error += (_, _) => ReportLost();
         watcher.EnableRaisingEvents = true;
-
-        _watchers.Add(watcher);
+        return watcher;
     }
 
     /// <summary>
@@ -110,6 +188,11 @@ internal sealed class FileWatcher : IDisposable
 
     internal void Report(ChangeKind kind, string fullPath)
     {
+        if (kind == ChangeKind.Added && !TryWatchCreated(fullPath))
+        {
+            return;
+        }
+
         if (!TryToVirtual(fullPath, out var mapped))
         {
             ReportLost();
@@ -131,6 +214,11 @@ internal sealed class FileWatcher : IDisposable
 
     internal void ReportRename(string oldFullPath, string newFullPath)
     {
+        if (!TryWatchCreated(newFullPath))
+        {
+            return;
+        }
+
         if (!TryToVirtual(oldFullPath, out var from) | !TryToVirtual(newFullPath, out var to))
         {
             ReportLost();
@@ -239,9 +327,17 @@ internal sealed class FileWatcher : IDisposable
 
     public void Dispose()
     {
-        foreach (var watcher in _watchers)
+        List<FileSystemWatcher?> watchers;
+
+        lock (_lock)
         {
-            watcher.Dispose();
+            _disposed = true;
+            watchers = [_source, .. _directories.Values];
+        }
+
+        foreach (var watcher in watchers)
+        {
+            watcher?.Dispose();
         }
 
         _timer.Dispose();

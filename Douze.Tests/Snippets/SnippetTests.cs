@@ -69,6 +69,9 @@ public class SnippetTests : CacheTestBase
     [InlineData("a.cs{ts}", "ts", null)]
     [InlineData("a.cs{2 ts}", "ts", "{2}")]
     [InlineData("a.cs{2 ts showLineNumbers wrap}", "ts", "{2} showLineNumbers wrap")]
+    [InlineData("a.cs{ts ins={2} collapse={4-10}}", "ts", "ins={2} collapse={4-10}")]
+    [InlineData("a.cs{ins={2}}[A]", "cs", "ins={2} title=&quot;A&quot;")]
+    [InlineData("a.cs{2 del={3}}", "cs", "{2} del={3}")]
     [InlineData("a.cs[The client]", "cs", "title=&quot;The client&quot;")]
     [InlineData("a.cs {2 ts wrap} [a.ts]", "ts", "{2} wrap title=&quot;a.ts&quot;")]
     [InlineData("b.JSON", "json", null)]
@@ -164,11 +167,13 @@ public class SnippetTests : CacheTestBase
     [InlineData("<<< ./nope.cs", "'./nope.cs' does not exist")]
     [InlineData("<<< @/a.cs#create-oder", "'@/a.cs' has no region 'create-oder'; did you mean 'create-order'?")]
     [InlineData("<<< @/open.cs#a", "region 'a' of '@/open.cs' has no end")]
+    [InlineData("<<< @/twice.cs#a", "region 'a' of '@/twice.cs' has no end")]
     [InlineData("<<< @/a.bin", "'@/a.bin' is not a text file")]
     public async Task WhatDoesNotExistIsAnError(string import, string message)
     {
         await Source.WriteTextFileAsync("/a.cs", Client);
         await Source.WriteTextFileAsync("/open.cs", "#region a");
+        await Source.WriteTextFileAsync("/twice.cs", "#region a\n1\n#endregion\n#region a\n2");
         await Source.WriteFileAsync("/a.bin", new byte[] { 1, 0, 2 });
 
         Assert.Equal($"error: markdown: /page/index.md(6,3): snippet: {message}", await ErrorAsync($"---\ntitle: T\n---\n- a\n\n  {import}\n"));

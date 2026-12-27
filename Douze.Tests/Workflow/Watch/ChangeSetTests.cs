@@ -203,6 +203,57 @@ public class ChangeSetTests
     }
 
     [Fact]
+    public async Task TheWatcherSeesAFolderThatIsCreatedLater()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "douze-tests", Guid.NewGuid().ToString("N"));
+        var docs = Directory.CreateDirectory(Path.Combine(root, "docs")).FullName;
+        var folder = Path.Combine(root, "src", "new");
+        var file = Path.Combine(folder, "a.cs");
+        var ct = TestContext.Current.CancellationToken;
+
+        try
+        {
+            using var watcher = new FileWatcher(docs, _ => false, TimeSpan.FromMilliseconds(100));
+            watcher.WatchFile(file);
+
+            // Two folders deep, then again after they were deleted, as a checkout does.
+            for (var i = 0; i < 2; i++)
+            {
+                Directory.CreateDirectory(folder);
+                await File.WriteAllTextAsync(file, "a", ct);
+                await SeeAsync(ChangeKind.Added, ChangeKind.Modified);
+
+                await File.WriteAllTextAsync(file, "changed", ct);
+                await SeeAsync(ChangeKind.Added, ChangeKind.Modified);
+
+                Directory.Delete(Path.Combine(root, "src"), recursive: true);
+                await SeeAsync(ChangeKind.Deleted);
+
+                // The next build looks for the file again.
+                watcher.WatchFile(file);
+            }
+
+            async Task SeeAsync(params ChangeKind[] kinds)
+            {
+                while (true)
+                {
+                    var batch = await watcher.WaitAsync(ct).WaitAsync(TimeSpan.FromSeconds(30), ct);
+                    Assert.All(batch.Changes, x => Assert.Equal(file.Replace(Path.DirectorySeparatorChar, '/'), x.Path.FullName));
+
+                    if (batch.Changes.Any(x => kinds.Contains(x.Kind)))
+                    {
+                        return;
+                    }
+                }
+            }
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task TheWatcherSeesTheFilesOutsideTheSourceFolder()
     {
         var root = Path.Combine(Path.GetTempPath(), "douze-tests", Guid.NewGuid().ToString("N"));

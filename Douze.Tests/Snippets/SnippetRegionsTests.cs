@@ -91,6 +91,16 @@ public class SnippetRegionsTests
         Assert.Equal("", Read("#region a\n\n#endregion", "a"));
     }
 
+    [Theory]
+    [InlineData("#region a\n1\n#endregion\n#region a\n2")]
+    [InlineData("#region a\n1\n#region a\n2\n#endregion")]
+    [InlineData("#region a\n1\n#endregion\n#region b\n#region a\n2\n#endregion b")]
+    public void OneThatIsNotClosedIsNotLeftOut(string text)
+    {
+        Assert.Null(SnippetRegions.Read(text, "a", out var names));
+        Assert.Contains("a", names);
+    }
+
     [Fact]
     public void AWholeFileIsAsItIs()
     {

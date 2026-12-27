@@ -242,9 +242,9 @@ internal sealed partial class SnippetExtension(string classPrefix) : IMarkdownEx
     }
 
     // The path can have spaces, dots and '#': what follows is read from the end.
-    [GeneratedRegex(@"^<<<\s*(?<path>[^<\s].*?)(?:#(?<region>[^#/\\{}\[\]]+?))?\s*(?:\{(?<options>[^{}]*)\})?\s*(?:\[(?<title>.+)\])?\s*$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^<<<\s*(?<path>[^<\s].*?)(?:#(?<region>[^#/\\{}\[\]]+?))?\s*(?:\{(?<options>(?:[^{}]|\{[^{}]*\})*)\})?\s*(?:\[(?<title>.+)\])?\s*$", RegexOptions.CultureInvariant)]
     private static partial Regex Import();
 
-    [GeneratedRegex(@"^(?<lines>\d+(?:\s*[,-]\s*\d+)*(?=\s|$))?\s*(?<lang>\S+)?\s*(?<meta>.*)$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^(?<lines>\d+(?:\s*[,-]\s*\d+)*(?=\s|$))?\s*(?<lang>[^\s={}""/]+(?=\s|$))?\s*(?<meta>.*)$", RegexOptions.CultureInvariant)]
     private static partial Regex Options();
 }

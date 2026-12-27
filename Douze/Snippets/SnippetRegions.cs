@@ -25,6 +25,7 @@ internal static partial class SnippetRegions
         var open = new List<(string Name, int Start, Regex Marker)>();
         var code = new List<string>();
         var found = false;
+        var unclosed = false;
         var forms = new HashSet<Regex>();
         var spans = new List<(int Start, int End)>();
         names = all;
@@ -56,10 +57,20 @@ internal static partial class SnippetRegions
             }
 
             var closed = open[index];
+            var inside = open.FindIndex(index + 1, x => x.Name == name) >= 0;
             open.RemoveRange(index, open.Count - index);
 
             // A region of the same name around it has its lines already.
-            if (closed.Name == name && !open.Exists(x => x.Name == name))
+            if (open.Exists(x => x.Name == name))
+            {
+                continue;
+            }
+
+            if (closed.Name != name)
+            {
+                unclosed |= inside;
+            }
+            else
             {
                 found = true;
                 forms.Add(closed.Marker);
@@ -67,7 +78,8 @@ internal static partial class SnippetRegions
             }
         }
 
-        if (!found)
+        // One that is not closed would be left out without a word.
+        if (!found || unclosed || open.Exists(x => x.Name == name))
         {
             return null;
         }
