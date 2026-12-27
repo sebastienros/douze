@@ -62,7 +62,7 @@ internal sealed class FileWatcher : IDisposable
             return;
         }
 
-        FileSystemWatcher? deleted = null;
+        var deleted = new List<FileSystemWatcher?>();
 
         lock (_lock)
         {
@@ -74,13 +74,16 @@ internal sealed class FileWatcher : IDisposable
                 return;
             }
 
-            // A watcher does not follow a folder that is deleted and created again.
-            _directories.Remove(directory, out deleted);
-
             var missing = directory;
 
             while (Path.GetDirectoryName(missing) is { } parent)
             {
+                // A watcher does not follow a folder that is deleted and created again.
+                if (_directories.Remove(missing, out var watcher))
+                {
+                    deleted.Add(watcher);
+                }
+
                 if (Directory.Exists(parent))
                 {
                     if (!_missing.TryGetValue(missing, out var files))
@@ -98,7 +101,10 @@ internal sealed class FileWatcher : IDisposable
         }
 
         // Not in the lock, which a callback may be waiting for.
-        deleted?.Dispose();
+        foreach (var watcher in deleted)
+        {
+            watcher?.Dispose();
+        }
     }
 
     private void WatchFolder(string directory)

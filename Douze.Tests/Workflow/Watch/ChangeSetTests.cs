@@ -216,9 +216,11 @@ public class ChangeSetTests
             using var watcher = new FileWatcher(docs, _ => false, TimeSpan.FromMilliseconds(100));
             watcher.WatchFile(file);
 
-            // Two folders deep, then again after they were deleted, as a checkout does.
+            // Two folders deep, one after the other, then again after they were deleted, as a checkout does.
             for (var i = 0; i < 2; i++)
             {
+                Directory.CreateDirectory(Path.Combine(root, "src"));
+                await Task.Delay(300, ct);
                 Directory.CreateDirectory(folder);
                 await File.WriteAllTextAsync(file, "a", ct);
                 await SeeAsync(ChangeKind.Added, ChangeKind.Modified);
@@ -240,7 +242,8 @@ public class ChangeSetTests
                     var batch = await watcher.WaitAsync(ct).WaitAsync(TimeSpan.FromSeconds(30), ct);
                     Assert.All(batch.Changes, x => Assert.Equal(file.Replace(Path.DirectorySeparatorChar, '/'), x.Path.FullName));
 
-                    if (batch.Changes.Any(x => kinds.Contains(x.Kind)))
+                    // On macOS, the deletion of a watched folder is an error of its watcher, which asks for a rescan.
+                    if (batch.Changes.Any(x => kinds.Contains(x.Kind)) || (batch.Rescan && kinds.Contains(ChangeKind.Deleted)))
                     {
                         return;
                     }
