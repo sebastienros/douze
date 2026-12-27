@@ -276,14 +276,7 @@ internal sealed class ToolInstaller
             }
 
             await File.WriteAllTextAsync(Path.Combine(temporary, Marker), $"{tool.Module}@{version}\n", ct);
-
-            if (Directory.Exists(folder))
-            {
-                // A previous install that stopped before its marker.
-                Directory.Delete(folder, recursive: true);
-            }
-
-            Directory.Move(temporary, folder);
+            await MoveIntoPlaceAsync(temporary, folder, ct);
         }
         finally
         {
@@ -358,14 +351,7 @@ internal sealed class ToolInstaller
             }
 
             await File.WriteAllTextAsync(Path.Combine(temporary, Marker), $"{package}@{version} {integrity}\n", ct);
-
-            if (Directory.Exists(folder))
-            {
-                // A previous install that stopped before its marker.
-                Directory.Delete(folder, recursive: true);
-            }
-
-            Directory.Move(temporary, folder);
+            await MoveIntoPlaceAsync(temporary, folder, ct);
         }
         finally
         {
@@ -617,6 +603,46 @@ internal sealed class ToolInstaller
             {
                 throw new DouzeException($"another install of {name} did not finish within {LockTimeout.TotalMinutes:0} minutes ('{path}')");
             }
+        }
+    }
+
+    /// <summary>
+    /// Moves the files of an install to their folder, in place of those of a previous one that stopped before its marker.
+    /// Windows refuses while a program has one of them open, as a virus scanner does with new files: the move is tried
+    /// again there, for <paramref name="timeout"/> (10 seconds by default).
+    /// </summary>
+    /// <exception cref="DouzeException">The files cannot be moved.</exception>
+    internal static async Task MoveIntoPlaceAsync(string temporary, string folder, CancellationToken ct, TimeSpan? timeout = null)
+    {
+        var limit = timeout ?? TimeSpan.FromSeconds(10);
+        var started = Stopwatch.GetTimestamp();
+
+        while (true)
+        {
+            try
+            {
+                if (Directory.Exists(folder))
+                {
+                    Directory.Delete(folder, recursive: true);
+                }
+
+                Directory.Move(temporary, folder);
+                return;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                if (!OperatingSystem.IsWindows())
+                {
+                    throw new DouzeException($"cannot move the installed files to '{folder}': {e.Message}");
+                }
+
+                if (Stopwatch.GetElapsedTime(started) >= limit)
+                {
+                    throw new DouzeException($"cannot move the installed files to '{folder}', another program may have one of them open: {e.Message}");
+                }
+            }
+
+            await Task.Delay(50, ct);
         }
     }
 
