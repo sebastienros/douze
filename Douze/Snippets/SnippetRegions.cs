@@ -55,13 +55,13 @@ internal sealed partial class SnippetRegions
     /// that has no end.
     /// </summary>
     /// <remarks>
-    /// An end only closes a region of its form: that with its name and those opened in it, or else the innermost one, as compilers and editors read it: what follows <c>#endregion</c> can be any text (<c>#endregion // name</c>).
+    /// An end only closes a region of its form: that with its name and those opened in it, or else the innermost one, as
+    /// compilers and editors read it: what follows <c>#endregion</c> can be any text (<c>#endregion // name</c>).
     /// </remarks>
     public string? Read(string name)
     {
         var open = new List<int>();
         var regions = new List<(int Start, int End)>();
-        var forms = new HashSet<Regex> { Comment() };
         var unclosed = false;
 
         for (var i = 0; i < _marks.Count; i++)
@@ -90,7 +90,6 @@ internal sealed partial class SnippetRegions
 
             if (IsNamed(closed))
             {
-                forms.Add(marker);
                 regions.Add((closed, i));
             }
 
@@ -114,25 +113,31 @@ internal sealed partial class SnippetRegions
         var code = new List<string>();
         regions.Sort();
 
+        // The last mark that the regions of a form have so far.
+        var ends = new Dictionary<Regex, int> { [Comment()] = int.MaxValue };
+
         for (var next = 0; next < regions.Count;)
         {
-            var (start, end) = regions[next++];
+            var i = regions[next].Start;
+            var line = _marks[i].Line;
 
-            // The lines of one in another, or that overlaps it, are there once.
-            while (next < regions.Count && regions[next].Start < end)
+            // To the end of the region, and of those that overlap it, whose lines are there once.
+            for (var end = i; i <= end; i++)
             {
-                end = Math.Max(end, regions[next++].End);
-            }
+                var (position, marker, _, _) = _marks[i];
 
-            var line = _marks[start].Line + 1;
-
-            // The markers of another form are code.
-            for (var i = start + 1; i <= end; i++)
-            {
-                if (i == end || forms.Contains(_marks[i].Marker))
+                if (next < regions.Count && regions[next].Start == i)
                 {
-                    AddLines(code, line, _marks[i].Line);
-                    line = _marks[i].Line + 1;
+                    ends[marker] = Math.Max(ends.GetValueOrDefault(marker), regions[next].End);
+                    end = Math.Max(end, regions[next].End);
+                    next++;
+                }
+
+                // The markers of a form that no region here has are code.
+                if (ends.GetValueOrDefault(marker, -1) >= i)
+                {
+                    AddLines(code, line, position);
+                    line = position + 1;
                 }
             }
         }

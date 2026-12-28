@@ -176,6 +176,19 @@ public class SnippetRegionsTests
         Assert.Equal("1\n2\n3", Read("#region a\n1\n// begin-snippet: a\n2\n// end-snippet\n3\n#endregion", "a"));
     }
 
+    [Fact]
+    public void TheMarkersOfAnotherFormAreCodeWhereNoRegionOfThatFormIs()
+    {
+        const string html = "<!-- #region b -->\n2\n<!-- #endregion -->";
+
+        // The second region with the name has the form of the markers in the first one.
+        Assert.Equal($"{html}\n2", Read($"#region a\n{html}\n#endregion\n<!-- #region a -->\n{html}\n<!-- #endregion -->", "a"));
+        Assert.Equal($"2\n{html}", Read($"<!-- #region a -->\n{html}\n<!-- #endregion -->\n#region a\n{html}\n#endregion", "a"));
+
+        // In both regions, then in the last one only.
+        Assert.Equal($"1\n2\n{html}", Read($"#region a\n<!-- #region a -->\n1\n{html}\n<!-- #endregion a -->\n{html}\n#endregion", "a"));
+    }
+
     [Fact(Timeout = 10_000)]
     public async Task ALongLineIsReadInAShortTime()
     {
