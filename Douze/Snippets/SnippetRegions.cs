@@ -4,7 +4,8 @@ namespace Douze.Snippets;
 
 /// <summary>
 /// The regions of a source file: the lines between <c>#region name</c> and <c>#endregion</c>, in the forms that editors
-/// fold for each language. The language of a file is not known, so that every form is looked for in every file.
+/// fold for each language, or between the comments <c>begin-snippet: name</c> and <c>end-snippet</c>, which they don't
+/// fold. The language of a file is not known, so that every form is looked for in every file.
 /// </summary>
 /// <remarks>
 /// The markers are found once, in the constructor: reading a region costs its lines and the count of markers, not the
@@ -12,7 +13,7 @@ namespace Douze.Snippets;
 /// </remarks>
 internal sealed partial class SnippetRegions
 {
-    private static readonly Regex[] Markers = [Line(), Directive(), Html(), Block(), Paren(), JsonKey()];
+    private static readonly Regex[] Markers = [Line(), Directive(), Html(), Block(), Paren(), JsonKey(), Comment()];
 
     private readonly string _text;
 
@@ -29,7 +30,7 @@ internal sealed partial class SnippetRegions
             var length = _text.AsSpan(start).IndexOf('\n');
             var line = length < 0 ? _text.AsSpan(start) : _text.AsSpan(start, length);
 
-            if (line.Contains("region", StringComparison.OrdinalIgnoreCase) && Match(line.ToString()) is var (marker, isEnd, name))
+            if ((line.Contains("region", StringComparison.OrdinalIgnoreCase) || line.Contains("-snippet", StringComparison.Ordinal)) && Match(line.ToString()) is var (marker, isEnd, name))
             {
                 _marks.Add((_starts.Count - 1, marker, isEnd, name));
             }
@@ -47,7 +48,7 @@ internal sealed partial class SnippetRegions
 
     /// <summary>
     /// The lines of the regions with a name, in the order of the file, without their markers and those of the regions
-    /// inside, nor the indentation they share. Null when the file has none, or one that has no end.
+    /// inside (of the same form, or for snippets only), nor the indentation they share. Null when the file has none, or one that has no end.
     /// </summary>
     /// <remarks>
     /// An end with the name of an open region closes it and those opened in it. Any other closes the innermost region of its
@@ -57,7 +58,7 @@ internal sealed partial class SnippetRegions
     {
         var open = new List<int>();
         var regions = new List<(int Start, int End)>();
-        var forms = new HashSet<Regex>();
+        var forms = new HashSet<Regex> { Comment() };
         var unclosed = false;
 
         for (var i = 0; i < _marks.Count; i++)
@@ -208,4 +209,8 @@ internal sealed partial class SnippetRegions
     // JSON has no comments: "// #region name": "",
     [GeneratedRegex("""^\s*"/{2,}\s*#(?<end>end)?region\b\s*(?<name>.*?)":\s*"",?\s*$""", RegexOptions.CultureInvariant)]
     private static partial Regex JsonKey();
+
+    // In a comment of any language: // begin-snippet: name, # end-snippet, <!-- begin-snippet: name -->
+    [GeneratedRegex("""^\s*(?:[^\w\s]{1,5}|@?(?i:rem)\s)\s*(?:begin-snippet:|(?<end>end-snippet\b):?)\s*(?<name>.*?)\s*(?:-->|--%>|\*/\}?|\*\)|\*@|":\s*"",?)?\s*$""", RegexOptions.CultureInvariant)]
+    private static partial Regex Comment();
 }

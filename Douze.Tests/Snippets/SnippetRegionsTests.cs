@@ -19,6 +19,20 @@ public class SnippetRegionsTests
     [InlineData("(* #region a *)", "(* #endregion *)")]
     [InlineData("# region a", "# endregion")]
     [InlineData("\"// #region a\": \"\",", "\"// #endregion\": \"\"")]
+    [InlineData("// begin-snippet: a", "// end-snippet")]
+    [InlineData("    //begin-snippet:a", "    //end-snippet: a")]
+    [InlineData("/// begin-snippet: a", "/// end-snippet a")]
+    [InlineData("/* begin-snippet: a */", "/* end-snippet */")]
+    [InlineData("{/* begin-snippet: a */}", "{/* end-snippet */}")]
+    [InlineData("<!-- begin-snippet: a -->", "<!-- end-snippet -->")]
+    [InlineData("@* begin-snippet: a *@", "@* end-snippet *@")]
+    [InlineData("(* begin-snippet: a *)", "(* end-snippet *)")]
+    [InlineData("# begin-snippet: a", "# end-snippet")]
+    [InlineData("-- begin-snippet: a", "-- end-snippet")]
+    [InlineData("; begin-snippet: a", "; end-snippet")]
+    [InlineData("' begin-snippet: a", "' end-snippet")]
+    [InlineData("REM begin-snippet: a", "REM end-snippet")]
+    [InlineData("\"// begin-snippet: a\": \"\",", "\"// end-snippet\": \"\"")]
     public void Markers(string start, string end)
     {
         Assert.Equal("code", Read($"before\n{start}\ncode\n{end}\nafter\n", "a"));
@@ -28,9 +42,12 @@ public class SnippetRegionsTests
     [InlineData("#regional a")]
     [InlineData("var region = a;")]
     [InlineData("x(); // #region a")]
+    [InlineData("begin-snippet: a")]
+    [InlineData("// begin-snippet a")]
+    [InlineData("x(); // begin-snippet: a")]
     public void OtherLinesAreNotMarkers(string line)
     {
-        Assert.Null(Read($"{line}\ncode\n#endregion", "a"));
+        Assert.Null(Read($"{line}\ncode\n#endregion\n// end-snippet", "a"));
     }
 
     [Fact]
@@ -66,6 +83,17 @@ public class SnippetRegionsTests
 
         Assert.Equal("1\n2\n3", Read(text, "a"));
         Assert.Equal("2", Read(text, "b"));
+    }
+
+    [Fact]
+    public void TheCommentsOfASnippetAreNotCode()
+    {
+        const string text = "#region a\n1\n// begin-snippet: b\n2\n#region c\n3\n#endregion\n// end-snippet\n4\n#endregion";
+
+        // Those of a snippet have no other use, where a #region is a line of the program.
+        Assert.Equal("1\n2\n3\n4", Read(text, "a"));
+        Assert.Equal("2\n#region c\n3\n#endregion", Read(text, "b"));
+        Assert.Null(Read("// begin-snippet: a\n1", "a"));
     }
 
     [Fact]

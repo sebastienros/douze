@@ -155,6 +155,16 @@ public class SnippetTests : CacheTestBase
     }
 
     [Fact]
+    public async Task ASnippetOfComments()
+    {
+        await Source.WriteTextFileAsync("/src/a.cs", "class A\n{\n    // begin-snippet: create-order\n    Create();\n    // end-snippet\n}\n");
+
+        Assert.Equal(
+            "<pre data-lang=\"cs\"><code class=\"language-cs\">Create();\n</code></pre>\n",
+            await RenderAsync("<<< @/src/a.cs#create-order\n"));
+    }
+
+    [Fact]
     public async Task AFolderWhoseNameStartsWithAnAtSignIsRelativeToThePage()
     {
         await Source.WriteTextFileAsync("/types/a.cs", "of the code");

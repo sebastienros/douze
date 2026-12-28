@@ -462,7 +462,15 @@ workflow that only runs for changes in `docs/` has to run for the folders of the
 
 ### Regions
 
-A region is between two lines that only have its markers, in the form that editors fold for the language:
+A region is between two lines that only have its markers. They can be plain comments, in any language:
+
+```cs
+// begin-snippet: create-order
+var order = await client.CreateAsync("Coffee");
+// end-snippet
+```
+
+Or they are those that editors fold for the language:
 
 | Languages | Start | End |
 |---|---|---|
@@ -478,9 +486,13 @@ A region is between two lines that only have its markers, in the form that edito
 | F#, OCaml | `(* #region name *)` | `(* #endregion *)` |
 | JSON | `"// #region name": ""` | `"// #endregion": ""` |
 
+The language of the file does not change what is read: `// #region name` and `// region name` work in C# too, for code
+that has no `#region`.
+
 The markers, the blank lines around the code and the indentation that its lines share are left out. Regions nest. An end
 with the name of an open region closes that region, and any other end closes the innermost one, whatever text follows it
 (`#endregion // name`). Regions of a file with the same name are joined, to leave out the code between them.
+The markers of a region inside another are left out when they have the same form, and those of `begin-snippet` always.
 
 A file or a region that does not exist fails the build:
 

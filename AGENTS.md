@@ -55,7 +55,7 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
   (`BuildContext.Snippets`) is the only reader of the folder of `site.code`, which can be outside the source folder: units
   record its files as template dependencies under a prefix of their own, and a watch session watches those outside
   (`BuildResult.SnippetFiles`). A file is read, hashed and searched for regions once per build (`SnippetFile`), however
-  many pages import it. `SnippetRegions` reads the `#region` lines. `Markdown/SnippetLine.cs` only finds the parts of an
+  many pages import it. `SnippetRegions` reads the `#region` and `begin-snippet:` lines. `Markdown/SnippetLine.cs` only finds the parts of an
   import's line: the lines, options and attributes are read by the code of fences (`CodeBlockBuilder.SplitRange`,
   `AttributesExtension`), so that both take the same.
 - `Douze/Icons/`: `IconRegistry` loads IconifyJSON sets for the built-in `{% icon %}` tag (`Liquid/Tags/IconTag.cs`, registered in `LiquidOptions.CreateParser`), caching parsed sets per build by content hash, recording file and absence dependencies via `DependencyTracker.RecordTemplate`, and falling back to the local compile-time source-generated `theme` icons (`Theme/docs-icons.json`, never downloaded over the network).
