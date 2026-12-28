@@ -957,8 +957,7 @@ internal sealed class HighlightStep : Step, IMapStep
             var language = langStart >= 0 ? DecodeSlice(html, langStart, langLen).ToLowerInvariant() : "";
 
             // Up to the next <pre>, which a tag that nothing closes (in a comment, a script) does not hide.
-            var next = span[p..].IndexOf("<pre", StringComparison.Ordinal);
-            var attributes = CodeAttributes.Read(next < 0 ? span[p..] : span.Slice(p, next), language, classPrefix, out var tagLength);
+            var attributes = CodeAttributes.Read(UntilNextPre(span[p..]), language, classPrefix, out var tagLength);
 
             if (tagLength < 0)
             {
@@ -1000,6 +999,23 @@ internal sealed class HighlightStep : Step, IMapStep
         }
 
         return fences;
+
+        // The text before the next <pre> element, which <preview> in the value of an attribute is not.
+        static ReadOnlySpan<char> UntilNextPre(ReadOnlySpan<char> text)
+        {
+            for (var from = 0; text[from..].IndexOf("<pre", StringComparison.Ordinal) is >= 0 and var offset;)
+            {
+                var start = from + offset;
+                from = start + 4;
+
+                if (from < text.Length && (text[from] == '>' || char.IsWhiteSpace(text[from])))
+                {
+                    return text[..start];
+                }
+            }
+
+            return text;
+        }
 
         static string DecodeSlice(string source, int start, int length)
         {

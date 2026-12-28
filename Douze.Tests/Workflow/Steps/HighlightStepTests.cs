@@ -188,6 +188,8 @@ public sealed class HighlightStepTests : CacheTestBase
     // An indented block, and those that Markdown did not write.
     [InlineData("{.wide}\n\n    let a;", "class=\"code code-code wide\" data-language=\"\">")]
     [InlineData("<pre><code class='language-js wide' ID=one hidden title=\"a>b\">let a;</code></pre>", "class=\"code code-code wide\" data-language=\"\" id=\"one\" hidden=\"\" title=\"a&gt;b\">")]
+    [InlineData("<pre data-lang=\"js\"><code title=\"<preview\">let a;</code></pre>", "class=\"code code-code\" data-language=\"js\" title=\"&lt;preview\">")]
+    [InlineData("<pre data-lang=\"js\"><code title=\"<preview>\">let a;</code></pre>", "class=\"code code-code\" data-language=\"js\" title=\"&lt;preview&gt;\">")]
     [InlineData("<pre><code class=language-js>let a;</code></pre>", "class=\"code code-code\" data-language=\"\">")]
     public async Task AttributesOfTheFence(string markdown, string expected)
     {
@@ -195,6 +197,7 @@ public sealed class HighlightStepTests : CacheTestBase
         var html = await RenderAsync(markdown + "\n");
 
         Assert.StartsWith("<figure " + expected, html);
+        Assert.Contains(" data-code=\"let a;\"", html);
         Assert.DoesNotContain("<code ", html);
     }
 
