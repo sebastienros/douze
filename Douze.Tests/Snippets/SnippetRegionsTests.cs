@@ -163,6 +163,21 @@ public class SnippetRegionsTests
         Assert.Contains("a", regions.Names);
     }
 
+    [Fact(Timeout = 10_000)]
+    public async Task ALongLineIsReadInAShortTime()
+    {
+        await Task.Run(() =>
+        {
+            foreach (var start in new[] { "", "// #region a", "#region a", "#", "<!-- #region a", "/* #region a", "(* #region a", "\"// #region a", "// begin-snippet: a", "/* end-snippet" })
+            {
+                foreach (var part in new[] { " ", "* ", "a ", "\" ", "\": ", "#", "-- " })
+                {
+                    _ = new SnippetRegions($"{start}{string.Concat(Enumerable.Repeat(part, 5_000))}x region -snippet");
+                }
+            }
+        }, TestContext.Current.CancellationToken);
+    }
+
     [Fact]
     public void AWholeFileIsAsItIs()
     {
