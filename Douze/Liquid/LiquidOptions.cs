@@ -31,7 +31,8 @@ internal static class LiquidOptions
             .WithFileProvider(loader)                 // {% include %} / {% render %} from the includes folders
             .WithTemplateCache(loader)                // includes are parsed once per content hash
             .AddValueConverter(NodeValues.Convert)    // Node -> FluidValue, Metadata -> MetadataValue
-            .WithDefaultFileExtension(".liquid");
+            .WithDefaultFileExtension(".liquid")
+            .WithTimeZone(TimeZoneInfo.Utc);          // now and dates without a time zone: Fluid's default is the machine's
 
         HtmlFilters.Register(builder);
         MarkdownFilters.Register(builder);

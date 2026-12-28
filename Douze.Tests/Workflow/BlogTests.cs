@@ -405,6 +405,20 @@ public class BlogTests : CacheTestBase
     }
 
     /// <summary>
+    /// Every filter shows the date of the build in UTC, whatever its offset and the time zone of the machine.
+    /// </summary>
+    [Theory]
+    [InlineData("2026-03-01T00:30:00+02:00", "2026-02-28 22:30 +0000|Feb 28, 2026")]
+    [InlineData("2026-02-28T20:30:00-05:00", "2026-03-01 01:30 +0000|Mar 1, 2026")]
+    public async Task TheDateOfTheBuildIsShownInUtc(string date, string expected)
+    {
+        await Source.WriteTextFileAsync("/_content/now.html", "{{ 'now' | date: '%Y-%m-%d %H:%M %z' | raw }}|{{ 'now' | format_date: locale: 'en' }}");
+        var result = await BuildAsync(options: new BuildOptions { Date = DateTimeOffset.Parse(date, System.Globalization.CultureInfo.InvariantCulture), Cancellation = TestContext.Current.CancellationToken });
+        Assert.True(result.Succeeded, string.Join("\n", result.Errors));
+        Assert.Equal(expected, await ReadAsync("/now/index.html"));
+    }
+
+    /// <summary>
     /// The filter and the pagination group dates the same way, a date without a time zone as UTC on any machine, and
     /// leave out what is not a date.
     /// </summary>

@@ -160,7 +160,7 @@ internal sealed class BuildContext : IAsyncDisposable
     /// <summary>
     /// The date of the build: pages dated after it are not published yet.
     /// </summary>
-    public DateTimeOffset Date => Options.Date ?? Options.Now;
+    public DateTimeOffset Date => (Options.Date ?? Options.Now).ToUniversalTime();
 
     /// <summary>
     /// The pages the build leaves out: drafts, and pages dated in the future.

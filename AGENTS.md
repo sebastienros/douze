@@ -204,6 +204,8 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
 - Builds are deterministic for a date: `BuildContext.Date` (`--date`, or the start of the build) is the only clock a step reads. `frontmatter` drops drafts and pages dated after it, counted in `BuildContext.LeftOut` for the end of the build. Their units set `StepContext.SkipCache`: a result that depends on the date is never stored.
 - A unit that works on many items (`paginate`) runs them with `BuildContext.ForEachAsync`, on its slot and the free ones, never over `-p`, and stores the results by index.
 - Dates of metadata are read with `NodeDates` (a date without a time zone is UTC), so that the output does not depend on the machine.
+  Templates are in UTC too (`WithTimeZone` in `LiquidOptions.Create`: Fluid's default is the time zone of the machine),
+  and `BuildContext.Date` is in UTC whatever the offset of `--date`.
 - Collection items (`collections.all`, `collections.<name>`) are sorted by date ascending, using front matter `date` if defined, or `page.date` (the file date) otherwise, then by path (ordinal). This matches Eleventy.
 - Collection items expose the page's data as `data`, plus the resolved `date`, `url` and `inputPath` at their root, so standard Liquid filters work on them (`sort: 'date'`). Shopify Liquid filters don't support dotted paths like `data.date`.
 - `collections.urls` keys pages by normalized url (`LocaleSet.NormalizeUrl`: no trailing `index.html`); the navigation and locale filters compare urls the same way.
