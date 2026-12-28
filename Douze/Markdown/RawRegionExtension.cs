@@ -1,9 +1,5 @@
 using System.Text;
-using Markdig;
-using Markdig.Parsers;
-using Markdig.Renderers;
-using Markdig.Renderers.Html;
-using Markdig.Syntax;
+using Meziantou.Framework.Markdown;
 
 namespace Douze.Markdown;
 
@@ -14,28 +10,15 @@ namespace Douze.Markdown;
 /// the list item or block quote that holds the tag, and a blank line in its HTML cannot end an HTML block and turn the
 /// rest into Markdown. The renderer writes the HTML with its newlines back, without escaping or processing.
 /// </summary>
-internal sealed class RawRegionExtension : IMarkdownExtension
+internal static class RawRegionExtension
 {
+    public const string ExtensionName = "douze-raw-region";
+
     public const char Marker = '\u001E';
 
     public const char NewLine = '\u001D';
 
-    public void Setup(MarkdownPipelineBuilder pipeline)
-    {
-        if (!pipeline.BlockParsers.Contains<RawRegionParser>())
-        {
-            // First, so that no other parser sees the region lines.
-            pipeline.BlockParsers.Insert(0, new RawRegionParser());
-        }
-    }
-
-    public void Setup(MarkdownPipeline pipeline, IMarkdownRenderer renderer)
-    {
-        if (renderer is HtmlRenderer html && !html.ObjectRenderers.Contains<RawRegionRenderer>())
-        {
-            html.ObjectRenderers.Insert(0, new RawRegionRenderer());
-        }
-    }
+    public static MarkdownParagraphExtension SyntaxExtension { get; } = new RawRegionParagraphExtension();
 
     /// <summary>
     /// <paramref name="html"/> as a raw region: one line, without its trailing newlines. A region inside the HTML (the
@@ -81,51 +64,40 @@ internal sealed class RawRegionExtension : IMarkdownExtension
         return html.Replace(Marker.ToString(), "", StringComparison.Ordinal).Replace(NewLine, '\n');
     }
 
-    /// <summary>
-    /// A raw region: <see cref="Html"/> is what it writes.
-    /// </summary>
-    internal sealed class RawRegionBlock(BlockParser parser) : LeafBlock(parser)
+    public static bool IsRawRegion(MarkdownSyntaxNode node) =>
+        node is MarkdownExtensionBlockSyntax { Name: ExtensionName };
+
+    public static string DecodeHtml(MarkdownExtensionBlockSyntax block)
     {
-        public string Html { get; set; } = "";
+        var raw = block.Texts.Length > 0 ? block.Texts[0].Text : "";
+        return raw.Contains(NewLine) ? raw.Replace(NewLine, '\n') : raw;
     }
 
-    private sealed class RawRegionParser : BlockParser
+    private sealed class RawRegionParagraphExtension() : MarkdownParagraphExtension(ExtensionName)
     {
-        public RawRegionParser()
+        public override bool TryConvert(ref MarkdownParagraphConvertContext context)
         {
-            OpeningCharacters = [Marker];
-        }
-
-        public override BlockState TryOpen(BlockProcessor processor)
-        {
-            var line = processor.Line.AsSpan().TrimEnd(" \t\r\n");
-
-            if (line.Length < 2 || line[0] != Marker || line[^1] != Marker || line[1..^1].Contains(Marker))
+            for (var i = 0; i < context.LineCount; i++)
             {
-                return BlockState.None;
+                var line = context.GetLine(i);
+                var trimmedEnd = line.TrimEnd(" \t\r\n");
+                var trimmedStart = trimmedEnd.TrimStart(" \t");
+
+                if (trimmedStart.Length >= 2
+                    && trimmedStart[0] == Marker
+                    && trimmedStart[^1] == Marker
+                    && !trimmedStart[1..^1].Contains(Marker))
+                {
+                    var start = trimmedEnd.Length - trimmedStart.Length;
+                    context.AddMarker(i, start, 1);
+                    context.AddText(i, start + 1, trimmedStart.Length - 2);
+                    context.AddMarker(i, start + trimmedStart.Length - 1, 1);
+                    context.Complete(i, 1);
+                    return true;
+                }
             }
 
-            processor.NewBlocks.Push(new RawRegionBlock(this)
-            {
-                Column = processor.Column,
-                Line = processor.LineIndex,
-                Span = new SourceSpan(processor.Start, processor.Line.End),
-                Html = line[1..^1].ToString().Replace(NewLine, '\n'),
-            });
-
-            return BlockState.BreakDiscard;
-        }
-
-        public override BlockState TryContinue(BlockProcessor processor, Block block) => BlockState.Break;
-    }
-
-    private sealed class RawRegionRenderer : HtmlObjectRenderer<RawRegionBlock>
-    {
-        protected override void Write(HtmlRenderer renderer, RawRegionBlock obj)
-        {
-            renderer.EnsureLine();
-            renderer.Write(obj.Html);
-            renderer.WriteLine();
+            return false;
         }
     }
 }

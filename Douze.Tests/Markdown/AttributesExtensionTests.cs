@@ -215,7 +215,7 @@ public partial class AttributesExtensionTests
     [InlineData("> Text {.a}", "<blockquote>\n<p class=\"a\">Text</p>\n</blockquote>")]
     // Lists.
     [InlineData("- one {.a}\n- two", "<ul>\n<li class=\"a\">one</li>\n<li>two</li>\n</ul>")]
-    [InlineData("- one {.a}\n\n- two", "<ul>\n<li><p class=\"a\">one</p>\n</li>\n<li><p>two</p>\n</li>\n</ul>")]
+    [InlineData("- one {.a}\n\n- two", "<ul>\n<li>\n<p class=\"a\">one</p>\n</li>\n<li>\n<p>two</p>\n</li>\n</ul>")]
     [InlineData("{.a}\n- one\n- two", "<ul class=\"a\">\n<li>one</li>\n<li>two</li>\n</ul>")]
     [InlineData("- [x] one {.a}", "<ul class=\"contains-task-list\">\n<li class=\"task-list-item a\"><input disabled=\"disabled\" type=\"checkbox\" checked=\"checked\" /> one</li>\n</ul>")]
     [InlineData("Term {#t}\n:   Text {.a}", "<dl>\n<dt id=\"t\">Term</dt>\n<dd class=\"a\">Text</dd>\n</dl>")]
@@ -231,8 +231,8 @@ public partial class AttributesExtensionTests
     [InlineData("{.a}\n\n[r]: /x\n\n> Text", "<blockquote class=\"a\">\n<p>Text</p>\n</blockquote>")]
     [InlineData("{.a}\n\n```js\nx\n```", "<pre data-lang=\"js\"><code class=\"language-js a\">x\n</code></pre>")]
     [InlineData("{#a}\n\n## Title", "<h2 id=\"a\">Title</h2>")]
-    [InlineData("Term\n:   {.a}\n\n    Text", "<dl>\n<dt>Term</dt>\n<dd><p class=\"a\">Text</p>\n</dd>\n</dl>")]
-    [InlineData("Term\n:   {.a}\n\n    Text\n\n    More", "<dl>\n<dt>Term</dt>\n<dd><p class=\"a\">Text</p>\n<p>More</p>\n</dd>\n</dl>")]
+    [InlineData("Term\n:   {.a}\n\n    Text", "<dl>\n<dt>Term</dt>\n<dd>\n<p class=\"a\">Text</p>\n</dd>\n</dl>")]
+    [InlineData("Term\n:   {.a}\n\n    Text\n\n    More", "<dl>\n<dt>Term</dt>\n<dd>\n<p class=\"a\">Text</p>\n<p>More</p>\n</dd>\n</dl>")]
     // Twice the same attribute.
     [InlineData("{#a}\n\n## Title {#b}", "<h2 id=\"b\">Title</h2>")]
     [InlineData("{#a k=1}\n\n{#b k=2}\n\nText {#c k=3} {#d k=4}", "<p id=\"c\" k=\"3\">Text</p>")]

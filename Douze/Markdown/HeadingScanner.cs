@@ -17,7 +17,7 @@ namespace Douze.Markdown;
 internal readonly record struct Heading(int Depth, string Text, string? Id, int Start, int OpenTagEnd, int CloseStart, int End);
 
 /// <summary>
-/// Finds the headings of HTML with a forward scan, not a parser: the input is what Markdig, templates and tags produce,
+/// Finds the headings of HTML with a forward scan, not a parser: the input is what Markdown rendering, templates and tags produce,
 /// regular markup. Headings inside <c>pre</c>, <c>code</c>, <c>script</c>, <c>style</c>, <c>template</c> and comments
 /// are skipped.
 /// </summary>
