@@ -87,23 +87,21 @@ internal sealed partial class SnippetRegions
             }
 
             var closed = open[index];
-            var inside = open.FindIndex(index + 1, IsNamed) >= 0;
-            open.RemoveRange(index, open.Count - index);
 
-            // A region of the same name around it has its lines already.
-            if (open.Exists(IsNamed))
+            if (IsNamed(closed))
             {
-                continue;
-            }
-
-            if (!IsNamed(closed))
-            {
-                unclosed |= inside;
-            }
-            else
-            {
-                forms.Add(_marks[closed].Marker);
+                forms.Add(marker);
                 regions.Add((closed, i));
+            }
+
+            // Those opened in it end with it, but for those of another form, which it can overlap.
+            for (var j = open.Count - 1; j >= index; j--)
+            {
+                if (_marks[open[j]].Marker == marker)
+                {
+                    unclosed |= !IsNamed(closed) && IsNamed(open[j]);
+                    open.RemoveAt(j);
+                }
             }
         }
 
@@ -114,9 +112,18 @@ internal sealed partial class SnippetRegions
         }
 
         var code = new List<string>();
+        regions.Sort();
 
-        foreach (var (start, end) in regions)
+        for (var next = 0; next < regions.Count;)
         {
+            var (start, end) = regions[next++];
+
+            // The lines of one in another, or that overlaps it, are there once.
+            while (next < regions.Count && regions[next].Start < end)
+            {
+                end = Math.Max(end, regions[next++].End);
+            }
+
             var line = _marks[start].Line + 1;
 
             // The markers of another form are code.

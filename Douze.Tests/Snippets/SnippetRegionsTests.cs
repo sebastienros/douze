@@ -163,6 +163,19 @@ public class SnippetRegionsTests
         Assert.Contains("a", regions.Names);
     }
 
+    [Fact]
+    public void RegionsOfTwoFormsOverlap()
+    {
+        const string text = "// begin-snippet: a\n1\n#region b\n2\n// end-snippet\n3\n#endregion\n4";
+
+        Assert.Equal("1\n#region b\n2", Read(text, "a"));
+        Assert.Equal("2\n3", Read(text, "b"));
+
+        // With the same name, they are joined without repeating what they share.
+        Assert.Equal("1\n2\n3", Read(text.Replace("#region b", "#region a", StringComparison.Ordinal), "a"));
+        Assert.Equal("1\n2\n3", Read("#region a\n1\n// begin-snippet: a\n2\n// end-snippet\n3\n#endregion", "a"));
+    }
+
     [Fact(Timeout = 10_000)]
     public async Task ALongLineIsReadInAShortTime()
     {

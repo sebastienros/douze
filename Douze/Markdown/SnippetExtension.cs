@@ -101,7 +101,8 @@ internal sealed partial class SnippetExtension(string classPrefix, bool attribut
     }
 
     /// <summary>
-    /// A text that stays Markdown, with its imports replaced by the fences they are, in the same list item or block quote.
+    /// A text that stays Markdown, with its imports replaced by the fences they are, in the same list item or block quote,
+    /// also those in its raw regions, which stay regions.
     /// </summary>
     /// <exception cref="MarkdownException">A file or a region does not exist.</exception>
     public static async ValueTask<string> ExpandAsync(string markdown, MarkdownPipeline pipeline, SnippetFiles files, FPath directory, DependencyTracker? dependencies)
@@ -109,15 +110,42 @@ internal sealed partial class SnippetExtension(string classPrefix, bool attribut
         StringBuilder? builder = null;
         var copied = 0;
 
-        foreach (var snippet in Markdig.Markdown.Parse(markdown, pipeline).Descendants<SnippetBlock>().OrderBy(x => x.Span.Start))
+        foreach (var block in Markdig.Markdown.Parse(markdown, pipeline).Descendants().Where(x => x is SnippetBlock or RawRegionExtension.RawRegionBlock).OrderBy(x => x.Span.Start))
         {
-            var code = await ReadAsync(snippet, files, directory, dependencies);
-            var lineStart = snippet.Span.Start == 0 ? 0 : markdown.LastIndexOf('\n', snippet.Span.Start - 1) + 1;
-            var prefix = TagPosition.PrefixOf(markdown.AsSpan(lineStart, snippet.Span.Start - lineStart));
+            string text;
+
+            if (block is SnippetBlock snippet)
+            {
+                var code = await ReadAsync(snippet, files, directory, dependencies);
+                var lineStart = block.Span.Start == 0 ? 0 : markdown.LastIndexOf('\n', block.Span.Start - 1) + 1;
+                var prefix = TagPosition.PrefixOf(markdown.AsSpan(lineStart, block.Span.Start - lineStart));
+                text = Fence(snippet, code).Replace("\n", "\n" + prefix, StringComparison.Ordinal);
+            }
+            else if (((RawRegionExtension.RawRegionBlock)block).Html is var html && IsIn(html))
+            {
+                text = RawRegionExtension.Encode(await ExpandRegionAsync(html, block));
+            }
+            else
+            {
+                continue;
+            }
 
             builder ??= new StringBuilder();
-            builder.Append(markdown, copied, snippet.Span.Start - copied).Append(Fence(snippet, code).Replace("\n", "\n" + prefix, StringComparison.Ordinal));
-            copied = snippet.Span.End + 1;
+            builder.Append(markdown, copied, block.Span.Start - copied).Append(text);
+            copied = block.Span.End + 1;
+        }
+
+        async ValueTask<string> ExpandRegionAsync(string html, MarkdownObject region)
+        {
+            try
+            {
+                return await ExpandAsync(html, pipeline, files, directory, dependencies);
+            }
+            catch (MarkdownException e)
+            {
+                // A region is a line of the page.
+                throw new MarkdownException(region.Line + 1, region.Column + 1, e.Reason);
+            }
         }
 
         return builder == null ? markdown : builder.Append(markdown, copied, markdown.Length - copied).ToString();

@@ -125,6 +125,30 @@ public class ForkStepTests : StepTestBase
         Assert.Equal(expected, await TextAsync(Outputs(result["copy"]).Single(x => x.Path.FullName == permalink)));
     }
 
+    [Theory]
+    [InlineData("/copy.txt")]
+    [InlineData("/copy.md")]
+    public async Task AContentTemplateHasTheCodeThatARawRegionImports(string permalink)
+    {
+        Site = new SiteOptions { Source = Source, Output = Output, Markdown = Snippets };
+        await Source.WriteTextFileAsync("/src/a.cs", "class A;");
+        await Source.WriteTextFileAsync("/a.md", "start\n\n- " + RawRegionExtension.Encode("<div>\n\n<<< @/src/a.cs\n\n</div>") + "\n\nend\n");
+
+        async Task<string> CopyAsync(params (string, NodeValue?)[] with)
+        {
+            var result = await BuildSuccessfullyAsync(Workflow(Step("pages", "frontmatter", inputs: ["*.md"]), Step("copy", "fork", needs: ["pages"], with: With([("permalink", NodeValue.Create(permalink)), .. with]))));
+            return await TextAsync(Outputs(result["copy"]).Single(x => x.Path.FullName == permalink));
+        }
+
+        const string expected = "start\n\n- <div>\n\n```cs\nclass A;\n```\n\n</div>\n\nend\n";
+        Assert.Equal(expected, await CopyAsync());
+        Assert.Equal(expected, await CopyAsync(("content", NodeValue.Create("{{ content }}"))));
+
+        await Source.WriteTextFileAsync("/a.md", "start\n\n" + RawRegionExtension.Encode("<div>\n\n<<< @/nope.cs\n\n</div>") + "\n");
+        var failed = await BuildAsync(Workflow(Step("pages", "frontmatter", inputs: ["*.md"]), Step("copy", "fork", needs: ["pages"], with: With(("permalink", NodeValue.Create(permalink)), ("content", NodeValue.Create("{{ content }}"))))));
+        Assert.Equal("error: copy: /a.md(3,1): snippet: '@/nope.cs' does not exist", Assert.Single(failed.Errors).ToString());
+    }
+
     [Fact]
     public async Task AnImportOfACopyThatDoesNotExistIsAnErrorOfThePage()
     {
