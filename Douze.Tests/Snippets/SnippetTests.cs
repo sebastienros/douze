@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text;
 using Douze.FileSystems;
 using Douze.Markdown;
@@ -67,6 +68,10 @@ public class SnippetTests : CacheTestBase
     [InlineData("a.cs", "cs", null)]
     [InlineData("a.cs{2}", "cs", "{2}")]
     [InlineData("a.cs{2, 4-6}", "cs", "{2,4-6}")]
+    [InlineData("a.cs{2..4}", "cs", "{2..4}")]
+    [InlineData("a.cs{2 ... 4 ts wrap}", "ts", "{2...4} wrap")]
+    [InlineData("a.cs{\"The label\":2-3}", "cs", "{&quot;The label&quot;:2-3}")]
+    [InlineData("a.cs{\"A\":2-3 ts wrap}[A]", "ts", "{&quot;A&quot;:2-3} wrap title=&quot;A&quot;")]
     [InlineData("a.cs{ts}", "ts", null)]
     [InlineData("a.cs{2 ts}", "ts", "{2}")]
     [InlineData("a.cs{2 ts showLineNumbers wrap}", "ts", "{2} showLineNumbers wrap")]
@@ -91,14 +96,62 @@ public class SnippetTests : CacheTestBase
     [InlineData("Dockerfile", "dockerfile", null)]
     [InlineData("C# samples/a.b.ts", "ts", null)]
     [InlineData("samples\\a.b.ts", "ts", null)]
+    [InlineData("app/[slug]/page.tsx{2}[My page]", "tsx", "{2} title=&quot;My page&quot;")]
     public async Task WhatFollowsThePath(string import, string lang, string? meta)
     {
-        foreach (var path in new[] { "a.cs", "b.JSON", "b.csproj", "Dockerfile", "C# samples/a.b.ts", "samples/a.b.ts" })
+        foreach (var path in new[] { "a.cs", "b.JSON", "b.csproj", "Dockerfile", "C# samples/a.b.ts", "samples/a.b.ts", "app/[slug]/page.tsx" })
         {
             await Source.WriteTextFileAsync("/" + path, "code\n");
         }
 
         Assert.Equal($"<pre data-lang=\"{lang}\"{(meta == null ? "" : $" data-meta=\"{meta}\"")}><code class=\"language-{lang}\">code\n</code></pre>\n", await RenderAsync($"<<< @/{import}\n"));
+    }
+
+    [Theory]
+    [InlineData("{#id .cls}", "cs {#id .cls}")]
+    [InlineData("{.wide}{2}[A]", "cs {.wide} {2} title=\"A\"")]
+    [InlineData("{2}[A] {.wide data-x=\"1 2\"}", "cs {.wide data-x=\"1 2\"} {2} title=\"A\"")]
+    [InlineData("{ts {.wide}}", "ts {.wide}")]
+    [InlineData("{2 ts wrap {.wide}}[A]", "ts {.wide} {2} wrap title=\"A\"")]
+    [InlineData("{ts {.wide} wrap}", "ts {.wide} wrap")]
+    public async Task AttributesAreThoseOfAFence(string import, string fence)
+    {
+        await Source.WriteTextFileAsync("/a.cs", "code\n");
+        var expected = await RenderAsync($"```{fence}\ncode\n```\n");
+
+        Assert.Contains("class=\"", expected);
+        Assert.Equal(expected, await RenderAsync($"<<< @/a.cs{import}\n"));
+
+        // The fence of a page that stays Markdown renders the same.
+        var plain = await RenderAsync($"---\nmarkdown: false\n---\n<<< @/a.cs{import}\n", output: "/page/index.md");
+        Assert.Equal(expected, await RenderAsync(plain));
+    }
+
+    [Fact]
+    public async Task AFileIsReadOncePerBuild()
+    {
+        var code = new CountingFileSystem();
+        await code.Inner.WriteTextFileAsync("/a.cs", Client);
+        Site = new SiteOptions { Source = Source, Output = Output, Code = code, Markdown = Markdown };
+
+        for (var i = 0; i < 20; i++)
+        {
+            await Source.WriteTextFileAsync($"/_content/{i}.md", "<<< @/a.cs#create-order\n\n<<< @/a.cs\n");
+        }
+
+        await BuildCachedAsync();
+        Assert.Equal(1, code.TakeReads("/a.cs"));
+
+        // The pages that did not change only need its hash.
+        await Source.WriteTextFileAsync("/_content/0.md", "<<< @/a.cs");
+        Assert.Equal(["/0/index.md"], Executed(await BuildCachedAsync(), "markdown"));
+        Assert.Equal(1, code.TakeReads("/a.cs"));
+
+        // Another build does not have the version of the previous one.
+        await code.Inner.WriteTextFileAsync("/a.cs", Client.Replace("OrderAsync", "BuyAsync", StringComparison.Ordinal));
+        await BuildCachedAsync();
+        Assert.Equal(1, code.TakeReads("/a.cs"));
+        Assert.Contains("BuyAsync", await Output.ReadAllTextAsync("/7/index.html"));
     }
 
     [Fact]
@@ -369,5 +422,32 @@ public class SnippetTests : CacheTestBase
     public void AnImportIsNotAMistake()
     {
         Assert.Empty(new MarkdownChecker(Markdown).Check("<<< @/a.cs#b{1}[c][d]\n"));
+    }
+
+    /// <summary>
+    /// A memory file system that counts the reads of files.
+    /// </summary>
+    private sealed class CountingFileSystem : IFileSystem
+    {
+        private readonly ConcurrentDictionary<FPath, int> _reads = new();
+
+        public MemoryFileSystem Inner { get; } = new();
+
+        public int TakeReads(FPath path) => _reads.TryRemove(path, out var count) ? count : 0;
+
+        public ValueTask<Stream> OpenFileAsync(FPath path)
+        {
+            _reads.AddOrUpdate(path.ToAbsolute(), 1, (_, x) => x + 1);
+            return Inner.OpenFileAsync(path);
+        }
+
+        public ValueTask<FileEntry> GetFileEntryAsync(FPath path) => Inner.GetFileEntryAsync(path);
+        public ValueTask<DirectoryEntry> GetDirectoryEntryAsync(FPath path) => Inner.GetDirectoryEntryAsync(path);
+        public ValueTask<IEnumerable<FileSystemEntry>> EnumerateFileSystemEntriesAsync(FPath basePath, bool recursive, Predicate<string>? filter) => Inner.EnumerateFileSystemEntriesAsync(basePath, recursive, filter);
+        public ValueTask<Stream> CreateFileAsync(FPath path) => Inner.CreateFileAsync(path);
+        public ValueTask CreateDirectoryAsync(FPath path) => Inner.CreateDirectoryAsync(path);
+        public ValueTask<FileMetadata> GetFileMetadataAsync(FPath path) => Inner.GetFileMetadataAsync(path);
+        public ValueTask DeleteFileAsync(FPath path) => Inner.DeleteFileAsync(path);
+        public ValueTask<bool> DeleteDirectoryIfEmptyAsync(FPath path) => Inner.DeleteDirectoryIfEmptyAsync(path);
     }
 }

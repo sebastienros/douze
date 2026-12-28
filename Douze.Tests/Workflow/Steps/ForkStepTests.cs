@@ -95,6 +95,47 @@ public class ForkStepTests : StepTestBase
         Assert.Equal("---\ntitle: A & B\n---\nintro\n\n<div>\n\ncomponent\n</div>\n\nend", await TextAsync(twin));
     }
 
+    private static readonly MarkdownOptions Snippets = new() { Extensions = [.. MarkdownOptions.DefaultExtensions, "snippets"] };
+
+    [Fact]
+    public async Task ACopyHasTheCodeThatThePageImports()
+    {
+        Site = new SiteOptions { Source = Source, Output = Output, Markdown = Snippets };
+        await Source.WriteTextFileAsync("/src/a.cs", "#region b\nclass A;\n#endregion");
+        await Source.WriteTextFileAsync("/docs/a.md", "---\ntitle: A\n---\n# {{ title }}\n\n<<< @/src/a.cs#b[A]\n\n" + RawRegionExtension.Encode("<div>\n\n<<< ../src/a.cs#b\n\n</div>") + "\n");
+
+        await BuildSuccessfullyAsync(Twins(TwinOptions()));
+
+        Assert.Contains("class A;\n</code>", await Output.ReadAllTextAsync("/docs/a/index.html"));
+        Assert.Equal("# A\n\n```cs title=\"A\"\nclass A;\n```\n\n<div>\n\n```cs\nclass A;\n```\n\n</div>\n", await Output.ReadAllTextAsync("/docs/a/page.md"));
+    }
+
+    [Theory]
+    [InlineData("/copy.md", "---\ntitle: A\n---\n{{ content }}", "---\ntitle: A\n---\n```cs\nclass A;\n```\n")]
+    [InlineData("/copy.json", "{{ content | json }}", "\"\\u0060\\u0060\\u0060cs\\nclass A;\\n\\u0060\\u0060\\u0060\\n\"")]
+    public async Task AContentTemplateHasTheCodeThatThePageImports(string permalink, string template, string expected)
+    {
+        Site = new SiteOptions { Source = Source, Output = Output, Markdown = Snippets };
+        await Source.WriteTextFileAsync("/src/a.cs", "class A;");
+        await Source.WriteTextFileAsync("/a.md", "<<< @/src/a.cs\n");
+
+        var with = With(("permalink", NodeValue.Create(permalink)), ("content", NodeValue.Create(template)));
+        var result = await BuildSuccessfullyAsync(Workflow(Step("pages", "frontmatter", inputs: ["*.md"]), Step("copy", "fork", needs: ["pages"], with: with)));
+
+        Assert.Equal(expected, await TextAsync(Outputs(result["copy"]).Single(x => x.Path.FullName == permalink)));
+    }
+
+    [Fact]
+    public async Task AnImportOfACopyThatDoesNotExistIsAnErrorOfThePage()
+    {
+        Site = new SiteOptions { Source = Source, Output = Output, Markdown = Snippets };
+        await Source.WriteTextFileAsync("/a.md", "---\ntitle: A\n---\ntext\n\n<<< @/nope.cs\n");
+
+        var result = await BuildAsync(Workflow(Step("pages", "frontmatter", inputs: ["*.md"]), Step("copy", "fork", needs: ["pages"], with: With(("permalink", NodeValue.Create("/copy.md"))))));
+
+        Assert.Equal("error: copy: /a.md(6,1): snippet: '@/nope.cs' does not exist", Assert.Single(result.Errors).ToString());
+    }
+
     [Fact]
     public async Task RegionMarkersKeptOnRequest()
     {

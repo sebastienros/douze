@@ -104,7 +104,7 @@ internal static class MarkdownPipelineFactory
 
             if (name == SnippetExtension.Name)
             {
-                builder.Extensions.Add(new SnippetExtension(options.CodeClassPrefix));
+                builder.Extensions.Add(new SnippetExtension(options.CodeClassPrefix, names.Contains("attributes")));
                 continue;
             }
 

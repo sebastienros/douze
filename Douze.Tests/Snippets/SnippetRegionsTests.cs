@@ -76,18 +76,39 @@ public class SnippetRegionsTests
     }
 
     [Fact]
-    public void AnEndWithANameClosesTheRegionsInside()
+    public void AnEndWithTheNameOfARegionClosesTheRegionsInside()
     {
         Assert.Equal("1", Read("// #region a\n// region of interest\n1\n// #endregion a\n2", "a"));
         Assert.Equal("1", Read("#region a\n1\n#endregion", "a"));
-        Assert.Equal("1\n2", Read("#region a\n1\n#endregion other\n2\n#endregion", "a"));
+    }
+
+    [Theory]
+    [InlineData("#region Outer\n#region a\n1\n#endregion // a\n2\n#endregion")]
+    [InlineData("#region a\n1\n#endregion // a")]
+    [InlineData("#region a\n1\n#endregion other\n2\n#endregion")]
+    [InlineData("// #region Outer\n// #region a\n1\n// #endregion a (end)\n2\n// #endregion")]
+    [InlineData("<!-- #region a -->\n1\n<!-- #endregion of a -->\n2")]
+    public void AnEndWithAnotherTextClosesTheInnermostRegion(string text)
+    {
+        Assert.Equal("1", Read(text, "a"));
+    }
+
+    [Fact]
+    public void TheMarkersOfAnotherFormAreCode()
+    {
+        Assert.Equal("1\n<!-- #region b -->\n2\n<!-- #endregion -->", Read("#region a\n1\n<!-- #region b -->\n2\n<!-- #endregion -->\n#endregion", "a"));
+
+        // An end closes a region of its form only.
+        Assert.Equal("1\n<!-- #endregion x -->\n2", Read("#region a\n1\n<!-- #endregion x -->\n2\n#endregion", "a"));
     }
 
     [Fact]
     public void ARegionThatIsNotThereOrNotClosedIsNull()
     {
-        Assert.Null(SnippetRegions.Read("#region a\n#region b\n#endregion", "a", out var names));
-        Assert.Equal(["a", "b"], names);
+        var regions = new SnippetRegions("#region a\n#region b\n#endregion");
+
+        Assert.Null(regions.Read("a"));
+        Assert.Equal(["a", "b"], regions.Names);
         Assert.Equal("", Read("#region a\n\n#endregion", "a"));
     }
 
@@ -97,15 +118,19 @@ public class SnippetRegionsTests
     [InlineData("#region a\n1\n#endregion\n#region b\n#region a\n2\n#endregion b")]
     public void OneThatIsNotClosedIsNotLeftOut(string text)
     {
-        Assert.Null(SnippetRegions.Read(text, "a", out var names));
-        Assert.Contains("a", names);
+        var regions = new SnippetRegions(text);
+
+        Assert.Null(regions.Read("a"));
+        Assert.Contains("a", regions.Names);
     }
 
     [Fact]
     public void AWholeFileIsAsItIs()
     {
-        Assert.Equal("  #region a\n\n  1\n  #endregion", SnippetRegions.ReadAll("  #region a\r\n   \r\n  1\r\n  #endregion\r\n\r\n"));
+        Assert.Equal("  #region a\n\n  1\n  #endregion", new SnippetRegions("  #region a\r\n   \r\n  1\r\n  #endregion\r\n\r\n").ReadAll());
+        Assert.Equal("", new SnippetRegions("").ReadAll());
+        Assert.Equal("1", new SnippetRegions("1").ReadAll());
     }
 
-    private static string? Read(string text, string name) => SnippetRegions.Read(text, name, out _);
+    private static string? Read(string text, string name) => new SnippetRegions(text).Read(name);
 }

@@ -6,50 +6,76 @@ namespace Douze.Snippets;
 /// The regions of a source file: the lines between <c>#region name</c> and <c>#endregion</c>, in the forms that editors
 /// fold for each language. The language of a file is not known, so that every form is looked for in every file.
 /// </summary>
-internal static partial class SnippetRegions
+/// <remarks>
+/// The markers are found once, in the constructor: reading a region costs its lines and the count of markers, not the
+/// length of the file.
+/// </remarks>
+internal sealed partial class SnippetRegions
 {
     private static readonly Regex[] Markers = [Line(), Directive(), Html(), Block(), Paren(), JsonKey()];
 
+    private readonly string _text;
+
+    // Where each line starts in the text, and where one after the last would.
+    private readonly List<int> _starts = [0];
+    private readonly List<(int Line, Regex Marker, bool IsEnd, string Name)> _marks = [];
+
+    public SnippetRegions(string text)
+    {
+        _text = text.ReplaceLineEndings("\n");
+
+        for (var start = 0; start <= _text.Length; start = _starts[^1])
+        {
+            var length = _text.AsSpan(start).IndexOf('\n');
+            var line = length < 0 ? _text.AsSpan(start) : _text.AsSpan(start, length);
+
+            if (line.Contains("region", StringComparison.OrdinalIgnoreCase) && Match(line.ToString()) is var (marker, isEnd, name))
+            {
+                _marks.Add((_starts.Count - 1, marker, isEnd, name));
+            }
+
+            _starts.Add(start + line.Length + 1);
+        }
+
+        Names = new SortedSet<string>(_marks.Where(x => !x.IsEnd && x.Name.Length > 0).Select(x => x.Name), StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// The names of the regions, closed or not.
+    /// </summary>
+    public IReadOnlyCollection<string> Names { get; }
+
     /// <summary>
     /// The lines of the regions with a name, in the order of the file, without their markers and those of the regions
-    /// inside, nor the indentation they share. Null when the file has none, with the names it has.
+    /// inside, nor the indentation they share. Null when the file has none, or one that has no end.
     /// </summary>
     /// <remarks>
-    /// An end without a name closes the innermost region of its form; one with a name closes that region and those
-    /// opened in it, and is ignored when there is none.
+    /// An end with the name of an open region closes it and those opened in it. Any other closes the innermost region of its
+    /// form, as compilers and editors read it: what follows <c>#endregion</c> can be any text (<c>#endregion // name</c>).
     /// </remarks>
-    public static string? Read(string text, string name, out IReadOnlyCollection<string> names)
+    public string? Read(string name)
     {
-        var lines = Lines(text);
-        var all = new SortedSet<string>(StringComparer.Ordinal);
-        var open = new List<(string Name, int Start, Regex Marker)>();
-        var code = new List<string>();
-        var found = false;
-        var unclosed = false;
+        var open = new List<int>();
+        var regions = new List<(int Start, int End)>();
         var forms = new HashSet<Regex>();
-        var spans = new List<(int Start, int End)>();
-        names = all;
+        var unclosed = false;
 
-        for (var i = 0; i < lines.Length; i++)
+        for (var i = 0; i < _marks.Count; i++)
         {
-            if (Match(lines[i]) is not var (marker, isEnd, label))
-            {
-                continue;
-            }
+            var (_, marker, isEnd, label) = _marks[i];
 
             if (!isEnd)
             {
-                open.Add((label, i + 1, marker));
-
-                if (label.Length > 0)
-                {
-                    all.Add(label);
-                }
-
+                open.Add(i);
                 continue;
             }
 
-            var index = label.Length > 0 ? open.FindLastIndex(x => x.Name == label) : open.FindLastIndex(x => x.Marker == marker);
+            var index = label.Length > 0 ? open.FindLastIndex(x => _marks[x].Name == label) : -1;
+
+            if (index < 0)
+            {
+                index = open.FindLastIndex(x => _marks[x].Marker == marker);
+            }
 
             if (index < 0)
             {
@@ -57,55 +83,75 @@ internal static partial class SnippetRegions
             }
 
             var closed = open[index];
-            var inside = open.FindIndex(index + 1, x => x.Name == name) >= 0;
+            var inside = open.FindIndex(index + 1, IsNamed) >= 0;
             open.RemoveRange(index, open.Count - index);
 
             // A region of the same name around it has its lines already.
-            if (open.Exists(x => x.Name == name))
+            if (open.Exists(IsNamed))
             {
                 continue;
             }
 
-            if (closed.Name != name)
+            if (!IsNamed(closed))
             {
                 unclosed |= inside;
             }
             else
             {
-                found = true;
-                forms.Add(closed.Marker);
-                spans.Add((closed.Start, i));
+                forms.Add(_marks[closed].Marker);
+                regions.Add((closed, i));
             }
         }
 
         // One that is not closed would be left out without a word.
-        if (!found || unclosed || open.Exists(x => x.Name == name))
+        if (regions.Count == 0 || unclosed || open.Exists(IsNamed))
         {
             return null;
         }
 
-        foreach (var (start, end) in spans)
+        var code = new List<string>();
+
+        foreach (var (start, end) in regions)
         {
-            code.AddRange(lines[start..end].Where(x => Match(x) is not var (marker, _, _) || !forms.Contains(marker)));
+            var line = _marks[start].Line + 1;
+
+            // The markers of another form are code.
+            for (var i = start + 1; i <= end; i++)
+            {
+                if (i == end || forms.Contains(_marks[i].Marker))
+                {
+                    AddLines(code, line, _marks[i].Line);
+                    line = _marks[i].Line + 1;
+                }
+            }
         }
 
         return Dedent(code);
+
+        bool IsNamed(int mark) => _marks[mark].Name == name;
     }
 
     /// <summary>
-    /// The text of a whole file, as it is but for the ends of lines and the blank lines at its end.
+    /// The text of the whole file, as it is but for the ends of lines and the blank lines at its end.
     /// </summary>
-    public static string ReadAll(string text) => string.Join('\n', Lines(text)).TrimEnd('\n');
+    public string ReadAll()
+    {
+        var lines = new List<string>(_starts.Count);
+        AddLines(lines, 0, _starts.Count - 1);
+        return string.Join('\n', lines).TrimEnd('\n');
+    }
 
-    private static string[] Lines(string text) => [.. text.ReplaceLineEndings("\n").Split('\n').Select(x => string.IsNullOrWhiteSpace(x) ? "" : x)];
+    private void AddLines(List<string> lines, int from, int to)
+    {
+        for (var i = from; i < to; i++)
+        {
+            var line = _text.AsSpan(_starts[i], _starts[i + 1] - _starts[i] - 1);
+            lines.Add(line.IsWhiteSpace() ? "" : line.ToString());
+        }
+    }
 
     private static (Regex Marker, bool IsEnd, string Name)? Match(string line)
     {
-        if (!line.Contains("region", StringComparison.OrdinalIgnoreCase))
-        {
-            return null;
-        }
-
         foreach (var marker in Markers)
         {
             if (marker.Match(line) is { Success: true } match)

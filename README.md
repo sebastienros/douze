@@ -612,7 +612,7 @@ markdown: { needs: twins, uses: markdown, match: ["**/*.md", "!**/page.md"] }
 | `permalink` | | the copy's path, a template over the file's data; without an extension, a folder (`index.html` is added) |
 | `data` | none | merged over the copy's data; the copy's `url` is its path |
 | `content` | the file's | a template over the file's data, with the file's text as `content` |
-| `strip-regions` | `true` | replaces the raw regions of the copy (see "markdown") with what the shortcodes wrote |
+| `strip-regions` | `true` | replaces the raw regions of the copy (see "markdown") with what the shortcodes wrote, and the code it imports with fences |
 
 `uses: git` sets the dates and the authors of pages from the history of their files, following renames. It reads the
 history once, then the new commits only:
@@ -833,7 +833,8 @@ compiled and tested:
   `# region`, `/* #region */`, `<!-- #region -->`, `-- #region`), without the markers and the shared indentation. Regions
   of the same name are joined.
 - The braces have the lines to mark, the language (that of the file by default) and other options of a fence, and the
-  brackets its title. The result is a fence for every step (`highlight`, `check-code`), and in a page that stays Markdown.
+  brackets its title. With the `attributes` extension, `{#id .class}` sets the id and the classes. The result is a fence
+  for every step (`highlight`, `check-code`), in a page that stays Markdown and in the Markdown copies of `fork`.
 - A missing file or region is an error, and the page renders again when the file changes.
 
 # diagnostics

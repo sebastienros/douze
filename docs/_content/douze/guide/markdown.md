@@ -444,12 +444,19 @@ after its opening can follow, in this order, all of it optional:
 | `<<< @/src/client.ts{2 js showLineNumbers}` | ` ```js {2} showLineNumbers ` |
 | `<<< @/src/client.ts#create{2}[Create an order]` | ` ```ts {2} title="Create an order" ` |
 
-The first word is the language, unless it is an option such as `wrap`. The language comes before any other word, such
-as the `trigger` of a check: `{cs check}`.
+The braces have the lines first, in every form that a fence takes: `{2..4}`, or `{"Label":2-3}` to give them a label.
+The next word is the language, unless it is an option such as `wrap`. The language comes before any other word, such as
+the `trigger` of a check: `{cs check}`.
+
+With the `attributes` extension, an import takes the [id and the classes](#custom-ids-and-attributes) of a fence, in braces of their
+own: `<<< @/src/client.ts{#create .wide}`, or `<<< @/src/client.ts{2}[Create an order] {.wide}` with other options.
+
+A path can have brackets, such as `<<< @/app/[slug]/page.tsx[My page]`: the title is what is in the brackets at the end.
 
 The import is on a line of its own, after a blank line when text comes before, in a list item or an aside too.
 [Highlighting](syntax-highlighting.md), [checks](syntax-highlighting.md#check-the-samples) and
-[hovers](code-hovers.md) see a fence like any other, and a page that stays Markdown (`markdown: false`) has the fence.
+[hovers](code-hovers.md) see a fence like any other. A page that stays Markdown (`markdown: false`), and the Markdown
+copies of [`fork`](../reference/steps/fork.md), have the fence.
 The code is neither Liquid nor Markdown. The page renders again when the file changes, in `douze serve` too. A CI
 workflow that only runs for changes in `docs/` has to run for the folders of the code as well.
 
@@ -471,9 +478,9 @@ A region is between two lines that only have its markers, in the form that edito
 | F#, OCaml | `(* #region name *)` | `(* #endregion *)` |
 | JSON | `"// #region name": ""` | `"// #endregion": ""` |
 
-The markers, the blank lines around the code and the indentation that its lines share are left out. Regions nest, and an
-end without a name closes the innermost one. Regions of a file with the same name are joined, to leave out the code
-between them.
+The markers, the blank lines around the code and the indentation that its lines share are left out. Regions nest. An end
+with the name of an open region closes that region, and any other end closes the innermost one, whatever text follows it
+(`#endregion // name`). Regions of a file with the same name are joined, to leave out the code between them.
 
 A file or a region that does not exist fails the build:
 

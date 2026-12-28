@@ -135,21 +135,25 @@ internal sealed class MarkdownRenderer
     }
 
     /// <summary>
-    /// What a page that stays Markdown (<c>markdown: false</c>) is written as: with the output of its tags as they wrote it,
+    /// What a page that stays Markdown (<c>markdown: false</c>, or a copy of <c>fork</c>) is written as: with the output of its tags as they wrote it,
     /// and the code it imports in fences.
     /// </summary>
     /// <exception cref="MarkdownException">The code that the page imports does not exist.</exception>
-    public async ValueTask<string> ToPlainAsync(string markdown, VirtualFile file, StepContext step)
+    public ValueTask<string> ToPlainAsync(string markdown, VirtualFile file, StepContext step)
     {
         // The output of a shortcode is part of the page, with its imports.
-        markdown = RawRegionExtension.StripMarkers(markdown);
+        return ExpandImportsAsync(RawRegionExtension.StripMarkers(markdown), file, step);
+    }
 
-        if (_snippets && SnippetExtension.IsIn(markdown))
-        {
-            markdown = await SnippetExtension.ExpandAsync(markdown, Pipeline, step.Build.Snippets, SnippetDirectory(file.Metadata, step.Dependencies, file), step.Dependencies);
-        }
-
-        return markdown;
+    /// <summary>
+    /// The Markdown of a page with the code it imports in fences.
+    /// </summary>
+    /// <exception cref="MarkdownException">The code that the page imports does not exist.</exception>
+    public async ValueTask<string> ExpandImportsAsync(string markdown, VirtualFile file, StepContext step)
+    {
+        return _snippets && SnippetExtension.IsIn(markdown)
+            ? await SnippetExtension.ExpandAsync(markdown, Pipeline, step.Build.Snippets, SnippetDirectory(file.Metadata, step.Dependencies, file), step.Dependencies)
+            : markdown;
     }
 
     /// <summary>

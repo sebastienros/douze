@@ -130,7 +130,7 @@ internal sealed class MarkdownStep : Step, IMapStep
     /// <summary>
     /// The error at the line of the source file.
     /// </summary>
-    private static async ValueTask<TemplateRenderException> LocateAsync(MarkdownException e, string markdown, FPath source, StepContext context)
+    internal static async ValueTask<TemplateRenderException> LocateAsync(MarkdownException e, string markdown, FPath source, StepContext context)
     {
         var lines = await SourceLines.LoadAsync(markdown, source, context.Build.Site.Source);
         return new TemplateRenderException(null, lines.Find(e.Line) ?? e.Line, e.Column, e.Reason);

@@ -153,6 +153,34 @@ internal sealed class AttributesExtension : IMarkdownExtension
         }
     }
 
+    /// <summary>
+    /// The group that <see cref="TryScan"/> reads as <paramref name="attributes"/>.
+    /// </summary>
+    internal static string Format(HtmlAttributes attributes)
+    {
+        var parts = new List<string>();
+
+        if (attributes.Id is { } id)
+        {
+            parts.Add(TokenLength(id) == id.Length && !id.Contains('#') ? $"#{id}" : Pair("id", id));
+        }
+
+        foreach (var name in attributes.Classes ?? [])
+        {
+            parts.Add(TokenLength(name) == name.Length && name[0] is not ('.' or '#') ? $".{name}" : Pair("class", name));
+        }
+
+        foreach (var (key, value) in attributes.Properties ?? [])
+        {
+            parts.Add(Pair(key, value ?? ""));
+        }
+
+        return $"{{{string.Join(' ', parts)}}}";
+
+        // A value never has both quotes: it was in one of them, or had none.
+        static string Pair(string key, string value) => value.Contains('"') ? $"{key}='{value}'" : $"{key}=\"{value}\"";
+    }
+
     private static int TokenLength(ReadOnlySpan<char> text) => PrefixLength(text.IndexOfAny(TokenEnd), text.Length);
 
     private static int PrefixLength(int index, int length) => index < 0 ? length : index;
@@ -190,7 +218,7 @@ internal sealed class AttributesExtension : IMarkdownExtension
     /// The attributes of a fence or a container, removed from its line: the groups before or right after its first word
     /// (<c>```js {.wide} title="x"</c>) and at its end. The other groups are of its meta or its title.
     /// </summary>
-    private static bool TryTakeFromLine(BlockProcessor processor, ref StringSlice line, IBlock block)
+    internal static bool TryTakeFromLine(BlockProcessor processor, ref StringSlice line, IBlock block)
     {
         var text = line.AsSpan().TrimEnd(" \t");
         var first = text.IndexOf('{');

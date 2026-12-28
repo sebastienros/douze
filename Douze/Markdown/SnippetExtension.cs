@@ -7,6 +7,7 @@ using Douze.Liquid;
 using Douze.Snippets;
 using Douze.Workflow;
 using Markdig;
+using Markdig.Helpers;
 using Markdig.Parsers;
 using Markdig.Renderers;
 using Markdig.Renderers.Html;
@@ -17,17 +18,20 @@ namespace Douze.Markdown;
 /// <summary>
 /// Imports of code (<c>snippets</c>): <c>&lt;&lt;&lt; @/src/Client.cs#region{2,4-6 cs meta}[Title]</c> on a line is a fence
 /// with the code of the file, or of its region. All that follows the path is optional: the lines to mark, the language
-/// (that of the file by default), the rest of the fence's meta, and its title.
+/// (that of the file by default), the rest of the fence's meta, and its title. With the <c>attributes</c> extension, it
+/// takes the id and the classes that a fence does.
 /// </summary>
 /// <remarks>
+/// <see cref="SnippetLine"/> finds the parts of the line; what they mean is read by the code that reads those of a fence, so
+/// that an import has what fences have.
 /// The parser makes the fence, without its code: reading the file is asynchronous, and is done between parsing and
 /// rendering, like the links (<see cref="LoadAsync"/>).
 /// </remarks>
-internal sealed partial class SnippetExtension(string classPrefix) : IMarkdownExtension
+internal sealed partial class SnippetExtension(string classPrefix, bool attributes) : IMarkdownExtension
 {
     public const string Name = "snippets";
 
-    private const string Marker = "<<<";
+    internal const string Marker = "<<<";
 
     /// <summary>
     /// The languages of the extensions, and of the file names without one, that are not a name of their language.
@@ -68,7 +72,7 @@ internal sealed partial class SnippetExtension(string classPrefix) : IMarkdownEx
     public void Setup(MarkdownPipelineBuilder pipeline)
     {
         // Before the parser of HTML blocks, which start with the same character.
-        pipeline.BlockParsers.Insert(0, new Parser(classPrefix));
+        pipeline.BlockParsers.Insert(0, new Parser(classPrefix, attributes));
     }
 
     public void Setup(MarkdownPipeline pipeline, IMarkdownRenderer renderer)
@@ -92,7 +96,7 @@ internal sealed partial class SnippetExtension(string classPrefix) : IMarkdownEx
     {
         foreach (var snippet in document.Descendants<SnippetBlock>())
         {
-            snippet.Lines = new Markdig.Helpers.StringLineGroup(await ReadAsync(snippet, files, directory, dependencies));
+            snippet.Lines = new StringLineGroup(await ReadAsync(snippet, files, directory, dependencies));
         }
     }
 
@@ -131,29 +135,27 @@ internal sealed partial class SnippetExtension(string classPrefix) : IMarkdownEx
             throw Error($"'{snippet.Path}' is outside the folder of 'site.code'");
         }
 
-        var bytes = await files.TryReadAsync(file);
-        dependencies?.RecordTemplate(file, bytes == null ? DependencySet.Absent : Hash128.Of(bytes));
+        var content = await files.ReadAsync(file);
+        dependencies?.RecordTemplate(file, content?.Hash ?? DependencySet.Absent);
 
-        if (bytes == null)
+        if (content == null)
         {
             throw Error($"'{snippet.Path}' does not exist");
         }
 
-        if (bytes.AsSpan().Contains((byte)0))
+        if (content.Code is not { } code)
         {
             throw Error($"'{snippet.Path}' is not a text file");
         }
 
-        var text = await FileContent.FromBytes(bytes, isText: true).ReadTextAsync(CancellationToken.None);
-
         if (snippet.Region is not { } region)
         {
-            return SnippetRegions.ReadAll(text);
+            return code.ReadAll();
         }
 
-        return SnippetRegions.Read(text, region, out var names) ?? throw Error(names.Contains(region)
+        return code.Read(region) ?? throw Error(code.Names.Contains(region)
             ? $"region '{region}' of '{snippet.Path}' has no end"
-            : $"'{snippet.Path}' has no region '{region}'{WorkflowValidationException.Suggest(region, names)}");
+            : $"'{snippet.Path}' has no region '{region}'{WorkflowValidationException.Suggest(region, code.Names)}");
 
         MarkdownException Error(string reason) => new(snippet.Line + 1, snippet.Column + 1, $"snippet: {reason}");
     }
@@ -163,7 +165,7 @@ internal sealed partial class SnippetExtension(string classPrefix) : IMarkdownEx
     /// </summary>
     private static string Fence(SnippetBlock snippet, string code)
     {
-        var info = string.IsNullOrEmpty(snippet.Arguments) ? snippet.Info! : $"{snippet.Info} {snippet.Arguments}";
+        var info = Join(snippet.Info, snippet.Attributes, snippet.Arguments);
         var character = info.Contains('`') ? '~' : '`';
         var length = 3;
         var run = 0;
@@ -186,15 +188,22 @@ internal sealed partial class SnippetExtension(string classPrefix) : IMarkdownEx
         public required string Path { get; init; }
 
         public string? Region { get; init; }
+
+        /// <summary>
+        /// The id, the classes and the attributes as a fence has them (<c>{#id .class}</c>), or null.
+        /// </summary>
+        public string? Attributes { get; set; }
     }
 
     private sealed class Parser : BlockParser
     {
         private readonly string _classPrefix;
+        private readonly bool _attributes;
 
-        public Parser(string classPrefix)
+        public Parser(string classPrefix, bool attributes)
         {
             _classPrefix = classPrefix;
+            _attributes = attributes;
             OpeningCharacters = ['<'];
         }
 
@@ -202,33 +211,43 @@ internal sealed partial class SnippetExtension(string classPrefix) : IMarkdownEx
 
         public override BlockState TryOpen(BlockProcessor processor)
         {
-            if (processor.IsCodeIndent || Import().Match(processor.Line.AsSpan().ToString()) is not { Success: true } match)
+            if (processor.IsCodeIndent || SnippetLine.Parse(processor.Line.AsSpan(), _attributes) is not { } import)
             {
                 return BlockState.None;
             }
 
-            var path = match.Groups["path"].Value.Replace('\\', '/');
-            var (lines, lang, meta) = SplitOptions(match.Groups["options"].Value.Trim());
-            var title = match.Groups["title"];
+            var (lang, lines, meta) = SplitOptions(import.Options);
 
             if (lang.Length == 0)
             {
-                var name = path[(path.LastIndexOf('/') + 1)..];
+                var name = import.Path[(import.Path.LastIndexOf('/') + 1)..];
                 var extension = name[(name.LastIndexOf('.') + 1)..].ToLowerInvariant();
                 lang = Languages.GetValueOrDefault(extension, extension);
             }
 
             var block = new SnippetBlock(this)
             {
-                Path = path,
-                Region = match.Groups["region"] is { Success: true } region ? region.Value : null,
+                Path = import.Path,
+                Region = import.Region,
                 Info = lang,
-                Arguments = string.Join(' ', new[] { lines, meta, title.Success ? CodeMeta.Format("title", title.Value) : "" }.Where(x => x.Length > 0)),
                 Column = processor.Column,
                 Line = processor.LineIndex,
                 Span = new SourceSpan(processor.Start, processor.Line.End),
             };
 
+            if (_attributes)
+            {
+                // Where a fence has them: after the language, or at the end.
+                var info = new StringSlice(Join(lang, import.Attributes, meta));
+
+                if (AttributesExtension.TryTakeFromLine(processor, ref info, block))
+                {
+                    block.Attributes = AttributesExtension.Format(block.GetAttributes());
+                    meta = info.AsSpan()[lang.Length..].Trim().ToString();
+                }
+            }
+
+            block.Arguments = Join(lines, meta, import.Title is { } title ? CodeMeta.Format("title", title) : "");
             block.GetAttributes().AddClass(_classPrefix + lang);
             processor.NewBlocks.Push(block);
             return BlockState.BreakDiscard;
@@ -237,28 +256,38 @@ internal sealed partial class SnippetExtension(string classPrefix) : IMarkdownEx
         public override BlockState TryContinue(BlockProcessor processor, Block block) => BlockState.Break;
 
         /// <summary>
-        /// The parts of <c>2,4-6 cs meta</c>: the lines as the meta has them, the language and the rest.
+        /// The parts of <c>2,4-6 cs meta</c>, as the info string of a fence has them: <c>cs {2,4-6} meta</c>.
         /// </summary>
-        private static (string Lines, string Lang, string Meta) SplitOptions(string options)
+        private static (string Lang, string Lines, string Meta) SplitOptions(string options)
         {
-            var match = Options().Match(options);
-            var lines = match.Groups["lines"].Value.Replace(" ", "", StringComparison.Ordinal);
-            var (lang, meta) = (match.Groups["lang"].Value, match.Groups["meta"].Value);
+            var (range, rest) = CodeBlockBuilder.SplitRange(options);
+            var word = Language().Match(rest).Value;
 
-            if (CodeMeta.Flags.Contains(lang))
+            if (CodeMeta.Flags.Contains(word))
             {
-                (lang, meta) = ("", $"{lang} {meta}".TrimEnd());
+                word = "";
             }
 
-            return (lines.Length > 0 ? $"{{{lines}}}" : "", lang, meta);
+            return (word, range.Length > 0 ? $"{{{range}}}" : "", rest[word.Length..].Trim());
         }
     }
 
-    // The path can have spaces, dots and '#': what follows is read from the end. A brace in the options is that of a range,
-    // or in quotes or a regular expression, as CodeMeta reads them.
-    [GeneratedRegex(@"^<<<\s*(?<path>[^<\s].*?)(?:#(?<region>[^#/\\{}\[\]]+?))?\s*(?:\{(?<options>(?>(?<![^\s={])(?:""(?:[^""\\]|\\.)*""|'(?:[^'\\]|\\.)*'|/(?:[^/\\]|\\.)*/)(?=[\s}:])|\{(?>(?<![^\s={])(?:""(?:[^""\\]|\\.)*""|'(?:[^'\\]|\\.)*'|/(?:[^/\\]|\\.)*/)(?=[\s}:])|[^{}])*\}|[^{}])*)\})?\s*(?:\[(?<title>.+)\])?\s*$", RegexOptions.CultureInvariant)]
-    private static partial Regex Import();
+    private static string Join(params ReadOnlySpan<string?> parts)
+    {
+        var builder = new StringBuilder();
 
-    [GeneratedRegex(@"^(?<lines>\d+(?:\s*[,-]\s*\d+)*(?=\s|$))?\s*(?<lang>[^\s={}""'/]+(?=\s|$))?\s*(?<meta>.*)$", RegexOptions.CultureInvariant)]
-    private static partial Regex Options();
+        foreach (var part in parts)
+        {
+            if (!string.IsNullOrEmpty(part))
+            {
+                builder.Append(builder.Length > 0 ? " " : "").Append(part);
+            }
+        }
+
+        return builder.ToString();
+    }
+
+    // A word that starts like an id or a class is not a language.
+    [GeneratedRegex(@"^[^\s={}""'/.#][^\s={}""'/]*(?=\s|$)", RegexOptions.CultureInvariant)]
+    private static partial Regex Language();
 }

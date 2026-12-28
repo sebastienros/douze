@@ -8,6 +8,9 @@ namespace Douze.Snippets;
 /// outside the source folder. A unit records them as template dependencies, under <see cref="Prefix"/>: their paths are not
 /// those of the source folder.
 /// </summary>
+/// <remarks>
+/// A file is read once per build, however many pages import it: they all have the same version of it.
+/// </remarks>
 internal sealed class SnippetFiles
 {
     // Not the name of a file of the source folder: '<' is not valid in one on Windows, and nobody has it elsewhere.
@@ -18,6 +21,7 @@ internal sealed class SnippetFiles
     private readonly string _folder;
     private readonly bool _onDisk;
     private readonly ConcurrentDictionary<string, byte> _outside = new(DiskPath.Comparer);
+    private readonly ConcurrentDictionary<FPath, Lazy<Task<SnippetFile?>>> _read = new();
 
     public SnippetFiles(SiteOptions site)
     {
@@ -62,9 +66,12 @@ internal sealed class SnippetFiles
     public static bool IsDependency(FPath path) => path.FullName.StartsWith(Prefix + "/", StringComparison.Ordinal);
 
     /// <summary>
-    /// The content of a file, by the path of <see cref="Resolve"/>; null when it does not exist.
+    /// A file, by the path of <see cref="Resolve"/>; null when it does not exist.
     /// </summary>
-    public ValueTask<byte[]?> TryReadAsync(FPath dependency)
+    public Task<SnippetFile?> ReadAsync(FPath dependency) =>
+        _read.GetOrAdd(dependency, static (x, files) => new Lazy<Task<SnippetFile?>>(() => files.LoadAsync(x)), this).Value;
+
+    private async Task<SnippetFile?> LoadAsync(FPath dependency)
     {
         var path = new FPath(dependency.FullName[Prefix.Length..], validate: false);
 
@@ -73,6 +80,6 @@ internal sealed class SnippetFiles
             _outside.TryAdd(fullPath, 0);
         }
 
-        return _files.TryReadFileAsync(path);
+        return await _files.TryReadFileAsync(path) is { } bytes ? new SnippetFile(bytes) : null;
     }
 }

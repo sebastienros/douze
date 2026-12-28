@@ -213,7 +213,7 @@ internal sealed class ReplayState
 
             if (SnippetFiles.IsDependency(path))
             {
-                return await context.Snippets.TryReadAsync(path) is { } code ? Hash128.Of(code) : DependencySet.Absent;
+                return (await context.Snippets.ReadAsync(path))?.Hash ?? DependencySet.Absent;
             }
 
             // A page whose content a list shows: a source file of the build, which is not read to be hashed again.
