@@ -314,6 +314,12 @@ Errors: `a feed needs absolute urls: set 'site.url' in douze.yml, or 'url' in _d
 
 The text without tags, comments, and `script` and `style` elements with their content. Entities stay as they are.
 
+### Dates and time zones
+
+Every filter that takes a date, `date` included, reads a date without a time zone and shows `"now"` and timestamps in
+UTC, whatever the machine that builds. A date with an offset keeps it: `2026-03-02T09:00:00+01:00` is shown as 09:00.
+`{{ page.date | time_zone: "Europe/Paris" }}` converts a date to another time zone.
+
 ### date_to_xmlschema
 
 ```liquid

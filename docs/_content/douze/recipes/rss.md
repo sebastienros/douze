@@ -167,8 +167,8 @@ outputs of an XML file for XML, so titles need no filter:
 </rss>
 ```
 
-Use `post.date` rather than `post.data.date`: a date without a time zone is UTC in the first, and in the time zone of
-the machine that builds in the second.
+Use `post.date` rather than `post.data.date`: the first is the date of the file when the front matter has none, and the
+second is then empty.
 
 ## Content after other steps
 

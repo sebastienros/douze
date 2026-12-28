@@ -1,4 +1,5 @@
 using Douze.FileSystems;
+using Douze.Liquid;
 using Douze.Nodes;
 using Douze.Workflow;
 using Fluid;
@@ -26,6 +27,39 @@ public class NodeValuesTests
         var rendered = await RenderAsync("{{ d | date: '%Y/%m/%d %H:%M:%S' }}|{{ d | date: '%c' }}|{{ d | date: '%Y/%m/%d' }}", own);
 
         Assert.Equal(expected, rendered);
+    }
+
+    /// <summary>
+    /// Fluid's default is the time zone of the machine, which is another instance even when it is UTC: this fails
+    /// everywhere without the option.
+    /// </summary>
+    [Fact]
+    public void TemplatesAreInUtc()
+    {
+        var loader = new TemplateLoader(new MemoryFileSystem(), ["/_includes/"], LiquidOptions.CreateParser());
+
+        Assert.Same(TimeZoneInfo.Utc, LiquidOptions.Create(loader).TimeZone);
+        Assert.Same(TimeZoneInfo.Utc, LiquidOptions.Create(loader, DateTimeOffset.UnixEpoch).TimeZone);
+    }
+
+    /// <summary>
+    /// A date without a time zone is UTC, one with an offset keeps it.
+    /// </summary>
+    [Fact]
+    public async Task DatesDoNotDependOnTheMachine()
+    {
+        var own = new NodeObject
+        {
+            ["text"] = NodeValue.Create("2026-03-01"),
+            ["offset"] = NodeValue.Create("2026-03-01T00:30:00+02:00"),
+            ["seconds"] = NodeValue.Create(1772325000),
+            ["local"] = NodeValue.Create(new DateTime(2026, 3, 1, 0, 30, 0, DateTimeKind.Unspecified)),
+            ["day"] = NodeValue.Create(new DateOnly(2026, 3, 1)),
+        };
+
+        var rendered = await RenderAsync("{% assign all = 'text,offset,seconds,local,day' | split: ',' %}{% for x in all %}{{ [x] | date: '%Y-%m-%d %H:%M %z' }};{% endfor %}{{ local | date_to_xmlschema }}", own);
+
+        Assert.Equal("2026-03-01 00:00 +0000;2026-03-01 00:30 +0200;2026-03-01 00:30 +0000;2026-03-01 00:30 +0000;2026-03-01 00:00 +0000;2026-03-01T00:30:00+00:00", rendered);
     }
 
     [Fact]

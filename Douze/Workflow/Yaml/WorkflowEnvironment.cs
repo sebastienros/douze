@@ -24,7 +24,7 @@ internal sealed class WorkflowEnvironment
     public const string VarsPrefix = "DOUZE_VARS__";
 
     private static readonly FluidParser Parser = LiquidOptions.CreateParser();
-    private static readonly TemplateOptions Options = new TemplateOptionsBuilder().Build();
+    private static readonly TemplateOptions Options = new TemplateOptionsBuilder().WithTimeZone(TimeZoneInfo.Utc).Build();
 
     private readonly Dictionary<string, string> _env;
     private readonly ImmutableArray<VarOverride> _overrides;

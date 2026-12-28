@@ -64,6 +64,8 @@ internal static class NodeValues
             NodeValue<byte> by => NumberValue.Create(by.Value),
             NodeValue<uint> ui => NumberValue.Create(ui.Value),
             NodeValue<ulong> ul => NumberValue.Create(ul.Value),
+            // Fluid reads a DateTime without a time zone in the machine's: it is UTC, like in NodeDates.
+            NodeValue<DateTime> { Value.Kind: DateTimeKind.Unspecified } dt => DateTimeValue.Create(new DateTimeOffset(dt.Value, TimeSpan.Zero)),
             NodeValue<DateTime> dt => DateTimeValue.Create(dt.Value),
             FileDateNode fileDate => DateTimeValue.Create(fileDate.Read()),
             NodeValue<DateTimeOffset> dto => DateTimeValue.Create(dto.Value),
