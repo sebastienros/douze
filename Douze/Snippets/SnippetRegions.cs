@@ -51,8 +51,7 @@ internal sealed partial class SnippetRegions
     /// inside (of the same form, or for snippets only), nor the indentation they share. Null when the file has none, or one that has no end.
     /// </summary>
     /// <remarks>
-    /// An end with the name of an open region closes it and those opened in it. Any other closes the innermost region of its
-    /// form, as compilers and editors read it: what follows <c>#endregion</c> can be any text (<c>#endregion // name</c>).
+    /// An end only closes a region of its form: that with its name and those opened in it, or else the innermost one, as compilers and editors read it: what follows <c>#endregion</c> can be any text (<c>#endregion // name</c>).
     /// </remarks>
     public string? Read(string name)
     {
@@ -71,7 +70,7 @@ internal sealed partial class SnippetRegions
                 continue;
             }
 
-            var index = label.Length > 0 ? open.FindLastIndex(x => _marks[x].Name == label) : -1;
+            var index = label.Length > 0 ? open.FindLastIndex(x => _marks[x].Marker == marker && _marks[x].Name == label) : -1;
 
             if (index < 0)
             {
@@ -194,16 +193,16 @@ internal sealed partial class SnippetRegions
     private static partial Regex Line();
 
     // #region, # region, ## region, #pragma region, #Region "name", #End Region
-    [GeneratedRegex(@"^\s*#\s*(?:#\s*|pragma\s+)?(?<end>[eE]nd ?)?[rR]egion\b\s*(?<name>.*?)\s*$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^\s*#\s*(?:#\s*|pragma\s+)?(?i:(?<end>end\s*)?region)\b\s*(?<name>.*?)\s*$", RegexOptions.CultureInvariant)]
     private static partial Regex Directive();
 
-    [GeneratedRegex(@"^\s*<!--\s*#?(?<end>end)?region\b\s*(?<name>.*?)\s*-->", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^\s*<!--\s*#?(?<end>end)?region\b\s*(?<name>(?:(?!-->).)*?)\s*-->\s*$", RegexOptions.CultureInvariant)]
     private static partial Regex Html();
 
-    [GeneratedRegex(@"^\s*/\*\s*#(?<end>end)?region\b\s*(?<name>.*?)\s*\*/", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^\s*/\*\s*#(?<end>end)?region\b\s*(?<name>(?:(?!\*/).)*?)\s*\*/\s*$", RegexOptions.CultureInvariant)]
     private static partial Regex Block();
 
-    [GeneratedRegex(@"^\s*\(\*\s*#(?<end>end)?region\b\s*(?<name>.*?)\s*\*\)", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^\s*\(\*\s*#(?<end>end)?region\b\s*(?<name>(?:(?!\*\)).)*?)\s*\*\)\s*$", RegexOptions.CultureInvariant)]
     private static partial Regex Paren();
 
     // JSON has no comments: "// #region name": "",
@@ -211,6 +210,6 @@ internal sealed partial class SnippetRegions
     private static partial Regex JsonKey();
 
     // In a comment of any language: // begin-snippet: name, # end-snippet, <!-- begin-snippet: name -->
-    [GeneratedRegex("""^\s*(?:[^\w\s]{1,5}|@?(?i:rem)\s)\s*(?:begin-snippet:|(?<end>end-snippet\b):?)\s*(?<name>.*?)\s*(?:-->|--%>|\*/\}?|\*\)|\*@|":\s*"",?)?\s*$""", RegexOptions.CultureInvariant)]
+    [GeneratedRegex("""^\s*(?:[^\w\s]{1,5}|@?(?i:rem)\s)\s*(?:begin-snippet:|(?<end>end-snippet\b):?)\s*(?<name>(?:(?!--%?>|\*[/)@]).)*?)\s*(?:-->|--%>|\*/\}?|\*\)|\*@|":\s*"",?)?\s*$""", RegexOptions.CultureInvariant)]
     private static partial Regex Comment();
 }

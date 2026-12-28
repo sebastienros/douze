@@ -10,6 +10,7 @@ public class SnippetRegionsTests
     [InlineData("    #region a", "    #endregion a")]
     [InlineData("#pragma region a", "#pragma endregion")]
     [InlineData("#Region \"a\"", "#End Region")]
+    [InlineData("#REGION \"a\"", "#END REGION")]
     [InlineData("// #region a", "// #endregion")]
     [InlineData("//region a", "//endregion a")]
     [InlineData("/* #region a */", "/* #endregion */")]
@@ -42,6 +43,11 @@ public class SnippetRegionsTests
     [InlineData("#regional a")]
     [InlineData("var region = a;")]
     [InlineData("x(); // #region a")]
+    [InlineData("/* #region a */ .b { color: red; }")]
+    [InlineData("<!-- #region a --> <p>")]
+    [InlineData("<!-- #region a --> <!-- b -->")]
+    [InlineData("(* #region a *) let b = 1")]
+    [InlineData("/* begin-snippet: a */ .b { color: red; }")]
     [InlineData("begin-snippet: a")]
     [InlineData("// begin-snippet a")]
     [InlineData("x(); // begin-snippet: a")]
@@ -128,6 +134,11 @@ public class SnippetRegionsTests
 
         // An end closes a region of its form only.
         Assert.Equal("1\n<!-- #endregion x -->\n2", Read("#region a\n1\n<!-- #endregion x -->\n2\n#endregion", "a"));
+        Assert.Equal("1\n<!-- #endregion a -->\n2", Read("#region a\n1\n<!-- #endregion a -->\n2\n#endregion", "a"));
+
+        // Nor is a line that has more than a marker.
+        Assert.Equal("/* #region b */ .b { }\n/* #endregion */ .c { }", Read("/* #region a */\n/* #region b */ .b { }\n/* #endregion */ .c { }\n/* #endregion */", "a"));
+        Assert.Equal("/* end-snippet */ .c { }", Read("/* begin-snippet: a */\n/* end-snippet */ .c { }\n/* end-snippet */", "a"));
     }
 
     [Fact]

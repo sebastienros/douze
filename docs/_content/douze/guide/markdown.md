@@ -493,6 +493,7 @@ The markers, the blank lines around the code and the indentation that its lines 
 with the name of an open region closes that region, and any other end closes the innermost one, whatever text follows it
 (`#endregion // name`). Regions of a file with the same name are joined, to leave out the code between them.
 The markers of a region inside another are left out when they have the same form, and those of `begin-snippet` always.
+Those of another form are code, and do not close it.
 
 A file or a region that does not exist fails the build:
 
