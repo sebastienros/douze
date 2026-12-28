@@ -252,12 +252,13 @@ internal sealed partial class SnippetRegions
 
     private const string Snippet = @"(?:begin-snippet:|(?<end>end-snippet\b):?)";
 
-    // What closes a comment: --> --%> -%> */ */} */}} */ -}} *) *@ -#} --}} #> --]] -}
-    private const string CommentEnd = @"-->|-{0,2}%>|\*/(?:\s*-?\}{1,2})?|\*[)@]|-?#\}|(?:--)?~?\}\}|#>|(?:--)?\]\]|-\}";
+    // What closes a comment: --> ---> --%> -%> */ **/ */} */}} */ -}} *) **) *@ -#} ~#} --}} #> --]] ]=] -}
+    private const string CommentEnd = @"-{2,3}>|-{0,2}%>|\*{1,2}/(?:\s*-?\}{1,2})?|\*{1,2}\)|\*@|[-~]?#\}|(?:--)?~?\}\}|#>|(?:--)?\]=*\]|-\}";
 
     // What opens a comment, and nothing that opens a string, a list item or a selector: // /// //! /* {/* {{- /* <!-- <%-- <%#
-    // <# @* (* # -- --[[ ; % ! :: .. {# {{! {{!-- {{-- {- -# REM, and the quote of Visual Basic, which no other one closes.
-    private const string CommentStart = @"/{2,}[!-]?|/\*+!?|\{/\*|\{\{(?:-\s+)?/\*|<!--+|<%--|<%#|<#|@\*|\(\*|#+!?|-{2,}(?:\[=*\[|!)?|;+|%+|!+(?=\s)|::|\.\.(?=\s)|\{#[-~]?|\{\{~?(?:!(?:--)?|--)|\{-|-#|'+(?=[^']*$)|@?(?i:rem)\s";
+    // <# @* (* # -- --[[ --[=[ ; % ! :: .. {# {{! {{!-- {{-- {- -# REM, and the quotes of Visual Basic and Vim, which no other
+    // one closes.
+    private const string CommentStart = @"/{2,}[!-]?|/\*+!?|\{/\*+|\{\{(?:-\s+)?/\*|<!--+|<%--|<%#|<#|@\*|\(\*+|#+!?|-{2,}(?:\[=*\[|!)?|;+|%+|!+(?=\s)|::|\.\.(?=\s)|\{#[-~]?|\{\{~?(?:!(?:--)?|--)|\{-|-#|'+(?=[^']*$)|""\s(?=[^""]*$)|@?(?i:rem)\s";
 
     // In a comment of any language: // begin-snippet: name, # end-snippet, <!-- begin-snippet: name -->, and those of
     // templates: {# begin-snippet: name #}, {{- /* begin-snippet: name */ -}}. In JSON, a key: "// begin-snippet: name": "",

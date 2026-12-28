@@ -48,7 +48,15 @@ public class SnippetRegionsTests
     [InlineData("/** begin-snippet: a */", "/*! end-snippet */")]
     [InlineData("### begin-snippet: a", "### end-snippet")]
     [InlineData("--- begin-snippet: a", "--- end-snippet")]
-    [InlineData("--[==[ begin-snippet: a ]]", "--[==[ end-snippet ]]")]
+    [InlineData("--[=[ begin-snippet: a ]=]", "--[=[ end-snippet: a ]=]")]
+    [InlineData("--[==[ begin-snippet: a --]==]", "--[==[ end-snippet: a --]==]")]
+    [InlineData("<!--- begin-snippet: a --->", "<!--- end-snippet: a --->")]
+    [InlineData("/** begin-snippet: a **/", "/** end-snippet: a **/")]
+    [InlineData("(** begin-snippet: a **)", "(** end-snippet: a *)")]
+    [InlineData("{/** begin-snippet: a */}", "{/** end-snippet: a */}")]
+    [InlineData("{#~ begin-snippet: a ~#}", "{#~ end-snippet: a ~#}")]
+    [InlineData("{{~!-- begin-snippet: a --~}}", "{{~!-- end-snippet: a --~}}")]
+    [InlineData("\" begin-snippet: a", "\" end-snippet: a")]
     [InlineData(";; begin-snippet: a", ";; end-snippet")]
     [InlineData("% begin-snippet: a", "%% end-snippet")]
     [InlineData("! begin-snippet: a", "! end-snippet")]
@@ -69,6 +77,8 @@ public class SnippetRegionsTests
     [Theory]
     [InlineData("\"end-snippet\",")]
     [InlineData("'end-snippet',")]
+    [InlineData("\" end-snippet\",")]
+    [InlineData("' end-snippet',")]
     [InlineData("`end-snippet`")]
     [InlineData("[\"end-snippet\"]")]
     [InlineData("(end-snippet)")]
@@ -285,9 +295,9 @@ public class SnippetRegionsTests
     {
         await Task.Run(() =>
         {
-            foreach (var start in new[] { "", "// #region a", "#region a", "#", "<!-- #region a", "/* #region a", "(* #region a", "\"// #region a", "// begin-snippet: a", "/* end-snippet", "{{- ", "{{/* begin-snippet: a */", "'", "--[", "\"// begin-snippet: a" })
+            foreach (var start in new[] { "", "// #region a", "#region a", "#", "<!-- #region a", "/* #region a", "(* #region a", "\"// #region a", "// begin-snippet: a", "/* end-snippet", "{{- ", "{{/* begin-snippet: a */", "'", "--[", "--[=[ begin-snippet: a", "\"// begin-snippet: a", "\" begin-snippet: a" })
             {
-                foreach (var part in new[] { " ", "* ", "a ", "\" ", "\": ", "#", "-- ", "-", "}", "*/ ", "'", "/", "=", ";" })
+                foreach (var part in new[] { " ", "* ", "a ", "\" ", "\": ", "#", "-- ", "-", "}", "*/ ", "'", "/", "=", ";", "]=", "--]", "~" })
                 {
                     _ = new SnippetRegions($"{start}{string.Concat(Enumerable.Repeat(part, 5_000))}x region -snippet");
                 }
