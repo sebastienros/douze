@@ -246,7 +246,8 @@ douze --date 2026-06-01T09:00:00Z
 
 The same sources build the same site, except for the date: a page dated in the future is left out until its date, and
 `"now"` in a template is the current time. `--date` sets both, to build the site of another day or to reproduce a build.
-A date without a time zone is UTC. A result from the cache keeps the `now` it was rendered with: add `--no-cache` to
+A date without a time zone is UTC, and templates show `"now"` in UTC, whatever the offset of `--date` and the time zone
+of the machine. A result from the cache keeps the `now` it was rendered with: add `--no-cache` to
 render it again. An invalid date is an error:
 `option '--date' needs a date such as 2026-01-31 or 2026-01-31T09:00:00Z, not 'soon'`.
 
