@@ -48,7 +48,7 @@ steps:
 
 | Name | Value |
 |---|---|
-| `page.updated` | The date of the last commit of the file, in UTC, like `page.date`. |
+| `page.updated` | The date of the last commit of the file, in the time zone of the site, like `page.date`. |
 | `page.created` | The date of its first commit, under any name the file had. |
 | `page.commit` | The full hash of its last commit. |
 | `page.authors` | A list of `{ name, commits }`: every author and co-author, with the number of commits they made to the file, sorted by that number, then by name. |

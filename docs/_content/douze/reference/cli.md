@@ -208,6 +208,7 @@ Writes the helper to stdout. It reads no site and ignores the options.
 | `--drafts` | | on for `serve` | `build`, `watch`, `serve` | Builds the [drafts](#drafts) and the pages dated in the future too. |
 | `--no-drafts` | | | `serve` | Leaves them out. |
 | `--date` | date | now | `build`, `watch`, `serve` | The [date of the build](#date-of-the-build), which decides what is in the future. |
+| `--timezone` | IANA time zone or `local` | `site.timezone`, else `UTC` | `build`, `watch`, `serve` | The [time zone](configuration.md#sitetimezone) of dates. `local` is that of the machine: the site can then differ from one machine to another. |
 | `--keep-going` | | | `build`, `watch`, `serve` | A failing step processes its other units and reports every error. |
 | `--fail-fast` | | | `build`, `watch`, `serve` | The whole build stops on the first error. |
 | `--warnings-as-errors` | | | `build`, `watch`, `serve` | A build that has [warnings](#warnings-as-errors) fails, once every step ran. |
@@ -246,7 +247,8 @@ douze --date 2026-06-01T09:00:00Z
 
 The same sources build the same site, except for the date: a page dated in the future is left out until its date, and
 `"now"` in a template is the current time. `--date` sets both, to build the site of another day or to reproduce a build.
-A date without a time zone is UTC. A result from the cache keeps the `now` it was rendered with: add `--no-cache` to
+A date without a time zone is in [that of the site](configuration.md#sitetimezone), UTC by default, and templates show
+`"now"` in it, whatever the offset of `--date` and the time zone of the machine. A result from the cache keeps the `now` it was rendered with: add `--no-cache` to
 render it again. An invalid date is an error:
 `option '--date' needs a date such as 2026-01-31 or 2026-01-31T09:00:00Z, not 'soon'`.
 

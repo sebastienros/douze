@@ -36,8 +36,8 @@ Front matter keys are free: a key means nothing to Douze unless a step, a filter
 
 | Name | Set by | Value |
 |---|---|---|
-| `page.date` | [frontmatter](steps/frontmatter.md) | The last write time of the source file, in UTC. |
-| `page.updated`, `page.created` | [git](steps/git.md) | The date of the last and of the first commit of the source file, in UTC. |
+| `page.date` | [frontmatter](steps/frontmatter.md) | The last write time of the source file, in the [time zone of the site](configuration.md#sitetimezone). |
+| `page.updated`, `page.created` | [git](steps/git.md) | The date of the last and of the first commit of the source file, in the time zone of the site. |
 | `page.commit` | [git](steps/git.md) | The hash of its last commit. |
 | `page.authors` | [git](steps/git.md) | Its authors, `{ name, commits }`, the one with the most commits first. |
 | `page.uncommitted` | [git](steps/git.md) | Whether the file changed since its last commit; `page.updated` is then its last write time. |

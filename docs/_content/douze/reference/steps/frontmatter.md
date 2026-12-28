@@ -36,7 +36,7 @@ tags = ["guide"]
 
 For each text file it consumes, the step:
 
-- sets `page.date` to the last write time of the source file (UTC), when the file has one. The value is read when a
+- sets `page.date` to the last write time of the source file, when the file has one. The value is read when a
   template or a step uses it: only what reads it runs again when the file's date changes and its content does not
   (see [File dates](../../guide/cache.md#file-dates));
 - merges the front matter values into the file's data: a nested object (`page: { ... }`) is merged into the existing
@@ -50,7 +50,8 @@ A file is dropped, and none of the next steps see it, when:
 - its `draft` is `true`, in its front matter or in its folder data (`draft: false` in the front matter publishes a page
   of such a folder);
 - the `date` of its front matter is after the [date of the build](../cli.md#date-of-the-build), unless its `future` is
-  `true`, in its front matter or in its folder data. A date without a time zone is UTC. `page.date` does not count.
+  `true`, in its front matter or in its folder data. A date without a time zone is in
+  [that of the site](../configuration.md#sitetimezone), UTC by default. `page.date` does not count.
 
 The end of the build says which files were left out, and `douze --drafts` and `douze serve` build them (see
 [the command line](../cli.md#drafts)). They are read again by every build, even when nothing changed, so that a page is

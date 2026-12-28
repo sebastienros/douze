@@ -30,6 +30,7 @@ internal sealed class SiteOptions
     public int? Parallelism { get; init; }              // site.parallelism, used when -p is not given
     public bool LiquidTag { get; init; }                // site.liquid-tag: whether templates can use {% liquid %}, which makes parsing every template slower
     public bool Sitemap { get; init; } = true;          // site.sitemap: false leaves the sitemap out of the default workflow
+    public TimeZoneInfo TimeZone { get; init; } = TimeZoneInfo.Utc;   // site.timezone, or --timezone: of the dates without one, and of those shown
     public MarkdownOptions Markdown { get; init; } = MarkdownOptions.None;   // the markdown section of douze.yml
     public LocaleSet Locales { get; init; } = LocaleSet.None;  // site.locales, its root resolved in the content folder
     public string? Theme { get; init; }                 // site.theme: Source has the files of the theme below the site's
@@ -92,6 +93,7 @@ internal sealed class SiteOptions
             Parallelism = settings.Parallelism,
             LiquidTag = settings.LiquidTag ?? false,
             Sitemap = settings.Sitemap,
+            TimeZone = settings.TimeZone ?? TimeZoneInfo.Utc,
             Markdown = markdown ?? MarkdownOptions.None,
             Locales = settings.Locales?.WithContentFolder(contentFolder) ?? LocaleSet.None,
             Vars = vars ?? new NodeObject(),

@@ -398,12 +398,15 @@ public class WorkflowLoaderTests
         AssertError("""
             site:
               contnt: docs
-            """, "unknown key 'contnt' in 'site'; expected 'content', 'data', 'includes', 'shortcodes', 'code', 'output', 'url', 'theme', 'parallelism', 'liquid-tag', 'locales' or 'sitemap'", 2, 3);
+            """, "unknown key 'contnt' in 'site'; expected 'content', 'data', 'includes', 'shortcodes', 'code', 'output', 'url', 'theme', 'parallelism', 'liquid-tag', 'locales', 'sitemap' or 'timezone'", 2, 3);
     }
 
     [Theory]
     [InlineData("parallelism: 0", "'parallelism' must be a positive integer", 16)]
     [InlineData("parallelism: many", "'parallelism' must be a positive integer", 16)]
+    [InlineData("timezone: Mars", "unknown time zone 'Mars'; expected an IANA name such as 'Europe/Paris'", 13)]
+    [InlineData("timezone: local", "unknown time zone 'local'; expected an IANA name such as 'Europe/Paris'", 13)]
+    [InlineData("timezone: Romance Standard Time", "unknown time zone 'Romance Standard Time'; expected an IANA name such as 'Europe/Paris'", 13)]
     [InlineData("liquid-tag: maybe", "'liquid-tag' must be true or false", 15)]
     [InlineData("liquid-tag: [true]", "'liquid-tag' must be true or false", 15)]
     [InlineData("content: ../docs", "'content' must be a folder inside the source folder", 12)]

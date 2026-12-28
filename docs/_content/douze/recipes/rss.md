@@ -94,7 +94,7 @@ Each post gives its:
 
 | Value | From |
 |---|---|
-| Date | `date`, else the date of the file. A date without a time zone is UTC, on every machine |
+| Date | `date`, else the date of the file. A date without a time zone is in [that of the site](../reference/configuration.md#sitetimezone), UTC by default |
 | Update date | `updated`, when it is after the date |
 | Id | its url, or its `guid`, a URI that you keep when the url of the post changes |
 | Authors | `authors`, else `author`, with the `label` and the `url` of [`taxonomies.authors`](../guide/blog.md#a-page-per-tag) |
@@ -167,8 +167,8 @@ outputs of an XML file for XML, so titles need no filter:
 </rss>
 ```
 
-Use `post.date` rather than `post.data.date`: a date without a time zone is UTC in the first, and in the time zone of
-the machine that builds in the second.
+Use `post.date` rather than `post.data.date`: the first is the date of the file when the front matter has none, and the
+second is then empty.
 
 ## Content after other steps
 

@@ -17,7 +17,7 @@ internal static partial class WorkflowSchema
 
     public static readonly ImmutableArray<string> TopLevelKeys = ["site", "vars", "markdown", "steps"];
 
-    public static readonly ImmutableArray<string> SiteKeys = ["content", "data", "includes", "shortcodes", "code", "output", "url", "theme", "parallelism", "liquid-tag", "locales", "sitemap"];
+    public static readonly ImmutableArray<string> SiteKeys = ["content", "data", "includes", "shortcodes", "code", "output", "url", "theme", "parallelism", "liquid-tag", "locales", "sitemap", "timezone"];
 
     public static readonly ImmutableArray<string> MarkdownKeys = ["extensions", "aside", "links", "broken-links", "code", "images", "tabs", "math", "mermaid", "graphviz", "charts"];
 

@@ -208,6 +208,16 @@ internal static partial class WorkflowLoader
                     site = site with { Url = text };
                     break;
 
+                case "timezone":
+                    if (!SiteTimeZone.TryFind(text, out var zone))
+                    {
+                        errors.Add(new($"unknown time zone '{text}'; expected an IANA name such as 'Europe/Paris'", yaml.Location(value!)));
+                        break;
+                    }
+
+                    site = site with { TimeZone = zone };
+                    break;
+
                 case "theme":
                     if (!ThemeResources.Themes.Contains(text))
                     {

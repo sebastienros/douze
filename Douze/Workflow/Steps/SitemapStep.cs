@@ -249,7 +249,7 @@ internal sealed class SitemapStep : Step, IReduceStep
 
     /// <summary>
     /// A date in the W3C format of the protocol: the day when it has no time, otherwise the time in UTC. A date without a
-    /// time zone is in UTC, so that every machine writes the same.
+    /// time zone is in the one of the site, so that every machine writes the same.
     /// </summary>
     private static string? FormatDate(Node? node)
     {
@@ -263,7 +263,7 @@ internal sealed class SitemapStep : Step, IReduceStep
                 date = value;
                 break;
             case NodeValue<DateTime> { Value: var value }:
-                date = value.Kind == DateTimeKind.Unspecified ? new DateTimeOffset(value, TimeSpan.Zero) : new DateTimeOffset(value);
+                date = NodeDates.InZone(value);
                 break;
             case NodeValue<DateOnly> { Value: var value }:
                 return value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -273,7 +273,7 @@ internal sealed class SitemapStep : Step, IReduceStep
                 return null;
         }
 
-        return date.Offset == TimeSpan.Zero && date.TimeOfDay == TimeSpan.Zero
+        return date.TimeOfDay == TimeSpan.Zero && (date.Offset == TimeSpan.Zero || date.Offset == NodeDates.Zone.GetUtcOffset(date))
             ? date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
             : date.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
     }

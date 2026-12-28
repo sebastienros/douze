@@ -31,5 +31,6 @@ internal sealed record SiteSettings
     public int? Parallelism { get; init; }
     public bool? LiquidTag { get; init; }              // site.liquid-tag
     public bool Sitemap { get; init; } = true;          // site.sitemap
+    public TimeZoneInfo? TimeZone { get; init; }       // site.timezone
     public LocaleSet? Locales { get; init; }           // site.locales; SiteOptions resolves its root in the content folder
 }

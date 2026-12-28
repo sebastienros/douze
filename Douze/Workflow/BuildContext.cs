@@ -54,7 +54,8 @@ internal sealed class BuildContext : IAsyncDisposable
         Shortcodes = shortcodes;
         Snippets = new SnippetFiles(site);
         Templates = options.Templates ?? new TemplateLoader(site.Source, [site.IncludesFolder], parser);
-        LiquidOptions = Liquid.LiquidOptions.Create(Templates, options.Date);
+        LiquidOptions = Liquid.LiquidOptions.Create(Templates, options.Date, site.TimeZone);
+        TimeZoneVersion = site.TimeZone == TimeZoneInfo.Utc ? Hash128.Empty : Hash128.OfText(site.TimeZone.ToSerializedString());
         Urls = SourceUrls.Create(site, graph);
         Markdown = new MarkdownRenderer(site.Markdown, site.Source, Urls);
 
@@ -161,9 +162,14 @@ internal sealed class BuildContext : IAsyncDisposable
     public ImageProcessor Images => _images.Value;
 
     /// <summary>
-    /// The date of the build: pages dated after it are not published yet.
+    /// The date of the build, in the time zone of the site: pages dated after it are not published yet.
     /// </summary>
-    public DateTimeOffset Date => Options.Date ?? Options.Now;
+    public DateTimeOffset Date => TimeZoneInfo.ConvertTime(Options.Date ?? Options.Now, Site.TimeZone);
+
+    /// <summary>
+    /// The time zone of the site in the key of every result, with its rules: any step can read a date. Empty in UTC.
+    /// </summary>
+    public Hash128 TimeZoneVersion { get; }
 
     /// <summary>
     /// The pages the build leaves out: drafts, and pages dated in the future.
