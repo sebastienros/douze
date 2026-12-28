@@ -165,6 +165,34 @@ public class SnippetRegionsTests
         Assert.Equal($"{line}\nBUCKET=a", Read($"# region a\n{line}\nBUCKET=a\n# endregion", "a"));
     }
 
+    [Theory]
+    [InlineData("# region = \"us-east-1\"")]
+    [InlineData("#region=us-east-1")]
+    [InlineData("  # region: us-east-1")]
+    [InlineData("# Region: us-east-1")]
+    public void ASettingInACommentIsCode(string line)
+    {
+        foreach (var end in new[] { "# endregion", "# endregion a" })
+        {
+            Assert.Equal($"b = 1\n{line}\nc = 2", Read($"# region a\nb = 1\n{line}\nc = 2\n{end}\n{line}", "a"));
+        }
+
+        var regions = new SnippetRegions($"# region a\n{line}\n# endregion\n# region b\n{line}\n2\n# endregion");
+        Assert.Equal($"{line}\n2", regions.Read("b"));
+        Assert.Equal(["a", "b"], regions.Names);
+    }
+
+    [Theory]
+    [InlineData("# region: b", "# endregion")]
+    [InlineData("#region = b =", "#endregion")]
+    [InlineData("// region: b", "// endregion")]
+    public void ARegionWhoseNameLooksLikeASettingHasAnEnd(string start, string end)
+    {
+        var a = start.Replace(": b", " a", StringComparison.Ordinal).Replace(" = b =", " a", StringComparison.Ordinal);
+
+        Assert.Equal("1\n2\n3", Read($"{a}\n1\n{start}\n2\n{end}\n3\n{end}\n4", "a"));
+    }
+
     [Fact]
     public void ARegionThatIsNotThereOrNotClosedIsNull()
     {

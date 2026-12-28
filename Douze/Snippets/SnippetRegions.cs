@@ -41,6 +41,7 @@ internal sealed partial class SnippetRegions
             _starts.Add(start + line.Length + 1);
         }
 
+        RemoveSettings();
         Names = new SortedSet<string>(_marks.Where(x => !x.IsEnd && x.Name.Length > 0).Select(x => x.Name), StringComparer.Ordinal);
     }
 
@@ -164,6 +165,25 @@ internal sealed partial class SnippetRegions
             var line = _text.AsSpan(_starts[i], _starts[i + 1] - _starts[i] - 1);
             lines.Add(line.IsWhiteSpace() ? "" : line.ToString());
         }
+    }
+
+    /// <summary>
+    /// Removes the settings in a comment that read as the start of a region: <c># region = "us-east-1"</c>,
+    /// <c># region: main</c>. Some name their regions this way: they are regions when no start of their form lacks an end.
+    /// </summary>
+    private void RemoveSettings()
+    {
+        foreach (var form in _marks.Where(IsSetting).Select(x => x.Marker).Distinct().ToList())
+        {
+            var marks = _marks.Where(x => x.Marker == form).ToList();
+
+            if (marks.Count(x => !x.IsEnd) > marks.Count(x => x.IsEnd))
+            {
+                _marks.RemoveAll(x => x.Marker == form && IsSetting(x));
+            }
+        }
+
+        static bool IsSetting((int Line, Regex Marker, bool IsEnd, string Name) mark) => !mark.IsEnd && mark.Name is ['=' or ':', ..];
     }
 
     /// <param name="line">The line, without the spaces around it.</param>
