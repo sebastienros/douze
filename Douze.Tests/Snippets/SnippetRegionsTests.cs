@@ -33,6 +33,17 @@ public class SnippetRegionsTests
     [InlineData("; begin-snippet: a", "; end-snippet")]
     [InlineData("' begin-snippet: a", "' end-snippet")]
     [InlineData("REM begin-snippet: a", "REM end-snippet")]
+    [InlineData("<%-- begin-snippet: a --%>", "<%-- end-snippet --%>")]
+    [InlineData("<%# begin-snippet: a %>", "<%# end-snippet -%>")]
+    [InlineData("{# begin-snippet: a #}", "{# end-snippet #}")]
+    [InlineData("{#- begin-snippet: a -#}", "{#- end-snippet: a -#}")]
+    [InlineData("{{/* begin-snippet: a */}}", "{{/* end-snippet */}}")]
+    [InlineData("{{- /* begin-snippet: a */ -}}", "{{- /* end-snippet: a */ -}}")]
+    [InlineData("{{! begin-snippet: a }}", "{{! end-snippet }}")]
+    [InlineData("{{!-- begin-snippet: a --}}", "{{!-- end-snippet: a --}}")]
+    [InlineData("<# begin-snippet: a #>", "<# end-snippet #>")]
+    [InlineData("--[[ begin-snippet: a ]]", "--[[ end-snippet: a --]]")]
+    [InlineData("{- begin-snippet: a -}", "{- end-snippet -}")]
     [InlineData("\"// begin-snippet: a\": \"\",", "\"// end-snippet\": \"\"")]
     public void Markers(string start, string end)
     {
@@ -48,6 +59,9 @@ public class SnippetRegionsTests
     [InlineData("<!-- #region a --> <!-- b -->")]
     [InlineData("(* #region a *) let b = 1")]
     [InlineData("/* begin-snippet: a */ .b { color: red; }")]
+    [InlineData("{# begin-snippet: a #} <p>")]
+    [InlineData("{{/* begin-snippet: a */}} <p>")]
+    [InlineData("<%# begin-snippet: a %> <p>")]
     [InlineData("begin-snippet: a")]
     [InlineData("// begin-snippet a")]
     [InlineData("x(); // begin-snippet: a")]
@@ -141,6 +155,16 @@ public class SnippetRegionsTests
         Assert.Equal("/* end-snippet */ .c { }", Read("/* begin-snippet: a */\n/* end-snippet */ .c { }\n/* end-snippet */", "a"));
     }
 
+    [Theory]
+    [InlineData("# REGION is where the bucket is")]
+    [InlineData("# REGION: us-east-1")]
+    [InlineData("#REGION=us-east-1")]
+    [InlineData("# END REGION")]
+    public void ACommentInCapitalsIsCode(string line)
+    {
+        Assert.Equal($"{line}\nBUCKET=a", Read($"# region a\n{line}\nBUCKET=a\n# endregion", "a"));
+    }
+
     [Fact]
     public void ARegionThatIsNotThereOrNotClosedIsNull()
     {
@@ -194,9 +218,9 @@ public class SnippetRegionsTests
     {
         await Task.Run(() =>
         {
-            foreach (var start in new[] { "", "// #region a", "#region a", "#", "<!-- #region a", "/* #region a", "(* #region a", "\"// #region a", "// begin-snippet: a", "/* end-snippet" })
+            foreach (var start in new[] { "", "// #region a", "#region a", "#", "<!-- #region a", "/* #region a", "(* #region a", "\"// #region a", "// begin-snippet: a", "/* end-snippet", "{{- ", "{{/* begin-snippet: a */" })
             {
-                foreach (var part in new[] { " ", "* ", "a ", "\" ", "\": ", "#", "-- " })
+                foreach (var part in new[] { " ", "* ", "a ", "\" ", "\": ", "#", "-- ", "-", "}", "*/ " })
                 {
                     _ = new SnippetRegions($"{start}{string.Concat(Enumerable.Repeat(part, 5_000))}x region -snippet");
                 }

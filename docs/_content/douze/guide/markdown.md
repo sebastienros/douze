@@ -462,7 +462,8 @@ workflow that only runs for changes in `docs/` has to run for the folders of the
 
 ### Regions
 
-A region is between two lines that only have its markers. They can be plain comments, in any language:
+A region is between two lines that only have its markers. They can be plain comments, in any language,
+those of templates included:
 
 ```cs
 // begin-snippet: create-order

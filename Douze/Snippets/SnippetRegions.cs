@@ -212,8 +212,9 @@ internal sealed partial class SnippetRegions
     [GeneratedRegex(@"^(?://\s*#?|(?:--|::|@?(?i:rem))\s*#)(?<end>end)?region\b(?<name>.*)$", RegexOptions.CultureInvariant)]
     private static partial Regex Line();
 
-    // #region, # region, ## region, #pragma region, #Region "name", #End Region
-    [GeneratedRegex(@"^#\s*(?:#\s*|pragma\s+)?(?i:(?<end>end\s*)?region)\b(?<name>.*)$", RegexOptions.CultureInvariant)]
+    // #region, # region, ## region, #pragma region, #Region "name", #End Region. Visual Basic takes any case, with a name in
+    // quotes: "# REGION is where the bucket is" and "#REGION=us-east-1" are comments of a shell or an .env file.
+    [GeneratedRegex("""^(?:#(?i:region(?=\s*")|(?<end>end\s+region))|#\s*(?:#\s*|pragma\s+)?(?<end>[eE]nd\s*)?[rR]egion)\b(?<name>.*)$""", RegexOptions.CultureInvariant)]
     private static partial Regex Directive();
 
     [GeneratedRegex(@"^<!--\s*#?(?<end>end)?region\b(?<name>(?:(?!-->).)*)-->$", RegexOptions.CultureInvariant)]
@@ -229,7 +230,11 @@ internal sealed partial class SnippetRegions
     [GeneratedRegex("""^"/{2,}\s*#(?<end>end)?region\b(?<name>(?:(?!":).)*)":\s*"",?$""", RegexOptions.CultureInvariant)]
     private static partial Regex JsonKey();
 
-    // In a comment of any language: // begin-snippet: name, # end-snippet, <!-- begin-snippet: name -->
-    [GeneratedRegex("""^(?:[^\w\s]{1,5}|@?(?i:rem)\s)\s*(?:begin-snippet:|(?<end>end-snippet\b):?)(?<name>(?:(?!--%?>|\*[/)@]|":).)*)(?:-->|--%>|\*/\}?|\*\)|\*@|":\s*"",?)?$""", RegexOptions.CultureInvariant)]
+    // What closes a comment: --> --%> -%> */ */} */}} */ -}} *) *@ -#} --}} #> --]] -}
+    private const string CommentEnd = @"-->|-{0,2}%>|\*/(?:\s*-?\}{1,2})?|\*[)@]|-?#\}|(?:--)?~?\}\}|#>|(?:--)?\]\]|-\}";
+
+    // In a comment of any language: // begin-snippet: name, # end-snippet, <!-- begin-snippet: name -->, and those of
+    // templates: {# begin-snippet: name #}, {{- /* begin-snippet: name */ -}}
+    [GeneratedRegex("""^(?:(?:\{\{-\s+)?[^\w\s]{1,5}|@?(?i:rem)\s)\s*(?:begin-snippet:|(?<end>end-snippet\b):?)(?<name>(?:(?!""" + CommentEnd + """|":).)*)(?:""" + CommentEnd + """|":\s*"",?)?$""", RegexOptions.CultureInvariant)]
     private static partial Regex Comment();
 }
