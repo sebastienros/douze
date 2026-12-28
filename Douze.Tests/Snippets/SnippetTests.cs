@@ -172,6 +172,27 @@ public class SnippetTests : CacheTestBase
         Assert.Equal(expected, await RenderAsync(plain));
     }
 
+    /// <summary>
+    /// The fence of a page that stays Markdown has the options of the import, whose backslashes are not escapes.
+    /// </summary>
+    [Theory]
+    [InlineData(@"{cs /a\.b/}")]
+    [InlineData(@"{cs /a\\.b/ /\d+\{2\}/}")]
+    [InlineData(@"{cs /\{.b}/}")]
+    [InlineData(@"{cs \{.wide}}")]
+    [InlineData(@"[C:\src\]")]
+    [InlineData(@"{2 cs {.wide}}[The ""a\b"" `case`]")]
+    public async Task TheFenceOfAnImportHasItsBackslashes(string options)
+    {
+        await Source.WriteTextFileAsync("/a.cs", "code\n");
+        var expected = await RenderAsync($"<<< @/a.cs{options}\n");
+        var plain = await RenderAsync($"---\nmarkdown: false\n---\n<<< @/a.cs{options}\n", output: "/page/index.md");
+
+        Assert.Contains("\\", expected);
+        Assert.Contains("data-meta", expected);
+        Assert.Equal(expected, await RenderAsync(plain));
+    }
+
     [Fact]
     public async Task AFileIsReadOncePerBuild()
     {
@@ -290,6 +311,9 @@ public class SnippetTests : CacheTestBase
 
         await Source.WriteTextFileAsync("/_content/page.md", "text\n\n+-------------+---+\n| <<< @/b.cs  | b |\n+-------------+---+\n");
         Assert.Equal("error: markdown: /page/index.md(3,1): snippet: '@/b.cs' does not exist", Assert.Single((await BuildAsync()).Errors).ToString());
+
+        await Source.WriteTextFileAsync("/_content/page.md", "---\nmarkdown: false\n---\n+-------------+---+\n| <<< @/a.cs  | b |\n+-------------+---+\n");
+        Assert.StartsWith("error: markdown: /page/index.md(4,1): snippet: an import in a grid table cannot be a fence", Assert.Single((await BuildAsync()).Errors).ToString());
     }
 
     [Fact]

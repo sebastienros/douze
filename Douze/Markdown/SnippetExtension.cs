@@ -95,7 +95,7 @@ internal static partial class SnippetExtension
                         var start = StartOf(node);
                         var end = text.IndexOf('\n', start);
                         var line = text.AsSpan(start..(end < 0 ? text.Length : end)).TrimEnd();
-                        (snippets ??= new(ReferenceEqualityComparer.Instance))[node] = Create(SnippetLine.Parse(line, config.HasAttributes)!, start, line.Length, PositionOf(node, start), config);
+                        (snippets ??= new(ReferenceEqualityComparer.Instance))[node] = Create(SnippetLine.Parse(line, config.HasAttributes)!, start, line.Length, PositionOf(node, start), isInCell: cellLine != null, config);
                         break;
 
                     // A line of = or - under an import, or one that starts with a colon: Markdown reads both as one element.
@@ -165,6 +165,11 @@ internal static partial class SnippetExtension
         var snippets = Find(tree, markdown, config);
         StringBuilder? builder = null;
         var copied = 0;
+
+        if (snippets?.Values.FirstOrDefault(x => x.IsInCell) is { } cell)
+        {
+            throw new MarkdownException(cell.Line, cell.Column, "snippet: an import in a grid table cannot be a fence in a page that stays Markdown: its lines do not fit in the cell");
+        }
 
         foreach (var block in tree.GetRoot().DescendantNodes().OfType<MarkdownExtensionBlockSyntax>())
         {
@@ -268,7 +273,7 @@ internal static partial class SnippetExtension
     /// </summary>
     private static string Fence(Snippet snippet, string code)
     {
-        var info = Join(snippet.Lang, snippet.Attributes is { } attributes ? AttributesExtension.Format(attributes) : "", snippet.Meta);
+        var info = Join(snippet.Lang, snippet.Attributes is { } attributes ? AttributesExtension.Format(attributes) : "", Escape(snippet.Meta));
         var character = info.Contains('`') ? '~' : '`';
         var length = 3;
         var run = 0;
@@ -281,12 +286,16 @@ internal static partial class SnippetExtension
 
         var fence = new string(character, length);
         return code.Length == 0 ? $"{fence}{info}\n{fence}" : $"{fence}{info}\n{code}\n{fence}";
+
+        // The info string of a fence has escapes, which the line of an import has not. An escaped brace is not that of attributes.
+        static string Escape(string meta) =>
+            meta.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\\{", "\\\\{", StringComparison.Ordinal);
     }
 
     /// <summary>
     /// What the line of an import means, as the info string of a fence says it.
     /// </summary>
-    private static Snippet Create(SnippetLine import, int start, int length, (int Line, int Column) position, MarkdownPipelineConfig config)
+    private static Snippet Create(SnippetLine import, int start, int length, (int Line, int Column) position, bool isInCell, MarkdownPipelineConfig config)
     {
         var (lang, lines, meta) = SplitOptions(import.Options);
 
@@ -316,6 +325,7 @@ internal static partial class SnippetExtension
             Length = length,
             Line = position.Line,
             Column = position.Column,
+            IsInCell = isInCell,
         };
     }
 
@@ -409,6 +419,11 @@ internal sealed class Snippet
     public required int Line { get; init; }
 
     public required int Column { get; init; }
+
+    /// <summary>
+    /// Whether it is in a cell of a grid table, which is a text of its own.
+    /// </summary>
+    public required bool IsInCell { get; init; }
 
     public string Code { get; set; } = "";
 }

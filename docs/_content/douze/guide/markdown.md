@@ -457,7 +457,8 @@ A path can have brackets, such as `<<< @/app/[slug]/page.tsx[My page]`: the titl
 The import is on a line of its own, between blank lines, in a list item or an aside too.
 [Highlighting](syntax-highlighting.md), [checks](syntax-highlighting.md#check-the-samples) and
 [hovers](code-hovers.md) see a fence like any other. A page that stays Markdown (`markdown: false`), and the Markdown
-copies of [`fork`](../reference/steps/fork.md), have the fence.
+copies of [`fork`](../reference/steps/fork.md), have the fence. There,
+an import in a cell of a grid table is an error: the fence does not fit in it.
 The code is neither Liquid nor Markdown. The page renders again when the file changes, in `douze serve` too. A CI
 workflow that only runs for changes in `docs/` has to run for the folders of the code as well.
 
