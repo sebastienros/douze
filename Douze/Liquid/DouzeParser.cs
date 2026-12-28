@@ -103,8 +103,8 @@ internal sealed class TagPosition
     /// <summary>
     /// The prefix that keeps a line in the container of the tag (list items, block quotes): the indentation and the
     /// <c>&gt;</c> before the tag, with list markers (<c>-</c>, <c>*</c>, <c>+</c>, <c>1.</c>, <c>1)</c>) turned into
-    /// spaces. It stops at the first other text: a tag in the middle of a paragraph keeps the paragraph's container
-    /// only.
+    /// spaces, and the tab after one kept, whose width depends on its column. It stops at the first other text: a tag in
+    /// the middle of a paragraph keeps the paragraph's container only.
     /// </summary>
     public string ContainerPrefix => PrefixOf(TextBefore);
 
@@ -142,13 +142,13 @@ internal sealed class TagPosition
     }
 
     /// <summary>
-    /// The length of a list marker and the space after it at the start of <paramref name="text"/>, or 0.
+    /// The length of a list marker at the start of <paramref name="text"/>, without the space after it, or 0.
     /// </summary>
     private static int MarkerLength(ReadOnlySpan<char> text)
     {
         if (text.Length >= 2 && text[0] is '-' or '*' or '+' && text[1] is ' ' or '\t')
         {
-            return 2;
+            return 1;
         }
 
         var digits = 0;
@@ -158,6 +158,6 @@ internal sealed class TagPosition
             digits++;
         }
 
-        return digits > 0 && text.Length > digits + 1 && text[digits] is '.' or ')' && text[digits + 1] is ' ' or '\t' ? digits + 2 : 0;
+        return digits > 0 && text.Length > digits + 1 && text[digits] is '.' or ')' && text[digits + 1] is ' ' or '\t' ? digits + 1 : 0;
     }
 }

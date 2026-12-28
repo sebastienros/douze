@@ -236,6 +236,26 @@ public class SnippetTests : CacheTestBase
             await RenderAsync("---\nmarkdown: false\n---\n- Create\n\n  <<< @/src/Client.cs#create-order{1}[Client.cs]\n\n> <<< @/b.md[`b`]\n\n<<< @/b.md\n\n```\n<<< @/b.md\n```\n", output: "/page/index.md"));
     }
 
+    [Theory]
+    [InlineData("-\t", " \t")]
+    [InlineData("10.\t", "   \t")]
+    [InlineData("- 1)\t", "    \t")]
+    [InlineData("> *\t", ">  \t")]
+    [InlineData("-  ", "   ")]
+    public async Task AFenceStaysInAListItemWhoseMarkerHasATab(string marker, string prefix)
+    {
+        await Source.WriteTextFileAsync("/a.cs", "1\n\n2");
+        await Source.WriteTextFileAsync("/_content/partial.md", "---\npermalink: false\n---\nOne\n\nTwo");
+
+        var plain = await RenderAsync($"---\nmarkdown: false\n---\n{marker}<<< @/a.cs\n\nAfter\n", output: "/page/index.md");
+
+        Assert.Equal($"{marker}```cs\n{prefix}1\n{prefix}\n{prefix}2\n{prefix}```\n\nAfter\n", plain);
+        Assert.Equal(await RenderAsync($"{marker}<<< @/a.cs\n\nAfter\n"), await RenderAsync(plain));
+
+        // The lines of a partial too.
+        Assert.Equal(await RenderAsync($"{marker}One\n{prefix}\n{prefix}Two\n"), await RenderAsync($"{marker}{{% include_markdown \"./partial.md\" %}}\n"));
+    }
+
     [Fact]
     public async Task APageThatStaysMarkdownHasTheImportsOfItsShortcodes()
     {
