@@ -156,6 +156,18 @@ and the `+` and `-` are removed:
 ```
 ````
 
+### Ids, classes and attributes
+
+[Attributes](markdown.md#custom-ids-and-attributes) in braces are set on the block, to link to it or to style it:
+
+````md
+```js title="hello.js" {#hello .wide}
+console.log("hello");
+```
+````
+
+renders as `<figure class="code code-code has-title wide" data-language="js" id="hello">`.
+
 ### Collapse, line numbers and wrap
 
 ````md
@@ -174,18 +186,6 @@ var d = 4;
 - `wrap` wraps long lines instead of scrolling.
 
 Every option is also given to the block template as `code.options`, so a template can read options of its own.
-
-### Ids, classes and attributes
-
-[Attributes](markdown.md#custom-ids-and-attributes) in braces are set on the block, to link to it or to style it:
-
-````md
-```js title="hello.js" {#hello .wide}
-console.log("hello");
-```
-````
-
-renders as `<figure class="code code-code has-title wide" data-language="js" id="hello">`.
 
 ## The markup
 

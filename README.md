@@ -1081,8 +1081,7 @@ grammars and themes (the grammars of VS Code and of most highlighters for the we
   removed: `title-from-comment`), `frame=code|terminal|none` (terminal languages get a terminal frame), line markers
   `{1,3-5}`, `ins={2}`, `del={3}` (`{"Label":2-3}` labels them), inline markers `"text"` and `/regex/` (keyed the same
   way), `diff` fences (with `lang=ts` to highlight the code), `collapse={4-10}` with `collapseStyle`,
-  `showLineNumbers` and `startLineNumber=`, `wrap`. Every option is also given to the template. The attributes of a
-  fence (`{#id .class key=value}`) are set on the `<figure>`.
+  `showLineNumbers` and `startLineNumber=`, `wrap`. Every option is also given to the template.
 - Twoslash: a fence with a `data-twoslash` attribute (from `hover-typescript`, `hover-csharp` or `hover-go`) gets its
   popups: the hovered code wraps the hover's type (highlighted as a block of its own, in the fence's language),
   documentation (Markdown) and tags; errors, queries, highlights and custom tags too.
@@ -1094,6 +1093,7 @@ grammars and themes (the grammars of VS Code and of most highlighters for the we
   `<figure class="code"><figcaption>...</figcaption><pre><code><span class="line">...` and the twoslash classes of
   other renderers (`twoslash-hover`, `twoslash-popup`); `stylesheet` writes a stylesheet for them. The templates read
   the page's data like any template (its `lang`, the `t` filter).
+- Attributes: those of a fence (`{#id .class key=value}`) are set on the `<figure>`.
 - `tab-width` replaces tabs; the code is trimmed as Markdown highlighters do (trailing spaces, blank lines around it).
 
 The tokens of each fence are kept in the cache by its language and code, so that a changed page highlights only its
