@@ -329,6 +329,21 @@ public class IncrementalBuilderTests
         Assert.False((await session.BuildAsync(Changes(("/douze.yml", ChangeKind.Modified)))).Build.Succeeded);
     }
 
+    [Fact]
+    public async Task TheTimeZoneSettingTakesEffect()
+    {
+        await _source.WriteTextFileAsync("/_content/index.html", "---\ndate: 2026-07-01\n---\n{{ date | date: '%H %z' | raw }}");
+        var zone = "UTC";
+
+        using var session = new TestSession(_source, settings: () => new SiteSettings { TimeZone = TimeZoneInfo.FindSystemTimeZoneById(zone) });
+        await session.BuildSuccessfullyAsync();
+        Assert.Equal("00 +0000", await session.Output.ReadAllTextAsync("/index.html"));
+
+        zone = "Europe/Paris";
+        await session.BuildSuccessfullyAsync(Changes(("/douze.yml", ChangeKind.Modified)));
+        Assert.Equal("00 +0200", await session.Output.ReadAllTextAsync("/index.html"));
+    }
+
     /// <summary>
     /// A session that loads <c>/douze.yml</c> for every build, like <c>douze watch</c>.
     /// </summary>

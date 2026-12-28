@@ -14,7 +14,8 @@ internal static class LiquidOptions
 {
     /// <param name="loader">The templates of the build.</param>
     /// <param name="date">The date of the build (<c>--date</c>), which <c>now</c> is; the current time when it is null.</param>
-    public static TemplateOptions Create(TemplateLoader loader, DateTimeOffset? date = null)
+    /// <param name="timeZone">The time zone of the site: of <c>now</c>, and of dates without one. UTC when it is null.</param>
+    public static TemplateOptions Create(TemplateLoader loader, DateTimeOffset? date = null, TimeZoneInfo? timeZone = null)
     {
         var builder = new TemplateOptionsBuilder().AddFilter("slug", SlugFilter.Slugify);
 
@@ -32,7 +33,7 @@ internal static class LiquidOptions
             .WithTemplateCache(loader)                // includes are parsed once per content hash
             .AddValueConverter(NodeValues.Convert)    // Node -> FluidValue, Metadata -> MetadataValue
             .WithDefaultFileExtension(".liquid")
-            .WithTimeZone(TimeZoneInfo.Utc);          // now and dates without a time zone: Fluid's default is the machine's
+            .WithTimeZone(timeZone ?? TimeZoneInfo.Utc);   // Fluid's default is the machine's
 
         HtmlFilters.Register(builder);
         MarkdownFilters.Register(builder);

@@ -81,7 +81,8 @@ rewritten.
 - **What is published.** Eleventy processes its template formats and copies only what `addPassthroughCopy` names.
   Douze copies every file of the content folder that no step claims, and treats `.json`, `.yml` and `.xml` files there
   as folder data.
-- **Dates.** A front matter `date` without a time is midnight UTC, as in Eleventy.
+- **Dates.** A front matter `date` without a time is midnight UTC, as in Eleventy, unless
+  [`site.timezone`](../reference/configuration.md#sitetimezone) says otherwise.
 
 ## Port a site, step by step
 

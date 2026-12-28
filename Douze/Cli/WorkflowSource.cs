@@ -35,7 +35,7 @@ internal static class WorkflowSource
             new PhysicalFileSystem(outputDirectory),
             sourceDirectory,
             outputDirectory,
-            file?.Site,
+            commandLine.TimeZone is { } timeZone ? (file?.Site ?? SiteSettings.None) with { TimeZone = timeZone } : file?.Site,
             file?.Markdown,
             file?.Vars ?? WorkflowLoader.ResolveVars(environment, new NodeObject()));
 

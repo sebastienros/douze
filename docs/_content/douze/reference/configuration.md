@@ -67,6 +67,7 @@ The folders of the site and the values every template sees under `site`.
 | `liquid-tag` | `true` or `false` | `false` | Whether templates can use the [`{% liquid %}` tag](liquid.md#liquid). Every template takes a little longer to parse with it. |
 | `locales` | mapping | none | The locales of the site, see [locales](#sitelocales). |
 | `sitemap` | boolean | `true` | `false` leaves the [sitemap](steps/sitemap.md) and its `robots.txt` out of the default workflow. |
+| `timezone` | IANA name | `UTC` | The time zone of dates, see [time zone](#sitetimezone). `--timezone` wins. |
 
 Folders are relative to the source folder and must stay inside it (no `..`). The output folder, the cache folder and
 `.douze` are never sources when they are inside the source folder.
@@ -86,6 +87,24 @@ site:
   parallelism: 8
   liquid-tag: true
 ```
+
+### site.timezone
+
+```yaml title="douze.yml"
+site:
+  timezone: Europe/Paris
+```
+
+The time zone of the site, an IANA name such as `Europe/Paris` or `America/New_York`. It is UTC by default, never that of
+the machine, so that a site is the same wherever it is built. It is the time zone of:
+
+- the dates written without one: `date: 2026-03-02` is midnight in Paris, also to decide whether a page is in the future;
+- the dates that Douze gives: `"now"`, `page.date`, and `page.updated` and `page.created` of the
+  [`git` step](steps/git.md);
+- `--date` without a time zone.
+
+A date written with an offset, or with `Z`, keeps it. Expressions in `douze.yml` itself are in UTC. `--timezone` replaces
+the setting for a build, and `--timezone local` uses the time zone of the machine.
 
 ### site.locales
 
@@ -676,6 +695,7 @@ the shape is valid.
 | `'<key>' must be a folder inside the source folder` | A `site` folder with `..`. |
 | `'parallelism' must be a positive integer` | |
 | `'liquid-tag' must be true or false`, `'sitemap' must be true or false` | |
+| `unknown time zone '<name>'; expected an IANA name such as 'Europe/Paris'` | Also on a machine without time zone data (`tzdata`), but for `UTC`. |
 | `'site.locales' needs 'default', the locale whose pages have no url prefix` | |
 | `'default' must be a locale folder name`, `'<name>' is not a locale folder name` | Names with `/`, `\`, spaces, `.` or `..`. |
 | `'dir' must be 'ltr' or 'rtl'` | |

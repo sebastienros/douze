@@ -56,7 +56,7 @@ internal sealed class PageContentCache
 
         async Task<Result?> RunAsync(bool plainOnly)
         {
-            var dependencies = new DependencyTracker { SourceDates = step.Dependencies.SourceDates };
+            var dependencies = new DependencyTracker { SourceDates = step.Dependencies.SourceDates, TimeZone = step.Dependencies.TimeZone };
             var own = new StepContext(step.Definition, step.Scopes, step.Build, dependencies, step.Span);
 
             // Restored when this method returns.

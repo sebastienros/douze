@@ -184,7 +184,7 @@ none. These are the groups of [`pagination.by`](steps/paginate.md#groups).
 - With a second argument, a [date format](https://shopify.github.io/liquid/filters/date/), the values are dates: the
   groups are in the order of the list, their `name` and `label` are the formatted date, and their `slug` is the
   [slug](#slug) of each of its folders (`2026/03`). `date` is the date the collection is sorted by, and `"%Y"` its default
-  format. A date without a time zone is UTC, and an item whose value is not a date is in no group.
+  format. A date without a time zone is in that of the site, and an item whose value is not a date is in no group.
 - Two values with the same slug, whatever the case, are an error, and so is a value without a letter or a digit:
   `'C#' (/_content/a.md) and 'C++' (/_content/b.md) of 'tags' would share the url of 'c'`. Give one a `slug`.
 
@@ -316,8 +316,9 @@ The text without tags, comments, and `script` and `style` elements with their co
 
 ### Dates and time zones
 
-Every filter that takes a date, `date` included, reads a date without a time zone and shows `"now"` and timestamps in
-UTC, whatever the machine that builds. A date with an offset keeps it: `2026-03-02T09:00:00+01:00` is shown as 09:00.
+Every filter that takes a date, `date` included, reads a date without a time zone in
+[that of the site](configuration.md#sitetimezone), UTC by default, whatever the machine that builds. `"now"`,
+`page.date` and timestamps are shown in it. A date with an offset keeps it: `2026-03-02T09:00:00+01:00` is shown as 09:00.
 `{{ page.date | time_zone: "Europe/Paris" }}` converts a date to another time zone.
 
 ### date_to_xmlschema

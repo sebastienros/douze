@@ -100,6 +100,7 @@ Options:
       --drafts                   build drafts and pages dated in the future too (the default of serve)
       --no-drafts                leave them out of serve
       --date <date>              the date of the build, which decides what is in the future (default: now)
+      --timezone <zone>          time zone of dates, such as Europe/Paris, or local (default: site.timezone, else UTC)
       --keep-going               report every error instead of stopping the failing step
       --fail-fast                stop everything on the first error
       --warnings-as-errors       fail the build when it has warnings, once it reported them all
@@ -361,6 +362,7 @@ site:
   parallelism: 8         # -p wins
   liquid-tag: true       # allow {% liquid %} in templates; default: false, parsing is faster without it
   sitemap: false         # default: true, a sitemap with url
+  timezone: Europe/Paris # of dates without one, and of those shown; default: UTC; --timezone wins
 
 vars:                    # see "vars"
   og: true
