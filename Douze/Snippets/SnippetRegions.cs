@@ -250,11 +250,17 @@ internal sealed partial class SnippetRegions
     [GeneratedRegex("""^"/{2,}\s*#(?<end>end)?region\b(?<name>(?:(?!":).)*)":\s*"",?$""", RegexOptions.CultureInvariant)]
     private static partial Regex JsonKey();
 
+    private const string Snippet = @"(?:begin-snippet:|(?<end>end-snippet\b):?)";
+
     // What closes a comment: --> --%> -%> */ */} */}} */ -}} *) *@ -#} --}} #> --]] -}
     private const string CommentEnd = @"-->|-{0,2}%>|\*/(?:\s*-?\}{1,2})?|\*[)@]|-?#\}|(?:--)?~?\}\}|#>|(?:--)?\]\]|-\}";
 
+    // What opens a comment, and nothing that opens a string, a list item or a selector: // /// //! /* {/* {{- /* <!-- <%-- <%#
+    // <# @* (* # -- --[[ ; % ! :: .. {# {{! {{!-- {{-- {- -# REM, and the quote of Visual Basic, which no other one closes.
+    private const string CommentStart = @"/{2,}[!-]?|/\*+!?|\{/\*|\{\{(?:-\s+)?/\*|<!--+|<%--|<%#|<#|@\*|\(\*|#+!?|-{2,}(?:\[=*\[|!)?|;+|%+|!+(?=\s)|::|\.\.(?=\s)|\{#[-~]?|\{\{~?(?:!(?:--)?|--)|\{-|-#|'+(?=[^']*$)|@?(?i:rem)\s";
+
     // In a comment of any language: // begin-snippet: name, # end-snippet, <!-- begin-snippet: name -->, and those of
-    // templates: {# begin-snippet: name #}, {{- /* begin-snippet: name */ -}}
-    [GeneratedRegex("""^(?:(?:\{\{-\s+)?[^\w\s]{1,5}|@?(?i:rem)\s)\s*(?:begin-snippet:|(?<end>end-snippet\b):?)(?<name>(?:(?!""" + CommentEnd + """|":).)*)(?:""" + CommentEnd + """|":\s*"",?)?$""", RegexOptions.CultureInvariant)]
+    // templates: {# begin-snippet: name #}, {{- /* begin-snippet: name */ -}}. In JSON, a key: "// begin-snippet: name": "",
+    [GeneratedRegex("^(?:(?:" + CommentStart + @")\s*" + Snippet + "(?<name>(?:(?!" + CommentEnd + ").)*)(?:" + CommentEnd + ")?|" + @"""/{2,}\s*" + Snippet + """(?<name>(?:(?!":).)*)":\s*"",?)$""", RegexOptions.CultureInvariant)]
     private static partial Regex Comment();
 }

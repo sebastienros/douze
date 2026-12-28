@@ -44,10 +44,49 @@ public class SnippetRegionsTests
     [InlineData("<# begin-snippet: a #>", "<# end-snippet #>")]
     [InlineData("--[[ begin-snippet: a ]]", "--[[ end-snippet: a --]]")]
     [InlineData("{- begin-snippet: a -}", "{- end-snippet -}")]
+    [InlineData("//! begin-snippet: a", "//- end-snippet")]
+    [InlineData("/** begin-snippet: a */", "/*! end-snippet */")]
+    [InlineData("### begin-snippet: a", "### end-snippet")]
+    [InlineData("--- begin-snippet: a", "--- end-snippet")]
+    [InlineData("--[==[ begin-snippet: a ]]", "--[==[ end-snippet ]]")]
+    [InlineData(";; begin-snippet: a", ";; end-snippet")]
+    [InlineData("% begin-snippet: a", "%% end-snippet")]
+    [InlineData("! begin-snippet: a", "! end-snippet")]
+    [InlineData(":: begin-snippet: a", "@rem end-snippet")]
+    [InlineData(".. begin-snippet: a", ".. end-snippet")]
+    [InlineData("{{-- begin-snippet: a --}}", "{{-- end-snippet --}}")]
+    [InlineData("-# begin-snippet: a", "-# end-snippet")]
+    [InlineData("'begin-snippet: a", "'end-snippet")]
     [InlineData("\"// begin-snippet: a\": \"\",", "\"// end-snippet\": \"\"")]
     public void Markers(string start, string end)
     {
         Assert.Equal("code", Read($"before\n{start}\ncode\n{end}\nafter\n", "a"));
+    }
+
+    /// <summary>
+    /// A string, a list item or a selector is not a comment: closing the region there would cut its code without a word.
+    /// </summary>
+    [Theory]
+    [InlineData("\"end-snippet\",")]
+    [InlineData("'end-snippet',")]
+    [InlineData("`end-snippet`")]
+    [InlineData("[\"end-snippet\"]")]
+    [InlineData("(end-snippet)")]
+    [InlineData("\"// end-snippet\",")]
+    [InlineData("- end-snippet")]
+    [InlineData("* end-snippet")]
+    [InlineData(".end-snippet {")]
+    [InlineData("$end-snippet = 1;")]
+    [InlineData("<end-snippet>")]
+    [InlineData("{{ end-snippet }}")]
+    [InlineData("\"begin-snippet: b\",")]
+    [InlineData("- begin-snippet: b")]
+    public void AMarkerThatIsNotInACommentIsCode(string line)
+    {
+        var regions = new SnippetRegions($"# begin-snippet: a\n{line}\ncode\n# end-snippet");
+
+        Assert.Equal($"{line}\ncode", regions.Read("a"));
+        Assert.Equal(["a"], regions.Names);
     }
 
     [Theory]
@@ -246,9 +285,9 @@ public class SnippetRegionsTests
     {
         await Task.Run(() =>
         {
-            foreach (var start in new[] { "", "// #region a", "#region a", "#", "<!-- #region a", "/* #region a", "(* #region a", "\"// #region a", "// begin-snippet: a", "/* end-snippet", "{{- ", "{{/* begin-snippet: a */" })
+            foreach (var start in new[] { "", "// #region a", "#region a", "#", "<!-- #region a", "/* #region a", "(* #region a", "\"// #region a", "// begin-snippet: a", "/* end-snippet", "{{- ", "{{/* begin-snippet: a */", "'", "--[", "\"// begin-snippet: a" })
             {
-                foreach (var part in new[] { " ", "* ", "a ", "\" ", "\": ", "#", "-- ", "-", "}", "*/ " })
+                foreach (var part in new[] { " ", "* ", "a ", "\" ", "\": ", "#", "-- ", "-", "}", "*/ ", "'", "/", "=", ";" })
                 {
                     _ = new SnippetRegions($"{start}{string.Concat(Enumerable.Repeat(part, 5_000))}x region -snippet");
                 }
