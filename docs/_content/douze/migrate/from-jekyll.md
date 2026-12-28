@@ -87,8 +87,8 @@ Douze has Fluid's standard Liquid filters (`date`, `where`, `sort`, `map`, `uniq
 - **Relative links in Markdown** start from the source file, not from the url of the page, when the file exists.
 - **Links rewritten from relative links to files** are root-relative and do not include the path of `site.url`: a site
   served under `/blog/` writes its internal links with `relative_url` in templates.
-- **Dates.** A front matter `date` without a time is midnight UTC, whatever the machine that builds, and Douze has no
-  `timezone` setting: write the time and offset (`2024-03-05T10:00:00+01:00`) for another time zone.
+- **Dates.** A front matter `date` without a time is midnight UTC, whatever the machine that builds. The
+  `timezone` of `_config.yml` is [`site.timezone`](../reference/configuration.md#sitetimezone) in `douze.yml`.
 - **Includes.** The Jekyll form `{% include note.html kind="tip" %}` is a syntax error (`Invalid 'include' tag`).
 - **Sidebars.** `sidebar` is a list of the site's pages when nothing defines it: a layout with `{% if page.sidebar %}`
   becomes `{% if sidebar %}`, true on every page but those with `sidebar: false`.
