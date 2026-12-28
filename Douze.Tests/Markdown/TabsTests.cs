@@ -185,11 +185,24 @@ public class TabsTests
     {
         var html = await RenderAsync("1. Install\n\n   :::code-group {#install .wide}\n   ```sh\n   a\n   ```\n   :::\n\n::::tip\n:::code-group\n```cs\nb\n```\n:::\n::::\n\n::::::tabs\n:::::tab[A]\n::::code-group\n```md\n:::\n```\n::::\n:::::\n::::::\n\n```sh title=\"after\"\n```");
 
-        Assert.Contains("<li><p>Install</p>\n" + Assets + "<div id=\"install\" class=\"douze-tabs douze-tabs--code wide\">", html);
+        Assert.Contains("<li>\n<p>Install</p>\n" + Assets + "<div id=\"install\" class=\"douze-tabs douze-tabs--code wide\">", html);
         Assert.Contains("<div class=\"aside__content\">\n<div class=\"douze-tabs douze-tabs--code\">", html);
         Assert.Contains("<div class=\"douze-tabs__label\">A</div>\n<div class=\"douze-tabs douze-tabs--code\">", html);
         Assert.Contains("<code class=\"language-md\">:::\n</code>", html);
         Assert.EndsWith("<pre data-lang=\"sh\" data-meta=\"title=&quot;after&quot;\"><code class=\"language-sh\"></code></pre>\n", html);
+    }
+
+    /// <summary>
+    /// Attributes alone in a paragraph are of the next fence or tab, and a comment is not a tab.
+    /// </summary>
+    [Fact]
+    public async Task AttributesAndCommentsInAGroup()
+    {
+        var html = await RenderAsync(":::code-group\n{.wide}\n\n```sh {#a}\na\n```\n<!-- b -->\n```js\nb\n```\n:::\n\n::::tabs\n{.wide}\n\n:::tab[A]\na\n:::\n::::\n");
+
+        Assert.Contains("<div class=\"douze-tabs__panel\">\n<div class=\"douze-tabs__label\">sh</div>\n<pre data-lang=\"sh\" data-meta=\"tab\"><code id=\"a\" class=\"language-sh wide\">a\n", html);
+        Assert.Contains("<div class=\"douze-tabs__label\">js</div>\n<pre data-lang=\"js\" data-meta=\"tab\"><code class=\"language-js\">b\n", html);
+        Assert.Contains("<div class=\"douze-tabs__panel wide\">\n<div class=\"douze-tabs__label\">A</div>", html);
     }
 
     [Theory]

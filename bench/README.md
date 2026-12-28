@@ -874,6 +874,7 @@ Measured on the engine of phase 1b. None of these are fixed here (phase B owns o
    write concurrency limit of its own (about 4) so CPU slots stay with rendering.
    *Integration:* `WriteStep` no longer creates the directory itself (`CreateFileAsync` does); the other
    suggestions are left for phase 5.
+   *Folders:* finding 27.
 
 5. **A build can hang after an exception outside a unit.** Under `DOTNET_GCHeapHardLimit=20000000` (512 MB) the
    16k synthetic build (`--nav index`) either fails cleanly (`error: pages: Insufficient memory...`, seen with
@@ -1172,3 +1173,44 @@ time.
    - The pages that wait for the history take 0.2 GB more at 32,000 pages than with a bounded queue, which costs 1.1 s.
      Right before `layout`, the step takes no more memory than a site without it, but the collections have no dates.
    - `--no-renames` saves 5 to 10%. Limiting the log to the content folder is slower (4.1 against 2.9 s).
+
+27. *Fixed: `PhysicalFileSystem.CreateDirectory`, `NativeFile.TryCreateDirectory`, `NativeFile.TryStatByName`.* **The calls
+   that create the page folders and look at the written files cost more than they had to.** Creating the folders was 20 to
+   32% of the CPU samples of clean builds on Windows (8,000 docs-heavy pages, the theme with 4,000, 16,000 synthetic
+   ones), and a third of a build that changes nothing went to reading the size and date of its outputs.
+
+   - On Linux, `mkdir` takes the lock of the parent folder, and the threads that wait for it spin. The threads that create
+     folders in one parent now wait for each other in Douze, without using the CPU. Windows does the same, macOS does not
+     (below).
+   - On Windows, `Directory.CreateDirectory` looks for the folder and its parents first. When the parent is known to
+     exist, one `CreateDirectoryW` replaces that: 25% fewer cycles per folder.
+   - On Windows 11 24H2 and later, `GetFileInformationByName` reads the size and date of a file without opening it: 20,500
+     cycles instead of 105,000.
+
+   The machine did other work, so these are instructions and CPU time, not wall time. Native AOT, `--no-cache` for the
+   clean builds, `-p 4` on Linux (a container on WSL 2, ext4), alternating runs, the lowest and the highest of 3:
+
+   | Build | | Before | After |
+   |---|---|--:|--:|
+   | Linux, blog of 4,000 posts, clean | kernel instructions | 8.8 to 13.1 G | 6.1 G |
+   | | CPU time | 8.4 to 18.6 s | 4.3 to 6.7 s |
+   | Linux, 2,000 docs-heavy pages, clean | kernel instructions | 3.7 to 4.1 G | 3.2 G |
+   | Windows, 8,000 docs-heavy pages, nothing changed | kernel instructions | 1.55 G | 0.54 G |
+
+   On Windows, a clean build of the 2,000 pages takes 12% fewer kernel instructions. On Linux, the threads now sleep where
+   they spun, so there are more context switches (10,000 to 12,400 against 4,200 to 6,800 for the blog), and how much a
+   folder costs depends on the disk. Not measured: the wall time on a machine that does nothing else.
+
+   *macOS:* waiting in Douze made clean builds slower there, so macOS creates folders without that lock. Native AOT with
+   Satori, clean output and cache, `-p 14`, M4 Pro (14 cores, APFS), both versions in random order, median wall time and
+   range in seconds. The work of the `write` step is the median of 7 other runs:
+
+   | Site | Folders in a parent | Runs | With the lock | Without | `write`, with | `write`, without |
+   |---|--:|--:|--:|--:|--:|--:|
+   | synthetic 4000 | 500 | 11 | 0.743 (0.718 to 1.185) | 0.562 (0.522 to 0.713) | 2.41 | 1.61 |
+   | synthetic 4000, `--no-cache` | 500 | 9 | 0.695 (0.687 to 0.734) | 0.460 (0.441 to 0.464) | | |
+   | blog of 4,000 posts, `--features off` | 4,000 | 11 | 0.571 (0.560 to 0.593) | 0.454 (0.433 to 0.491) | 1.66 | 1.11 |
+   | blog of 16,000 posts, `--features off` | 16,000 | 7 | 2.276 (2.181 to 2.470) | 1.734 (1.678 to 1.776) | | |
+
+   System time is the same (1.08 and 1.09 s for the blog of 4,000 posts); the lock added user time (1.51 against 1.10 s)
+   and context switches (50,100 against 39,800). The machine was on battery, with an antivirus scanning in the background.

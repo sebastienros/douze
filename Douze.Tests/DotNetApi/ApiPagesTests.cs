@@ -566,7 +566,7 @@ public sealed partial class ApiPagesTests : DotNetApiTestBase
     public async Task TheSiteDoesNotDependOnTheParallelism()
     {
         await CopySampleAsync();
-        await WriteBytesAsync("/lib/Markdig.dll", await File.ReadAllBytesAsync(typeof(Markdig.Markdown).Assembly.Location, TestContext.Current.CancellationToken));
+        await WriteBytesAsync("/lib/Meziantou.Framework.Markdown.dll", await File.ReadAllBytesAsync(typeof(Meziantou.Framework.Markdown.MarkdownConverter).Assembly.Location, TestContext.Current.CancellationToken));
         var xml = await File.ReadAllTextAsync(SampleXml, TestContext.Current.CancellationToken);
         await Source.WriteTextFileAsync("/lib/Contoso.Widgets.xml", xml.Replace("Draws a widget.", "<see cref=\"!:Zero\"/> <see cref=\"!:Gone\"/>.").Replace("Grows the widget.", "<see cref=\"!:Missing\"/>."));
 
@@ -589,18 +589,18 @@ public sealed partial class ApiPagesTests : DotNetApiTestBase
     public async Task TwoAssembliesAreOneReference()
     {
         await CopySampleAsync();
-        await WriteBytesAsync("/lib/Markdig.dll", await File.ReadAllBytesAsync(typeof(Markdig.Markdown).Assembly.Location, TestContext.Current.CancellationToken));
-        await Source.WriteTextFileAsync("/_content/guide.md", "[](api:Markdig.Markdown.ToHtml) [](api:Contoso.Widgets.Widget)");
+        await WriteBytesAsync("/lib/Meziantou.Framework.Markdown.dll", await File.ReadAllBytesAsync(typeof(Meziantou.Framework.Markdown.MarkdownConverter).Assembly.Location, TestContext.Current.CancellationToken));
+        await Source.WriteTextFileAsync("/_content/guide.md", "[](api:Meziantou.Framework.Markdown.MarkdownConverter.ToHtml) [](api:Contoso.Widgets.Widget)");
         var result = await BuildSuccessfullyAsync(DotNetSite());
 
         var index = await PageAsync("/api/index.html");
         Assert.Contains("<code>Contoso.Widgets</code></td>", index);
-        Assert.Contains("<code>Markdig</code></td>", index);
-        Assert.Contains("/api/markdig.markdownpipeline/index.html", StepTestBase.Outputs(result["layout"]).Select(x => x.Path.FullName));
+        Assert.Contains("<code>Meziantou.Framework.Markdown</code></td>", index);
+        Assert.Contains("/api/meziantou.framework.markdown.markdownconverter/index.html", StepTestBase.Outputs(result["layout"]).Select(x => x.Path.FullName));
 
         // The navigation has the namespaces of both.
         var widget = await PageAsync("/api/contoso.widgets.widget/index.html");
-        Assert.Contains("<a href=\"/api/markdig.syntax/\">Markdig.Syntax</a>", widget);
+        Assert.Contains("<a href=\"/api/meziantou.framework.markdown/\">Meziantou.Framework.Markdown</a>", widget);
     }
 
     [Fact]

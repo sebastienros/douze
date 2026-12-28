@@ -64,15 +64,22 @@ internal static class NodeValues
             NodeValue<byte> by => NumberValue.Create(by.Value),
             NodeValue<uint> ui => NumberValue.Create(ui.Value),
             NodeValue<ulong> ul => NumberValue.Create(ul.Value),
-            NodeValue<DateTime> dt => DateTimeValue.Create(dt.Value),
-            FileDateNode fileDate => DateTimeValue.Create(fileDate.Read()),
+            NodeValue<DateTime> dt => ToFluidValue(dt.Value),
+            FileDateNode fileDate => ToFluidValue(fileDate.Read()),
             NodeValue<DateTimeOffset> dto => DateTimeValue.Create(dto.Value),
-            NodeValue<DateOnly> d => DateTimeValue.Create(new DateTimeOffset(d.Value, TimeOnly.MinValue, TimeSpan.Zero)),
+            NodeValue<DateOnly> d => DateTimeValue.Create(NodeDates.InZone(d.Value.ToDateTime(TimeOnly.MinValue))),
             NodeValue<TimeOnly> t => StringValue.Create(t.Value.ToString("HH:mm:ss.FFFFFFF", CultureInfo.InvariantCulture)),
             NodeValue<Metadata> meta => new MetadataValue(meta.Value),
             IFormattable formattable => StringValue.Create(formattable.ToString(null, CultureInfo.InvariantCulture)),
             _ => StringValue.Create(node.ToString() ?? ""),
         };
+    }
+
+    // In UTC, a DateTime of the Utc kind is written with "UTC" by Fluid, rather than "+0000". Fluid would read one without
+    // a time zone in the machine's.
+    private static DateTimeValue ToFluidValue(DateTime date)
+    {
+        return date.Kind == DateTimeKind.Utc && NodeDates.Zone == TimeZoneInfo.Utc ? DateTimeValue.Create(date) : DateTimeValue.Create(NodeDates.InZone(date));
     }
 }
 

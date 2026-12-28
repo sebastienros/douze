@@ -82,7 +82,7 @@ internal sealed class Scheduler
 
         if (roots.Length == 0)
         {
-            _untrackedTracker = new DependencyTracker(enabled: false) { SourceDates = SourceDates.Empty };
+            _untrackedTracker = new DependencyTracker(enabled: false) { SourceDates = SourceDates.Empty, TimeZone = _context.Site.TimeZone };
             return new SourceFiles(roots, []);
         }
 
@@ -124,7 +124,7 @@ internal sealed class Scheduler
         }
 
         SourceDates = SourceDates.Of(files);
-        _untrackedTracker = new DependencyTracker(enabled: false) { SourceDates = SourceDates };
+        _untrackedTracker = new DependencyTracker(enabled: false) { SourceDates = SourceDates, TimeZone = _context.Site.TimeZone };
 
         if (_replay != null)
         {
@@ -427,6 +427,11 @@ internal sealed class Scheduler
                 {
                     _replay = replay;
                     _version = Node.Step.TracksDependencies ? Node.Step.CacheVersion : Hash128.Combine(Node.Step.CacheVersion, Run.Scopes.Hash);
+
+                    if (Context.TimeZoneVersion != Hash128.Empty)
+                    {
+                        _version = Hash128.Combine(_version, Context.TimeZoneVersion);
+                    }
                 }
 
                 switch (Node.Step.EffectiveShape)
@@ -1209,9 +1214,9 @@ internal sealed class Scheduler
             var recordResults = _scheduler._recordResults;
 
             var deps = recordResults
-                ? new DependencyTracker { Subject = subject, SourceDates = _scheduler.SourceDates }
+                ? new DependencyTracker { Subject = subject, SourceDates = _scheduler.SourceDates, TimeZone = Context.Site.TimeZone }
                 : subject != null
-                    ? new DependencyTracker(enabled: false) { Subject = subject, SourceDates = _scheduler.SourceDates }
+                    ? new DependencyTracker(enabled: false) { Subject = subject, SourceDates = _scheduler.SourceDates, TimeZone = Context.Site.TimeZone }
                     : _scheduler._untrackedTracker;
             using var span = Context.Trace.Begin(Name, UnitCategory, key.Unit);
             var context = new StepContext(Node.Definition, Run.Scopes, Context, deps, span);

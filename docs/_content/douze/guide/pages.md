@@ -122,7 +122,8 @@ draft: true
 ```
 
 They are not written and not in the collections. `douze serve` shows them while you write, and `douze --drafts` builds
-them. `draft: true` in a folder's data file applies to every page of the folder. A date without a time zone is UTC.
+them. `draft: true` in a folder's data file applies to every page of the folder. A date without a time zone is in
+[that of the site](../reference/configuration.md#sitetimezone), UTC by default.
 
 When `date` is not the publication date of a page, such as the day of an event, `future: true` publishes it whatever its
 date. The end of a build says which pages it left out. See [Drafts and scheduled posts](blog.md#drafts-and-scheduled-posts).

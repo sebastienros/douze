@@ -315,6 +315,92 @@ public sealed class ToolInstallerTests : IDisposable
     }
 
     [Fact]
+    public async Task AnInstallThatStoppedIsReplaced()
+    {
+        Publish("2.0.0", Tarball());
+        var leftover = WriteFile(Path.Combine(_root, "fake", "2.0.0", Platform), "old.txt");
+
+        var executable = await Installer().InstallAsync(Tool(), "2.0.0", Ct, Platform);
+
+        Assert.True(File.Exists(executable));
+        Assert.False(File.Exists(leftover));
+    }
+
+    /// <summary>
+    /// The install waits for the program that has a file open, here one of an install that stopped.
+    /// </summary>
+    [Fact]
+    public async Task AnInstallWaitsForAnOpenFile()
+    {
+        SkipUnlessOpenFilesBlock();
+        Publish("2.0.0", Tarball());
+        var folder = Path.Combine(_root, "fake", "2.0.0", Platform);
+        Task<string> install;
+
+        using (new FileStream(WriteFile(folder, "old.txt"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        {
+            install = Installer().InstallAsync(Tool(), "2.0.0", Ct, Platform);
+
+            // The marker is the last file written before the move.
+            while (!install.IsCompleted && !Directory.EnumerateDirectories(Path.GetDirectoryName(folder)!, ".*").Any(x => Directory.EnumerateFiles(x, ".*").Any()))
+            {
+                await Task.Delay(10, Ct);
+            }
+
+            await Task.Delay(200, Ct);
+            Assert.False(install.IsCompleted);
+        }
+
+        Assert.True(File.Exists(await install));
+        Assert.Equal([folder], Directory.EnumerateDirectories(Path.GetDirectoryName(folder)!));
+    }
+
+    /// <summary>
+    /// A folder cannot be moved while one of its files is open, even by a program that lets others delete it.
+    /// </summary>
+    [Fact]
+    public async Task AFolderIsMovedOnceItsFilesAreClosed()
+    {
+        SkipUnlessOpenFilesBlock();
+        var (temporary, folder) = (Path.Combine(_root, "new"), Path.Combine(_root, "tool"));
+        Task move;
+
+        using (new FileStream(WriteFile(temporary, "tool.exe"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        {
+            // It returns after its first attempt.
+            move = ToolInstaller.MoveIntoPlaceAsync(temporary, folder, Ct, TimeSpan.FromMinutes(1));
+            Assert.False(move.IsCompleted);
+        }
+
+        await move;
+        Assert.True(File.Exists(Path.Combine(folder, "tool.exe")));
+        Assert.False(Directory.Exists(temporary));
+    }
+
+    [Fact]
+    public async Task AFolderWhoseFilesStayOpenIsAnError()
+    {
+        SkipUnlessOpenFilesBlock();
+        var (temporary, folder) = (Path.Combine(_root, "new"), Path.Combine(_root, "tool"));
+        using var open = new FileStream(WriteFile(temporary, "tool.exe"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+
+        var error = await Assert.ThrowsAsync<DouzeException>(() => ToolInstaller.MoveIntoPlaceAsync(temporary, folder, Ct, TimeSpan.FromMilliseconds(100)));
+
+        Assert.StartsWith($"cannot move the installed files to '{folder}', another program may have one of them open: ", error.Message, StringComparison.Ordinal);
+        Assert.False(Directory.Exists(folder));
+    }
+
+    private static void SkipUnlessOpenFilesBlock() => Assert.SkipUnless(OperatingSystem.IsWindows(), "an open file blocks its folder on Windows only");
+
+    private static string WriteFile(string folder, string name)
+    {
+        Directory.CreateDirectory(folder);
+        var path = Path.Combine(folder, name);
+        File.WriteAllText(path, name);
+        return path;
+    }
+
+    [Fact]
     public void EsbuildCoversAllPublishedPlatformsAndIsNotInKnownCommandTools()
     {
         var esbuild = NpmTool.Esbuild;

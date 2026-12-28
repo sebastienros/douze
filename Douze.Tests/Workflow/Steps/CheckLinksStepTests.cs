@@ -175,6 +175,17 @@ public class CheckLinksStepTests : CacheTestBase
     }
 
     [Fact]
+    public async Task ExternalLinksAreReportedAtTheirLineInTheSource()
+    {
+        using var server = new LocalServer();
+        await Source.WriteTextFileAsync("/docs/a.html", $"---\ntitle: A\n---\n<p>\n<a href=\"{server.Url}missing\">x</a> <a href=\"{server.Url}ok\">x</a>");
+
+        await BuildCachedAsync(Check(StepTestBase.With(("external", NodeValue.Create(true)))));
+
+        Assert.Equal([$"/docs/a.html: external link '{server.Url}missing' (line 5): 404 Not Found"], Warnings());
+    }
+
+    [Fact]
     public void InvalidOptionsAreWorkflowErrors()
     {
         static void Create(params (string Key, Node? Value)[] options) => _ = new CheckLinksStep(StepTestBase.Step("check", "check-links", with: StepTestBase.With(options)));

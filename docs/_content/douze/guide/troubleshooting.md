@@ -103,7 +103,7 @@ same way.
 ### A broken link in theme_nav.html
 
 ```
-error: check-links: /_includes/theme/theme_nav.html: broken link '/guide/instal/' (line 4)
+error: check-links: /_includes/theme/theme_nav.html: broken link '/guide/instal/' (line 4 of the HTML)
 ```
 
 The link is in a sidebar of a site with the [documentation theme](../reference/theme.md): `_data/sidebar.yml` or

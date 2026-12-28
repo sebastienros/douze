@@ -4,7 +4,7 @@ description: How Douze renders Markdown pages, its extensions, asides and tabs, 
 liquid: false
 ---
 
-Douze renders Markdown with [Markdig](https://github.com/xoofx/markdig). A `.md` page is a Liquid template first and
+Douze renders Markdown with [Meziantou.Framework.Markdown](https://github.com/meziantou/Meziantou.Framework). A `.md` page is a Liquid template first and
 Markdown second, as in Eleventy: tags and variables run, then Markdown renders what they produced. This page covers
 the Markdown flavor and its extensions, asides, tabs, relative links and images, code fences, and the ways to mix Liquid and
 Markdown.
@@ -20,8 +20,8 @@ markdown:
   extensions: [pipetables, footnotes, tasklists, definitionlists, attributes, autolinks, alerts, customcontainers]
 ```
 
-`extensions` takes Markdig's names (`pipetables`, `gfm-pipetables`, `footnotes`, `emojis`, `smartypants`,
-`mathematics`, `figures`, `abbreviations`...). `advanced` is Markdig's set without `autoidentifiers`, because heading
+`extensions` takes standard extension names (`pipetables`, `gfm-pipetables`, `footnotes`, `emojis`, `smartypants`,
+`mathematics`, `figures`, `abbreviations`...). `advanced` is the full set without `autoidentifiers`, because heading
 ids are the job of the [headings step](../reference/steps/headings.md). `strikethrough` is `~~text~~` without the rest
 of `emphasisextras`. `smartypants` also turns the apostrophe of `it's` into `’`. An unknown name stops the build with
 a suggestion. `mathematics` and `diagrams` only write markup for a script of the site: `math: true` and `mermaid: true` render
@@ -353,7 +353,7 @@ A link to an image or a file that does not exist is left as you wrote it, withou
 the [check-links step](../reference/steps/check-links.md) to fail the build on it:
 
 ```txt
-error: check-links: /docs/setup/index.html (/_content/docs/setup.md): broken link 'screen.pgn' (line 4)
+error: check-links: /docs/setup/index.html (/_content/docs/setup.md): broken link 'screen.pgn' (line 1)
 ```
 
 The HTML of shortcodes and includes, and the Markdown of `include_markdown`, resolve from the page that uses them, not

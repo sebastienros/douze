@@ -1,4 +1,5 @@
 using Douze.Nodes;
+using Douze.Workflow.Yaml;
 
 namespace Douze;
 
@@ -71,6 +72,94 @@ internal static class FrontMatter
     {
         var (rawBlock, body, format, _) = SplitCore(content);
         return format == Format.None ? ("", content) : (rawBlock.Trim(), body);
+    }
+
+    /// <summary>
+    /// The strings of the front matter, at any depth, each with its top level key and the line of <paramref name="text"/>
+    /// it starts at. None when the front matter is not valid, which <see cref="Parse"/> reports.
+    /// </summary>
+    public static List<(string Key, string Value, int Line)> Strings(string text)
+    {
+        var (rawBlock, _, format, blockStart) = SplitCore(text);
+        var strings = new List<(string Key, string Value, int Line)>();
+        var above = text.AsSpan(0, blockStart).Count('\n');
+
+        try
+        {
+            if (format == Format.Toml)
+            {
+                TomlHelper.ReadStrings(rawBlock, (key, value, line) => strings.Add((key, value, above + line)));
+            }
+            else if (format == Format.Yaml && YamlElement.ParseAll(rawBlock) is [YamlMapping values, ..])
+            {
+                foreach (var (key, value) in values)
+                {
+                    Read((key as YamlValue)?.Value ?? "", value);
+                }
+            }
+        }
+        catch (Exception e) when (e is YamlSyntaxException or TomlSyntaxException)
+        {
+            return [];
+        }
+
+        return strings;
+
+        void Read(string key, YamlElement element)
+        {
+            switch (element)
+            {
+                case YamlValue value:
+                    strings.Add((key, value.Value, above + value.Line));
+                    break;
+
+                case YamlSequence items:
+                    foreach (var item in items)
+                    {
+                        Read(key, item);
+                    }
+
+                    break;
+
+                case YamlMapping entries:
+                    foreach (var (_, value) in entries)
+                    {
+                        Read(key, value);
+                    }
+
+                    break;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The position in <paramref name="text"/>, 1 based, of the item <paramref name="index"/> of a top level key, or of the
+    /// value of the key when it is not a list. Null when the front matter does not have the key or is not valid.
+    /// </summary>
+    public static (int Line, int Column)? Locate(string text, string key, int index)
+    {
+        var (rawBlock, _, format, blockStart) = SplitCore(text);
+        (int Line, int Column)? position = null;
+
+        try
+        {
+            if (format == Format.Toml)
+            {
+                position = TomlHelper.Locate(rawBlock, key, index);
+            }
+            else if (format == Format.Yaml && YamlElement.ParseAll(rawBlock) is [YamlMapping values, ..]
+                && values.FirstOrDefault(x => x.Key is YamlValue { Value: var name } && name == key).Value is { } value)
+            {
+                var item = value is YamlSequence items && index < items.Count ? items[index] : value;
+                position = (item.Line, item.Column);
+            }
+        }
+        catch (Exception e) when (e is YamlSyntaxException or TomlSyntaxException)
+        {
+            return null;
+        }
+
+        return position is var (line, column) ? (text.AsSpan(0, blockStart).Count('\n') + line, column) : null;
     }
 
     private static (string RawBlock, string Content, Format Format, int BlockStart) SplitCore(string content)

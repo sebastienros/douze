@@ -31,6 +31,7 @@ tools that steps download (language servers, Pagefind), and `tmp/`, the working 
 A unit runs again when one of these changed:
 
 - the files it received: their content and their data;
+- the [time zone](../reference/configuration.md#sitetimezone) of the site;
 - the step's options, and for the steps that render Markdown or templates, the `markdown` section, the folder of the
   shortcodes (`site.shortcodes`), `site.liquid-tag`, and the `index` and `root` of the `permalink` steps, which links
   follow;

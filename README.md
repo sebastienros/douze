@@ -100,6 +100,7 @@ Options:
       --drafts                   build drafts and pages dated in the future too (the default of serve)
       --no-drafts                leave them out of serve
       --date <date>              the date of the build, which decides what is in the future (default: now)
+      --timezone <zone>          time zone of dates, such as Europe/Paris, or local (default: site.timezone, else UTC)
       --keep-going               report every error instead of stopping the failing step
       --fail-fast                stop everything on the first error
       --warnings-as-errors       fail the build when it has warnings, once it reported them all
@@ -361,6 +362,7 @@ site:
   parallelism: 8         # -p wins
   liquid-tag: true       # allow {% liquid %} in templates; default: false, parsing is faster without it
   sitemap: false         # default: true, a sitemap with url
+  timezone: Europe/Paris # of dates without one, and of those shown; default: UTC; --timezone wins
 
 vars:                    # see "vars"
   og: true
@@ -487,7 +489,7 @@ markdown:
 ```
 
 Without the section, Markdown is CommonMark with no extension. With it, `extensions` defaults to the list above; it
-takes Markdig's names, and `advanced`, Markdig's set without `autoidentifiers` (heading ids are the `headings`
+takes `Meziantou.Framework.Markdown` extension names, and `advanced`, the full set without `autoidentifiers` (heading ids are the `headings`
 step's). An unknown name is an error (`unknown Markdown extension 'tabels'; did you mean 'pipetables'?`). The
 `extensions` option of a `markdown` step replaces the extensions for that step and keeps the other settings.
 
@@ -1201,6 +1203,8 @@ Two steps check the links of the built site. `links` (HTML pages after `layout`)
 /docs/a/index.html (/_content/docs/a.md): missing anchor '#setup' in '/docs/c/' (line 57)
 ```
 
+- The line is the one of the source file. A link that is not in it (a layout's, a shortcode's) has its line in the HTML of
+  the page: `(line 96 of the HTML)`.
 - Urls resolve like a static server: relative to the page, `/a/b/` to `/a/b/index.html`; with `extensionless: true`,
   `/a/b` to `/a/b/index.html` or `/a/b.html` too. Queries are ignored. Fragments are checked against the target's
   anchors when the target is a page `links` scanned (`anchors: false` turns this off; `#` and `#top` are always valid).
@@ -1212,7 +1216,7 @@ Two steps check the links of the built site. `links` (HTML pages after `layout`)
   itself is cached like any step: add `incremental: false` to run it on every build.
 - For a site served under a folder, `links` with `base-path: true` adds the path of `site.url` to the links of the pages
   (`/guide/` is written `/my-site/guide/`), and `douze serve` serves the site under it.
-- `check-links` reads metadata only: an edit that changes no link, anchor or `page.date` of any page (a layout's) does
+- `check-links` reads metadata, and the source files of the pages with a broken link: an edit that changes no link, anchor or `page.date` of any page (a layout's) does
   not run it again. Warnings are reported again when it is replayed.
 
 # dotnet-api

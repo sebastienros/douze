@@ -39,8 +39,8 @@ public class TaskListTests
     [InlineData("- [x]\u00A0done", "[x]\u00A0done")]
     [InlineData("- [x]", "[x]")]
     [InlineData("- [ ]\n  todo", "[ ]\ntodo")]
-    [InlineData("- # [x] a", "<h1>[x] a</h1>\n")]
-    [InlineData("- a\n\n  [x] b", "<p>a</p>\n<p>[x] b</p>\n")]
+    [InlineData("- # [x] a", "\n<h1>[x] a</h1>\n")]
+    [InlineData("- a\n\n  [x] b", "\n<p>a</p>\n<p>[x] b</p>\n")]
     public async Task NotATask(string markdown, string item) => await AssertAsync(markdown, $"<ul>\n<li>{item}</li>\n</ul>");
 
     [Theory]
@@ -55,7 +55,7 @@ public class TaskListTests
     [InlineData("- [x] [X](https://x.com)", Ticked + " <a href=\"https://x.com\">X</a>")]
     [InlineData("- [x] a [x] b", Ticked + " a [x] b")]
     [InlineData("- [ ] a\n  [x] b", Empty + " a\n[x] b")]
-    [InlineData("- [x] a\n\n  [x] b", "<p>" + Ticked + " a</p>\n<p>[x] b</p>\n")]
+    [InlineData("- [x] a\n\n  [x] b", "\n<p>" + Ticked + " a</p>\n<p>[x] b</p>\n")]
     public async Task IsATask(string markdown, string item) => await AssertAsync(markdown, $"<ul class=\"contains-task-list\">\n<li class=\"task-list-item\">{item}</li>\n</ul>");
 
     [Fact]

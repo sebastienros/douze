@@ -66,7 +66,8 @@ public class MarkdownTagsTests : StepTestBase
 
         Assert.Equal("""
             <ol>
-            <li><p>Install</p>
+            <li>
+            <p>Install</p>
             <p>First paragraph.</p>
             <p>Second paragraph.</p>
             <pre data-lang="bash"><code class="language-bash">run it
@@ -74,7 +75,8 @@ public class MarkdownTagsTests : StepTestBase
             again
             </code></pre>
             </li>
-            <li><p>Run</p>
+            <li>
+            <p>Run</p>
             </li>
             </ol>
 
@@ -158,6 +160,6 @@ public class MarkdownTagsTests : StepTestBase
     {
         var html = await RenderAsync("- Item\n\n  {% markdown %}\n# Heading\n\nText\n{% endmarkdown %}\n- Next\n");
 
-        Assert.Equal("<ul>\n<li><p>Item</p>\n<h1>Heading</h1>\n<p>Text</p>\n</li>\n<li><p>Next</p>\n</li>\n</ul>\n", html);
+        Assert.Equal("<ul>\n<li>\n<p>Item</p>\n<h1>Heading</h1>\n<p>Text</p>\n</li>\n<li>\n<p>Next</p>\n</li>\n</ul>\n", html);
     }
 }

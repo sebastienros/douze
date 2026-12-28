@@ -38,8 +38,8 @@ And this is the rest of the post.
 file, and `tags` for its topics: a post that sets its own `tags` stays in `collections.post`.
 
 :::tip[Dates]
-A date without a time, such as `2026-03-02`, is midnight UTC for `post.date`, whatever the machine that builds. Add a
-time and an offset to be precise: `2026-03-02T09:00:00+01:00`.
+A date without a time, such as `2026-03-02`, is midnight UTC, whatever the machine that builds, or midnight in the
+[`timezone`](../reference/configuration.md#sitetimezone) of the `site` section. Add a time and an offset to be precise: `2026-03-02T09:00:00+01:00`.
 :::
 
 ## The post list
