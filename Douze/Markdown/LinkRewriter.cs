@@ -121,6 +121,93 @@ internal sealed class LinkRewriter
         return page.Broken;
     }
 
+    /// <summary>
+    /// <paramref name="markdown"/> with its links rewritten and everything else as it is written, for a copy of the page
+    /// that stays Markdown. The links are those of <see cref="RewriteAsync"/>, with <paramref name="write"/> applied to
+    /// their urls, and to the root relative ones. A link that leads nowhere is left as it is: the render of the page
+    /// reports it.
+    /// </summary>
+    /// <param name="markdown">The text.</param>
+    /// <param name="document">Its document, parsed with exact positions, whose <c>api:</c> links are resolved.</param>
+    /// <param name="context">The page.</param>
+    /// <param name="write">The url to write for a root relative one, and whether it is the page of a Markdown file.</param>
+    public async ValueTask<string> RewriteTextAsync(string markdown, MarkdownDocument document, LinkContext context, Func<string, bool, ValueTask<string>> write)
+    {
+        var page = new LinkedPage(context, _urls.Locales, write);
+        var changes = new List<(int Start, int End, string Text)>();
+
+        foreach (var node in document.Descendants())
+        {
+            switch (node)
+            {
+                case LinkInline { Url: { Length: > 0 } url } link:
+                    if (await RewriteUrlAsync(url, canBePage: !link.IsImage, page) is not { } rewritten)
+                    {
+                        break;
+                    }
+
+                    var destination = EncodeDestination(rewritten);
+
+                    // <api:X> and [](api:X) have the name of the item as text, which the document has now.
+                    if (link.UrlSpan.IsEmpty)
+                    {
+                        if (link.FirstChild is CodeInline name)
+                        {
+                            changes.Add((link.Span.Start, link.Span.End + 1, $"[`{name.Content}`]({destination})"));
+                        }
+
+                        break;
+                    }
+
+                    if (link.FirstChild is CodeInline text && markdown.AsSpan(link.Span.Start).StartsWith("[]"))
+                    {
+                        changes.Add((link.Span.Start + 1, link.Span.Start + 1, $"`{text.Content}`"));
+                    }
+
+                    // The url of a reference link is in its definition, which several links can share.
+                    changes.Add((link.UrlSpan.Start, link.UrlSpan.End + 1, markdown[link.UrlSpan.Start] == '<' ? $"<{destination}>" : destination));
+                    break;
+
+                // Read from the text: a raw region is encoded there, one character for one.
+                case HtmlInline or HtmlBlock or RawRegionExtension.RawRegionBlock when !node.Span.IsEmpty:
+                    var html = markdown[node.Span.Start..(node.Span.End + 1)];
+
+                    if (HasLinks(html) && await RewriteHtmlAsync(html, page) is { } changed)
+                    {
+                        changes.Add((node.Span.Start, node.Span.End + 1, changed));
+                    }
+
+                    break;
+            }
+        }
+
+        if (changes.Count == 0)
+        {
+            return markdown;
+        }
+
+        var builder = new StringBuilder(markdown.Length + changes.Count * 32);
+        var position = 0;
+
+        foreach (var (start, end, text) in changes.Distinct().OrderBy(x => x.Start).ThenBy(x => x.End))
+        {
+            builder.Append(markdown, position, start - position).Append(text);
+            position = end;
+        }
+
+        return builder.Append(markdown, position, markdown.Length - position).ToString();
+    }
+
+    /// <summary>
+    /// A url as the destination of a Markdown link: the characters that would end it, or a table cell, are encoded.
+    /// </summary>
+    private static string EncodeDestination(string url)
+    {
+        return url.AsSpan().IndexOfAny(" ()<>|") < 0
+            ? url
+            : url.Replace(" ", "%20").Replace("(", "%28").Replace(")", "%29").Replace("<", "%3C").Replace(">", "%3E").Replace("|", "%7C");
+    }
+
     private static bool HasLinks(ReadOnlySpan<char> html) => html.ContainsAny(LinkAttributes);
 
     private static bool HasLinks(StringLineGroup lines)
@@ -143,7 +230,7 @@ internal sealed class LinkRewriter
     {
         if (!TrySplit(url, out var path, out var suffix))
         {
-            return null;
+            return page.Write != null && url[0] == '/' && !url.StartsWith("//", StringComparison.Ordinal) ? await page.Write(url, false) : null;
         }
 
         var isPage = path.EndsWith(MarkdownExtension, StringComparison.Ordinal);
@@ -172,6 +259,11 @@ internal sealed class LinkRewriter
         if (isPage && reports && broken != null)
         {
             (page.Broken ??= []).Add($"broken link '{url}': {broken}");
+        }
+
+        if (rewritten != null && page.Write != null)
+        {
+            rewritten = await page.Write(rewritten, isPage);
         }
 
         return rewritten == null ? null : rewritten + suffix;
@@ -286,7 +378,7 @@ internal sealed class LinkRewriter
     /// </summary>
     private async ValueTask<string?> RewriteHtmlAsync(string html, LinkedPage page)
     {
-        var collector = new Collector(html);
+        var collector = new Collector(html, rootRelative: page.Write != null);
         LinkScanner.Scan(html, ref collector);
 
         if (collector.Links is not { } links)
@@ -385,15 +477,15 @@ internal sealed class LinkRewriter
     private enum LinkKind { Href, Source, Srcset }
 
     /// <summary>
-    /// Collects where the urls that may be relative are.
+    /// Collects where the urls that may be relative are, and the root relative ones on request.
     /// </summary>
-    private struct Collector(string html) : LinkScanner.IVisitor
+    private struct Collector(string html, bool rootRelative) : LinkScanner.IVisitor
     {
         public List<(int Start, int End, LinkKind Kind)>? Links { get; private set; }
 
         public void Attribute(ReadOnlySpan<char> name, int start, int end, bool isAnchor)
         {
-            if (start < end && LinkScanner.IsLink(name, out var isSrcset) && (isSrcset || html[start] is not ('/' or '#')))
+            if (start < end && LinkScanner.IsLink(name, out var isSrcset) && (isSrcset || html[start] != '#' && (rootRelative || html[start] != '/')))
             {
                 var kind = isSrcset ? LinkKind.Srcset : name.Equals("href", StringComparison.OrdinalIgnoreCase) ? LinkKind.Href : LinkKind.Source;
                 (Links ??= []).Add((start, end, kind));
@@ -414,7 +506,12 @@ internal sealed class LinkRewriter
     /// <summary>
     /// The page a document is rendered for: where its links start from, what the render depends on, and its broken links.
     /// </summary>
-    private sealed class LinkedPage(LinkContext context, LocaleSet locales)
+    /// <param name="context">The page.</param>
+    /// <param name="locales">The locales of the site.</param>
+    /// <param name="write">
+    /// For a copy of the page that stays Markdown, the url to write for a root relative one; null for the page itself.
+    /// </param>
+    private sealed class LinkedPage(LinkContext context, LocaleSet locales, Func<string, bool, ValueTask<string>>? write = null)
     {
         private PageUrls? _urls;
         private bool _hasUrlFolder;
@@ -422,6 +519,8 @@ internal sealed class LinkRewriter
         private bool _isCopy;
 
         public FPath Directory => context.Page.Directory;
+
+        public Func<string, bool, ValueTask<string>>? Write => write;
 
         public DependencyTracker? Dependencies => context.Dependencies;
 
@@ -437,7 +536,8 @@ internal sealed class LinkRewriter
         /// </summary>
         public bool IsRightAsWritten(string path, string targetUrl)
         {
-            if (UrlFolder() is not { } folder || !LeadsTo(folder, path, targetUrl))
+            // A copy can be at another url, and all its links are written the same way.
+            if (write != null || UrlFolder() is not { } folder || !LeadsTo(folder, path, targetUrl))
             {
                 return false;
             }

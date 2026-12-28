@@ -25,11 +25,11 @@ internal sealed class MarkdownRenderer
 
     private readonly IFileSystem _source;
     private readonly SourceUrls _urls;
-    private readonly LinkRewriter? _links;
+    private readonly LinkRewriter _links;
     private readonly ConcurrentBag<PooledHtmlRenderer> _pool = [];
     private readonly MarkupCache? _markup;
 
-    // The same pipeline with exact positions, which a render does not need: few builds look for the line of a link.
+    // The same pipeline with exact positions, which a render does not need: for the line of a link, and the links of a copy.
     private readonly Lazy<MarkdownPipeline> _positions;
 
     /// <exception cref="ArgumentException">An extension name is invalid (the loader validates them first).</exception>
@@ -41,7 +41,7 @@ internal sealed class MarkdownRenderer
         Pipeline = MarkdownPipelineFactory.Create(options);
         _positions = new(() => MarkdownPipelineFactory.Create(options, positions: true));
         _markup = options.Math != null || options.Mermaid || options.Graphviz || options.Charts ? new MarkupCache() : null;
-        _links = options.RewriteLinks ? new LinkRewriter(source, urls) : null;
+        _links = new LinkRewriter(source, urls);
         Hash = Hash128.Combine(options.Hash, urls.Hash);
     }
 
@@ -77,7 +77,7 @@ internal sealed class MarkdownRenderer
     {
         var document = Markdig.Markdown.Parse(markdown, Pipeline);
 
-        if (_links != null && links != null && await _links.RewriteAsync(document, links) is { } broken)
+        if (Options.RewriteLinks && links != null && await _links.RewriteAsync(document, links) is { } broken)
         {
             if (Options.BrokenLinks == BrokenLinks.Fail && links.Reports)
             {
@@ -129,6 +129,23 @@ internal sealed class MarkdownRenderer
         }
 
         return RawRegionExtension.StripMarkers(html);
+    }
+
+    /// <summary>
+    /// The Markdown text with its links leading to what they lead to in its HTML, whatever <see cref="MarkdownOptions.RewriteLinks"/>
+    /// is, and everything else unchanged (<see cref="LinkRewriter.RewriteTextAsync"/>).
+    /// </summary>
+    /// <exception cref="ApiLinkException">An <c>api:</c> link names nothing.</exception>
+    public async ValueTask<string> RewriteLinksAsync(string markdown, LinkContext links, ApiLinkContext api, Func<string, bool, ValueTask<string>> write)
+    {
+        var document = Markdig.Markdown.Parse(markdown, _positions.Value);
+
+        if (markdown.Contains(ApiLinks.Scheme, StringComparison.Ordinal))
+        {
+            ApiLinkRewriter.Rewrite(document, api);
+        }
+
+        return await _links.RewriteTextAsync(markdown, document, links, write);
     }
 
     /// <summary>

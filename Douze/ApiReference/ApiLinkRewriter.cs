@@ -39,7 +39,7 @@ internal static class ApiLinkRewriter
         {
             if (Resolve(link.Url, link) is { } target)
             {
-                var replacement = new LinkInline(target.Url, "") { IsClosed = true, Line = link.Line, Column = link.Column, Span = link.Span };
+                var replacement = new LinkInline(target.Url, "") { IsClosed = true, Line = link.Line, Column = link.Column, Span = link.Span, UrlSpan = SourceSpan.Empty };
                 replacement.AppendChild(new CodeInline(target.Text));
                 link.ReplaceBy(replacement);
             }

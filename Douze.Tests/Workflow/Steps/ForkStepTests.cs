@@ -159,4 +159,107 @@ public class ForkStepTests : StepTestBase
 
         Assert.Equal(["/a.html", "/copies/a/index.html"], Outputs(result["copy"]).Select(x => x.Path.FullName));
     }
+
+    private const string ToCopy = "{{ link }}index.html.md";
+
+    internal static WorkflowDefinition LinkedTwins(string links = ToCopy, string? content = null) => Workflow(
+        Step("data", "data", inputs: ["_data/**"], with: With(("scope", NodeValue.Create("site")))),
+        Step("pages", "frontmatter", inputs: ["_content/**"]),
+        Step("permalink", "permalink", needs: ["pages"], with: With(("root", NodeValue.Create("_content")))),
+        Step("collections", "collect", needs: ["permalink"]),
+        Step("render", "liquid", needs: ["permalink", "collections", "data"]),
+        Step("twins", "fork", needs: ["render"], match: ["docs/a/*", "**/index.html"], with: With(
+            ("permalink", NodeValue.Create("/copies{{ url }}.md")),
+            ("content", content == null ? null : NodeValue.Create(content)),
+            ("links", NodeValue.Create(links)))));
+
+    private async Task<string> LinkedTwinAsync(string markdown, WorkflowDefinition? workflow = null)
+    {
+        await Source.WriteTextFileAsync("/_content/docs/a.md", markdown);
+        await Source.WriteTextFileAsync("/_content/docs/b.md", "---\ntitle: B\n---\nB");
+        await Source.WriteTextFileAsync("/_content/docs/moved.md", "---\npermalink: /elsewhere/\n---\nMoved");
+        await Source.WriteTextFileAsync("/_content/docs/pic.png", "png");
+
+        var result = await BuildSuccessfullyAsync(workflow ?? LinkedTwins());
+        return await TextAsync(Outputs(result["twins"]).Single(x => x.Path.FullName == "/copies/docs/a/index.html.md"));
+    }
+
+    [Theory]
+    [InlineData("[b](b.md) and [b](./b.md#usage \"Title\")", "[b](/docs/b/index.html.md) and [b](/docs/b/index.html.md#usage \"Title\")")]
+    [InlineData("[*b*](<b.md>)", "[*b*](</docs/b/index.html.md>)")]
+    [InlineData("[m](moved.md)", "[m](/elsewhere/index.html.md)")]
+    [InlineData("[one][b], [two][b] and [b]\n\n[b]: b.md \"B\"", "[one][b], [two][b] and [b]\n\n[b]: /docs/b/index.html.md \"B\"")]
+    [InlineData("[![pic](pic.png)](b.md)", "[![pic](/docs/pic.png)](/docs/b/index.html.md)")]
+    [InlineData("- a\n  > [b](b.md)\n\n| a | b |\n|---|---|\n| [b](b.md) | c |", "- a\n  > [b](/docs/b/index.html.md)\n\n| a | b |\n|---|---|\n| [b](/docs/b/index.html.md) | c |")]
+    [InlineData("[b](b.md)\r\n\r\n[b](b.md)\r\n", "[b](/docs/b/index.html.md)\r\n\r\n[b](/docs/b/index.html.md)\r\n")]
+    // HTML, in a line, a block and a quote, and what a shortcode wrote.
+    [InlineData("a <a href=\"b.md\">b</a>", "a <a href=\"/docs/b/index.html.md\">b</a>")]
+    [InlineData("<p>\n<a href=b.md>b</a>\n<img src='pic.png' srcset=\"pic.png 2x\">\n</p>", "<p>\n<a href=\"/docs/b/index.html.md\">b</a>\n<img src='/docs/pic.png' srcset=\"/docs/pic.png 2x\">\n</p>")]
+    [InlineData("> <p>\n> <a href=\"b.md\">b</a>\n> </p>", "> <p>\n> <a href=\"/docs/b/index.html.md\">b</a>\n> </p>")]
+    [InlineData("- \u001E<p>\u001D\u001D<a href=\"b.md\">b</a>\u001D</p>\u001E\n\n[b](b.md)", "- <p>\n\n<a href=\"/docs/b/index.html.md\">b</a>\n</p>\n\n[b](/docs/b/index.html.md)")]
+    // Left as they are: code, other sites, anchors, and links that the render of the page reports.
+    [InlineData("`[b](b.md)` \\[b](b.md)\n\n```md\n[b](b.md)\n```", null)]
+    [InlineData("[x](https://example.com/b.md) <https://example.com> [y](//example.com/) [z](#b) [m](mailto:a@example.com)", null)]
+    [InlineData("[x](missing.md) [y](../../../../b.md)", null)]
+    public async Task LinksLeadToTheCopies(string markdown, string? expected)
+    {
+        Assert.Equal(expected ?? markdown, await LinkedTwinAsync(markdown));
+    }
+
+    [Fact]
+    public async Task LinksAreAbsoluteWhenTheSiteHasAUrl()
+    {
+        await Source.WriteTextFileAsync("/_data/site.yml", "url: https://example.com/project/");
+
+        Assert.Equal(
+            "[b](https://example.com/project/docs/b/index.html.md#x) ![p](https://example.com/project/docs/pic.png) [r](https://example.com/project/feed.xml) <a href=\"https://example.com/project/feed.xml\">f</a>",
+            await LinkedTwinAsync("[b](b.md#x) ![p](pic.png) [r](/feed.xml) <a href=\"/feed.xml\">f</a>"));
+    }
+
+    [Fact]
+    public async Task LinksReadTheDataOfTheirPage()
+    {
+        // A page without a copy keeps the url of its HTML.
+        var links = "{{ link }}{% unless collections.urls[link].data.title == 'B' %}index.html.md{% endunless %}";
+
+        Assert.Equal("[b](/docs/b/) [m](/elsewhere/index.html.md)", await LinkedTwinAsync("[b](b.md) [m](moved.md)", LinkedTwins(links)));
+    }
+
+    [Fact]
+    public async Task LinksOfAContentTemplate()
+    {
+        Assert.Equal("[b](/docs/b/index.html.md)\n\n[b](/docs/b/index.html.md)", await LinkedTwinAsync("[b](b.md)", LinkedTwins(content: "[b](b.md)\n\n{{ content }}")));
+    }
+
+    [Fact]
+    public async Task LinksOfTheOtherFilesStay()
+    {
+        await Source.WriteTextFileAsync("/_content/index.html", "<a href=\"docs/b.md\">b</a>");
+        await LinkedTwinAsync("[b](b.md)");
+
+        var result = await BuildSuccessfullyAsync(LinkedTwins());
+        var outputs = Outputs(result["twins"]);
+
+        // The page itself, and the copy of a file that is not Markdown.
+        Assert.Equal("[b](b.md)", await TextAsync(outputs.Single(x => x.Path.FullName == "/docs/a/index.md")));
+        Assert.Equal("<a href=\"docs/b.md\">b</a>", await TextAsync(outputs.Single(x => x.Path.FullName == "/copies/index.html.md")));
+    }
+
+    [Fact]
+    public async Task LinksOfAnEmptyUrlAreAnError()
+    {
+        await Source.WriteTextFileAsync("/_content/docs/a.md", "[b](b.md)");
+        await Source.WriteTextFileAsync("/_content/docs/b.md", "B");
+        var result = await BuildAsync(LinkedTwins("{{ missing }}"));
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("the 'links' of step 'twins' are empty for the link to '/docs/b/' in '/_content/docs/a.md'", Assert.Single(result.Errors).ToString());
+    }
+
+    [Fact]
+    public void LinksMustBeATemplate()
+    {
+        var error = Assert.Throws<WorkflowValidationException>(() => new Douze.Workflow.Steps.ForkStep(Step("twins", "fork", with: With(("permalink", NodeValue.Create("/a.md")), ("links", NodeValue.Create("page.md"))))));
+        Assert.Contains("option 'links' of step 'twins' must be a template of the url of a link, such as '{{ link }}'", error.Message);
+    }
 }
