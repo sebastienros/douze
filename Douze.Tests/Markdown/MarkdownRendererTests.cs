@@ -267,7 +267,7 @@ public class MarkdownRendererTests
     {
         var html = await RenderAsync("1. First\n\n   \u001E<div>\u001D\u001D<p>a</p>\u001D</div>\u001E\n2. Second");
 
-        Assert.Equal("<ol>\n<li><p>First</p>\n<div>\n\n<p>a</p>\n</div>\n</li>\n<li><p>Second</p>\n</li>\n</ol>\n", html);
+        Assert.Equal("<ol>\n<li>\n<p>First</p>\n<div>\n\n<p>a</p>\n</div>\n</li>\n<li>\n<p>Second</p>\n</li>\n</ol>\n", html);
     }
 
     [Fact]

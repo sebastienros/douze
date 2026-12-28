@@ -1,26 +1,24 @@
 using System.Collections.Frozen;
-using Markdig;
-using Markdig.Extensions.Alerts;
-using Markdig.Extensions.CustomContainers;
-using Markdig.Extensions.Footnotes;
-using Markdig.Helpers;
-using Markdig.Parsers;
-using Markdig.Renderers;
-using Markdig.Renderers.Html;
-using Markdig.Syntax;
-using Markdig.Syntax.Inlines;
+using System.Collections.Immutable;
+using System.Text;
+using Meziantou.Framework.Markdown;
 
 namespace Douze.Markdown;
 
 /// <summary>
+/// A parsed aside title (<c>:::tip[Title]</c> or <c>:::tip Title</c>), with its source offset in the document.
+/// </summary>
+internal sealed record AsideTitleData(MarkdownSyntaxTree Tree, string Text, int Line, int Offset);
+
+/// <summary>
 /// Renders <c>:::note[Title]</c> containers (<c>customcontainers</c>) and <c>&gt; [!NOTE]</c> alerts (<c>alerts</c>) as
-/// one markup (<see cref="AsideOptions"/>), in place of Markdig's renderers. A container's title is the text in brackets after its kind
+/// one markup (<see cref="AsideOptions"/>). A container's title is the text in brackets after its kind
 /// (<c>:::tip[Before you start]</c>) or after a space (<c>:::tip Before you start</c>), and is Markdown, whose HTML is text;
 /// an alert has the default title of its kind. GitHub's alert kinds that are not aside kinds map to one: <c>important</c> to <c>note</c>, <c>warning</c>
 /// to <c>caution</c>. Any other kind renders as the first kind (<c>note</c>) with a warning. The <c>tabs</c> and
 /// <c>tab</c> containers are not asides: <see cref="TabsMarkup"/>.
 /// </summary>
-internal sealed class AsideExtension(AsideOptions options, string tabsAssetsUrl) : IMarkdownExtension
+internal static class AsideExtension
 {
     private static readonly FrozenDictionary<string, string> AlertKinds = new Dictionary<string, string>(StringComparer.Ordinal)
     {
@@ -28,212 +26,262 @@ internal sealed class AsideExtension(AsideOptions options, string tabsAssetsUrl)
         ["warning"] = "caution",
     }.ToFrozenDictionary(StringComparer.Ordinal);
 
-    public void Setup(MarkdownPipelineBuilder pipeline)
+    /// <summary>
+    /// Parses the titles of all non-tabs custom containers in <paramref name="tree"/> so that links and checks can
+    /// inspect them like the rest of the document.
+    /// </summary>
+    public static Dictionary<MarkdownCustomContainerSyntax, AsideTitleData>? ParseTitles(
+        MarkdownSyntaxTree tree,
+        string markdown,
+        MarkdownPipelineConfig config)
     {
-        if (pipeline.BlockParsers.Find<CustomContainerParser>() is { InfoParser: { } parse } containers)
+        Dictionary<MarkdownCustomContainerSyntax, AsideTitleData>? titles = null;
+
+        foreach (var node in tree.GetRoot().DescendantNodes())
         {
-            containers.InfoParser = (BlockProcessor processor, ref StringSlice line, IFencedBlock fenced, char openingCharacter) =>
+            if (node is not MarkdownCustomContainerSyntax container)
             {
-                if (!parse(processor, ref line, fenced, openingCharacter))
-                {
-                    return false;
-                }
+                continue;
+            }
 
-                AddTitle(processor, line, (CustomContainer)fenced);
-                return true;
-            };
+            var (info, _) = TabsMarkup.CleanInfo(container, markdown, config, resolved: null);
+            var (kindRange, titleRange) = SplitInfo(info);
+            var kind = info.AsSpan(kindRange);
+
+            if (titleRange.Start.Value == titleRange.End.Value
+                || kind.Equals(TabsMarkup.GroupKind, StringComparison.OrdinalIgnoreCase)
+                || kind.Equals(TabsMarkup.TabKind, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var titleText = info[titleRange];
+            var lineStart = container.Span.Start;
+            var lineEnd = markdown.IndexOf('\n', lineStart);
+            var openingLine = lineEnd < 0 ? markdown.AsSpan(lineStart) : markdown.AsSpan(lineStart, lineEnd - lineStart);
+            var inLine = openingLine.LastIndexOf(titleText, StringComparison.Ordinal);
+            var offset = inLine >= 0 ? lineStart + inLine : lineStart;
+            var line = tree.GetLineSpan(container.Span).Start.Line + 1;
+            var titleTree = MarkdownSyntaxTree.ParseText(titleText, config.AsideTitleParseOptions);
+
+            (titles ??= new(ReferenceEqualityComparer.Instance))[container] = new AsideTitleData(titleTree, titleText, line, offset);
         }
+
+        return titles;
     }
 
-    public void Setup(MarkdownPipeline pipeline, IMarkdownRenderer renderer)
+    public static void WriteContainer(
+        MarkdownHtmlWriter writer,
+        MarkdownCustomContainerSyntax container,
+        MarkdownSyntaxTree tree,
+        string source,
+        MarkdownPipelineConfig config,
+        MarkdownRenderState state,
+        ResolvedAttributes? resolved,
+        Dictionary<MarkdownCustomContainerSyntax, AsideTitleData>? asideTitles,
+        RewrittenContent? rewritten)
     {
-        if (renderer is not HtmlRenderer html)
+        var tabsUrl = config.Options.TabsUrl ?? config.Options.TabsFolder;
+
+        if (TabsMarkup.TryWrite(writer, container, tree, source, tabsUrl, config, state, resolved))
         {
             return;
         }
 
-        html.ObjectRenderers.TryRemove<HtmlCustomContainerRenderer>();
-        html.ObjectRenderers.TryRemove<AlertBlockRenderer>();
+        var (info, attrs) = TabsMarkup.CleanInfo(container, source, config, resolved);
+        var (kind, _) = ParseInfo(info);
+        AsideTitleData? title = null;
+        asideTitles?.TryGetValue(container, out title);
 
-        // Before the quote renderer, since an alert is a quote block.
-        html.ObjectRenderers.Insert(0, new ContainerRenderer(this));
-        html.ObjectRenderers.Insert(0, new AlertRenderer(this));
-        html.ObjectRenderers.Add(new TitleRenderer());
+        Write(writer, container, container.Blocks, tree, kind, title, attrs, config, state, rewritten);
     }
 
-    /// <summary>
-    /// Makes the title in the info string of an aside its first block, so that it is parsed, checked and has its links
-    /// rewritten like the rest of the page.
-    /// </summary>
-    private static void AddTitle(BlockProcessor processor, StringSlice line, CustomContainer container)
+    public static void WriteAlert(
+        MarkdownHtmlWriter writer,
+        MarkdownAlertSyntax alert,
+        MarkdownSyntaxTree tree,
+        MarkdownPipelineConfig config,
+        MarkdownRenderState state,
+        ResolvedAttributes? resolved,
+        RewrittenContent? rewritten)
     {
-        var info = line.AsSpan();
-        var (kind, range) = SplitInfo(info);
-        var (offset, length) = range.GetOffsetAndLength(info.Length);
+        var kind = alert.AlertKind.ToLowerInvariant();
 
-        if (length == 0 || info[kind] is var name && (name.Equals(TabsMarkup.GroupKind, StringComparison.OrdinalIgnoreCase) || name.Equals(TabsMarkup.TabKind, StringComparison.OrdinalIgnoreCase)))
+        if (!config.Options.Aside.Kinds.Contains(kind) && AlertKinds.TryGetValue(kind, out var mapped))
         {
-            return;
+            kind = mapped;
         }
 
-        var text = new StringSlice(line.Text, line.Start + offset, line.Start + offset + length - 1);
-
-        // Attributes after the kind were cut out of a copy of the line: the title is in the source as it is.
-        if (!ReferenceEquals(line.Text, processor.Line.Text) && processor.Line.AsSpan().LastIndexOf(text.AsSpan()) is >= 0 and var index)
-        {
-            text = new StringSlice(processor.Line.Text, processor.Line.Start + index, processor.Line.Start + index + length - 1);
-        }
-
-        var column = processor.Column + text.Start - processor.Start;
-        var title = new AsideTitle(container.Parser!) { Line = processor.LineIndex, Column = column, Span = new SourceSpan(text.Start, text.End), IsOpen = false };
-        title.AppendLine(ref text, column, processor.LineIndex, processor.CurrentLineStartPosition, processor.TrackTrivia);
-        title.ProcessInlinesEnd += (_, _) => ShowHtml(title.Inline!);
-        container.Add(title);
+        var attrs = resolved?.TryGet(alert);
+        Write(writer, alert, alert.Blocks, tree, kind, null, attrs, config, state, rewritten);
     }
 
-    /// <summary>
-    /// HTML in a title is text: <c>:::note[List&lt;T&gt;]</c>.
-    /// </summary>
-    private static void ShowHtml(ContainerInline root)
+    private static void Write(
+        MarkdownHtmlWriter writer,
+        MarkdownBlockSyntax block,
+        ImmutableArray<MarkdownBlockSyntax> blocks,
+        MarkdownSyntaxTree tree,
+        string kind,
+        AsideTitleData? title,
+        DouzeAttributes? attributes,
+        MarkdownPipelineConfig config,
+        MarkdownRenderState state,
+        RewrittenContent? rewritten)
     {
-        foreach (var html in root.Descendants<HtmlInline>().ToList())
-        {
-            html.ReplaceBy(new LiteralInline(html.Tag) { Line = html.Line, Column = html.Column, Span = html.Span });
-        }
-    }
-
-    private void Write(HtmlRenderer renderer, ContainerBlock block, string kind, AsideTitle? title, string? infoClass)
-    {
-        var state = (renderer as PooledHtmlRenderer)?.State;
+        var options = config.Options.Aside;
 
         if (!options.Kinds.Contains(kind))
         {
-            state?.Warn?.Invoke(new MarkdownWarning(block.Line + 1, block.Column + 1, $"unknown aside kind '{kind}'; rendered as '{options.Kinds[0]}'"));
+            var pos = tree.GetLineSpan(block.Span).Start;
+            state.Warn?.Invoke(new MarkdownWarning(pos.Line + 1, pos.Character + 1, $"unknown aside kind '{kind}'; rendered as '{options.Kinds[0]}'"));
             kind = options.Kinds[0];
         }
 
-        renderer.EnsureLine();
+        writer.EnsureNewLine();
 
-        if (!renderer.EnableHtmlForBlock)
+        if (writer.IsPlainText)
         {
-            renderer.WriteChildren(block);
+            writer.WriteBlocks(blocks);
             return;
         }
 
-        var attributes = block.TryGetAttributes();
         var cls = options.Class;
 
-        renderer.Write('<').Write(options.Tag);
+        writer.WriteRawHtml("<");
+        writer.WriteRawHtml(options.Tag);
 
         if (attributes?.Id is { } id)
         {
-            renderer.Write(" id=\"").WriteEscape(id).Write('"');
+            writer.WriteRawHtml(" id=\"");
+            writer.WriteAttributeValue(id);
+            writer.WriteRawHtml("\"");
         }
 
-        var defaultTitle = state?.AsideTitles != null && state.AsideTitles.TryGetValue(kind, out var localized) ? localized : options.Title(kind);
-        var label = title == null ? "" : TextOf(renderer, title);
+        var defaultTitle = state.AsideTitles != null && state.AsideTitles.TryGetValue(kind, out var localized) ? localized : options.Title(kind);
+        var label = title == null ? "" : TitlePlainText(title.Tree);
 
-        renderer.Write(" aria-label=\"");
+        writer.WriteRawHtml(" aria-label=\"");
 
         if (string.IsNullOrWhiteSpace(label))
         {
-            renderer.WriteEscape(defaultTitle);
+            writer.WriteAttributeValue(defaultTitle);
         }
         else
         {
-            renderer.Write(label);
+            writer.WriteAttributeValue(label);
         }
 
-        renderer.Write('"');
-        renderer.Write(" class=\"").WriteEscape(cls).Write(' ').WriteEscape(cls).Write("--").WriteEscape(kind);
+        writer.WriteRawHtml("\"");
+        writer.WriteRawHtml(" class=\"");
+        writer.WriteAttributeValue(cls);
+        writer.WriteRawHtml(" ");
+        writer.WriteAttributeValue(cls);
+        writer.WriteRawHtml("--");
+        writer.WriteAttributeValue(kind);
 
         if (attributes?.Classes is { } classes)
         {
-            // Generic attributes ({.wide}); not the classes Markdig derives from the kind.
             foreach (var extra in classes)
             {
-                if (extra != infoClass && !extra.StartsWith("markdown-alert", StringComparison.Ordinal))
+                if (!extra.StartsWith("markdown-alert", StringComparison.Ordinal))
                 {
-                    renderer.Write(' ').WriteEscape(extra);
+                    writer.WriteRawHtml(" ");
+                    writer.WriteAttributeValue(extra);
                 }
             }
         }
 
-        renderer.Write('"');
+        writer.WriteRawHtml("\"");
 
         if (attributes?.Properties is { } properties)
         {
             foreach (var (name, value) in properties)
             {
-                renderer.Write(' ').Write(name).Write("=\"").WriteEscape(value ?? "").Write('"');
+                writer.WriteRawHtml(" ");
+                writer.WriteRawHtml(name);
+                writer.WriteRawHtml("=\"");
+                writer.WriteAttributeValue(value ?? "");
+                writer.WriteRawHtml("\"");
             }
         }
 
-        renderer.Write('>');
-        renderer.Write("<p class=\"").WriteEscape(cls).Write("__title\"");
+        writer.WriteRawHtml(">");
+        writer.WriteRawHtml("<p class=\"");
+        writer.WriteAttributeValue(cls);
+        writer.WriteRawHtml("__title\"");
 
         // The label says the title already, but what takes the focus cannot be hidden from screen readers.
-        if (title == null || !HasLink(title))
+        if (title == null || !HasLink(title.Tree))
         {
-            renderer.Write(" aria-hidden=\"true\"");
+            writer.WriteRawHtml(" aria-hidden=\"true\"");
         }
 
-        renderer.Write('>');
+        writer.WriteRawHtml(">");
 
         if (options.Icons.TryGetValue(kind, out var icon))
         {
-            renderer.Write(icon);
+            writer.WriteRawHtml(icon);
         }
 
         if (title == null)
         {
-            renderer.WriteEscape(defaultTitle);
+            writer.WriteText(defaultTitle);
         }
         else
         {
-            renderer.WriteLeafInline(title);
+            WriteTitleHtml(writer, title, config, state, rewritten);
         }
 
-        renderer.WriteLine("</p>");
-        renderer.Write("<div class=\"").WriteEscape(cls).WriteLine("__content\">");
+        writer.WriteRawHtml("</p>\n");
+        writer.WriteRawHtml("<div class=\"");
+        writer.WriteAttributeValue(cls);
+        writer.WriteRawHtml("__content\">\n");
 
-        var implicitParagraph = renderer.ImplicitParagraph;
-        renderer.ImplicitParagraph = false;
-        renderer.WriteChildren(block);
-        renderer.ImplicitParagraph = implicitParagraph;
+        writer.WriteBlocks(blocks);
 
-        renderer.EnsureLine();
-        renderer.WriteLine("</div>");
-        renderer.Write("</").Write(options.Tag).WriteLine(">");
+        writer.EnsureNewLine();
+        writer.WriteRawHtml("</div>\n");
+        writer.WriteRawHtml("</");
+        writer.WriteRawHtml(options.Tag);
+        writer.WriteRawHtml(">\n");
     }
 
-    /// <summary>
-    /// The text of a title, escaped, without its markup: what Markdig writes for the text of an image.
-    /// </summary>
-    private static string TextOf(HtmlRenderer renderer, AsideTitle title)
+    private static string TitlePlainText(MarkdownSyntaxTree titleTree)
     {
-        var writer = renderer.Writer;
-        var html = renderer.EnableHtmlForInline;
-        using var text = new StringWriter();
-
-        try
-        {
-            renderer.Writer = text;
-            renderer.EnableHtmlForInline = false;
-            renderer.WriteLeafInline(title);
-        }
-        finally
-        {
-            renderer.Writer = writer;
-            renderer.EnableHtmlForInline = html;
-        }
-
-        return text.ToString();
+        return MarkdownPlainTextRenderer.ToPlainText(titleTree).TrimEnd('\r', '\n');
     }
 
-    private static bool HasLink(AsideTitle title)
+    private static void WriteTitleHtml(
+        MarkdownHtmlWriter writer,
+        AsideTitleData title,
+        MarkdownPipelineConfig config,
+        MarkdownRenderState state,
+        RewrittenContent? rewritten)
     {
-        return title.Inline!.Descendants().Any(x => x is LinkInline { IsImage: false } or AutolinkInline or FootnoteLink);
+        var titleRenderer = new DouzeHtmlNodeRenderer(title.Tree, title.Text, config, state, resolved: null, asideTitles: null, rewritten);
+        var titleOptions = config.BaseRenderOptions with { NodeRenderers = [titleRenderer] };
+        var html = MarkdownHtmlRenderer.ToHtml(title.Tree, titleOptions).TrimEnd('\r', '\n');
+
+        // Unwrap the single <p>...</p> wrapper around the title paragraph.
+        if (html.StartsWith("<p>", StringComparison.Ordinal) && html.EndsWith("</p>", StringComparison.Ordinal))
+        {
+            html = html[3..^4];
+        }
+
+        writer.WriteRawHtml(html);
+    }
+
+    private static bool HasLink(MarkdownSyntaxTree titleTree)
+    {
+        foreach (var node in titleTree.GetRoot().DescendantNodes())
+        {
+            if (node is MarkdownLinkSyntax { IsImage: false } or MarkdownAutolinkSyntax or MarkdownFootnoteReferenceSyntax)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -248,7 +296,7 @@ internal sealed class AsideExtension(AsideOptions options, string tabsAssetsUrl)
     /// <summary>
     /// Where the kind and the title of an info string are; an empty range without a title.
     /// </summary>
-    private static (Range Kind, Range Title) SplitInfo(ReadOnlySpan<char> info)
+    internal static (Range Kind, Range Title) SplitInfo(ReadOnlySpan<char> info)
     {
         var all = Trim(info, 0, info.Length);
         var (start, end) = (all.Start.Value, all.End.Value);
@@ -283,56 +331,4 @@ internal sealed class AsideExtension(AsideOptions options, string tabsAssetsUrl)
             return start..end;
         }
     }
-
-    /// <summary>
-    /// The title that the author of a container wrote: its first block, which the container writes.
-    /// </summary>
-    internal sealed class AsideTitle : LeafBlock
-    {
-        public AsideTitle(BlockParser parser) : base(parser)
-        {
-            ProcessInlines = true;
-        }
-    }
-
-    private sealed class TitleRenderer : HtmlObjectRenderer<AsideTitle>
-    {
-        protected override void Write(HtmlRenderer renderer, AsideTitle obj)
-        {
-        }
-    }
-
-    private sealed class ContainerRenderer(AsideExtension extension) : HtmlObjectRenderer<CustomContainer>
-    {
-        protected override void Write(HtmlRenderer renderer, CustomContainer obj)
-        {
-            if (TabsMarkup.TryWrite(renderer, obj, extension.TabsAssetsUrl))
-            {
-                return;
-            }
-
-            // Markdig splits the info string at the first space: "note[Two" and "words]".
-            var info = string.IsNullOrEmpty(obj.Arguments) ? obj.Info ?? "" : obj.Info + " " + obj.Arguments;
-            extension.Write(renderer, obj, ParseInfo(info).Kind, obj is [AsideTitle title, ..] ? title : null, obj.Info);
-        }
-    }
-
-    private sealed class AlertRenderer(AsideExtension extension) : HtmlObjectRenderer<AlertBlock>
-    {
-        protected override void Write(HtmlRenderer renderer, AlertBlock obj)
-        {
-            var kind = obj.Kind.ToString().ToLowerInvariant();
-
-            if (!extension.KnowsKind(kind) && AlertKinds.TryGetValue(kind, out var mapped))
-            {
-                kind = mapped;
-            }
-
-            extension.Write(renderer, obj, kind, null, null);
-        }
-    }
-
-    private string TabsAssetsUrl => tabsAssetsUrl;
-
-    private bool KnowsKind(string kind) => options.Kinds.Contains(kind);
 }

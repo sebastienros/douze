@@ -6,12 +6,8 @@ using Douze.Highlighting;
 using Douze.Liquid;
 using Douze.Snippets;
 using Douze.Workflow;
-using Markdig;
-using Markdig.Helpers;
-using Markdig.Parsers;
-using Markdig.Renderers;
-using Markdig.Renderers.Html;
-using Markdig.Syntax;
+using Meziantou.Framework.Language;
+using Meziantou.Framework.Markdown;
 
 namespace Douze.Markdown;
 
@@ -24,14 +20,16 @@ namespace Douze.Markdown;
 /// <remarks>
 /// <see cref="SnippetLine"/> finds the parts of the line; what they mean is read by the code that reads those of a fence, so
 /// that an import has what fences have.
-/// The parser makes the fence, without its code: reading the file is asynchronous, and is done between parsing and
-/// rendering, like the links (<see cref="LoadAsync"/>).
+/// The parser only finds the lines: reading the files is asynchronous, and is done between parsing and rendering, like the
+/// links (<see cref="LoadAsync"/>).
 /// </remarks>
-internal sealed partial class SnippetExtension(string classPrefix, bool attributes) : IMarkdownExtension
+internal static partial class SnippetExtension
 {
     public const string Name = "snippets";
 
     internal const string Marker = "<<<";
+
+    public static MarkdownParagraphExtension SyntaxExtension { get; } = new ImportExtension();
 
     /// <summary>
     /// The languages of the extensions, and of the file names without one, that are not a name of their language.
@@ -69,34 +67,90 @@ internal sealed partial class SnippetExtension(string classPrefix, bool attribut
         ["editorconfig"] = "ini",
     }.ToFrozenDictionary(StringComparer.Ordinal);
 
-    public void Setup(MarkdownPipelineBuilder pipeline)
-    {
-        // Before the parser of HTML blocks, which start with the same character.
-        pipeline.BlockParsers.Insert(0, new Parser(classPrefix, attributes));
-    }
-
-    public void Setup(MarkdownPipeline pipeline, IMarkdownRenderer renderer)
-    {
-    }
-
     /// <summary>
     /// Whether a text can have an import: most have none, and are not parsed or walked for them.
     /// </summary>
     public static bool IsIn(string markdown) => markdown.Contains(Marker, StringComparison.Ordinal);
 
     /// <summary>
-    /// Reads the code of the imports of a document into their fences, and records the files.
+    /// The imports of a document, without their code, or null when it has none.
     /// </summary>
-    /// <param name="document">The parsed Markdown.</param>
+    /// <param name="tree">The parsed Markdown.</param>
+    /// <param name="markdown">Its text.</param>
+    /// <param name="config">How the site renders Markdown.</param>
+    /// <exception cref="MarkdownException">The line after an import makes it something else.</exception>
+    public static Dictionary<SyntaxNode, Snippet>? Find(MarkdownSyntaxTree tree, string markdown, MarkdownPipelineConfig config)
+    {
+        Dictionary<SyntaxNode, Snippet>? snippets = null;
+        Visit(tree, markdown, cellLine: null);
+        return snippets;
+
+        void Visit(MarkdownSyntaxTree document, string text, int? cellLine)
+        {
+            foreach (var node in document.GetRoot().DescendantNodes(HasBlocks))
+            {
+                switch (node)
+                {
+                    case MarkdownExtensionBlockSyntax { Name: Name }:
+                        var start = StartOf(node);
+                        var end = text.IndexOf('\n', start);
+                        var line = text.AsSpan(start..(end < 0 ? text.Length : end)).TrimEnd();
+                        (snippets ??= new(ReferenceEqualityComparer.Instance))[node] = Create(SnippetLine.Parse(line, config.HasAttributes)!, start, line.Length, PositionOf(node, start), config);
+                        break;
+
+                    // A line of = or - under an import, or one that starts with a colon: Markdown reads both as one element.
+                    case MarkdownHeadingSyntax or MarkdownDefinitionTermSyntax when SnippetLine.IsImport(text.AsSpan(StartOf(node))):
+                        var at = PositionOf(node, StartOf(node));
+                        throw new MarkdownException(at.Line, at.Column, "snippet: the line after an import must be empty");
+
+                    // The cells are documents of their own.
+                    case MarkdownGridTableSyntax grid:
+                        foreach (var cell in grid.Rows.SelectMany(x => x.Cells))
+                        {
+                            Visit(cell.Content, cell.Text, cellLine ?? document.GetLineSpan(grid.Span).Start.Line + 1);
+                        }
+
+                        break;
+                }
+            }
+
+            int StartOf(SyntaxNode node)
+            {
+                var start = node.Span.Start;
+
+                while (start < text.Length && text[start] is ' ' or '\t')
+                {
+                    start++;
+                }
+
+                return start;
+            }
+
+            (int Line, int Column) PositionOf(SyntaxNode node, int start)
+            {
+                var lineStart = start == 0 ? 0 : text.LastIndexOf('\n', start - 1) + 1;
+                return cellLine is { } line ? (line, 1) : (document.GetLineSpan(node.Span).Start.Line + 1, start - lineStart + 1);
+            }
+        }
+
+        // Most nodes of a page are those of its text, which has no import.
+        static bool HasBlocks(SyntaxNode node) =>
+            node is not (MarkdownParagraphSyntax or MarkdownHeadingSyntax or MarkdownDefinitionTermSyntax or MarkdownTableSyntax or MarkdownCodeBlockSyntax);
+    }
+
+    /// <summary>
+    /// Reads the code of imports, and records the files.
+    /// </summary>
+    /// <param name="snippets">The imports.</param>
     /// <param name="files">The files of the build.</param>
     /// <param name="directory">The folder of the page's source file, which relative paths start from; null without a page.</param>
     /// <param name="dependencies">Records the files.</param>
     /// <exception cref="MarkdownException">A file or a region does not exist.</exception>
-    public static async ValueTask LoadAsync(MarkdownDocument document, SnippetFiles files, FPath? directory, DependencyTracker? dependencies)
+    public static async ValueTask LoadAsync(IEnumerable<Snippet> snippets, SnippetFiles files, FPath? directory, DependencyTracker? dependencies)
     {
-        foreach (var snippet in document.Descendants<SnippetBlock>())
+        foreach (var snippet in snippets)
         {
-            snippet.Lines = new StringLineGroup(await ReadAsync(snippet, files, directory, dependencies));
+            snippet.Code = await ReadAsync(snippet, files, directory, dependencies);
         }
     }
 
@@ -105,24 +159,31 @@ internal sealed partial class SnippetExtension(string classPrefix, bool attribut
     /// also those in its raw regions, which stay regions.
     /// </summary>
     /// <exception cref="MarkdownException">A file or a region does not exist.</exception>
-    public static async ValueTask<string> ExpandAsync(string markdown, MarkdownPipeline pipeline, SnippetFiles files, FPath directory, DependencyTracker? dependencies)
+    public static async ValueTask<string> ExpandAsync(string markdown, MarkdownPipelineConfig config, SnippetFiles files, FPath directory, DependencyTracker? dependencies)
     {
+        var tree = MarkdownSyntaxTree.ParseText(markdown, config.GetParseOptions(markdown));
+        var snippets = Find(tree, markdown, config);
         StringBuilder? builder = null;
         var copied = 0;
 
-        foreach (var block in Markdig.Markdown.Parse(markdown, pipeline).Descendants().Where(x => x is SnippetBlock or RawRegionExtension.RawRegionBlock).OrderBy(x => x.Span.Start))
+        foreach (var block in tree.GetRoot().DescendantNodes().OfType<MarkdownExtensionBlockSyntax>())
         {
             string text;
+            int start;
+            int length;
 
-            if (block is SnippetBlock snippet)
+            if (snippets != null && snippets.TryGetValue(block, out var snippet))
             {
+                (start, length) = (snippet.Start, snippet.Length);
                 var code = await ReadAsync(snippet, files, directory, dependencies);
-                var lineStart = block.Span.Start == 0 ? 0 : markdown.LastIndexOf('\n', block.Span.Start - 1) + 1;
-                var prefix = TagPosition.PrefixOf(markdown.AsSpan(lineStart, block.Span.Start - lineStart));
+                var lineStart = start == 0 ? 0 : markdown.LastIndexOf('\n', start - 1) + 1;
+                var prefix = TagPosition.PrefixOf(markdown.AsSpan(lineStart, start - lineStart));
                 text = Fence(snippet, code).Replace("\n", "\n" + prefix, StringComparison.Ordinal);
             }
-            else if (((RawRegionExtension.RawRegionBlock)block).Html is var html && IsIn(html))
+            else if (RawRegionExtension.IsRawRegion(block) && RawRegionExtension.DecodeHtml(block) is var html && IsIn(html))
             {
+                start = markdown.IndexOf(RawRegionExtension.Marker, block.Span.Start);
+                length = markdown.IndexOf(RawRegionExtension.Marker, start + 1) + 1 - start;
                 text = RawRegionExtension.Encode(await ExpandRegionAsync(html, block));
             }
             else
@@ -131,27 +192,28 @@ internal sealed partial class SnippetExtension(string classPrefix, bool attribut
             }
 
             builder ??= new StringBuilder();
-            builder.Append(markdown, copied, block.Span.Start - copied).Append(text);
-            copied = block.Span.End + 1;
+            builder.Append(markdown, copied, start - copied).Append(text);
+            copied = start + length;
         }
 
-        async ValueTask<string> ExpandRegionAsync(string html, MarkdownObject region)
+        async ValueTask<string> ExpandRegionAsync(string html, MarkdownExtensionBlockSyntax region)
         {
             try
             {
-                return await ExpandAsync(html, pipeline, files, directory, dependencies);
+                return await ExpandAsync(html, config, files, directory, dependencies);
             }
             catch (MarkdownException e)
             {
                 // A region is a line of the page.
-                throw new MarkdownException(region.Line + 1, region.Column + 1, e.Reason);
+                var position = tree.GetLineSpan(region.Span).Start;
+                throw new MarkdownException(position.Line + 1, position.Character + 1, e.Reason);
             }
         }
 
         return builder == null ? markdown : builder.Append(markdown, copied, markdown.Length - copied).ToString();
     }
 
-    private static async ValueTask<string> ReadAsync(SnippetBlock snippet, SnippetFiles files, FPath? directory, DependencyTracker? dependencies)
+    private static async ValueTask<string> ReadAsync(Snippet snippet, SnippetFiles files, FPath? directory, DependencyTracker? dependencies)
     {
         if (directory == null && !SnippetFiles.IsFromFolder(snippet.Path))
         {
@@ -198,15 +260,15 @@ internal sealed partial class SnippetExtension(string classPrefix, bool attribut
             ? $"region '{name}' of '{snippet.Path}' has no end"
             : $"'{snippet.Path}' has no region '{name}'{WorkflowValidationException.Suggest(name, code.Names)}");
 
-        MarkdownException Error(string reason) => new(snippet.Line + 1, snippet.Column + 1, $"snippet: {reason}");
+        MarkdownException Error(string reason) => new(snippet.Line, snippet.Column, $"snippet: {reason}");
     }
 
     /// <summary>
     /// The import as the source of a fence, longer than those of its code. An info string with a backtick needs tildes.
     /// </summary>
-    private static string Fence(SnippetBlock snippet, string code)
+    private static string Fence(Snippet snippet, string code)
     {
-        var info = Join(snippet.Info, snippet.Attributes, snippet.Arguments);
+        var info = Join(snippet.Lang, snippet.Attributes is { } attributes ? AttributesExtension.Format(attributes) : "", snippet.Meta);
         var character = info.Contains('`') ? '~' : '`';
         var length = 3;
         var run = 0;
@@ -222,95 +284,55 @@ internal sealed partial class SnippetExtension(string classPrefix, bool attribut
     }
 
     /// <summary>
-    /// The fence of an import, whose lines are those of the file once it is read.
+    /// What the line of an import means, as the info string of a fence says it.
     /// </summary>
-    private sealed class SnippetBlock(BlockParser parser) : FencedCodeBlock(parser)
+    private static Snippet Create(SnippetLine import, int start, int length, (int Line, int Column) position, MarkdownPipelineConfig config)
     {
-        public required string Path { get; init; }
+        var (lang, lines, meta) = SplitOptions(import.Options);
 
-        public string? Region { get; init; }
+        if (lang.Length == 0)
+        {
+            var name = import.Path[(import.Path.LastIndexOf('/') + 1)..];
+            var extension = name[(name.LastIndexOf('.') + 1)..].ToLowerInvariant();
+            lang = Languages.GetValueOrDefault(extension, extension);
+        }
 
-        /// <summary>
-        /// The id, the classes and the attributes as a fence has them (<c>{#id .class}</c>), or null.
-        /// </summary>
-        public string? Attributes { get; set; }
+        DouzeAttributes? attributes = null;
+
+        // Where a fence has them: after the language, or at the end.
+        if (config.HasAttributes && AttributesExtension.TryTakeFromLine(Join(lang, import.Attributes, meta), out var info, out attributes))
+        {
+            meta = info[lang.Length..].Trim();
+        }
+
+        return new Snippet
+        {
+            Path = import.Path,
+            Region = import.Region,
+            Lang = lang,
+            Attributes = attributes,
+            Meta = Join(lines, meta, import.Title is { } title ? CodeMeta.Format("title", title) : ""),
+            Start = start,
+            Length = length,
+            Line = position.Line,
+            Column = position.Column,
+        };
     }
 
-    private sealed class Parser : BlockParser
+    /// <summary>
+    /// The parts of <c>2,4-6 cs meta</c>, as the info string of a fence has them: <c>cs {2,4-6} meta</c>.
+    /// </summary>
+    private static (string Lang, string Lines, string Meta) SplitOptions(string options)
     {
-        private readonly string _classPrefix;
-        private readonly bool _attributes;
+        var (range, rest) = CodeBlockBuilder.SplitRange(options);
+        var word = Language().Match(rest).Value;
 
-        public Parser(string classPrefix, bool attributes)
+        if (CodeMeta.Flags.Contains(word))
         {
-            _classPrefix = classPrefix;
-            _attributes = attributes;
-            OpeningCharacters = ['<'];
+            word = "";
         }
 
-        public override bool CanInterrupt(BlockProcessor processor, Block block) => block is not ParagraphBlock;
-
-        public override BlockState TryOpen(BlockProcessor processor)
-        {
-            if (processor.IsCodeIndent || SnippetLine.Parse(processor.Line.AsSpan(), _attributes) is not { } import)
-            {
-                return BlockState.None;
-            }
-
-            var (lang, lines, meta) = SplitOptions(import.Options);
-
-            if (lang.Length == 0)
-            {
-                var name = import.Path[(import.Path.LastIndexOf('/') + 1)..];
-                var extension = name[(name.LastIndexOf('.') + 1)..].ToLowerInvariant();
-                lang = Languages.GetValueOrDefault(extension, extension);
-            }
-
-            var block = new SnippetBlock(this)
-            {
-                Path = import.Path,
-                Region = import.Region,
-                Info = lang,
-                Column = processor.Column,
-                Line = processor.LineIndex,
-                Span = new SourceSpan(processor.Start, processor.Line.End),
-            };
-
-            if (_attributes)
-            {
-                // Where a fence has them: after the language, or at the end.
-                var info = new StringSlice(Join(lang, import.Attributes, meta));
-
-                if (AttributesExtension.TryTakeFromLine(processor, ref info, block))
-                {
-                    block.Attributes = AttributesExtension.Format(block.GetAttributes());
-                    meta = info.AsSpan()[lang.Length..].Trim().ToString();
-                }
-            }
-
-            block.Arguments = Join(lines, meta, import.Title is { } title ? CodeMeta.Format("title", title) : "");
-            block.GetAttributes().AddClass(_classPrefix + lang);
-            processor.NewBlocks.Push(block);
-            return BlockState.BreakDiscard;
-        }
-
-        public override BlockState TryContinue(BlockProcessor processor, Block block) => BlockState.Break;
-
-        /// <summary>
-        /// The parts of <c>2,4-6 cs meta</c>, as the info string of a fence has them: <c>cs {2,4-6} meta</c>.
-        /// </summary>
-        private static (string Lang, string Lines, string Meta) SplitOptions(string options)
-        {
-            var (range, rest) = CodeBlockBuilder.SplitRange(options);
-            var word = Language().Match(rest).Value;
-
-            if (CodeMeta.Flags.Contains(word))
-            {
-                word = "";
-            }
-
-            return (word, range.Length > 0 ? $"{{{range}}}" : "", rest[word.Length..].Trim());
-        }
+        return (word, range.Length > 0 ? $"{{{range}}}" : "", rest[word.Length..].Trim());
     }
 
     private static string Join(params ReadOnlySpan<string?> parts)
@@ -331,4 +353,62 @@ internal sealed partial class SnippetExtension(string classPrefix, bool attribut
     // A word that starts like an id or a class is not a language.
     [GeneratedRegex(@"^[^\s={}""'/.#][^\s={}""'/]*(?=\s|$)", RegexOptions.CultureInvariant)]
     private static partial Regex Language();
+
+    /// <summary>
+    /// The first line of a paragraph, when it is an import. What follows it is read again, as another paragraph.
+    /// </summary>
+    private sealed class ImportExtension() : MarkdownParagraphExtension(SnippetExtension.Name)
+    {
+        public override bool TryConvert(ref MarkdownParagraphConvertContext context)
+        {
+            var line = context.GetLine(0).TrimEnd(" \t\r\n");
+            var import = line.TrimStart(" \t");
+
+            // Its parts are read once the document is.
+            if (!SnippetLine.IsImport(import))
+            {
+                return false;
+            }
+
+            context.AddMarker(0, line.Length - import.Length, Marker.Length);
+            context.AddText(0, line.Length - import.Length + Marker.Length, import.Length - Marker.Length);
+            context.Complete(0, 1);
+            return true;
+        }
+    }
+}
+
+/// <summary>
+/// An import, and its code once it is read.
+/// </summary>
+internal sealed class Snippet
+{
+    public required string Path { get; init; }
+
+    public string? Region { get; init; }
+
+    public required string Lang { get; init; }
+
+    /// <summary>
+    /// The rest of the info string of the fence that the import is.
+    /// </summary>
+    public required string Meta { get; init; }
+
+    public DouzeAttributes? Attributes { get; init; }
+
+    /// <summary>
+    /// Where the import starts in its text.
+    /// </summary>
+    public required int Start { get; init; }
+
+    public required int Length { get; init; }
+
+    /// <summary>
+    /// The line, from 1.
+    /// </summary>
+    public required int Line { get; init; }
+
+    public required int Column { get; init; }
+
+    public string Code { get; set; } = "";
 }

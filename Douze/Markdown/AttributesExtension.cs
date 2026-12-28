@@ -1,51 +1,255 @@
 using System.Buffers;
-using Markdig;
-using Markdig.Extensions.Abbreviations;
-using Markdig.Extensions.DefinitionLists;
-using Markdig.Extensions.Footers;
-using Markdig.Extensions.Footnotes;
-using Markdig.Extensions.Mathematics;
-using Markdig.Extensions.Tables;
-using Markdig.Helpers;
-using Markdig.Parsers;
-using Markdig.Renderers;
-using Markdig.Renderers.Html;
-using Markdig.Syntax;
-using Markdig.Syntax.Inlines;
+using Meziantou.Framework.Language;
+using Meziantou.Framework.Markdown;
 
 namespace Douze.Markdown;
 
 /// <summary>
-/// The <c>attributes</c> extension: <c>{#id .class key=value key="a b"}</c> sets the id, classes and attributes of an
-/// element, in place of Markdig's generic attributes, which also take <c>{name}</c> or <c>{}</c> out of the text. A
-/// brace group is attributes only when all of it is (<see cref="TryScan"/>) and when an element can have them; any
-/// other group is text, with the groups nested in it. The groups of a text are marked while Markdig parses it
-/// (<see cref="AttributesInline"/>) and resolved once the document is complete, when emphasis, tables and code spans
-/// are known.
+/// Generic HTML attributes (<c>#id</c>, <c>.class</c>, <c>key=value</c>) attached to a Markdown element.
 /// </summary>
-internal sealed class AttributesExtension : IMarkdownExtension
+internal sealed class DouzeAttributes
 {
-    // What ends an id, a class or an unquoted value; only white space and '}' end it well.
-    private static readonly SearchValues<char> TokenEnd = SearchValues.Create(" \t\r\n{}\"'<>=`,;|\\");
+    public string? Id { get; set; }
 
-    private static readonly SearchValues<char> NameChars = SearchValues.Create("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_:.-");
+    public List<string>? Classes { get; set; }
 
-    public void Setup(MarkdownPipelineBuilder pipeline)
+    public List<KeyValuePair<string, string?>>? Properties { get; set; }
+
+    public bool IsEmpty => Id == null && (Classes == null || Classes.Count == 0) && (Properties == null || Properties.Count == 0);
+
+    public void AddClass(string cls)
     {
-        pipeline.InlineParsers.AddIfNotAlready<AttributesParser>();
+        Classes ??= [];
 
-        // Fences and containers read them from their first line; a heading is text like another.
-        foreach (var parser in pipeline.BlockParsers)
+        if (!Classes.Contains(cls))
         {
-            if (parser is IAttributesParseable parseable and not HeadingBlockParser)
+            Classes.Add(cls);
+        }
+    }
+
+    public void AddPropertyIfNotExist(string key, string? value)
+    {
+        Properties ??= [];
+
+        foreach (var existing in Properties)
+        {
+            if (string.Equals(existing.Key, key, StringComparison.Ordinal))
             {
-                parseable.TryParseAttributes = TryTakeFromLine;
+                return;
+            }
+        }
+
+        Properties.Add(new KeyValuePair<string, string?>(key, value));
+    }
+
+    public void MergeFrom(DouzeAttributes other)
+    {
+        if (other.Id != null)
+        {
+            Id ??= other.Id;
+        }
+
+        if (other.Classes != null)
+        {
+            foreach (var cls in other.Classes)
+            {
+                AddClass(cls);
+            }
+        }
+
+        if (other.Properties != null)
+        {
+            foreach (var (key, value) in other.Properties)
+            {
+                AddPropertyIfNotExist(key, value);
             }
         }
     }
 
-    public void Setup(MarkdownPipeline pipeline, IMarkdownRenderer renderer)
+    /// <summary>
+    /// Writes <c> id="..." class="..." key="..."</c> to <paramref name="writer"/>.
+    /// </summary>
+    /// <param name="writer">Target HTML writer.</param>
+    /// <param name="extraClass">An optional class emitted by the element itself (e.g. <c>language-js</c> or <c>task-list-item</c>).</param>
+    /// <param name="extraClassFirst">True to write <paramref name="extraClass"/> before generic classes; false to write it after.</param>
+    public void WriteTo(MarkdownHtmlWriter writer, string? extraClass = null, bool extraClassFirst = true)
     {
+        if (Id != null)
+        {
+            writer.WriteRawHtml(" id=\"");
+            writer.WriteAttributeValue(Id);
+            writer.WriteRawHtml("\"");
+        }
+
+        var hasClasses = Classes is { Count: > 0 };
+
+        if (extraClass != null || hasClasses)
+        {
+            writer.WriteRawHtml(" class=\"");
+            var first = true;
+
+            if (extraClass != null && extraClassFirst)
+            {
+                writer.WriteAttributeValue(extraClass);
+                first = false;
+            }
+
+            if (hasClasses)
+            {
+                foreach (var cls in Classes!)
+                {
+                    if (extraClass != null && cls == extraClass)
+                    {
+                        continue;
+                    }
+
+                    if (!first)
+                    {
+                        writer.WriteRawHtml(" ");
+                    }
+
+                    writer.WriteAttributeValue(cls);
+                    first = false;
+                }
+            }
+
+            if (extraClass != null && !extraClassFirst)
+            {
+                if (!first)
+                {
+                    writer.WriteRawHtml(" ");
+                }
+
+                writer.WriteAttributeValue(extraClass);
+            }
+
+            writer.WriteRawHtml("\"");
+        }
+
+        if (Properties != null)
+        {
+            foreach (var (key, value) in Properties)
+            {
+                writer.WriteRawHtml(" ");
+                writer.WriteRawHtml(key);
+                writer.WriteRawHtml("=\"");
+                writer.WriteAttributeValue(value ?? "");
+                writer.WriteRawHtml("\"");
+            }
+        }
+    }
+}
+
+/// <summary>
+/// Resolved attribute assignments for a parsed <see cref="MarkdownSyntaxTree"/>.
+/// </summary>
+internal sealed class ResolvedAttributes
+{
+    private readonly Dictionary<MarkdownSyntaxNode, DouzeAttributes> _nodeAttributes = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<MarkdownSyntaxNode> _skippedBlocks = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<MarkdownSyntaxNode> _consumedGroups = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<MarkdownSyntaxNode> _blocksWithGroups = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<MarkdownSyntaxNode, ResolvedAttributes> _gridCells = new(ReferenceEqualityComparer.Instance);
+
+    public bool HasAny => _nodeAttributes.Count > 0 || _skippedBlocks.Count > 0 || _consumedGroups.Count > 0 || _gridCells.Count > 0;
+
+    public DouzeAttributes? TryGet(MarkdownSyntaxNode node) => _nodeAttributes.GetValueOrDefault(node);
+
+    public DouzeAttributes GetOrAdd(MarkdownSyntaxNode node)
+    {
+        if (!_nodeAttributes.TryGetValue(node, out var attrs))
+        {
+            _nodeAttributes[node] = attrs = new DouzeAttributes();
+        }
+
+        return attrs;
+    }
+
+    public bool IsSkippedBlock(MarkdownSyntaxNode node) => _skippedBlocks.Contains(node);
+
+    public void MarkSkippedBlock(MarkdownSyntaxNode node) => _skippedBlocks.Add(node);
+
+    public bool IsConsumedGroup(MarkdownSyntaxNode node) => _consumedGroups.Contains(node);
+
+    public void MarkConsumedGroup(MarkdownSyntaxNode node) => _consumedGroups.Add(node);
+
+    public bool HasConsumedGroupsInBlock(MarkdownSyntaxNode block) => _blocksWithGroups.Contains(block);
+
+    public void MarkBlockWithGroups(MarkdownSyntaxNode block) => _blocksWithGroups.Add(block);
+
+    public void AddGridCell(MarkdownSyntaxNode cellRoot, ResolvedAttributes cellResolved) => _gridCells[cellRoot] = cellResolved;
+
+    public ResolvedAttributes? TryGetGridCell(MarkdownSyntaxNode cellRoot) => _gridCells.GetValueOrDefault(cellRoot);
+}
+
+/// <summary>
+/// The <c>attributes</c> extension: <c>{#id .class key=value key="a b"}</c> sets the id, classes and attributes of an
+/// element, in place of generic attributes that also take <c>{name}</c> or <c>{}</c> out of the text. A brace group is
+/// attributes only when all of it is (<see cref="TryScan"/>) and when an element can have them; any other group is text,
+/// with the groups nested in it.
+/// </summary>
+internal static class AttributesExtension
+{
+    public const string ExtensionName = "douze-attributes";
+
+    public static MarkdownInlineExtension InlineSyntaxExtension => Holder.Instance;
+
+    private static class Holder
+    {
+        public static readonly MarkdownInlineExtension Instance = new AttributesInlineExtension();
+    }
+
+    /// <summary>
+    /// Fast zero-allocation pre-check: returns <c>true</c> if <paramref name="markdown"/> contains any brace group
+    /// matching <see cref="TryScan"/> (or a blockquote-wrapped multiline group), so pages whose only braces are inside
+    /// code or prose skip attribute parsing and resolution completely.
+    /// </summary>
+    internal static bool MayHaveAttributes(ReadOnlySpan<char> markdown)
+    {
+        var pos = 0;
+
+        while (pos < markdown.Length)
+        {
+            var found = markdown[pos..].IndexOf('{');
+
+            if (found < 0)
+            {
+                return false;
+            }
+
+            pos += found;
+            var rest = markdown[pos..];
+
+            if (TryScan(rest) > 0)
+            {
+                return true;
+            }
+
+            // Conservative fallback for a multiline attribute group inside a blockquote ("> {#a\n> .b}").
+            if (rest.Length >= 4)
+            {
+                var p = 1;
+
+                while (p < rest.Length && rest[p] is ' ' or '\t')
+                {
+                    p++;
+                }
+
+                if (p < rest.Length && (rest[p] is '#' or '.' || char.IsAsciiLetter(rest[p]) || rest[p] is '_' or ':'))
+                {
+                    var close = rest.IndexOf('}');
+
+                    if (close > p && rest[p..close].Contains("\n>", StringComparison.Ordinal))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            pos++;
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -54,8 +258,13 @@ internal sealed class AttributesExtension : IMarkdownExtension
     /// space. Allocates nothing. Adds what it reads to <paramref name="attributes"/>, which a caller passes once the
     /// scan succeeded.
     /// </summary>
-    internal static int TryScan(ReadOnlySpan<char> text, HtmlAttributes? attributes = null)
+    internal static int TryScan(ReadOnlySpan<char> text, DouzeAttributes? attributes = null)
     {
+        if (text.Length < 3 || text[0] != '{')
+        {
+            return 0;
+        }
+
         var position = 1;
         var empty = true;
 
@@ -112,7 +321,10 @@ internal sealed class AttributesExtension : IMarkdownExtension
                 return 0;
             }
 
-            position += PrefixLength(text[position..].IndexOfAnyExcept(NameChars), text.Length - position);
+            while (position < text.Length && IsNameChar(text[position]))
+            {
+                position++;
+            }
 
             if (position + 1 >= text.Length || text[position] != '=')
             {
@@ -154,9 +366,643 @@ internal sealed class AttributesExtension : IMarkdownExtension
     }
 
     /// <summary>
+    /// Extracts the attributes of a fence or container opening line, returning the remaining line without them:
+    /// groups before or right after the first word (<c>js {.wide} title="x"</c>) and at the end of the line.
+    /// </summary>
+    public static bool TryTakeFromLine(string info, out string cleaned, out DouzeAttributes? attributes)
+    {
+        cleaned = info;
+        attributes = null;
+
+        var text = info.AsSpan().TrimEnd(" \t");
+        var first = text.IndexOf('{');
+
+        if (first < 0)
+        {
+            return false;
+        }
+
+        var taken = false;
+        var word = text[..first].TrimEnd(" \t");
+
+        if (!word.ContainsAny(" \t[") && ScanRun(text, first) is > 0 and var length
+            && first + length < text.Length && text[first + length] is ' ' or '\t' or '[')
+        {
+            attributes ??= new DouzeAttributes();
+            AddRun(text.Slice(first, length), attributes);
+            cleaned = string.Concat(text[..first], text[(first + length)..]);
+            text = cleaned.AsSpan();
+            taken = true;
+        }
+
+        if (!text.EndsWith('}'))
+        {
+            return taken;
+        }
+
+        for (var index = text.IndexOf('{'); index >= 0; index = IndexOf(text, '{', index))
+        {
+            length = ScanRun(text, index);
+
+            if (index + length == text.Length)
+            {
+                attributes ??= new DouzeAttributes();
+                AddRun(text[index..], attributes);
+                cleaned = text[..index].TrimEnd(" \t").ToString();
+                return true;
+            }
+
+            index += Math.Max(length, 1);
+        }
+
+        return taken;
+    }
+
+    /// <summary>
+    /// Resolves all <see cref="InlineSyntaxExtension"/> nodes in <paramref name="tree"/>.
+    /// </summary>
+    public static ResolvedAttributes Resolve(MarkdownSyntaxTree tree, MarkdownBlockSyntax? enclosingTable = null)
+    {
+        var resolved = new ResolvedAttributes();
+        var root = tree.GetRoot();
+        var blocks = new List<MarkdownBlockSyntax>();
+        CollectLeafBlocks(root, blocks, resolved);
+
+        // From the end: a paragraph of attributes before another one gives them to the block after both.
+        var groups = new List<MarkdownExtensionInlineSyntax>();
+        var open = new Stack<int>();
+
+        for (var i = blocks.Count - 1; i >= 0; i--)
+        {
+            ResolveBlock(blocks[i], resolved, groups, open, enclosingTable);
+        }
+
+        return resolved;
+    }
+
+    private static void CollectLeafBlocks(MarkdownSyntaxNode node, List<MarkdownBlockSyntax> blocks, ResolvedAttributes resolved)
+    {
+        switch (node)
+        {
+            case MarkdownParagraphSyntax p:
+                if (HasAttributeGroups(p.Inlines))
+                {
+                    blocks.Add(p);
+                }
+
+                return;
+
+            case MarkdownHeadingSyntax h:
+                if (HasAttributeGroups(h.Inlines))
+                {
+                    blocks.Add(h);
+                }
+
+                return;
+
+            case MarkdownDefinitionTermSyntax dt:
+                if (HasAttributeGroups(dt.Inlines))
+                {
+                    blocks.Add(dt);
+                }
+
+                return;
+
+            case MarkdownFigureCaptionSyntax fc:
+                if (HasAttributeGroups(fc.Inlines))
+                {
+                    blocks.Add(fc);
+                }
+
+                return;
+
+            case MarkdownTableSyntax table:
+                if (table.HeaderRow != null)
+                {
+                    foreach (var cell in table.HeaderRow.Cells)
+                    {
+                        if (HasAttributeGroups(cell.Inlines))
+                        {
+                            ResolveTableCell(cell, table, resolved);
+                        }
+                    }
+                }
+
+                foreach (var row in table.Rows)
+                {
+                    foreach (var cell in row.Cells)
+                    {
+                        if (HasAttributeGroups(cell.Inlines))
+                        {
+                            ResolveTableCell(cell, table, resolved);
+                        }
+                    }
+                }
+
+                return;
+
+            case MarkdownGridTableSyntax grid:
+                foreach (var row in grid.Rows)
+                {
+                    foreach (var cell in row.Cells)
+                    {
+                        var cellResolved = Resolve(cell.Content, enclosingTable: grid);
+
+                        if (cellResolved.TryGet(grid) is { } gridAttrs)
+                        {
+                            resolved.GetOrAdd(grid).MergeFrom(gridAttrs);
+                        }
+
+                        if (cellResolved.HasAny)
+                        {
+                            resolved.AddGridCell(cell.Content.GetRoot(), cellResolved);
+                        }
+                    }
+                }
+
+                return;
+        }
+
+        foreach (var child in node.ChildNodesAndTokens())
+        {
+            if (child.IsNode && child.AsNode() is MarkdownSyntaxNode childNode)
+            {
+                CollectLeafBlocks(childNode, blocks, resolved);
+            }
+        }
+    }
+
+    private static bool HasAttributeGroups(IEnumerable<SyntaxNodeOrToken> inlines)
+    {
+        foreach (var item in inlines)
+        {
+            if (!item.IsNode)
+            {
+                continue;
+            }
+
+            var node = item.AsNode();
+
+            if (node is MarkdownExtensionInlineSyntax { Name: ExtensionName })
+            {
+                return true;
+            }
+
+            if (node is MarkdownSyntaxNode syntax && HasAttributeGroupsInNode(syntax))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool HasAttributeGroupsInNode(MarkdownSyntaxNode node)
+    {
+        if (node is MarkdownCodeSpanSyntax)
+        {
+            return false;
+        }
+
+        foreach (var child in node.ChildNodesAndTokens())
+        {
+            if (!child.IsNode)
+            {
+                continue;
+            }
+
+            var childNode = child.AsNode();
+
+            if (childNode is MarkdownExtensionInlineSyntax { Name: ExtensionName })
+            {
+                return true;
+            }
+
+            if (childNode is MarkdownSyntaxNode syntax && HasAttributeGroupsInNode(syntax))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static void ResolveTableCell(MarkdownTableCellSyntax cell, MarkdownTableSyntax table, ResolvedAttributes resolved)
+    {
+        var groups = new List<MarkdownExtensionInlineSyntax>();
+        var open = new Stack<int>();
+        FindGroups(cell.Inlines, groups, open);
+
+        if (groups.Count == 0)
+        {
+            return;
+        }
+
+        ApplyGroups(groups, cell, target: table, resolved);
+    }
+
+    private static void ResolveBlock(MarkdownBlockSyntax block, ResolvedAttributes resolved, List<MarkdownExtensionInlineSyntax> groups, Stack<int> open, MarkdownBlockSyntax? enclosingTable)
+    {
+        var inlines = GetInlines(block);
+        FindGroups(inlines, groups, open);
+
+        if (groups.Count == 0)
+        {
+            return;
+        }
+
+        // Attributes alone in a paragraph are of the next block.
+        var alone = block is MarkdownParagraphSyntax && IsAlone(inlines, groups);
+        var next = alone ? FindNextVisibleBlock(block, resolved) : null;
+        var target = GetElement(next ?? block, enclosingTable);
+
+        if (alone && target == block)
+        {
+            target = null;
+        }
+
+        if (next != null && target == null)
+        {
+            // Cannot attach to next (e.g. raw HTML): keep paragraph as literal text.
+            return;
+        }
+
+        if (next != null)
+        {
+            resolved.MarkSkippedBlock(block);
+            var attrs = resolved.GetOrAdd(target!);
+
+            foreach (var group in groups)
+            {
+                TryScan(group.Text, attrs);
+                resolved.MarkConsumedGroup(group);
+            }
+
+            return;
+        }
+
+        ApplyGroups(groups, block, target, resolved);
+    }
+
+    private static void ApplyGroups(List<MarkdownExtensionInlineSyntax> groups, MarkdownSyntaxNode container, MarkdownSyntaxNode? target, ResolvedAttributes resolved)
+    {
+        MarkdownExtensionInlineSyntax? lastTextGroup = null;
+        var anyConsumed = false;
+
+        foreach (var group in groups)
+        {
+            var previous = GetPreviousSibling(group, resolved);
+
+            if (previous is { IsNode: true } prevNode && IsAttributableInline(prevNode.AsNode()))
+            {
+                var inlineTarget = (MarkdownSyntaxNode)prevNode.AsNode()!;
+                TryScan(group.Text, resolved.GetOrAdd(inlineTarget));
+                resolved.MarkConsumedGroup(group);
+                anyConsumed = true;
+            }
+            else if (target == null || IsGlued(group, resolved) || (lastTextGroup != null && previous is { IsNode: true } p && ReferenceEquals(p.AsNode(), lastTextGroup)))
+            {
+                lastTextGroup = group;
+            }
+            else
+            {
+                TryScan(group.Text, resolved.GetOrAdd(target));
+                resolved.MarkConsumedGroup(group);
+                anyConsumed = true;
+            }
+        }
+
+        if (anyConsumed)
+        {
+            resolved.MarkBlockWithGroups(container);
+        }
+    }
+
+    private static bool IsAttributableInline(SyntaxNode? node) => node is
+        MarkdownLinkSyntax
+        or MarkdownAutolinkSyntax
+        or MarkdownCodeSpanSyntax
+        or MarkdownEmphasisSyntax
+        or MarkdownStrikethroughSyntax
+        or MarkdownEmphasisExtraSyntax
+        or MarkdownMathInlineSyntax
+        or MarkdownAbbreviationSyntax
+        or MarkdownExtensionInlineSyntax { Name: MathExtension.InlineExtensionName };
+
+    private static bool IsAlone(IEnumerable<SyntaxNodeOrToken> inlines, List<MarkdownExtensionInlineSyntax> groups)
+    {
+        var groupCount = 0;
+
+        foreach (var item in inlines)
+        {
+            if (item.IsNode)
+            {
+                if (item.AsNode() is MarkdownExtensionInlineSyntax { Name: ExtensionName } g && groups.Contains(g))
+                {
+                    groupCount++;
+                    continue;
+                }
+
+                return false;
+            }
+
+            var token = item.AsToken();
+            var kind = (SyntaxKind)token.RawKind;
+
+            if (kind is SyntaxKind.LineEndingToken or SyntaxKind.HardLineBreakToken)
+            {
+                continue;
+            }
+
+            if (kind == SyntaxKind.TextToken && token.Text.AsSpan().IsWhiteSpace())
+            {
+                continue;
+            }
+
+            return false;
+        }
+
+        return groupCount > 0;
+    }
+
+    private static void FindGroups(IEnumerable<SyntaxNodeOrToken> inlines, List<MarkdownExtensionInlineSyntax> groups, Stack<int> open)
+    {
+        groups.Clear();
+        open.Clear();
+        var code = false;
+        VisitInlines(inlines, groups, open, ref code);
+    }
+
+    private static void VisitInlines(IEnumerable<SyntaxNodeOrToken> inlines, List<MarkdownExtensionInlineSyntax> groups, Stack<int> open, ref bool code)
+    {
+        foreach (var item in inlines)
+        {
+            if (item.IsNode)
+            {
+                var node = item.AsNode();
+
+                if (node is MarkdownExtensionInlineSyntax { Name: ExtensionName } group)
+                {
+                    if (!code)
+                    {
+                        groups.Add(group);
+                    }
+                }
+                else if (node is MarkdownRawHtmlSyntax html)
+                {
+                    var tag = html.Html;
+                    code = tag.StartsWith("<code", StringComparison.OrdinalIgnoreCase)
+                        || (code && !tag.StartsWith("</code", StringComparison.OrdinalIgnoreCase));
+                }
+                else if (node is MarkdownCodeSpanSyntax or MarkdownAutolinkSyntax or MarkdownMathInlineSyntax or MarkdownExtensionInlineSyntax)
+                {
+                    // Do not descend into code spans, autolinks, math or other opaque inlines.
+                }
+                else if (node is MarkdownLinkSyntax link)
+                {
+                    VisitInlines(link.Text, groups, open, ref code);
+                }
+                else if (node is MarkdownEmphasisSyntax em)
+                {
+                    VisitInlines(em.Inlines, groups, open, ref code);
+                }
+                else if (node is MarkdownStrikethroughSyntax strike)
+                {
+                    VisitInlines(strike.Inlines, groups, open, ref code);
+                }
+                else if (node is MarkdownEmphasisExtraSyntax extra)
+                {
+                    VisitInlines(extra.Inlines, groups, open, ref code);
+                }
+            }
+            else
+            {
+                var token = item.AsToken();
+                var kind = (SyntaxKind)token.RawKind;
+
+                if (kind == SyntaxKind.TextToken)
+                {
+                    var text = token.Text.AsSpan();
+
+                    for (var index = text.IndexOfAny('{', '}'); index >= 0;)
+                    {
+                        if (text[index] == '{')
+                        {
+                            open.Push(groups.Count);
+                        }
+                        else if (open.TryPop(out var count))
+                        {
+                            groups.RemoveRange(count, groups.Count - count);
+                        }
+
+                        text = text[(index + 1)..];
+                        index = text.IndexOfAny('{', '}');
+                    }
+                }
+            }
+        }
+    }
+
+    private static bool IsGlued(MarkdownExtensionInlineSyntax group, ResolvedAttributes resolved)
+    {
+        var previous = GetPreviousSibling(group, resolved);
+
+        if (previous is { IsToken: true } prevTok)
+        {
+            var tok = prevTok.AsToken();
+            var kind = (SyntaxKind)tok.RawKind;
+
+            if (kind == SyntaxKind.TextToken && tok.Text.Length > 0 && IsGlue(tok.Text[^1]))
+            {
+                return true;
+            }
+        }
+
+        var next = GetNextSibling(group);
+
+        if (next is { IsToken: true } nextTok)
+        {
+            var tok = nextTok.AsToken();
+            var kind = (SyntaxKind)tok.RawKind;
+
+            if (kind == SyntaxKind.TextToken && tok.Text.Length > 0 && tok.Text[0] == '/')
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static SyntaxNodeOrToken? GetPreviousSibling(MarkdownExtensionInlineSyntax group, ResolvedAttributes resolved)
+    {
+        var parent = group.Parent;
+
+        if (parent == null)
+        {
+            return null;
+        }
+
+        SyntaxNodeOrToken? prev = null;
+
+        foreach (var child in GetChildInlines(parent))
+        {
+            if (child.IsNode && ReferenceEquals(child.AsNode(), group))
+            {
+                return prev;
+            }
+
+            if (child.IsNode && child.AsNode() is MarkdownExtensionInlineSyntax { Name: ExtensionName } g && resolved.IsConsumedGroup(g))
+            {
+                continue;
+            }
+
+            prev = child;
+        }
+
+        return null;
+    }
+
+    private static SyntaxNodeOrToken? GetNextSibling(MarkdownExtensionInlineSyntax group)
+    {
+        var parent = group.Parent;
+
+        if (parent == null)
+        {
+            return null;
+        }
+
+        var found = false;
+
+        foreach (var child in GetChildInlines(parent))
+        {
+            if (found)
+            {
+                return child;
+            }
+
+            if (child.IsNode && ReferenceEquals(child.AsNode(), group))
+            {
+                found = true;
+            }
+        }
+
+        return null;
+    }
+
+    private static IEnumerable<SyntaxNodeOrToken> GetChildInlines(MarkdownSyntaxNode parent) => parent switch
+    {
+        MarkdownParagraphSyntax p => p.Inlines,
+        MarkdownHeadingSyntax h => h.Inlines,
+        MarkdownTableCellSyntax c => c.Inlines,
+        MarkdownDefinitionTermSyntax dt => dt.Inlines,
+        MarkdownFigureCaptionSyntax fc => fc.Inlines,
+        MarkdownEmphasisSyntax em => em.Inlines,
+        MarkdownStrikethroughSyntax s => s.Inlines,
+        MarkdownEmphasisExtraSyntax ex => ex.Inlines,
+        MarkdownLinkSyntax l => l.Text,
+        _ => parent.ChildNodesAndTokens(),
+    };
+
+    private static IEnumerable<SyntaxNodeOrToken> GetInlines(MarkdownBlockSyntax block) => block switch
+    {
+        MarkdownParagraphSyntax p => p.Inlines,
+        MarkdownHeadingSyntax h => h.Inlines,
+        MarkdownDefinitionTermSyntax dt => dt.Inlines,
+        MarkdownFigureCaptionSyntax fc => fc.Inlines,
+        _ => [],
+    };
+
+    private static MarkdownBlockSyntax? FindNextVisibleBlock(MarkdownBlockSyntax block, ResolvedAttributes resolved)
+    {
+        var siblings = GetSiblingBlocks(block.Parent);
+
+        if (siblings.IsDefaultOrEmpty)
+        {
+            return null;
+        }
+
+        var index = -1;
+
+        for (var i = 0; i < siblings.Length; i++)
+        {
+            if (ReferenceEquals(siblings[i], block))
+            {
+                index = i;
+                break;
+            }
+        }
+
+        if (index < 0)
+        {
+            return null;
+        }
+
+        for (var i = index + 1; i < siblings.Length; i++)
+        {
+            var candidate = siblings[i];
+
+            if (resolved.IsSkippedBlock(candidate))
+            {
+                continue;
+            }
+
+            if (candidate is MarkdownLinkReferenceDefinitionSyntax
+                or MarkdownFootnoteDefinitionSyntax
+                or MarkdownAbbreviationDefinitionSyntax)
+            {
+                continue;
+            }
+
+            if (candidate is MarkdownHtmlBlockSyntax html && IsHtmlComment(html.Html))
+            {
+                continue;
+            }
+
+            return candidate;
+        }
+
+        return null;
+    }
+
+    private static System.Collections.Immutable.ImmutableArray<MarkdownBlockSyntax> GetSiblingBlocks(MarkdownSyntaxNode? parent) => parent switch
+    {
+        MarkdownDocumentSyntax doc => doc.Blocks,
+        MarkdownBlockQuoteSyntax bq => bq.Blocks,
+        MarkdownAlertSyntax alert => alert.Blocks,
+        MarkdownCustomContainerSyntax cc => cc.Blocks,
+        MarkdownListItemSyntax li => li.Blocks,
+        MarkdownFooterSyntax f => f.Blocks,
+        MarkdownFigureSyntax fig => fig.Blocks,
+        MarkdownFootnoteDefinitionSyntax fn => fn.Blocks,
+        MarkdownDefinitionItemSyntax di => di.Blocks,
+        _ => default,
+    };
+
+    private static bool IsHtmlComment(string html)
+    {
+        var trimmed = html.AsSpan().TrimStart();
+        return trimmed.StartsWith("<!--", StringComparison.Ordinal);
+    }
+
+    private static MarkdownSyntaxNode? GetElement(MarkdownBlockSyntax? block, MarkdownBlockSyntax? enclosingTable) => block switch
+    {
+        null => null,
+        MarkdownHtmlBlockSyntax => null,
+        MarkdownExtensionBlockSyntax { Name: RawRegionExtension.ExtensionName } => null,
+        MarkdownFootnoteDefinitionSyntax => null,
+        MarkdownAbbreviationDefinitionSyntax => null,
+        MarkdownParagraphSyntax when enclosingTable != null && block.Parent is MarkdownDocumentSyntax => enclosingTable,
+        MarkdownParagraphSyntax { Parent: MarkdownFooterSyntax footer } => footer,
+        MarkdownParagraphSyntax { Parent: MarkdownListItemSyntax { Parent: MarkdownListSyntax { IsTight: true } } item } => item,
+        MarkdownParagraphSyntax { Parent: MarkdownDefinitionItemSyntax item } when item.Blocks.Length == 1 && ReferenceEquals(item.Blocks[0], block) => item,
+        _ => block,
+    };
+
+    /// <summary>
     /// The group that <see cref="TryScan"/> reads as <paramref name="attributes"/>.
     /// </summary>
-    internal static string Format(HtmlAttributes attributes)
+    internal static string Format(DouzeAttributes attributes)
     {
         var parts = new List<string>();
 
@@ -181,11 +1027,24 @@ internal sealed class AttributesExtension : IMarkdownExtension
         static string Pair(string key, string value) => value.Contains('"') ? $"{key}='{value}'" : $"{key}=\"{value}\"";
     }
 
-    private static int TokenLength(ReadOnlySpan<char> text) => PrefixLength(text.IndexOfAny(TokenEnd), text.Length);
+    private static int TokenLength(ReadOnlySpan<char> text)
+    {
+        for (var i = 0; i < text.Length; i++)
+        {
+            if (text[i] is ' ' or '\t' or '\r' or '\n' or '{' or '}' or '"' or '\'' or '<' or '>' or '=' or '`' or ',' or ';' or '|' or '\\')
+            {
+                return i;
+            }
+        }
+
+        return text.Length;
+    }
+
+    private static bool IsNameChar(char c) => char.IsAsciiLetterOrDigit(c) || c is '_' or ':' or '.' or '-';
 
     private static int PrefixLength(int index, int length) => index < 0 ? length : index;
 
-    private static void Add(HtmlAttributes attributes, string key, ReadOnlySpan<char> value)
+    private static void Add(DouzeAttributes attributes, string key, ReadOnlySpan<char> value)
     {
         switch (key)
         {
@@ -214,57 +1073,6 @@ internal sealed class AttributesExtension : IMarkdownExtension
     /// </summary>
     private static bool IsGlue(char previous) => previous is '{' or '/' or '$' or '@' or '=' or '_' or '^';
 
-    /// <summary>
-    /// The attributes of a fence or a container, removed from its line: the groups before or right after its first word
-    /// (<c>```js {.wide} title="x"</c>) and at its end. The other groups are of its meta or its title.
-    /// </summary>
-    internal static bool TryTakeFromLine(BlockProcessor processor, ref StringSlice line, IBlock block)
-    {
-        var text = line.AsSpan().TrimEnd(" \t");
-        var first = text.IndexOf('{');
-
-        if (first < 0)
-        {
-            return false;
-        }
-
-        var taken = false;
-        var word = text[..first].TrimEnd(" \t");
-
-        if (!word.ContainsAny(" \t[") && ScanRun(text, first) is > 0 and var length
-            && first + length < text.Length && text[first + length] is ' ' or '\t' or '[')
-        {
-            Add(text.Slice(first, length), block);
-            line = new StringSlice(string.Concat(text[..first], text[(first + length)..]));
-            text = line.AsSpan();
-            taken = true;
-        }
-
-        if (!text.EndsWith('}'))
-        {
-            return taken;
-        }
-
-        for (var index = text.IndexOf('{'); index >= 0; index = IndexOf(text, '{', index))
-        {
-            length = ScanRun(text, index);
-
-            if (index + length == text.Length)
-            {
-                Add(text[index..], block);
-                line.End = line.Start + index - 1;
-                return true;
-            }
-
-            index += Math.Max(length, 1);
-        }
-
-        return taken;
-    }
-
-    /// <summary>
-    /// The length of the consecutive attribute groups at <paramref name="index"/> (<c>{#a} {.b}</c>), or 0.
-    /// </summary>
     private static int ScanRun(ReadOnlySpan<char> text, int index)
     {
         var escapes = index - 1 - text[..index].LastIndexOfAnyExcept('\\');
@@ -285,10 +1093,8 @@ internal sealed class AttributesExtension : IMarkdownExtension
         return end - index;
     }
 
-    private static void Add(ReadOnlySpan<char> run, IMarkdownObject target)
+    private static void AddRun(ReadOnlySpan<char> run, DouzeAttributes attributes)
     {
-        var attributes = target.GetAttributes();
-
         for (var index = 0; index >= 0; index = IndexOf(run, '{', index))
         {
             index += TryScan(run[index..], attributes);
@@ -301,313 +1107,20 @@ internal sealed class AttributesExtension : IMarkdownExtension
         return index < 0 ? -1 : start + index;
     }
 
-    /// <summary>
-    /// A group in a text, until <see cref="Resolver"/> replaces it.
-    /// </summary>
-    private sealed class AttributesInline : LeafInline
+    private sealed class AttributesInlineExtension() : MarkdownInlineExtension(ExtensionName, "{")
     {
-        public required StringSlice Text { get; init; }
-    }
-
-    private sealed class AttributesParser : InlineParser
-    {
-        public AttributesParser()
+        public override bool TryParse(ref MarkdownInlineParseContext context)
         {
-            OpeningCharacters = ['{'];
-        }
-
-        public override bool Match(InlineProcessor processor, ref StringSlice slice)
-        {
-            var length = TryScan(slice.AsSpan());
+            var length = TryScan(context.Text);
 
             if (length == 0)
             {
                 return false;
             }
 
-            var inline = new AttributesInline { Text = new StringSlice(slice.Text, slice.Start, slice.Start + length - 1) };
-
-            if (processor.Document.GetData(typeof(Resolver)) is not Resolver resolver)
-            {
-                processor.Document.SetData(typeof(Resolver), resolver = new Resolver());
-                processor.Document.ProcessInlinesEnd += resolver.Resolve;
-            }
-
-            resolver.Add(inline);
-            processor.Inline = inline;
-            slice.Start += length;
+            context.AddText(0, length);
+            context.Complete(length);
             return true;
         }
-    }
-
-    /// <summary>
-    /// Gives the groups of the texts of a document to their elements, once its tree is complete.
-    /// </summary>
-    private sealed class Resolver
-    {
-        private readonly List<AttributesInline> _inlines = [];
-
-        // The groups of the block being resolved that no other group holds so far, and the braces open in its text, each
-        // with the count of groups before it.
-        private readonly List<AttributesInline> _groups = [];
-        private readonly Stack<int> _open = [];
-
-        // Where the last paragraph of attributes was, and the block after it when it was removed: those before it in the
-        // same container have lower indexes.
-        private ContainerBlock? _container;
-        private int _index;
-        private Block? _next;
-
-        public void Add(AttributesInline inline) => _inlines.Add(inline);
-
-        public void Resolve(InlineProcessor processor, Inline? _)
-        {
-            // From the end: a paragraph of attributes before another one gives them to the block after both.
-            for (var i = _inlines.Count - 1; i >= 0; i--)
-            {
-                var root = _inlines[i].Parent;
-
-                while (root?.Parent is { } parent)
-                {
-                    root = parent;
-                }
-
-                // Resolving a block takes all its groups out of the tree: the others of the block have no parent.
-                if (root?.ParentBlock is { } block)
-                {
-                    Resolve(root, block);
-                }
-            }
-        }
-
-        private void Resolve(ContainerInline root, LeafBlock block)
-        {
-            FindGroups(root);
-
-            if (_groups.Count == 0)
-            {
-                return;
-            }
-
-            // Attributes alone in a paragraph are of the next block.
-            var alone = block is ParagraphBlock && IsAlone(root);
-            var next = alone && block.Parent is not TableCell ? Next(block) : null;
-            var parent = block.Parent!;
-
-            if (next != null)
-            {
-                parent.RemoveAt(_index);
-                _next = next;
-            }
-
-            var target = GetElement(next ?? block);
-
-            if (alone && target == block)
-            {
-                target = null;
-            }
-
-            if (next != null && target == null)
-            {
-                parent.Insert(_index, block);
-                _next = null;
-            }
-
-            Inline? text = null;
-
-            foreach (var group in _groups)
-            {
-                var previous = group.PreviousSibling;
-
-                if (previous is LinkInline or AutolinkInline or CodeInline or EmphasisInline or MathInline or AbbreviationInline)
-                {
-                    AttributesExtension.Add(group.Text.AsSpan(), previous);
-                    group.Remove();
-                }
-                else if (target == null || IsGlued(group) || (text != null && previous == text))
-                {
-                    text = ToText(group);
-                }
-                else
-                {
-                    AttributesExtension.Add(group.Text.AsSpan(), target);
-                    RemoveWithSpace(group);
-                }
-            }
-        }
-
-        private static bool IsAlone(ContainerInline root)
-        {
-            for (var inline = root.FirstChild; inline != null; inline = inline.NextSibling)
-            {
-                if (inline is not (AttributesInline or LineBreakInline) && !(inline is LiteralInline literal && literal.Content.AsSpan().IsWhiteSpace()))
-                {
-                    return false;
-                }
-            }
-
-            return true;
-        }
-
-        /// <summary>
-        /// Finds the groups of a block: those in another brace group, or in a <c>&lt;code&gt;</c> element (which an
-        /// inline shortcode writes), are text.
-        /// </summary>
-        private void FindGroups(ContainerInline root)
-        {
-            _groups.Clear();
-            _open.Clear();
-            Inline? inline = root;
-            var code = false;
-
-            while (inline != null)
-            {
-                if (inline is AttributesInline group)
-                {
-                    if (code)
-                    {
-                        inline = ToText(group);
-                    }
-                    else
-                    {
-                        _groups.Add(group);
-                    }
-                }
-                else if (inline is HtmlInline html)
-                {
-                    code = html.Tag.StartsWith("<code", StringComparison.OrdinalIgnoreCase) || (code && !html.Tag.StartsWith("</code", StringComparison.OrdinalIgnoreCase));
-                }
-                else if (inline is LiteralInline { Content.IsEmpty: false } literal)
-                {
-                    var text = literal.Content.AsSpan()[(literal.IsFirstCharacterEscaped ? 1 : 0)..];
-
-                    for (var index = text.IndexOfAny('{', '}'); index >= 0;)
-                    {
-                        if (text[index] == '{')
-                        {
-                            _open.Push(_groups.Count);
-                        }
-                        else if (_open.TryPop(out var count))
-                        {
-                            for (var i = count; i < _groups.Count; i++)
-                            {
-                                ToText(_groups[i]);
-                            }
-
-                            _groups.RemoveRange(count, _groups.Count - count);
-                        }
-
-                        text = text[(index + 1)..];
-                        index = text.IndexOfAny('{', '}');
-                    }
-                }
-
-                var next = (inline as ContainerInline)?.FirstChild;
-
-                while (next == null && inline != null && inline != root)
-                {
-                    next = inline.NextSibling;
-                    inline = inline.Parent;
-                }
-
-                inline = next;
-            }
-        }
-
-        private static Inline ToText(AttributesInline group) => group.ReplaceBy(new LiteralInline { Content = group.Text });
-
-        private static bool IsGlued(AttributesInline group)
-        {
-            return (group.PreviousSibling is LiteralInline { Content: { IsEmpty: false } before } && IsGlue(before.Text[before.End]))
-                || (group.NextSibling is LiteralInline { Content: { IsEmpty: false } after } && after.CurrentChar == '/');
-        }
-
-        /// <summary>
-        /// Removes a group with the space that separates it from the text, and its line when it is alone on it.
-        /// </summary>
-        private static void RemoveWithSpace(AttributesInline group)
-        {
-            var previous = group.PreviousSibling;
-            var next = group.NextSibling;
-
-            if (next is LiteralInline after && (previous is null or LineBreakInline || (previous is LiteralInline { Content: { IsEmpty: false } text } && text.Text[text.End].IsWhitespace())))
-            {
-                after.Content.TrimStart();
-
-                if (after.Content.IsEmpty)
-                {
-                    next = after.NextSibling;
-                    after.Remove();
-                }
-            }
-
-            if (next is null or LineBreakInline)
-            {
-                if (previous is LiteralInline before)
-                {
-                    before.Content.TrimEnd();
-                }
-                else if (previous is null or LineBreakInline)
-                {
-                    (next ?? previous)?.Remove();
-                }
-            }
-
-            group.Remove();
-        }
-
-        /// <summary>
-        /// The block after <paramref name="block"/> that a reader sees. Sets <see cref="_index"/> to the index of the
-        /// block.
-        /// </summary>
-        private Block? Next(Block block)
-        {
-            var parent = block.Parent!;
-
-            if (parent != _container)
-            {
-                _container = parent;
-                _index = parent.Count;
-                _next = null;
-            }
-
-            var last = _index;
-            var next = _next;
-            _next = null;
-
-            while (parent[--_index] != block)
-            {
-            }
-
-            for (var i = _index + 1; i < parent.Count; i++)
-            {
-                if (i == last && next != null)
-                {
-                    return next;
-                }
-
-                if (parent[i] is not (LinkReferenceDefinition or LinkReferenceDefinitionGroup or BlankLineBlock or HtmlBlock { Type: HtmlBlockType.Comment }))
-                {
-                    return parent[i];
-                }
-            }
-
-            return null;
-        }
-
-        /// <summary>
-        /// The block whose element shows the attributes of <paramref name="block"/>, or <c>null</c> when none does.
-        /// </summary>
-        private static Block? GetElement(Block? block) => block switch
-        {
-            HtmlBlock or RawRegionExtension.RawRegionBlock or FootnoteGroup or AsideExtension.AsideTitle => null,
-
-            // These render without a <p>: the attributes are of the <table>, the <footer>, the <li> or the <dd>.
-            ParagraphBlock { Parent: TableCell { Parent.Parent: Table table } } => table,
-            ParagraphBlock { Parent: FooterBlock footer } => footer,
-            ParagraphBlock { Parent: ListItemBlock { Parent: ListBlock { IsLoose: false } } item } => item,
-            ParagraphBlock { Parent: DefinitionItem item } when item.LastChild == block && (item.Count == 1 || item[^2] is DefinitionTerm) => item,
-            _ => block,
-        };
     }
 }

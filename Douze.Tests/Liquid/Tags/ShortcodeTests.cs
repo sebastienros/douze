@@ -96,7 +96,8 @@ public class ShortcodeTests : SiteTestBase
 
         Assert.Equal("""
             <ol>
-            <li><p>Install the package</p>
+            <li>
+            <p>Install the package</p>
             <div class="tabs">
 
             <section data-label="npm"><pre data-lang="bash"><code class="language-bash">npm install x
@@ -108,7 +109,8 @@ public class ShortcodeTests : SiteTestBase
 
             </div>
             </li>
-            <li><p>Run it</p>
+            <li>
+            <p>Run it</p>
             </li>
             </ol>
 

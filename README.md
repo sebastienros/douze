@@ -491,7 +491,7 @@ markdown:
 ```
 
 Without the section, Markdown is CommonMark with no extension. With it, `extensions` defaults to the list above; it
-takes Markdig's names, and `advanced`, Markdig's set without `autoidentifiers` (heading ids are the `headings`
+takes `Meziantou.Framework.Markdown` extension names, and `advanced`, the full set without `autoidentifiers` (heading ids are the `headings`
 step's). An unknown name is an error (`unknown Markdown extension 'tabels'; did you mean 'pipetables'?`). The
 `extensions` option of a `markdown` step replaces the extensions for that step and keeps the other settings.
 

@@ -1,55 +1,67 @@
-using Markdig;
-using Markdig.Helpers;
-using Markdig.Renderers;
-using Markdig.Syntax;
-using Markdig.Syntax.Inlines;
+using System.Text;
 
 namespace Douze.Markdown;
 
 /// <summary>
 /// Turns the straight apostrophe of a word (<c>it's</c>, <c>80's</c>) into a typographic one (<c>’</c>) in the text of
-/// a document, which Markdig's smart punctuation leaves alone: a <c>'</c> right after a letter or a digit, outside code,
-/// HTML and raw regions. Added with the <c>smartypants</c> extension.
+/// a document, which SmartyPants leaves alone: a <c>'</c> right after a letter or a digit, outside code, HTML and raw
+/// regions. Used when the <c>smartypants</c> extension is enabled.
 /// </summary>
-internal sealed class ApostropheExtension : IMarkdownExtension
+internal static class ApostropheExtension
 {
-    public void Setup(MarkdownPipelineBuilder pipeline)
+    public static string Replace(string text)
     {
-        pipeline.DocumentProcessed -= Process;
-        pipeline.DocumentProcessed += Process;
-    }
+        var index = text.IndexOf('\'');
 
-    public void Setup(MarkdownPipeline pipeline, IMarkdownRenderer renderer)
-    {
-    }
-
-    private static void Process(MarkdownDocument document)
-    {
-        foreach (var literal in document.Descendants<LiteralInline>())
+        if (index < 0)
         {
-            var text = literal.Content;
+            return text;
+        }
 
-            if (text.IndexOf('\'') < 0)
+        char[]? buffer = null;
+
+        for (var i = Math.Max(1, index); i < text.Length; i++)
+        {
+            if (text[i] == '\'' && char.IsLetterOrDigit(text[i - 1]))
             {
-                continue;
-            }
-
-            var span = text.AsSpan();
-            var result = (char[]?)null;
-
-            for (var i = 1; i < span.Length; i++)
-            {
-                if (span[i] == '\'' && char.IsLetterOrDigit(span[i - 1]))
-                {
-                    result ??= span.ToArray();
-                    result[i] = '’';
-                }
-            }
-
-            if (result != null)
-            {
-                literal.Content = new StringSlice(new string(result));
+                buffer ??= text.ToCharArray();
+                buffer[i] = '’';
             }
         }
+
+        return buffer == null ? text : new string(buffer);
+    }
+
+    public static bool NeedsReplacement(ReadOnlySpan<char> text)
+    {
+        for (var i = 1; i < text.Length; i++)
+        {
+            if (text[i] == '\'' && char.IsLetterOrDigit(text[i - 1]))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public static string Replace(ReadOnlySpan<char> text)
+    {
+        if (!NeedsReplacement(text))
+        {
+            return text.ToString();
+        }
+
+        var buffer = text.ToArray();
+
+        for (var i = 1; i < buffer.Length; i++)
+        {
+            if (buffer[i] == '\'' && char.IsLetterOrDigit(buffer[i - 1]))
+            {
+                buffer[i] = '’';
+            }
+        }
+
+        return new string(buffer);
     }
 }

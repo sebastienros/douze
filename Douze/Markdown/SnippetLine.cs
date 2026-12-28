@@ -12,6 +12,12 @@ namespace Douze.Markdown;
 internal sealed record SnippetLine(string Path, string? Region, string Options, string Attributes, string? Title)
 {
     /// <summary>
+    /// Whether a line, without its indentation, is an import: what follows the marker is always a path.
+    /// </summary>
+    public static bool IsImport(ReadOnlySpan<char> line) =>
+        line.StartsWith(SnippetExtension.Marker, StringComparison.Ordinal) && line[SnippetExtension.Marker.Length..].TrimStart() is [not '<', ..];
+
+    /// <summary>
     /// Reads a line, or returns null when it is not an import.
     /// </summary>
     /// <param name="line">The line, without its indentation.</param>
@@ -22,17 +28,12 @@ internal sealed record SnippetLine(string Path, string? Region, string Options, 
     /// </remarks>
     public static SnippetLine? Parse(ReadOnlySpan<char> line, bool attributes)
     {
-        if (!line.StartsWith(SnippetExtension.Marker, StringComparison.Ordinal))
+        if (!IsImport(line))
         {
             return null;
         }
 
         var text = line[SnippetExtension.Marker.Length..].Trim();
-
-        if (text.IsEmpty || text[0] == '<')
-        {
-            return null;
-        }
 
         if (text[^1] is '}' or ']')
         {

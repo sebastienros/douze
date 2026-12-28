@@ -4,7 +4,7 @@ description: How Douze renders Markdown pages, its extensions, asides and tabs, 
 liquid: false
 ---
 
-Douze renders Markdown with [Markdig](https://github.com/xoofx/markdig). A `.md` page is a Liquid template first and
+Douze renders Markdown with [Meziantou.Framework.Markdown](https://github.com/meziantou/Meziantou.Framework). A `.md` page is a Liquid template first and
 Markdown second, as in Eleventy: tags and variables run, then Markdown renders what they produced. This page covers
 the Markdown flavor and its extensions, asides, tabs, relative links and images, code fences, and the ways to mix Liquid and
 Markdown.
@@ -20,8 +20,8 @@ markdown:
   extensions: [pipetables, footnotes, tasklists, definitionlists, attributes, autolinks, alerts, customcontainers]
 ```
 
-`extensions` takes Markdig's names (`pipetables`, `gfm-pipetables`, `footnotes`, `emojis`, `smartypants`,
-`mathematics`, `figures`, `abbreviations`...). `advanced` is Markdig's set without `autoidentifiers`, because heading
+`extensions` takes standard extension names (`pipetables`, `gfm-pipetables`, `footnotes`, `emojis`, `smartypants`,
+`mathematics`, `figures`, `abbreviations`...). `advanced` is the full set without `autoidentifiers`, because heading
 ids are the job of the [headings step](../reference/steps/headings.md). `strikethrough` is `~~text~~` without the rest
 of `emphasisextras`. `smartypants` also turns the apostrophe of `it's` into `’`. An unknown name stops the build with
 a suggestion. `mathematics` and `diagrams` only write markup for a script of the site: `math: true` and `mermaid: true` render
@@ -454,7 +454,7 @@ own: `<<< @/src/client.ts{#create .wide}`, or `<<< @/src/client.ts{2}[Create an 
 
 A path can have brackets, such as `<<< @/app/[slug]/page.tsx[My page]`: the title is what is in the brackets at the end.
 
-The import is on a line of its own, after a blank line when text comes before, in a list item or an aside too.
+The import is on a line of its own, between blank lines, in a list item or an aside too.
 [Highlighting](syntax-highlighting.md), [checks](syntax-highlighting.md#check-the-samples) and
 [hovers](code-hovers.md) see a fence like any other. A page that stays Markdown (`markdown: false`), and the Markdown
 copies of [`fork`](../reference/steps/fork.md), have the fence.

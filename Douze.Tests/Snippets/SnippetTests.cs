@@ -240,6 +240,58 @@ public class SnippetTests : CacheTestBase
         Assert.Equal(html, await RenderAsync(markdown));
     }
 
+    /// <summary>
+    /// An import is one line, whatever follows it.
+    /// </summary>
+    [Theory]
+    [InlineData("<<< @/a.cs\ntext\n<<< @/a.cs", "{0}<p>text\n&lt;&lt;&lt; @/a.cs</p>\n")]
+    [InlineData("<<< @/a.cs\n<<< @/a.cs", "{0}{0}")]
+    [InlineData("<<< @/a.cs\r\n<<< @/a.cs\r\n", "{0}{0}")]
+    [InlineData("<<< @/a.cs\n# Title", "{0}<h1>Title</h1>\n")]
+    [InlineData("<<< @/a.cs\n***", "{0}<hr />\n")]
+    [InlineData("  <<< @/a.cs  \n- a", "{0}<ul>\n<li>a</li>\n</ul>\n")]
+    [InlineData("> <<< @/a.cs", "<blockquote>\n{0}</blockquote>\n")]
+    [InlineData("- <<< @/a.cs", "<ul>\n<li>\n{0}</li>\n</ul>\n")]
+    [InlineData("{.wide}\n\n<<< @/a.cs", "<pre data-lang=\"cs\"><code class=\"language-cs wide\">code\n</code></pre>\n")]
+    public async Task WhatIsAroundAnImport(string markdown, string html)
+    {
+        await Source.WriteTextFileAsync("/a.cs", "code");
+
+        Assert.Equal(html.Replace("{0}", "<pre data-lang=\"cs\"><code class=\"language-cs\">code\n</code></pre>\n", StringComparison.Ordinal), await RenderAsync(markdown));
+    }
+
+    /// <summary>
+    /// Markdown reads these with the next line, and would show the import as the text of a heading or a term.
+    /// </summary>
+    [Theory]
+    [InlineData("<<< @/a.cs\n---")]
+    [InlineData("<<< @/a.cs\n===")]
+    [InlineData("<<< @/a.cs\n: text")]
+    public async Task ALineThatMakesAnImportSomethingElseIsAnError(string markdown)
+    {
+        await Source.WriteTextFileAsync("/a.cs", "code");
+
+        foreach (var data in new[] { "title: T", "markdown: false" })
+        {
+            Assert.Equal(
+                "error: markdown: /page/index.md(6,3): snippet: the line after an import must be empty",
+                await ErrorAsync($"---\n{data}\n---\n- a\n\n  {markdown.Replace("\n", "\n  ", StringComparison.Ordinal)}\n"));
+        }
+    }
+
+    [Fact]
+    public async Task InACellOfAGridTable()
+    {
+        await Source.WriteTextFileAsync("/a.cs", "code");
+        await Source.WriteTextFileAsync("/_content/page.md", "+-------------+---+\n| <<< @/a.cs  | b |\n+-------------+---+\n");
+        Site = await SiteOptions.DetectAsync(Source, Output, null, null, null, new MarkdownOptions { Extensions = ["gridtables", "snippets"] });
+        await BuildSuccessfullyAsync();
+        Assert.Contains("<td>\n<pre data-lang=\"cs\"><code class=\"language-cs\">code\n</code></pre>\n</td>", await Output.ReadAllTextAsync("/page/index.html"));
+
+        await Source.WriteTextFileAsync("/_content/page.md", "text\n\n+-------------+---+\n| <<< @/b.cs  | b |\n+-------------+---+\n");
+        Assert.Equal("error: markdown: /page/index.md(3,1): snippet: '@/b.cs' does not exist", Assert.Single((await BuildAsync()).Errors).ToString());
+    }
+
     [Fact]
     public async Task WithoutTheExtensionItIsText()
     {
@@ -266,7 +318,7 @@ public class SnippetTests : CacheTestBase
         const string code = "<pre data-lang=\"cs\"><code class=\"language-cs\">1\n\n2\n</code></pre>";
 
         Assert.Equal(
-            $"<ol>\n<li><p>One</p>\n{code}\n</li>\n<li><p>Two</p>\n</li>\n</ol>\n<aside aria-label=\"Tip\" class=\"aside aside--tip\"><p class=\"aside__title\" aria-hidden=\"true\">Tip</p>\n<div class=\"aside__content\">\n{code}\n</div>\n</aside>\n{code}\n",
+            $"<ol>\n<li>\n<p>One</p>\n{code}\n</li>\n<li>\n<p>Two</p>\n</li>\n</ol>\n<aside aria-label=\"Tip\" class=\"aside aside--tip\"><p class=\"aside__title\" aria-hidden=\"true\">Tip</p>\n<div class=\"aside__content\">\n{code}\n</div>\n</aside>\n{code}\n",
             await RenderAsync("1. One\n\n   <<< @/a.cs\n2. Two\n\n:::tip\n<<< @/a.cs\n:::\n\n{% include_markdown \"./partial.md\" %}\n"));
     }
 
@@ -494,6 +546,20 @@ public class SnippetTests : CacheTestBase
 
         await Source.WriteTextFileAsync("/_includes/group.html", "{% markdown %}\n<<< @src/a.cs\n{% endmarkdown %}");
         Assert.Contains("'@src/a.cs' is relative to a page", Assert.Single((await GroupAsync()).Errors).ToString());
+    }
+
+    /// <summary>
+    /// The path of an import does not make the page one whose links are read.
+    /// </summary>
+    [Theory]
+    [InlineData("<<< @/src/a.cs", false)]
+    [InlineData("a < src, <<", false)]
+    [InlineData("a < b <img src=x>", true)]
+    [InlineData("<<<a href='b.md'>b</a>", true)]
+    [InlineData("<<< @/src/a.cs\n\n[b](b.md)", true)]
+    public void AnImportIsNotALink(string markdown, bool expected)
+    {
+        Assert.Equal(expected, LinkRewriter.MayHaveRelativeLinks(markdown));
     }
 
     [Fact]

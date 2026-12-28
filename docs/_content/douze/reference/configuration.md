@@ -226,7 +226,7 @@ markdown:
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `extensions` | string or list | `[pipetables, footnotes, tasklists, definitionlists, attributes, autolinks, alerts, customcontainers]` | Markdig extensions, applied in order but `attributes` last. |
+| `extensions` | string or list | `[pipetables, footnotes, tasklists, definitionlists, attributes, autolinks, alerts, customcontainers]` | Markdown extensions, applied in order but `attributes` last. |
 | `aside` | mapping | see below | How `:::note` containers and `> [!NOTE]` alerts render. |
 | `links` | `true` or `false` | `true` | Relative links to `.md` files become the urls of their pages, and relative images and links to other files lead to the file next to the page's source: see [Links](steps/markdown.md#links). |
 | `broken-links` | `warn`, `fail` or `ignore` | `warn` | What a link to a `.md` file that does not exist, or is not published (`permalink: false`), does: log a warning in every build (unless a [`check-links`](steps/check-links.md) step reports it), fail the build, or nothing. |
@@ -251,12 +251,12 @@ See [Diagrams and math](../guide/diagrams-and-math.md) for `math`, `mermaid`, `g
 
 ### extensions
 
-The names are Markdig's: `common`, `advanced`, `alerts`, `pipetables`, `gfm-pipetables`, `emphasisextras`,
+The available names are: `common`, `advanced`, `alerts`, `pipetables`, `gfm-pipetables`, `emphasisextras`,
 `listextras`, `hardlinebreak`, `footnotes`, `footers`, `citations`, `attributes`, `gridtables`, `abbreviations`,
 `emojis`, `definitionlists`, `customcontainers`, `figures`, `mathematics`, `bootstrap`, `medialinks`, `smartypants`,
 `tasklists`, `diagrams`, `nofollowlinks`, `noopenerlinks`, `noreferrerlinks`, `nohtml`, `yaml`, `nonascii-noescape`,
 `autolinks`, `globalization`, `cjk-friendly-emphasis`, plus `none`, and `strikethrough`, Douze's `emphasisextras`
-without subscript, superscript, inserted and marked text. `snippets` is Douze's too, for [imports of code](../guide/markdown.md#import-code). [`attributes`](#attributes) is Douze's own. `advanced` is Markdig's set without `autoidentifiers`:
+without subscript, superscript, inserted and marked text. `snippets` is Douze's too, for [imports of code](../guide/markdown.md#import-code). [`attributes`](#attributes) is Douze's own. `advanced` is the full set without `autoidentifiers`:
 heading ids are the [headings step](steps/headings.md)'s. `mathematics` and `diagrams` write markup for a script of the site,
 and are not needed for `math` and `mermaid`.
 

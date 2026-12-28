@@ -13,7 +13,7 @@ namespace Douze.Workflow.Steps;
 /// <c>douze.yml</c>, <see cref="BuildContext.Markdown"/>) and changes the extension to <c>.html</c>, so that later
 /// steps match the result on <c>**/*.html</c> and its content type is <c>text/html</c>. A file whose <c>markdown</c>
 /// resolves to <c>false</c> (front matter, or folder or site data) passes through as it is. <c>with.extensions</c>
-/// (<c>none</c>, <c>advanced</c>, or a list of Markdig extension names) replaces the extensions of the site's pipeline
+/// (<c>none</c>, <c>advanced</c>, or a list of Markdown extension names) replaces the extensions of the site's pipeline
 /// for this step, keeping its other options.
 /// </summary>
 internal sealed class MarkdownStep : Step, IMapStep
