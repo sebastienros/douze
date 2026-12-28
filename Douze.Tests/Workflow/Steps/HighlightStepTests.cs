@@ -204,14 +204,17 @@ public sealed class HighlightStepTests : CacheTestBase
     [Theory]
     [InlineData("")]
     [InlineData("lang-")]
+    [InlineData("wi")]
     public async Task TheClassOfTheLanguageIsNotAnAttribute(string prefix)
     {
         Site = new SiteOptions { Source = Source, Output = Output, Markdown = new MarkdownOptions { CodeClassPrefix = prefix } };
 
-        var html = await RenderAsync(Fence("JS", "let a;") + Fence("js", "let b;", "{.wide}"));
+        var html = await RenderAsync(Fence("JS", "let a;") + Fence("js", "let b;", "{.wide}") + Fence("", "x", "{.wide}") + Fence("c\\+\\+", "int a;"));
 
         Assert.Contains("<figure class=\"code code-code\" data-language=\"js\">", html);
         Assert.Contains("<figure class=\"code code-code wide\" data-language=\"js\">", html);
+        Assert.Contains("<figure class=\"code code-code wide\" data-language=\"\">", html);
+        Assert.Contains("<figure class=\"code code-code\" data-language=\"c++\">", WebUtility.HtmlDecode(html));
     }
 
     [Theory]

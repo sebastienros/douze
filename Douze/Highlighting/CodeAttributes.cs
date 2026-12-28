@@ -108,12 +108,7 @@ internal sealed record CodeAttributes(string? Id, string? Class, IReadOnlyDictio
         {
             var name = value[range];
 
-            // A <pre> that Markdown did not write has the language in the class only.
-            var isLanguage = name.IsEmpty || (classPrefix.Length > 0
-                ? name.StartsWith(classPrefix, StringComparison.OrdinalIgnoreCase)
-                : name.Equals(language, StringComparison.OrdinalIgnoreCase));
-
-            if (!isLanguage)
+            if (!name.IsEmpty && !IsLanguage(name, language, classPrefix))
             {
                 (classes ??= []).Add(name.ToString());
             }
@@ -121,6 +116,16 @@ internal sealed record CodeAttributes(string? Id, string? Class, IReadOnlyDictio
 
         return classes == null ? null : string.Join(' ', classes);
     }
+
+    /// <summary>
+    /// Whether a class is the one that Markdown writes for the language: <c>language-js</c> for <c>js</c>. A block whose
+    /// language is not known, which Markdown may not have written, can have that of HTML.
+    /// </summary>
+    private static bool IsLanguage(ReadOnlySpan<char> name, string language, string classPrefix) => language.Length == 0
+        ? name.StartsWith("language-", StringComparison.OrdinalIgnoreCase)
+        : name.Length == classPrefix.Length + language.Length
+            && name.StartsWith(classPrefix, StringComparison.OrdinalIgnoreCase)
+            && name.EndsWith(language, StringComparison.OrdinalIgnoreCase);
 
     private static string Decode(ReadOnlySpan<char> value) => value.Contains('&') ? WebUtility.HtmlDecode(value.ToString()) : value.ToString();
 
