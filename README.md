@@ -1222,6 +1222,8 @@ Two steps check the links of the built site. `links` (HTML pages after `layout`)
 /docs/a/index.html (/_content/docs/a.md): missing anchor '#setup' in '/docs/c/' (line 57)
 ```
 
+- The line is the one of the source file. A link that is not in it (a layout's, a shortcode's) has its line in the HTML of
+  the page: `(line 96 of the HTML)`.
 - Urls resolve like a static server: relative to the page, `/a/b/` to `/a/b/index.html`; with `extensionless: true`,
   `/a/b` to `/a/b/index.html` or `/a/b.html` too. Queries are ignored. Fragments are checked against the target's
   anchors when the target is a page `links` scanned (`anchors: false` turns this off; `#` and `#top` are always valid).
@@ -1233,7 +1235,7 @@ Two steps check the links of the built site. `links` (HTML pages after `layout`)
   itself is cached like any step: add `incremental: false` to run it on every build.
 - For a site served under a folder, `links` with `base-path: true` adds the path of `site.url` to the links of the pages
   (`/guide/` is written `/my-site/guide/`), and `douze serve` serves the site under it.
-- `check-links` reads metadata only: an edit that changes no link, anchor or `page.date` of any page (a layout's) does
+- `check-links` reads metadata, and the source files of the pages with a broken link: an edit that changes no link, anchor or `page.date` of any page (a layout's) does
   not run it again. Warnings are reported again when it is replayed.
 
 # dotnet-api

@@ -43,6 +43,9 @@ internal static unsafe partial class NativeFile
     private const int O_CLOEXEC = 0x80000;
     private const uint Mode0666 = 0x1B6;
 
+    // The Windows functions take longer paths only with a prefix, which the managed APIs add (MAX_PATH for a folder).
+    private const int MaxShortPath = 248;
+
     private const int EPERM = 1;
     private const int ENOENT = 2;
     private const int EINTR = 4;
@@ -50,6 +53,7 @@ internal static unsafe partial class NativeFile
     private const int ENOSYS = 38;
 
     private static volatile bool s_statxAvailable = OperatingSystem.IsLinux();
+    private static volatile bool s_statByNameAvailable = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 26100);
     private static volatile bool s_linuxFastIo = OperatingSystem.IsLinux() && Environment.Is64BitProcess;
 
     // Linux kernel ABI struct statx (fixed layout across x86-64, aarch64, glibc and musl; <linux/stat.h>).
@@ -77,9 +81,87 @@ internal static unsafe partial class NativeFile
                 return result == 1;
             }
         }
+        else if (s_statByNameAvailable && path.Length < MaxShortPath)
+        {
+            var result = TryStatByName(path, out metadata);
+
+            if (result >= 0)
+            {
+                return result == 1;
+            }
+        }
 
         return TryStatManaged(path, out metadata);
     }
+
+    /// <summary>
+    /// Reads the metadata of a file from its name, without opening it: a fifth of the cost of
+    /// <c>GetFileAttributesEx</c>, which <see cref="FileInfo"/> calls. Returns 1 for a regular file, 0 when there is
+    /// none, and -1 when the caller should use <see cref="TryStatManaged"/>: a link, whose target counts, an
+    /// unexpected error, or a Windows without the function.
+    /// </summary>
+    private static int TryStatByName(string path, out FileMetadata metadata)
+    {
+        const int FileStatBasicByNameInfo = 3;
+        const int ERROR_FILE_NOT_FOUND = 2;
+        const int ERROR_PATH_NOT_FOUND = 3;
+
+        metadata = default;
+
+        try
+        {
+            if (!GetFileInformationByName(path, FileStatBasicByNameInfo, out var info, (uint)sizeof(FileStatBasicInformation)))
+            {
+                return Marshal.GetLastPInvokeError() is ERROR_FILE_NOT_FOUND or ERROR_PATH_NOT_FOUND ? 0 : -1;
+            }
+
+            var attributes = (FileAttributes)info.FileAttributes;
+
+            if ((attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                return -1;
+            }
+
+            if ((attributes & FileAttributes.Directory) != 0)
+            {
+                return 0;
+            }
+
+            metadata = new FileMetadata(info.EndOfFile, DateTime.FromFileTimeUtc(info.LastWriteTime));
+            return 1;
+        }
+        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException)
+        {
+            s_statByNameAvailable = false;
+            return -1;
+        }
+    }
+
+    // FILE_STAT_BASIC_INFORMATION (winnt.h).
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FileStatBasicInformation
+    {
+        public long FileId;
+        public long CreationTime;
+        public long LastAccessTime;
+        public long LastWriteTime;
+        public long ChangeTime;
+        public long AllocationSize;
+        public long EndOfFile;
+        public uint FileAttributes;
+        public uint ReparseTag;
+        public uint NumberOfLinks;
+        public uint DeviceType;
+        public uint DeviceCharacteristics;
+        public uint Reserved;
+        public long VolumeSerialNumber;
+        public long FileId128Low;
+        public long FileId128High;
+    }
+
+    [LibraryImport("api-ms-win-core-file-l2-1-4", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetFileInformationByName(string path, int infoClass, out FileStatBasicInformation info, uint size);
 
     /// <summary>
     /// Same as <see cref="TryStatFile(string, out FileMetadata)"/> without allocating a combined path string when the
@@ -501,6 +583,29 @@ internal static unsafe partial class NativeFile
             return false;
         }
     }
+
+    /// <summary>
+    /// Creates a folder whose parent exists with one call on Windows, where <see cref="Directory.CreateDirectory(string)"/>
+    /// first looks for the folder and its parents. Returns false when the caller should use it: another platform (where it
+    /// starts with one <c>mkdir</c>), a long path, or any error but a folder that exists.
+    /// </summary>
+    public static bool TryCreateDirectory(string path)
+    {
+        const int ERROR_ALREADY_EXISTS = 183;
+
+        if (!OperatingSystem.IsWindows() || path.Length >= MaxShortPath)
+        {
+            return false;
+        }
+
+        // A file of this name also exists: creating a file below it fails, and the caller then creates the folder again
+        // with Directory.CreateDirectory, which throws.
+        return CreateDirectoryW(path, 0) || Marshal.GetLastPInvokeError() == ERROR_ALREADY_EXISTS;
+    }
+
+    [LibraryImport("kernel32", EntryPoint = "CreateDirectoryW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool CreateDirectoryW(string path, nint securityAttributes);
 
     [LibraryImport("libc", EntryPoint = "statx", SetLastError = true)]
     private static partial int Statx(int dirfd, byte* pathname, int flags, uint mask, StatxBuffer* buf);

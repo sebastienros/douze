@@ -6,6 +6,8 @@ using Douze.Liquid;
 using Douze.Workflow;
 using Markdig;
 using Markdig.Renderers;
+using Markdig.Syntax;
+using Markdig.Syntax.Inlines;
 
 namespace Douze.Markdown;
 
@@ -28,6 +30,9 @@ internal sealed class MarkdownRenderer
     private readonly MarkupCache? _markup;
     private readonly bool _snippets;
 
+    // The same pipeline with exact positions, which a render does not need: few builds look for the line of a link.
+    private readonly Lazy<MarkdownPipeline> _positions;
+
     /// <exception cref="ArgumentException">An extension name is invalid (the loader validates them first).</exception>
     public MarkdownRenderer(MarkdownOptions options, IFileSystem source, SourceUrls urls)
     {
@@ -35,6 +40,7 @@ internal sealed class MarkdownRenderer
         _source = source;
         _urls = urls;
         Pipeline = MarkdownPipelineFactory.Create(options);
+        _positions = new(() => MarkdownPipelineFactory.Create(options, positions: true));
         _markup = options.Math != null || options.Mermaid || options.Graphviz || options.Charts ? new MarkupCache() : null;
         _snippets = options.HasExtension(SnippetExtension.Name);
         _links = options.RewriteLinks ? new LinkRewriter(source, urls) : null;
@@ -167,6 +173,64 @@ internal sealed class MarkdownRenderer
         }
 
         return page.Directory;
+    }
+
+    /// <summary>
+    /// The links and images of a Markdown text, those of its HTML included, with the urls as they are written and the line
+    /// of each url. The url of a reference link is in its definition. What code shows is not a link.
+    /// </summary>
+    public List<HtmlLink> FindLinks(string markdown)
+    {
+        var links = new List<HtmlLink>();
+        var (position, line) = (0, 1);
+
+        foreach (var node in Markdig.Markdown.Parse(markdown, _positions.Value).Descendants())
+        {
+            switch (node)
+            {
+                case LinkInline { Url: { Length: > 0 } url } link:
+                    links.Add(new HtmlLink(url, LineOf(link.UrlSpan.IsEmpty ? link.Span.Start : link.UrlSpan.Start)));
+                    break;
+
+                case AutolinkInline { IsEmail: false } link:
+                    links.Add(new HtmlLink(link.Url, LineOf(link.Span.Start)));
+                    break;
+
+                case HtmlInline html:
+                    AddHtml(html.Tag, LineOf(html.Span.Start));
+                    break;
+
+                case HtmlBlock html:
+                    AddHtml(html.Lines.ToString(), html.Line + 1);
+                    break;
+            }
+        }
+
+        return links;
+
+        // Counted from the last link: only the definition of a reference is out of the order of the text.
+        int LineOf(int offset)
+        {
+            if (offset < position)
+            {
+                (position, line) = (0, 1);
+            }
+
+            line += markdown.AsSpan(position, offset - position).Count('\n');
+            position = offset;
+            return line;
+        }
+
+        void AddHtml(string html, int first)
+        {
+            var start = links.Count;
+            LinkScanner.Scan(html, links, []);
+
+            foreach (ref var link in System.Runtime.InteropServices.CollectionsMarshal.AsSpan(links)[start..])
+            {
+                link = link with { Line = first + link.Line - 1 };
+            }
+        }
     }
 }
 

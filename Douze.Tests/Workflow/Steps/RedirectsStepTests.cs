@@ -520,6 +520,12 @@ public class RedirectsStepTests : CacheTestBase
         Assert.Contains("/_content/z.md(4,5): 'aliases' must be an address or a list of addresses", errors);
         Assert.Contains(errors, x => x.StartsWith("/_content/z.md(5,5): an address of 'aliases' cannot have", StringComparison.Ordinal));
 
+        await Source.WriteTextFileAsync("/_content/z.md", "+++\naliases = [\n  \"/new/\",\n  { a = 1 },\n  \"../../../x\",\n]\n+++\nz");
+        errors = await ErrorsAsync();
+        Assert.Contains("/_content/z.md(3,3): '/new/' is redirected, but it is the address of '/_content/new.md'", errors);
+        Assert.Contains("/_content/z.md(4,3): 'aliases' must be an address or a list of addresses", errors);
+        Assert.Contains(errors, x => x.StartsWith("/_content/z.md(5,3): an address of 'aliases' cannot have", StringComparison.Ordinal));
+
         await Source.WriteTextFileAsync("/_content/z.md", "z");
         await Source.WriteTextFileAsync("/redirects.yml", "/a/: /new/\n/b/: \"x");
         Assert.Contains("/redirects.yml(2,6): unterminated double-quoted scalar", await ErrorsAsync(Docs(StepTestBase.With(("data", NodeValue.Create("redirects.yml"))))));

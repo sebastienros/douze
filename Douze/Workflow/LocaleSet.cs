@@ -152,6 +152,19 @@ internal sealed class LocaleSet
     }
 
     /// <summary>
+    /// The source file that <paramref name="source"/> translates, whether it exists or not: <c>/_content/a.md</c> for
+    /// <c>/_content/ja/a.md</c>; the same file when it is not in the folder of a locale.
+    /// </summary>
+    public FPath OriginalOf(FPath source)
+    {
+        var directory = source.GetDirectory();
+
+        return Contains(directory) && LocaleOfDirectory(directory) is { IsDefault: false } locale
+            ? new FPath(Root.FullName + source.FullName[(Root.FullName.Length + locale.Key.Length + 1)..])
+            : source;
+    }
+
+    /// <summary>
     /// The locale of a url: the locale whose prefix starts it (<c>/ja/x/</c>), the default locale otherwise.
     /// </summary>
     public Locale LocaleOfUrl(string url)
