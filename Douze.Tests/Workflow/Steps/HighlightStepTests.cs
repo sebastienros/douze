@@ -221,6 +221,20 @@ public sealed class HighlightStepTests : CacheTestBase
         Assert.Contains(html, await RenderAsync($"<div>\n{html}\n"));
     }
 
+    [Theory]
+    [InlineData("<!-- <pre><code title=' -->")]
+    [InlineData("<!-- <pre><code title=' --> it's >")]
+    [InlineData("<!-- <pre><code title=\" -->\n<!-- <pre><code -->")]
+    [InlineData("<!-- <pre><code> -->")]
+    [InlineData("<script>const a = '<pre><code class=\"';</script>")]
+    public async Task ATagThatIsNotClosedDoesNotHideTheNextFence(string html)
+    {
+        var result = await RenderAsync($"{html}\n\n{Fence("js", "let a;")}\n{Fence("js", "let b;", "title='b'")}");
+
+        Assert.Contains(html, result);
+        Assert.Equal(3, result.Split("<figure class=\"code code-code").Length);
+    }
+
     [Fact]
     public async Task AttributesOfTheFenceInATemplate()
     {

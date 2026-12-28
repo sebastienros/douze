@@ -955,12 +955,15 @@ internal sealed class HighlightStep : Step, IMapStep
             }
 
             var language = langStart >= 0 ? DecodeSlice(html, langStart, langLen).ToLowerInvariant() : "";
-            var attributes = CodeAttributes.Read(span[p..], language, classPrefix, out var tagLength);
+
+            // Up to the next <pre>, which a tag that nothing closes (in a comment, a script) does not hide.
+            var next = span[p..].IndexOf("<pre", StringComparison.Ordinal);
+            var attributes = CodeAttributes.Read(next < 0 ? span[p..] : span.Slice(p, next), language, classPrefix, out var tagLength);
 
             if (tagLength < 0)
             {
-                // The rest of the page is in the tag.
-                break;
+                index += 4;
+                continue;
             }
 
             var contentStart = p + tagLength;
