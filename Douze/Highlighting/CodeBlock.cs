@@ -31,7 +31,13 @@ internal sealed record CodeBlockModel(
     IReadOnlyList<CodeLine> Lines,
     IReadOnlyList<CodeSection> Sections,
     int MaxLineLength,
-    bool Popup);
+    bool Popup)
+{
+    /// <summary>
+    /// The attributes of the fence, null when it has none.
+    /// </summary>
+    public CodeAttributes? Attributes { get; init; }
+}
 
 /// <summary>
 /// A twoslash node for the popup template: <c>hover</c>, <c>query</c>, <c>error</c>, <c>highlight</c>, <c>tag</c> or

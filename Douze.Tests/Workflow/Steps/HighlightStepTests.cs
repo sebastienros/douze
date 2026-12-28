@@ -1,6 +1,7 @@
 using System.Net;
 using Douze.CodeHover;
 using Douze.FileSystems;
+using Douze.Markdown;
 using Douze.Nodes;
 using Douze.Progress;
 using Douze.Tests.Workflow.Cache;
@@ -23,6 +24,8 @@ public sealed class HighlightStepTests : CacheTestBase
         var html = Path.ChangeExtension(path, ".html");
         return await StepTestBase.TextAsync(StepTestBase.Outputs(result["highlight"]).Single(x => x.Path.ToString() == html));
     }
+
+    private void UseAttributes() => Site = new SiteOptions { Source = Source, Output = Output, Markdown = new MarkdownOptions() };
 
     private static string Fence(string language, string code, string meta = "") => $"```{language} {meta}\n{code}\n```\n";
 
@@ -176,6 +179,61 @@ public sealed class HighlightStepTests : CacheTestBase
         Assert.Equal(expected, html);
     }
 
+    [Theory]
+    [InlineData("```js {#one .wide}\nlet a;\n```", "class=\"code code-code wide\" data-language=\"js\" id=\"one\">")]
+    [InlineData("```js title=\"a.js\" {.wide .tall data-x=\"a > b\" lang=en}\nlet a;\n```", "class=\"code code-code has-title wide tall\" data-language=\"js\" data-x=\"a &gt; b\" lang=\"en\">")]
+    [InlineData("{#one}\n\n```js\nlet a;\n```", "class=\"code code-code\" data-language=\"js\" id=\"one\">")]
+    [InlineData("```JS {data-language=x hidden=\"\"}\nlet a;\n```", "class=\"code code-code\" data-language=\"js\" hidden=\"\">")]
+    [InlineData("``` {.wide}\nlet a;\n```", "class=\"code code-code wide\" data-language=\"\">")]
+    // An indented block, and those that Markdown did not write.
+    [InlineData("{.wide}\n\n    let a;", "class=\"code code-code wide\" data-language=\"\">")]
+    [InlineData("<pre><code class='language-js wide' ID=one hidden title=\"a>b\">let a;</code></pre>", "class=\"code code-code wide\" data-language=\"\" id=\"one\" hidden=\"\" title=\"a&gt;b\">")]
+    [InlineData("<pre><code class=language-js>let a;</code></pre>", "class=\"code code-code\" data-language=\"\">")]
+    public async Task AttributesOfTheFence(string markdown, string expected)
+    {
+        UseAttributes();
+        var html = await RenderAsync(markdown + "\n");
+
+        Assert.StartsWith("<figure " + expected, html);
+        Assert.DoesNotContain("<code ", html);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("lang-")]
+    public async Task TheClassOfTheLanguageIsNotAnAttribute(string prefix)
+    {
+        Site = new SiteOptions { Source = Source, Output = Output, Markdown = new MarkdownOptions { CodeClassPrefix = prefix } };
+
+        var html = await RenderAsync(Fence("JS", "let a;") + Fence("js", "let b;", "{.wide}"));
+
+        Assert.Contains("<figure class=\"code code-code\" data-language=\"js\">", html);
+        Assert.Contains("<figure class=\"code code-code wide\" data-language=\"js\">", html);
+    }
+
+    [Theory]
+    [InlineData("<pre><code class=\"a>let a;</code></pre>")]
+    [InlineData("<pre><code class")]
+    [InlineData("<pre><code")]
+    [InlineData("<pre><codes>let a;</codes></pre>")]
+    public async Task ATagThatIsNotCodeIsLeftAlone(string html)
+    {
+        Assert.Contains(html, await RenderAsync($"<div>\n{html}\n"));
+    }
+
+    [Fact]
+    public async Task AttributesOfTheFenceInATemplate()
+    {
+        UseAttributes();
+        await Source.WriteTextFileAsync("/_includes/block.liquid", "[{{ code.id }}|{{ code.class }}|{% for a in code.attributes %}{{ a[0] }}={{ a[1] }};{% endfor %}|{{ code.attributes.data-x }}]");
+
+        var html = await RenderAsync(
+            Fence("js", "let a;", "{#one .wide .tall data-x=1 data-y=2}") + "\n" + Fence("js", "let b;"),
+            StepTestBase.With(("templates", new NodeObject { ["block"] = NodeValue.Create("block.liquid") })));
+
+        Assert.Equal("[one|wide tall|data-x=1;data-y=2;|1]\n[|||]\n", html);
+    }
+
     [Fact]
     public async Task UnknownLanguagesArePlainTextWithAWarning()
     {
@@ -291,6 +349,7 @@ public sealed class HighlightStepTests : CacheTestBase
     [Fact]
     public async Task DefaultRendererMatchesLiquidTemplatesByteForByte()
     {
+        UseAttributes();
         var assembly = typeof(Douze.Workflow.Steps.HighlightStep).Assembly;
         static string ReadEmbedded(System.Reflection.Assembly a, string name)
         {
@@ -308,6 +367,8 @@ public sealed class HighlightStepTests : CacheTestBase
             + Fence("bash", "# comment\necho 'hello' && true")
             + Fence("js", "let a = 1;\nlet b = 2;\nlet c = 3;\nlet d = 4;", """{1} ins={2} del={"Gone's + <1>":3} "c" /(d) =/ collapse={2-3}""")
             + Fence("js", "const plain = 1;", "frame=none")
+            + Fence("js", "let e;", "title=\"a.js\" {#one's .wide .tall data-x=\"a & <b>\" data-language=x}")
+            + Fence("bash", "echo", "{data-y=1}")
             + $"<pre data-lang=\"ts\" data-meta=\"twoslash\" data-twoslash=\"{WebUtility.HtmlEncode(twoslash)}\"><code>const answer = 42;\nanswer.toFixed();</code></pre>\n";
 
         var directHtml = await RenderAsync(doc, path: "/docs/direct.md");
@@ -318,6 +379,7 @@ public sealed class HighlightStepTests : CacheTestBase
         })), path: "/docs/liquid.md");
 
         Assert.Equal(liquidHtml, directHtml);
+        Assert.Contains("<figure class=\"code code-terminal\" data-language=\"bash\" data-y=\"1\">", directHtml);
     }
 
     [Fact]

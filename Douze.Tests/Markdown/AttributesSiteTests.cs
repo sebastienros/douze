@@ -91,7 +91,9 @@ public class AttributesSiteTests : CacheTestBase
 
         await BuildCachedAsync(Workflow());
 
-        Assert.Equal(await ReadAsync("/a.html"), (await ReadAsync("/b.html")).Replace(" data-x=\"1\"", "").Replace("wide ", ""));
+        var html = await ReadAsync("/b.html");
+        Assert.StartsWith("<figure class=\"code code-code has-title wide\" data-language=\"js\" data-x=\"1\">", html);
+        Assert.Equal(await ReadAsync("/a.html"), html.Replace(" data-x=\"1\"", "").Replace(" wide", ""));
     }
 
     [Fact]

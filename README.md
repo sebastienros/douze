@@ -1081,15 +1081,16 @@ grammars and themes (the grammars of VS Code and of most highlighters for the we
   removed: `title-from-comment`), `frame=code|terminal|none` (terminal languages get a terminal frame), line markers
   `{1,3-5}`, `ins={2}`, `del={3}` (`{"Label":2-3}` labels them), inline markers `"text"` and `/regex/` (keyed the same
   way), `diff` fences (with `lang=ts` to highlight the code), `collapse={4-10}` with `collapseStyle`,
-  `showLineNumbers` and `startLineNumber=`, `wrap`. Every option is also given to the template.
+  `showLineNumbers` and `startLineNumber=`, `wrap`. Every option is also given to the template. The attributes of a
+  fence (`{#id .class key=value}`) are set on the `<figure>`.
 - Twoslash: a fence with a `data-twoslash` attribute (from `hover-typescript`, `hover-csharp` or `hover-go`) gets its
   popups: the hovered code wraps the hover's type (highlighted as a block of its own, in the fence's language),
   documentation (Markdown) and tags; errors, queries, highlights and custom tags too.
 - Markup: Liquid templates of the includes folder render a block (`templates: { block: code/block.liquid }`, given
   `code`: `language`, `title`, `frame`, `terminal`, `copy` (the code to copy, without the comment lines of a terminal),
-  `options`, `lines` (each with `html`, `text`, `number`, `marker`, `label`, `indent`), `rows` (the lines grouped in
-  collapsed `section`s), `line_numbers`, `wrap`, `popup`) and an annotation (`templates: { popup: ... }`, given `node`:
-  `kind`, `content`, `type`, `docs`, `tags`, `text`...). Douze's defaults write
+  `options`, `id`, `class`, `attributes`, `lines` (each with `html`, `text`, `number`, `marker`, `label`, `indent`),
+  `rows` (the lines grouped in collapsed `section`s), `line_numbers`, `wrap`, `popup`) and an annotation
+  (`templates: { popup: ... }`, given `node`: `kind`, `content`, `type`, `docs`, `tags`, `text`...). Douze's defaults write
   `<figure class="code"><figcaption>...</figcaption><pre><code><span class="line">...` and the twoslash classes of
   other renderers (`twoslash-hover`, `twoslash-popup`); `stylesheet` writes a stylesheet for them. The templates read
   the page's data like any template (its `lang`, the `t` filter).
