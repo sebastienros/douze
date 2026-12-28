@@ -1246,7 +1246,10 @@ when `with.extensionless: true`), then the fragment against the target's `anchor
 `error: check-links: /docs/a/index.html: broken link '/docs/b/' (line 42)` and `... missing anchor '#setup' in
 '/docs/b/'`; `errors: warn` reports warnings instead (named like `check-code` and the hover steps: `errors: fail`
 is the default). The page is named by its output path and, when it differs, its source (`/docs/a/index.html
-(/_content/docs/a.md)`); the line is the output's. Queries are ignored, `#` and `#top` are always valid, text
+(/_content/docs/a.md)`). The line is the one of the source file, which is read for the pages with a broken link only
+(`Markdown/SourceLinks.cs`: a link is found by its url, or by the file that it leads to, in the text and then in the
+front matter), or the one of the HTML (`(line 42 of the HTML)`) when the file does not have the link. The unit depends
+on the source files it read, for the warnings of a replayed check. Queries are ignored, `#` and `#top` are always valid, text
 fragments (`#:~:text=`) are not checked, and a fragment is checked only when the target is a page `links` scanned (a
 PDF's `#page=2` is not). Non-http schemes (`mailto:`, `tel:`, `data:`, `javascript:`) are not checked. `ignore` globs
 match the resolved link target (`/reference/api/x/`); an `ignore` entry that starts with `http://` or `https://` is a

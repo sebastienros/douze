@@ -99,13 +99,7 @@ internal sealed class NpmLockInstaller
             }
 
             await File.WriteAllTextAsync(Path.Combine(temporary, Marker), $"{lockFile.Hash} {lockFile.Packages.Length}\n", ct);
-
-            if (Directory.Exists(folder))
-            {
-                Directory.Delete(folder, recursive: true);
-            }
-
-            Directory.Move(temporary, folder);
+            await ToolInstaller.MoveIntoPlaceAsync(temporary, folder, ct);
         }
         finally
         {
