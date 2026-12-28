@@ -203,6 +203,7 @@ public class ForkStepTests : StepTestBase
     [InlineData("> x <a\n> href=\"b.md\">b</a>", "> x <a\n> href=\"/docs/b/index.html.md\">b</a>")]
     [InlineData("> - > <p>\n>   > <a\n>   > href=\"b.md\"\n>   > >b</a></p>", "> - > <p>\n>   > <a\n>   > href=\"/docs/b/index.html.md\"\n>   > >b</a></p>")]
     [InlineData("<p><a\nhref=\"b.md\"\n>b</a></p>", "<p><a\nhref=\"/docs/b/index.html.md\"\n>b</a></p>")]
+    [InlineData("> <p>\n> <img srcset=\"pic.png 1x,\n> pic.png?a&amp;b 2x\">\n> </p>", "> <p>\n> <img srcset=\"/docs/pic.png 1x,\n> /docs/pic.png?a&amp;b 2x\">\n> </p>")]
     // What Markdown would read in another way is encoded.
     [InlineData("[b](b.md#a\\\\)", "[b](/docs/b/index.html.md#a%5C)")]
     [InlineData("[b](b.md?a=1&b=2&amp;copy;=3)", "[b](/docs/b/index.html.md?a=1&b=2&amp;copy;=3)")]

@@ -509,46 +509,33 @@ internal sealed partial class LinkRewriter
 
         foreach (var (start, end, kind) in links)
         {
-            var value = html[start..end];
-
-            if (value.Contains('&'))
-            {
-                value = WebUtility.HtmlDecode(value);
-            }
-
-            var rewritten = kind == LinkKind.Srcset
-                ? await RewriteSrcsetAsync(value, page)
-                : value.Trim() is { Length: > 0 } url ? await RewriteUrlAsync(url, canBePage: kind == LinkKind.Href, page) : null;
-
-            if (rewritten == null)
-            {
-                continue;
-            }
-
             var quoted = html[start - 1] is '"' or '\'';
-            var encoded = EncodeAttribute(rewritten);
 
-            changes.Add((start, end, quoted ? encoded : $"\"{encoded}\""));
+            // Each url of a list is replaced by itself: the text between them can have several lines. Without quotes, there
+            // is only one.
+            if (kind == LinkKind.Srcset && quoted)
+            {
+                foreach (var range in LinkScanner.SrcsetUrls(html[start..end]))
+                {
+                    await AddAsync(start + range.Start.Value, start + range.End.Value);
+                }
+            }
+            else
+            {
+                await AddAsync(start, end);
+            }
+
+            async ValueTask AddAsync(int from, int to)
+            {
+                if (WebUtility.HtmlDecode(html[from..to]).Trim() is { Length: > 0 } url && await RewriteUrlAsync(url, canBePage: kind == LinkKind.Href, page) is { } rewritten)
+                {
+                    var encoded = EncodeAttribute(rewritten);
+                    changes.Add((from, to, quoted ? encoded : $"\"{encoded}\""));
+                }
+            }
         }
 
         return changes;
-    }
-
-    private async ValueTask<string?> RewriteSrcsetAsync(string srcset, LinkedPage page)
-    {
-        StringBuilder? builder = null;
-        var position = 0;
-
-        foreach (var range in LinkScanner.SrcsetUrls(srcset))
-        {
-            if (await RewriteUrlAsync(srcset[range], canBePage: false, page) is { } rewritten)
-            {
-                (builder ??= new StringBuilder()).Append(srcset, position, range.Start.Value - position).Append(rewritten);
-                position = range.End.Value;
-            }
-        }
-
-        return builder?.Append(srcset, position, srcset.Length - position).ToString();
     }
 
     private static string EncodeAttribute(string value)
