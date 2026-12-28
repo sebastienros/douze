@@ -91,7 +91,7 @@ public class LiquidTagTests : CacheTestBase
               %}
             """);
 
-        Assert.Equal("<ul>\n<li><p>item</p>\n<p>First 2.0</p>\n<p>Second</p>\n</li>\n</ul>\n", html);
+        Assert.Equal("<ul>\n<li>\n<p>item</p>\n<p>First 2.0</p>\n<p>Second</p>\n</li>\n</ul>\n", html);
     }
 
     [Fact]
@@ -149,7 +149,8 @@ public class LiquidTagTests : CacheTestBase
             %}
             </code></pre>
             <ul>
-            <li><p>item</p>
+            <li>
+            <p>item</p>
             <pre><code>{% liquid echo k %}
             {% liquid
               bogus

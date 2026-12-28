@@ -1,14 +1,11 @@
 using System.Collections.Concurrent;
 using System.Globalization;
-using System.Net;
 using System.Text;
 using Douze.FileSystems;
 using Douze.Highlighting;
 using Douze.Liquid;
 using Douze.Workflow;
-using Markdig.Renderers;
-using Markdig.Renderers.Html;
-using Markdig.Syntax;
+using Meziantou.Framework.Markdown;
 
 namespace Douze.Markdown;
 
@@ -95,7 +92,7 @@ internal sealed class RenderedMarkup(MarkdownOptions options, MarkupCache cache,
     /// <param name="message">What is wrong.</param>
     public void Fail(string text, int line, int textLine, int column, string message) => _errors.Add((text, line, textLine, column, message));
 
-    public void WriteFormula(HtmlRenderer renderer, string tex, bool display, int line)
+    public void WriteFormula(MarkdownHtmlWriter writer, string tex, bool display, int line)
     {
         var math = options.Math!;
         tex = tex.Trim();
@@ -118,7 +115,7 @@ internal sealed class RenderedMarkup(MarkdownOptions options, MarkupCache cache,
 
             // Before the first formula: the stylesheet of a page without one is not needed. A page rendered in several
             // parts (the bodies of shortcodes) may have it more than once; a browser loads it once.
-            renderer.Write(FormulaRenderer.Link(math));
+            writer.WriteRawHtml(FormulaRenderer.Link(math));
 
             if (step != null)
             {
@@ -129,17 +126,17 @@ internal sealed class RenderedMarkup(MarkdownOptions options, MarkupCache cache,
             }
         }
 
-        renderer.Write(html);
+        writer.WriteRawHtml(html);
     }
 
     /// <summary>
     /// Writes a <c>mermaid</c> fence: a figure with the SVG, its caption when the fence has a <c>title</c>, and the source,
     /// hidden, for the search index and other tools that read the page.
     /// </summary>
-    public void WriteDiagram(HtmlRenderer renderer, FencedCodeBlock fence)
+    public void WriteDiagram(MarkdownHtmlWriter writer, MarkdownCodeBlockSyntax fence, int fenceLine, string? language, string? meta, DouzeAttributes? attributes)
     {
-        var source = fence.Lines.ToString();
-        var title = new CodeMeta(fence.Arguments ?? "").GetString("title");
+        var source = CodeFenceRenderer.TrimTrailingNewLine(fence.Code);
+        var title = new CodeMeta(meta ?? "").GetString("title");
         var diagram = Hash128.OfStrings(["diagram", title ?? "", source]);
         var key = Hash128.Combine(options.Hash, diagram);
 
@@ -157,7 +154,7 @@ internal sealed class RenderedMarkup(MarkdownOptions options, MarkupCache cache,
 
             foreach (var warning in result.Warnings)
             {
-                warn?.Invoke(new MarkdownWarning(fence.Line + 1, 1, $"diagram: {warning}"));
+                warn?.Invoke(new MarkdownWarning(fenceLine + 1, 1, $"diagram: {warning}"));
             }
 
             return result.Svg;
@@ -166,20 +163,20 @@ internal sealed class RenderedMarkup(MarkdownOptions options, MarkupCache cache,
         if (svg == null)
         {
             var result = DiagramRenderer.Render(id, source, title);
-            Fail(source, fence.Line + 2, Math.Max(result.Line, 1) - 1, Math.Max(result.Column, 1) - 1, $"diagram: {result.Error}");
+            Fail(source, fenceLine + 2, Math.Max(result.Line, 1) - 1, Math.Max(result.Column, 1) - 1, $"diagram: {result.Error}");
             return;
         }
 
-        WriteFigure(renderer, fence, id, svg, title, "diagram", SourceTag, source);
+        WriteFigure(writer, language, attributes, id, svg, title, "diagram", SourceTag, source);
     }
 
     /// <summary>
     /// Writes a <c>dot</c> or <c>graphviz</c> fence as a light/dark merged SVG figure.
     /// </summary>
-    public void WriteGraphviz(HtmlRenderer renderer, FencedCodeBlock fence)
+    public void WriteGraphviz(MarkdownHtmlWriter writer, MarkdownCodeBlockSyntax fence, int fenceLine, string? language, string? meta, DouzeAttributes? attributes)
     {
-        var source = fence.Lines.ToString();
-        var title = new CodeMeta(fence.Arguments ?? "").GetString("title");
+        var source = CodeFenceRenderer.TrimTrailingNewLine(fence.Code);
+        var title = new CodeMeta(meta ?? "").GetString("title");
         var diagram = Hash128.OfStrings(["graphviz", title ?? "", source]);
         var key = Hash128.Combine(options.Hash, diagram);
         var id = $"graphviz-{diagram.ToString()[..8]}";
@@ -195,7 +192,7 @@ internal sealed class RenderedMarkup(MarkdownOptions options, MarkupCache cache,
 
             foreach (var warning in result.Warnings)
             {
-                warn?.Invoke(new MarkdownWarning(fence.Line + 1 + Math.Max(warning.Line, 1), Math.Max(warning.Column, 1), $"graphviz: {warning.Message}"));
+                warn?.Invoke(new MarkdownWarning(fenceLine + 1 + Math.Max(warning.Line, 1), Math.Max(warning.Column, 1), $"graphviz: {warning.Message}"));
             }
 
             return result.Svg;
@@ -204,20 +201,20 @@ internal sealed class RenderedMarkup(MarkdownOptions options, MarkupCache cache,
         if (svg == null)
         {
             var result = GraphvizRenderer.Render(id, source, title);
-            Fail(source, fence.Line + 2, Math.Max(result.Line, 1) - 1, Math.Max(result.Column, 1) - 1, $"graphviz: {result.Error}");
+            Fail(source, fenceLine + 2, Math.Max(result.Line, 1) - 1, Math.Max(result.Column, 1) - 1, $"graphviz: {result.Error}");
             return;
         }
 
-        WriteFigure(renderer, fence, id, svg, title, "diagram", GraphvizSourceTag, source);
+        WriteFigure(writer, language, attributes, id, svg, title, "diagram", GraphvizSourceTag, source);
     }
 
     /// <summary>
     /// Writes a <c>chart</c> YAML fence as a light/dark merged SVG figure.
     /// </summary>
-    public void WriteChart(HtmlRenderer renderer, FencedCodeBlock fence)
+    public void WriteChart(MarkdownHtmlWriter writer, MarkdownCodeBlockSyntax fence, int fenceLine, string? language, string? meta, DouzeAttributes? attributes)
     {
-        var source = fence.Lines.ToString();
-        var title = new CodeMeta(fence.Arguments ?? "").GetString("title");
+        var source = CodeFenceRenderer.TrimTrailingNewLine(fence.Code);
+        var title = new CodeMeta(meta ?? "").GetString("title");
         var chart = Hash128.OfStrings(["chart", title ?? "", source]);
         var key = Hash128.Combine(options.Hash, chart);
         var id = $"chart-{chart.ToString()[..8]}";
@@ -231,14 +228,14 @@ internal sealed class RenderedMarkup(MarkdownOptions options, MarkupCache cache,
         if (svg == null)
         {
             var result = ChartRenderer.Render(id, source, title);
-            Fail(source, fence.Line + 2, Math.Max(result.Line, 1) - 1, Math.Max(result.Column, 1) - 1, $"chart: {result.Error}");
+            Fail(source, fenceLine + 2, Math.Max(result.Line, 1) - 1, Math.Max(result.Column, 1) - 1, $"chart: {result.Error}");
             return;
         }
 
-        WriteFigure(renderer, fence, id, svg, title, "chart", ChartSourceTag, source);
+        WriteFigure(writer, language, attributes, id, svg, title, "chart", ChartSourceTag, source);
     }
 
-    private void WriteFigure(HtmlRenderer renderer, FencedCodeBlock fence, string id, string svg, string? title, string figureClass, string sourceTag, string source)
+    private void WriteFigure(MarkdownHtmlWriter writer, string? language, DouzeAttributes? attributes, string id, string svg, string? title, string figureClass, string sourceTag, string source)
     {
         // The same drawing again on the page needs other ids.
         if (_ids.TryGetValue(id, out var count))
@@ -248,25 +245,34 @@ internal sealed class RenderedMarkup(MarkdownOptions options, MarkupCache cache,
 
         _ids[id] = count + 1;
 
-        var attributes = fence.TryGetAttributes();
-        var classes = attributes?.Classes?.Where(x => x != options.CodeClassPrefix + fence.Info).Prepend(figureClass) ?? [figureClass];
+        var classes = attributes?.Classes?.Where(x => x != options.CodeClassPrefix + language).Prepend(figureClass) ?? [figureClass];
 
-        renderer.Write("<figure");
+        writer.WriteRawHtml("<figure");
 
         if (attributes?.Id is { } figureId)
         {
-            renderer.Write(" id=\"").WriteEscape(figureId).Write('"');
+            writer.WriteRawHtml(" id=\"");
+            writer.WriteAttributeValue(figureId);
+            writer.WriteRawHtml("\"");
         }
 
         // A diagram wider than the page scrolls, with the keyboard too.
-        renderer.Write(" class=\"").WriteEscape(string.Join(' ', classes)).Write("\"><div tabindex=\"0\" style=\"overflow-x:auto\">").Write(svg).Write("</div>");
+        writer.WriteRawHtml(" class=\"");
+        writer.WriteAttributeValue(string.Join(' ', classes));
+        writer.WriteRawHtml("\"><div tabindex=\"0\" style=\"overflow-x:auto\">");
+        writer.WriteRawHtml(svg);
+        writer.WriteRawHtml("</div>");
 
         if (title != null)
         {
-            renderer.Write("<figcaption>").WriteEscape(title).Write("</figcaption>");
+            writer.WriteRawHtml("<figcaption>");
+            writer.WriteText(title);
+            writer.WriteRawHtml("</figcaption>");
         }
 
-        renderer.Write(sourceTag).WriteEscape(source).Write('\n').WriteLine("</pre></figure>");
+        writer.WriteRawHtml(sourceTag);
+        writer.WriteText(source);
+        writer.WriteRawHtml("\n</pre></figure>\n");
     }
 
     /// <summary>

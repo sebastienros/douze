@@ -1,8 +1,6 @@
 using System.Collections.Frozen;
-using Markdig;
-using Markdig.Renderers;
-using Markdig.Renderers.Html;
-using Markdig.Syntax;
+using System.Text;
+using Meziantou.Framework.Markdown;
 
 namespace Douze.Markdown;
 
@@ -14,104 +12,415 @@ namespace Douze.Markdown;
 /// <c>code</c> element, a <c>mermaid</c> fence as a diagram and a <c>math</c> fence as a formula when the site turns them
 /// on (<see cref="RenderedMarkup"/>), and an indented block as <c>&lt;pre&gt;&lt;code&gt;</c>. The content is always escaped.
 /// </summary>
-internal sealed class CodeFenceRenderer : HtmlObjectRenderer<CodeBlock>
+internal static class CodeFenceRenderer
 {
-    private readonly string _classPrefix;
-    private readonly FrozenSet<string> _passthrough;
-    private readonly bool _math;
-    private readonly bool _mermaid;
-    private readonly bool _graphviz;
-    private readonly bool _charts;
-
-    public CodeFenceRenderer(MarkdownOptions options)
+    public static string TrimTrailingNewLine(string code)
     {
-        _classPrefix = options.CodeClassPrefix;
-        _passthrough = options.PassthroughLanguages.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
-        _math = options.Math != null;
-        _mermaid = options.Mermaid;
-        _graphviz = options.Graphviz;
-        _charts = options.Charts;
+        if (code.EndsWith("\r\n", StringComparison.Ordinal))
+        {
+            return code[..^2];
+        }
+
+        if (code.EndsWith('\n'))
+        {
+            return code[..^1];
+        }
+
+        return code;
     }
 
-    protected override void Write(HtmlRenderer renderer, CodeBlock obj)
+    public static void Write(
+        MarkdownHtmlWriter writer,
+        MarkdownCodeBlockSyntax block,
+        MarkdownSyntaxTree tree,
+        MarkdownPipelineConfig config,
+        MarkdownRenderState state,
+        DouzeAttributes? blockAttributes)
     {
-        renderer.EnsureLine();
+        writer.EnsureNewLine();
 
-        var fence = obj as FencedCodeBlock;
-        var language = fence?.Info;
-        var meta = fence?.Arguments;
+        var rawInfo = block.IsFenced ? block.InfoToken.Text.TrimStart(' ', '\t') : "";
+        var info = rawInfo;
+        DouzeAttributes? lineAttributes = null;
 
-        if (_mermaid && string.Equals(language, "mermaid", StringComparison.OrdinalIgnoreCase))
+        if (block.IsFenced && config.HasAttributes && info.Contains('{'))
         {
-            ((PooledHtmlRenderer)renderer).State!.Markup!.WriteDiagram(renderer, fence!);
-            return;
+            AttributesExtension.TryTakeFromLine(info, out info, out lineAttributes);
         }
 
-        if (_graphviz && (string.Equals(language, "dot", StringComparison.OrdinalIgnoreCase) || string.Equals(language, "graphviz", StringComparison.OrdinalIgnoreCase)))
+        SplitInfo(info, out var language, out var meta);
+
+        // Unescape backslash escapes in the info string / language / meta (CommonMark fence info strings unescape ASCII punctuation).
+        if (language.Contains('\\'))
         {
-            ((PooledHtmlRenderer)renderer).State!.Markup!.WriteGraphviz(renderer, fence!);
-            return;
+            language = UnescapeInfo(language);
         }
 
-        if (_charts && string.Equals(language, "chart", StringComparison.OrdinalIgnoreCase))
+        if (meta.Contains('\\'))
         {
-            ((PooledHtmlRenderer)renderer).State!.Markup!.WriteChart(renderer, fence!);
-            return;
+            meta = UnescapeInfo(meta);
         }
 
-        if (_math && string.Equals(language, "math", StringComparison.OrdinalIgnoreCase))
+        // Merge attributes: info-line attributes first, then preceding-paragraph block attributes.
+        DouzeAttributes? mergedAttributes = null;
+
+        if (lineAttributes != null || blockAttributes != null)
         {
-            MathExtension.WriteFormula(renderer, obj.Lines.ToString(), obj.Line + 2);
-            return;
+            mergedAttributes = new DouzeAttributes();
+
+            if (lineAttributes != null)
+            {
+                mergedAttributes.MergeFrom(lineAttributes);
+            }
+
+            if (blockAttributes != null)
+            {
+                mergedAttributes.MergeFrom(blockAttributes);
+            }
         }
 
-        if (!string.IsNullOrEmpty(language) && _passthrough.Contains(language))
+        if (block.IsFenced)
         {
-            // The language is its class, without the prefix.
-            renderer.Write("<pre").WriteAttributes(obj.TryGetAttributes(), x => x == _classPrefix + language ? language.ToLowerInvariant() : x).Write('>');
-            renderer.WriteLeafRawLines(obj, writeEndOfLines: true, escape: true);
-            renderer.WriteLine("</pre>");
-            return;
+            if (config.Options.Mermaid && string.Equals(language, "mermaid", StringComparison.OrdinalIgnoreCase))
+            {
+                state.Markup!.WriteDiagram(writer, block, tree.GetLineSpan(block.Span).Start.Line, language, meta, mergedAttributes);
+                return;
+            }
+
+            if (config.Options.Graphviz && (string.Equals(language, "dot", StringComparison.OrdinalIgnoreCase) || string.Equals(language, "graphviz", StringComparison.OrdinalIgnoreCase)))
+            {
+                state.Markup!.WriteGraphviz(writer, block, tree.GetLineSpan(block.Span).Start.Line, language, meta, mergedAttributes);
+                return;
+            }
+
+            if (config.Options.Charts && string.Equals(language, "chart", StringComparison.OrdinalIgnoreCase))
+            {
+                state.Markup!.WriteChart(writer, block, tree.GetLineSpan(block.Span).Start.Line, language, meta, mergedAttributes);
+                return;
+            }
+
+            if (config.HasMath && string.Equals(language, "math", StringComparison.OrdinalIgnoreCase))
+            {
+                MathExtension.WriteFormula(writer, state.Markup!, TrimTrailingNewLine(block.Code), tree.GetLineSpan(block.Span).Start.Line + 2);
+                return;
+            }
+
+            if (language.Length > 0 && config.PassthroughLanguages.Contains(language))
+            {
+                writer.WriteRawHtml("<pre");
+                WriteCodeAttributes(writer, lineAttributes, blockAttributes, language.ToLowerInvariant());
+                writer.WriteRawHtml(">");
+                writer.WriteText(block.Code);
+                writer.WriteRawHtml("</pre>\n");
+                return;
+            }
         }
 
-        renderer.Write("<pre");
+        writer.WriteRawHtml("<pre");
 
-        if (!string.IsNullOrEmpty(language))
+        if (language.Length > 0)
         {
-            renderer.Write(" data-lang=\"").WriteEscape(language).Write('"');
+            writer.WriteRawHtml(" data-lang=\"");
+            writer.WriteAttributeValue(language);
+            writer.WriteRawHtml("\"");
         }
 
-        if (!string.IsNullOrEmpty(meta))
+        if (meta.Length > 0)
         {
-            renderer.Write(" data-meta=\"").WriteEscape(meta).Write('"');
+            writer.WriteRawHtml(" data-meta=\"");
+            writer.WriteAttributeValue(meta);
+            writer.WriteRawHtml("\"");
         }
 
-        // The language class (with the configured prefix) and generic attributes are on the code element, as Markdig
-        // writes them.
-        renderer.Write("><code").WriteAttributes(obj).Write('>');
-        renderer.WriteLeafRawLines(obj, writeEndOfLines: true, escape: true);
-        renderer.WriteLine("</code></pre>");
+        writer.WriteRawHtml("><code");
+        var langClass = language.Length > 0 ? config.Options.CodeClassPrefix + language : null;
+        WriteCodeAttributes(writer, lineAttributes, blockAttributes, langClass);
+        writer.WriteRawHtml(">");
+        writer.WriteText(block.Code);
+        writer.WriteRawHtml("</code></pre>\n");
     }
 
     /// <summary>
-    /// Replaces Markdig's code block renderer, and sets the prefix of the language class.
+    /// Writes code attributes with info-line classes before <paramref name="langClass"/> and preceding-paragraph classes
+    /// after <paramref name="langClass"/>.
     /// </summary>
-    public sealed class Extension(MarkdownOptions options) : IMarkdownExtension
+    private static void WriteCodeAttributes(MarkdownHtmlWriter writer, DouzeAttributes? lineAttributes, DouzeAttributes? blockAttributes, string? langClass)
     {
-        public void Setup(MarkdownPipelineBuilder pipeline)
+        var id = lineAttributes?.Id ?? blockAttributes?.Id;
+
+        if (id != null)
         {
-            if (pipeline.BlockParsers.Find<Markdig.Parsers.FencedCodeBlockParser>() is { } parser)
+            writer.WriteRawHtml(" id=\"");
+            writer.WriteAttributeValue(id);
+            writer.WriteRawHtml("\"");
+        }
+
+        var hasLineClasses = lineAttributes?.Classes is { Count: > 0 };
+        var hasBlockClasses = blockAttributes?.Classes is { Count: > 0 };
+
+        if (langClass != null || hasLineClasses || hasBlockClasses)
+        {
+            writer.WriteRawHtml(" class=\"");
+            var first = true;
+            var emittedLang = false;
+
+            if (hasLineClasses)
             {
-                parser.InfoPrefix = options.CodeClassPrefix;
+                foreach (var cls in lineAttributes!.Classes!)
+                {
+                    if (!first)
+                    {
+                        writer.WriteRawHtml(" ");
+                    }
+
+                    writer.WriteAttributeValue(cls);
+                    first = false;
+
+                    if (cls == langClass)
+                    {
+                        emittedLang = true;
+                    }
+                }
+            }
+
+            if (langClass != null && !emittedLang)
+            {
+                if (!first)
+                {
+                    writer.WriteRawHtml(" ");
+                }
+
+                writer.WriteAttributeValue(langClass);
+                first = false;
+            }
+
+            if (hasBlockClasses)
+            {
+                foreach (var cls in blockAttributes!.Classes!)
+                {
+                    if (cls == langClass || (hasLineClasses && lineAttributes!.Classes!.Contains(cls)))
+                    {
+                        continue;
+                    }
+
+                    if (!first)
+                    {
+                        writer.WriteRawHtml(" ");
+                    }
+
+                    writer.WriteAttributeValue(cls);
+                    first = false;
+                }
+            }
+
+            writer.WriteRawHtml("\"");
+        }
+
+        List<string>? seenKeys = null;
+
+        if (lineAttributes?.Properties != null)
+        {
+            foreach (var (key, value) in lineAttributes.Properties)
+            {
+                (seenKeys ??= []).Add(key);
+                writer.WriteRawHtml(" ");
+                writer.WriteRawHtml(key);
+                writer.WriteRawHtml("=\"");
+                writer.WriteAttributeValue(value ?? "");
+                writer.WriteRawHtml("\"");
             }
         }
 
-        public void Setup(MarkdownPipeline pipeline, IMarkdownRenderer renderer)
+        if (blockAttributes?.Properties != null)
         {
-            if (renderer is HtmlRenderer html)
+            foreach (var (key, value) in blockAttributes.Properties)
             {
-                html.ObjectRenderers.ReplaceOrAdd<CodeBlockRenderer>(new CodeFenceRenderer(options));
+                if (seenKeys != null && seenKeys.Contains(key))
+                {
+                    continue;
+                }
+
+                writer.WriteRawHtml(" ");
+                writer.WriteRawHtml(key);
+                writer.WriteRawHtml("=\"");
+                writer.WriteAttributeValue(value ?? "");
+                writer.WriteRawHtml("\"");
             }
         }
     }
+
+    internal static void SplitInfo(string info, out string language, out string meta)
+    {
+        var span = info.AsSpan().TrimEnd(" \t");
+
+        if (span.IsEmpty)
+        {
+            language = "";
+            meta = "";
+            return;
+        }
+
+        if (span[0] is ' ' or '\t')
+        {
+            language = "";
+            meta = span.TrimStart(" \t").ToString();
+            return;
+        }
+
+        var space = span.IndexOfAny(' ', '\t');
+
+        if (space < 0)
+        {
+            language = span.ToString();
+            meta = "";
+            return;
+        }
+
+        language = span[..space].ToString();
+        meta = span[(space + 1)..].TrimStart(" \t").ToString();
+    }
+
+    /// <summary>
+    /// Fast post-pass for the direct renderer when a document only has simple language-only code fences
+    /// (no meta, no passthrough, no diagrams/math, default <c>language-</c> prefix, no raw <c>&lt;pre</c>):
+    /// turns <c>&lt;pre&gt;&lt;code class="language-X"&gt;</c> into
+    /// <c>&lt;pre data-lang="X"&gt;&lt;code class="language-X"&gt;</c>.
+    /// </summary>
+    public static string InsertDataLang(string html)
+    {
+        const string Marker = "<pre><code class=\"language-";
+        const string AttrPrefix = " data-lang=\"";
+        var first = html.IndexOf(Marker, StringComparison.Ordinal);
+
+        if (first < 0)
+        {
+            return html;
+        }
+
+        // Fast path: collect match positions into a small stack buffer and write directly into the final string.
+        Span<int> indices = stackalloc int[32];
+        Span<int> langEnds = stackalloc int[32];
+        var count = 0;
+        var extra = 0;
+        var index = first;
+
+        while (index >= 0)
+        {
+            var langStart = index + Marker.Length;
+            var langEnd = html.IndexOf('"', langStart);
+
+            if (langEnd < 0)
+            {
+                break;
+            }
+
+            if (count == indices.Length)
+            {
+                return InsertDataLangFallback(html, first);
+            }
+
+            indices[count] = index;
+            langEnds[count] = langEnd;
+            count++;
+            extra += AttrPrefix.Length + (langEnd - langStart) + 1;
+            index = html.IndexOf(Marker, langEnd + 1, StringComparison.Ordinal);
+        }
+
+        if (count == 0)
+        {
+            return html;
+        }
+
+        var totalLen = html.Length + extra;
+        var rented = System.Buffers.ArrayPool<char>.Shared.Rent(totalLen);
+
+        try
+        {
+            var src = html.AsSpan();
+            var dst = rented.AsSpan(0, totalLen);
+            var srcPos = 0;
+            var dstPos = 0;
+
+            for (var i = 0; i < count; i++)
+            {
+                var m = indices[i];
+                var langStart = m + Marker.Length;
+                var langLen = langEnds[i] - langStart;
+
+                // Copy up to and including "<pre" (4 chars).
+                var prefixLen = (m + 4) - srcPos;
+                src.Slice(srcPos, prefixLen).CopyTo(dst[dstPos..]);
+                dstPos += prefixLen;
+
+                AttrPrefix.AsSpan().CopyTo(dst[dstPos..]);
+                dstPos += AttrPrefix.Length;
+
+                src.Slice(langStart, langLen).CopyTo(dst[dstPos..]);
+                dstPos += langLen;
+
+                dst[dstPos++] = '"';
+                srcPos = m + 4;
+            }
+
+            src[srcPos..].CopyTo(dst[dstPos..]);
+            return new string(dst);
+        }
+        finally
+        {
+            System.Buffers.ArrayPool<char>.Shared.Return(rented);
+        }
+    }
+
+    private static string InsertDataLangFallback(string html, int first)
+    {
+        const string Marker = "<pre><code class=\"language-";
+        var builder = new StringBuilder(html.Length + 256);
+        var position = 0;
+        var index = first;
+
+        while (index >= 0)
+        {
+            var langStart = index + Marker.Length;
+            var langEnd = html.IndexOf('"', langStart);
+
+            if (langEnd < 0)
+            {
+                break;
+            }
+
+            builder.Append(html, position, index - position);
+            builder.Append("<pre data-lang=\"");
+            builder.Append(html, langStart, langEnd - langStart);
+            builder.Append("\"><code class=\"language-");
+            builder.Append(html, langStart, langEnd - langStart);
+            builder.Append('"');
+            position = langEnd + 1;
+            index = html.IndexOf(Marker, position, StringComparison.Ordinal);
+        }
+
+        builder.Append(html, position, html.Length - position);
+        return builder.ToString();
+    }
+
+    private static string UnescapeInfo(string text)
+    {
+        var sb = new StringBuilder(text.Length);
+
+        for (var i = 0; i < text.Length; i++)
+        {
+            if (text[i] == '\\' && i + 1 < text.Length && IsAsciiPunctuation(text[i + 1]))
+            {
+                sb.Append(text[++i]);
+            }
+            else
+            {
+                sb.Append(text[i]);
+            }
+        }
+
+        return sb.ToString();
+    }
+
+    private static bool IsAsciiPunctuation(char c) =>
+        (c >= '!' && c <= '/') || (c >= ':' && c <= '@') || (c >= '[' && c <= '`') || (c >= '{' && c <= '~');
 }
