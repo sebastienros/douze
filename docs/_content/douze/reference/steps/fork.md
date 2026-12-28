@@ -43,7 +43,8 @@ nowhere, since the site does not have that file. `links` writes the links of the
 [`api:` links](api-pages.md), which get the name of the item as text when they have none.
 
 `links` is a template of the url of a link to another page. `link` is the url of that page (`/guide/setup/`), without
-the query and the fragment of the link, which are added to the result. Write the path of the copies to lead from one copy
+the query and the fragment of the link, which are added to the result. It is not encoded, like the `url` of a page; the
+result is encoded where it is written, so it is a path or an absolute url without a query. Write the path of the copies to lead from one copy
 to another:
 
 ```yaml

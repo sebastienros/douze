@@ -136,7 +136,7 @@ internal sealed class MarkdownRenderer
     /// is, and everything else unchanged (<see cref="LinkRewriter.RewriteTextAsync"/>).
     /// </summary>
     /// <exception cref="ApiLinkException">An <c>api:</c> link names nothing.</exception>
-    public async ValueTask<string> RewriteLinksAsync(string markdown, LinkContext links, ApiLinkContext api, Func<string, bool, ValueTask<string>> write)
+    public async ValueTask<string> RewriteLinksAsync(string markdown, LinkContext links, ApiLinkContext api, CopyLinks copy)
     {
         var document = Markdig.Markdown.Parse(markdown, _positions.Value);
 
@@ -145,7 +145,7 @@ internal sealed class MarkdownRenderer
             ApiLinkRewriter.Rewrite(document, api);
         }
 
-        return await _links.RewriteTextAsync(markdown, document, links, write);
+        return await _links.RewriteTextAsync(markdown, document, links, copy);
     }
 
     /// <summary>

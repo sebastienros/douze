@@ -206,23 +206,24 @@ internal sealed class ForkStep : Step, IMapStep
             return await context.Build.Markdown.RewriteLinksAsync(text,
                 new LinkContext(file.Metadata, context.Scopes, context.Dependencies),
                 new ApiLinkContext(file.Metadata, context.Scopes, context.Dependencies),
-                WriteAsync);
+                new CopyLinks(PageAsync, RootedAsync));
         }
         catch (ApiLinkException e)
         {
             throw await e.LocateAsync(context.Build.Source, file.SourcePath, text, ct);
         }
 
-        async ValueTask<string> WriteAsync(string url, bool isPage)
+        // 'link' is not encoded, like the 'url' of a page and the keys of collections.urls.
+        async ValueTask<string> PageAsync(string url)
         {
-            if (isPage)
-            {
-                templateContext.SetValue("link", StringValue.Create(url));
-                var link = (await template.Template.RenderAsync(templateContext, NullEncoder.Default)).Trim();
-                url = link.Length > 0 ? link : throw new DouzeException($"the 'links' of step '{Name}' are empty for the link to '{url}' in '{file.SourcePath ?? file.Path}'");
-            }
+            templateContext.SetValue("link", StringValue.Create(url));
+            var link = (await template.Template.RenderAsync(templateContext, NullEncoder.Default)).Trim();
+            return link.Length > 0 ? link : throw new DouzeException($"the 'links' of step '{Name}' are empty for the link to '{url}' in '{file.SourcePath ?? file.Path}'");
+        }
 
-            // Nothing writes the path of the site before the urls of a file that is not HTML.
+        // Nothing writes the path of the site before the urls of a file that is not HTML.
+        async ValueTask<string> RootedAsync(string url)
+        {
             return (await OutputFilters.AbsoluteUrl(StringValue.Create(url), FilterArguments.Empty, templateContext)).ToStringValue(templateContext);
         }
     }

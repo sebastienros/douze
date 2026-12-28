@@ -178,6 +178,8 @@ public class ForkStepTests : StepTestBase
         await Source.WriteTextFileAsync("/_content/docs/a.md", markdown);
         await Source.WriteTextFileAsync("/_content/docs/b.md", "---\ntitle: B\n---\nB");
         await Source.WriteTextFileAsync("/_content/docs/moved.md", "---\npermalink: /elsewhere/\n---\nMoved");
+        await Source.WriteTextFileAsync("/_content/docs/caf\u00E9 1.md", "---\ntitle: B\n---\nOther");
+        await Source.WriteTextFileAsync("/_content/docs/caf\u00E9.md", "Other");
         await Source.WriteTextFileAsync("/_content/docs/pic.png", "png");
 
         var result = await BuildSuccessfullyAsync(workflow ?? LinkedTwins());
@@ -197,6 +199,14 @@ public class ForkStepTests : StepTestBase
     [InlineData("<p>\n<a href=b.md>b</a>\n<img src='pic.png' srcset=\"pic.png 2x\">\n</p>", "<p>\n<a href=\"/docs/b/index.html.md\">b</a>\n<img src='/docs/pic.png' srcset=\"/docs/pic.png 2x\">\n</p>")]
     [InlineData("> <p>\n> <a href=\"b.md\">b</a>\n> </p>", "> <p>\n> <a href=\"/docs/b/index.html.md\">b</a>\n> </p>")]
     [InlineData("- \u001E<p>\u001D\u001D<a href=\"b.md\">b</a>\u001D</p>\u001E\n\n[b](b.md)", "- <p>\n\n<a href=\"/docs/b/index.html.md\">b</a>\n</p>\n\n[b](/docs/b/index.html.md)")]
+    [InlineData("\u001E<img\u001Dsrc=\"pic.png\">\u001E", "<img\nsrc=\"/docs/pic.png\">")]
+    [InlineData("> x <a\n> href=\"b.md\">b</a>", "> x <a\n> href=\"/docs/b/index.html.md\">b</a>")]
+    [InlineData("> - > <p>\n>   > <a\n>   > href=\"b.md\"\n>   > >b</a></p>", "> - > <p>\n>   > <a\n>   > href=\"/docs/b/index.html.md\"\n>   > >b</a></p>")]
+    [InlineData("<p><a\nhref=\"b.md\"\n>b</a></p>", "<p><a\nhref=\"/docs/b/index.html.md\"\n>b</a></p>")]
+    // What Markdown would read in another way is encoded.
+    [InlineData("[b](b.md#a\\\\)", "[b](/docs/b/index.html.md#a%5C)")]
+    [InlineData("[b](b.md?a=1&b=2&amp;copy;=3)", "[b](/docs/b/index.html.md?a=1&b=2&amp;copy;=3)")]
+    [InlineData("[b](b.md#x(y)) [c](caf\u00E9.md)", "[b](/docs/b/index.html.md#x%28y%29) [c](/docs/caf%C3%A9/index.html.md)")]
     // Left as they are: code, other sites, anchors, and links that the render of the page reports.
     [InlineData("`[b](b.md)` \\[b](b.md)\n\n```md\n[b](b.md)\n```", null)]
     [InlineData("[x](https://example.com/b.md) <https://example.com> [y](//example.com/) [z](#b) [m](mailto:a@example.com)", null)]
@@ -222,7 +232,7 @@ public class ForkStepTests : StepTestBase
         // A page without a copy keeps the url of its HTML.
         var links = "{{ link }}{% unless collections.urls[link].data.title == 'B' %}index.html.md{% endunless %}";
 
-        Assert.Equal("[b](/docs/b/) [m](/elsewhere/index.html.md)", await LinkedTwinAsync("[b](b.md) [m](moved.md)", LinkedTwins(links)));
+        Assert.Equal("[b](/docs/b/) [m](/elsewhere/index.html.md) [c](</docs/caf%C3%A9%201/>)", await LinkedTwinAsync("[b](b.md) [m](moved.md) [c](<caf\u00E9 1.md>)", LinkedTwins(links)));
     }
 
     [Fact]
