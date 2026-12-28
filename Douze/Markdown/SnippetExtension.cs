@@ -19,7 +19,7 @@ namespace Douze.Markdown;
 /// Imports of code (<c>snippets</c>): <c>&lt;&lt;&lt; @/src/Client.cs#region{2,4-6 cs meta}[Title]</c> on a line is a fence
 /// with the code of the file, or of its region. All that follows the path is optional: the lines to mark, the language
 /// (that of the file by default), the rest of the fence's meta, and its title. With the <c>attributes</c> extension, it
-/// takes the id and the classes that a fence does.
+/// takes the id and the classes that a fence does. <c>#usings+create</c> is the code of both regions.
 /// </summary>
 /// <remarks>
 /// <see cref="SnippetLine"/> finds the parts of the line; what they mean is read by the code that reads those of a fence, so
@@ -181,9 +181,22 @@ internal sealed partial class SnippetExtension(string classPrefix, bool attribut
             return code.ReadAll();
         }
 
-        return code.Read(region) ?? throw Error(code.Names.Contains(region)
-            ? $"region '{region}' of '{snippet.Path}' has no end"
-            : $"'{snippet.Path}' has no region '{region}'{WorkflowValidationException.Suggest(region, code.Names)}");
+        // Several regions, unless the file has one of that name: "Create + cancel", "C++".
+        if (region.Contains('+') && !code.Names.Contains(region))
+        {
+            var names = region.Split('+', StringSplitOptions.TrimEntries);
+
+            if (!names.Contains(""))
+            {
+                return string.Join("\n\n", names.Select(ReadRegion).Where(x => x.Length > 0));
+            }
+        }
+
+        return ReadRegion(region);
+
+        string ReadRegion(string name) => code.Read(name) ?? throw Error(code.Names.Contains(name)
+            ? $"region '{name}' of '{snippet.Path}' has no end"
+            : $"'{snippet.Path}' has no region '{name}'{WorkflowValidationException.Suggest(name, code.Names)}");
 
         MarkdownException Error(string reason) => new(snippet.Line + 1, snippet.Column + 1, $"snippet: {reason}");
     }

@@ -439,6 +439,7 @@ after its opening can follow, in this order, all of it optional:
 |---|---|
 | `<<< @/src/client.ts` | ` ```ts ` |
 | `<<< @/src/client.ts#create{2,4-6}` | ` ```ts {2,4-6} ` |
+| `<<< @/src/client.ts#imports+create` | ` ```ts ` |
 | `<<< @/src/client.txt{http}` | ` ```http ` |
 | `<<< @/src/client.ts{2 showLineNumbers}` | ` ```ts {2} showLineNumbers ` |
 | `<<< @/src/client.ts{2 js showLineNumbers}` | ` ```js {2} showLineNumbers ` |
@@ -496,6 +497,16 @@ with the name of an open region closes that region, and any other end closes the
 The markers of a region inside another are left out when they have the same form, and those of `begin-snippet` always.
 Those of another form are code, and do not close it. So is a setting in a comment, such as `# region = "us-east-1"`,
 which has no end.
+
+`+` between the names shows several regions of a file as one block, in that order and with a blank line between them,
+such as the `using` lines that many samples share:
+
+```md
+<<< @/tests/OrderTests.cs#usings+create-order[Program.cs]
+```
+
+Each part loses the indentation of its own lines, and the lines to mark are those of the block. A region whose name has
+a `+`, such as `C++`, is imported alone.
 
 A file or a region that does not exist fails the build:
 

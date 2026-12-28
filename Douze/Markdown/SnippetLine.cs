@@ -5,7 +5,7 @@ namespace Douze.Markdown;
 /// (<c>{#id .class}</c>) after the path, the options or the title.
 /// </summary>
 /// <param name="Path">The path of the file, with <c>/</c>.</param>
-/// <param name="Region">The name of the region, or null for the whole file.</param>
+/// <param name="Region">The name of the region, or those of several with <c>+</c> between them; null for the whole file.</param>
 /// <param name="Options">What the braces have, or an empty string.</param>
 /// <param name="Attributes">The groups of attributes, with their braces, or an empty string.</param>
 /// <param name="Title">The title, or null.</param>

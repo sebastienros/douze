@@ -64,6 +64,51 @@ public class SnippetTests : CacheTestBase
             await RenderAsync($"Before\n\n{import}\n\nAfter\n"));
     }
 
+    /// <summary>
+    /// Several regions are one block, in the order of the import, each without the indentation of its own lines.
+    /// </summary>
+    [Theory]
+    [InlineData("#usings+first", "using A;\n\nfirst();\n  more();")]
+    [InlineData("#second + usings", "second();\n\nusing A;")]
+    [InlineData("#usings+first+second", "using A;\n\nfirst();\n  more();\n\nsecond();")]
+    [InlineData("#usings+empty+second", "using A;\n\nsecond();")]
+    [InlineData("#empty", "")]
+    [InlineData("#empty+empty", "")]
+    // A name of the file is the region, whatever it has.
+    [InlineData("#C++", "cpp();")]
+    [InlineData("#usings+second+all", "all();")]
+    public async Task SeveralRegions(string regions, string expected)
+    {
+        await Source.WriteTextFileAsync("/a.cs", """
+            #region usings
+            using A;
+            #endregion
+            class Tests
+            {
+                #region first
+
+                first();
+                  more();
+                #endregion
+                    // begin-snippet: second
+                    second();
+                    // end-snippet
+                #region empty
+                #endregion
+                #region C++
+                cpp();
+                #endregion
+                #region usings+second+all
+                all();
+                #endregion
+            }
+            """);
+
+        Assert.Equal(
+            $"<pre data-lang=\"cs\" data-meta=\"{{2}} title=&quot;Program.cs&quot;\"><code class=\"language-cs\">{expected}\n</code></pre>\n",
+            await RenderAsync($"<<< @/a.cs{regions}{{2}}[Program.cs]\n"));
+    }
+
     [Theory]
     [InlineData("a.cs", "cs", null)]
     [InlineData("a.cs{2}", "cs", "{2}")]
@@ -271,6 +316,9 @@ public class SnippetTests : CacheTestBase
     [InlineData("<<< @/nope.cs#x", "'@/nope.cs' does not exist")]
     [InlineData("<<< ./nope.cs", "'./nope.cs' does not exist")]
     [InlineData("<<< @/a.cs#create-oder", "'@/a.cs' has no region 'create-oder'; did you mean 'create-order'?")]
+    [InlineData("<<< @/a.cs#create-order+create-oder", "'@/a.cs' has no region 'create-oder'; did you mean 'create-order'?")]
+    [InlineData("<<< @/a.cs#create-order+", "'@/a.cs' has no region 'create-order+'; did you mean 'create-order'?")]
+    [InlineData("<<< @/open.cs#a+a", "region 'a' of '@/open.cs' has no end")]
     [InlineData("<<< @/open.cs#a", "region 'a' of '@/open.cs' has no end")]
     [InlineData("<<< @/twice.cs#a", "region 'a' of '@/twice.cs' has no end")]
     [InlineData("<<< @/a.bin", "'@/a.bin' is not a text file")]

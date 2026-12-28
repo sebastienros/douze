@@ -833,7 +833,8 @@ compiled and tested:
   paths start from the folder of the page, and must lead inside the folder of `site.code`.
 - `#create-order` is the code between `#region create-order` and `#endregion`, also in comments (`// #region`,
   `# region`, `/* #region */`, `<!-- #region -->`, `-- #region`), or between the comments `// begin-snippet: create-order`
-  and `// end-snippet`, without the markers and the shared indentation. Regions of the same name are joined.
+  and `// end-snippet`, without the markers and the shared indentation. Regions of the same name are joined. `#usings+create-order` is one block
+  with both regions, a blank line between them.
 - The braces have the lines to mark, the language (that of the file by default) and other options of a fence, and the
   brackets its title. With the `attributes` extension, `{#id .class}` sets the id and the classes. The result is a fence
   for every step (`highlight`, `check-code`), in a page that stays Markdown and in the Markdown copies of `fork`.
