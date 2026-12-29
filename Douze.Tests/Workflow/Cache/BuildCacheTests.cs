@@ -252,7 +252,7 @@ public sealed class BuildCacheTests : IDisposable
         using (var cache = Open())
         {
             keyA = await PutAsync(cache, "/a.md", a, a.With("step", content: FileContent.FromText("small")));
-            keyB = await PutAsync(cache, "/b.md", b, b.With("step", content: FileContent.FromText(new string('b', 6 << 20))));
+            keyB = await PutAsync(cache, "/b.md", b, b.With("step", content: FileContent.FromText(Text(6 << 20, seed: 1))));
             cache.Save(succeeded: true);
         }
 
@@ -601,7 +601,7 @@ public sealed class BuildCacheTests : IDisposable
     public async Task ContentsHaveTheirOwnPack()
     {
         var input = Input("/a.md");
-        var content = new string('c', 3 << 20);
+        var content = Text(3 << 20, seed: 1);
 
         async Task BuildAsync(string content)
         {
@@ -627,7 +627,7 @@ public sealed class BuildCacheTests : IDisposable
         using (var cache = Open())
         {
             await PutAsync(cache, "/a.md", input, input.With("step", content: FileContent.FromText("small"), metadata: new Metadata(new NodeObject { ["title"] = NodeValue.Create("A title") }, "/")));
-            await PutAsync(cache, "/unused.md", input, input.With("step", content: FileContent.FromText(new string('d', 5 << 20))));
+            await PutAsync(cache, "/unused.md", input, input.With("step", content: FileContent.FromText(Text(5 << 20, seed: 2))));
             Assert.True(cache.TryGetMemo("step", Hash128.OfText("memo"), out _));
             cache.Save(succeeded: true);
         }
@@ -719,5 +719,92 @@ public sealed class BuildCacheTests : IDisposable
             Assert.Equal(keys, read);
             Assert.False(cache.TryReadGroupKeys(unit, new string?[keys.Length + 1]));
         }
+    }
+
+    /// <summary>
+    /// A large text that changed in one place (the search index after an edit) adds the pieces that changed to the cache.
+    /// </summary>
+    [Fact]
+    public async Task ALargeTextIsStoredAgainInPart()
+    {
+        var input = Input("/a.md");
+        var text = Text(5 << 20, seed: 1);
+        var edited = text.Insert(2 << 20, "an insertion");
+
+        async Task<long> BuildAsync(string content)
+        {
+            using var cache = Open();
+            var before = Packs.Sum(x => new FileInfo(x).Length);
+            await PutAsync(cache, "/a.md", input, input.With("step", path: "/index.json", content: FileContent.FromText(content)));
+            cache.Save(succeeded: true);
+            return Packs.Sum(x => new FileInfo(x).Length) - before;
+        }
+
+        async Task<string> ReadAsync()
+        {
+            using var cache = Open();
+            Assert.True(cache.TryGetUnit(Hash128.OfText("/a.md"), out var unit));
+            return await cache.Restore(unit.Outputs[0], [input], Provenance.Source).Content.ReadTextAsync(Ct);
+        }
+
+        Assert.InRange(await BuildAsync(text), text.Length, text.Length + 1024);
+        Assert.Equal(text, await ReadAsync());
+
+        Assert.InRange(await BuildAsync(edited), 1, 3 * ContentPieces.MaxPiece);
+        Assert.Equal(edited, await ReadAsync());
+
+        // Back to the first text: its pieces replace those of the other, whose pack is deleted.
+        Assert.InRange(Math.Abs(await BuildAsync(text)), 0, 3 * ContentPieces.MaxPiece);
+        Assert.Equal(text, await ReadAsync());
+
+        // Another text: the packs are compacted, and it is still readable after that.
+        var other = Text(7 << 20, seed: 2);
+        await BuildAsync(other);
+        await BuildAsync(other);
+        Assert.Equal(other, await ReadAsync());
+        Assert.InRange(Packs.Sum(x => new FileInfo(x).Length), other.Length, 2L * other.Length);
+    }
+
+    [Fact]
+    public async Task ALargeTextIsReadBeforeTheBuildIsSaved()
+    {
+        var input = Input("/a.md");
+        var text = Text(3 << 20, seed: 3);
+        using var cache = Open();
+        var output = await cache.StoreOutputAsync(input.With("step", content: FileContent.FromText(text)), [input], Ct);
+
+        Assert.Equal(text, await cache.Restore(output, [input], Provenance.Source).Content.ReadTextAsync(Ct));
+    }
+
+    [Fact]
+    public void PiecesAreCutByContent()
+    {
+        var text = Encoding.UTF8.GetBytes(Text(4 << 20, seed: 4));
+        byte[] edited = [.. text.AsSpan(0, 1 << 20), 1, 2, 3, .. text.AsSpan(1 << 20)];
+
+        static List<Hash128> Cut(byte[] bytes)
+        {
+            var pieces = new List<Hash128>();
+            var data = bytes.AsSpan();
+
+            while (!data.IsEmpty)
+            {
+                var length = ContentPieces.NextLength(data);
+                Assert.InRange(length, Math.Min(data.Length, ContentPieces.MinPiece), ContentPieces.MaxPiece);
+                pieces.Add(Hash128.Of(data[..length]));
+                data = data[length..];
+            }
+
+            return pieces;
+        }
+
+        var before = Cut(text);
+        var after = Cut(edited);
+        Assert.InRange(before.Count, 20, 120);
+        Assert.InRange(after.Except(before).Count(), 1, 3);
+
+        // A text without a place to cut, and one shorter than a piece.
+        Assert.Equal(ContentPieces.MaxPiece, ContentPieces.NextLength(new byte[2 * ContentPieces.MaxPiece]));
+        Assert.Equal(5, ContentPieces.NextLength(new byte[5]));
     }
 }

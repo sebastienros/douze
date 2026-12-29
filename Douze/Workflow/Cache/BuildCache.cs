@@ -440,7 +440,7 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
 
         if (!Exists(id))
         {
-            WriteOnceBytes(id, bytes, DataPack);
+            WriteOnceBytes(id, bytes, DataPack, isText: false);
         }
 
         // Without metadata: it is not a file.
@@ -519,7 +519,7 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
 
                 if (!Exists(id))
                 {
-                    WriteOnceBytes(id, span);
+                    WriteOnceBytes(id, span, ContentPack, file.Content.IsText);
                 }
             }
         }
@@ -536,7 +536,7 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
                     await WriteOnceAsync(id, async () =>
                     {
                         using var bytes = await file.Content.RentBytesAsync(ct);
-                        Append(id, bytes.Memory.Span, [], ContentPack);
+                        AppendContent(id, bytes.Memory.Span, ContentPack, file.Content.IsText);
                     });
 
                     knownLength ??= file.Content.Length;
@@ -590,7 +590,7 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
 
                 if (!Exists(id))
                 {
-                    WriteOnceBytes(id, span);
+                    WriteOnceBytes(id, span, ContentPack, file.Content.IsText);
                 }
             }
         }
@@ -607,7 +607,7 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
                     await WriteOnceAsync(id, async () =>
                     {
                         using var bytes = await file.Content.RentBytesAsync(ct);
-                        Append(id, bytes.Memory.Span, [], ContentPack);
+                        AppendContent(id, bytes.Memory.Span, ContentPack, file.Content.IsText);
                     });
 
                     knownLength ??= file.Content.Length;
@@ -1074,7 +1074,7 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
     /// <summary>
     /// Writes a contiguous span blob once without allocating a closure or copying the span.
     /// </summary>
-    private void WriteOnceBytes(BlobId id, ReadOnlySpan<byte> data, int pack = ContentPack)
+    private void WriteOnceBytes(BlobId id, ReadOnlySpan<byte> data, int pack, bool isText)
     {
         var mine = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var writing = _writing.GetOrAdd(id, mine.Task);
@@ -1089,7 +1089,7 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
         {
             if (!Exists(id))
             {
-                Append(id, data, [], pack);
+                AppendContent(id, data, pack, isText);
             }
 
             mine.SetResult();
@@ -1180,6 +1180,37 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
         }
     }
 
+    /// <summary>
+    /// Appends the content of a file. A large text is stored in pieces (<see cref="ContentPieces"/>): its blob is empty, and
+    /// its children are its pieces, in order.
+    /// </summary>
+    private void AppendContent(BlobId id, ReadOnlySpan<byte> data, int pack, bool isText)
+    {
+        if (!isText || data.Length < ContentPieces.MinLength)
+        {
+            Append(id, data, [], pack);
+            return;
+        }
+
+        var pieces = ImmutableArray.CreateBuilder<BlobId>(data.Length / ContentPieces.MinPiece + 1);
+
+        while (!data.IsEmpty)
+        {
+            var piece = data[..ContentPieces.NextLength(data)];
+            var pieceId = new BlobId(BlobKind.Content, Hash128.Of(piece));
+
+            if (!Exists(pieceId))
+            {
+                WriteOnceBytes(pieceId, piece, pack, isText: false);
+            }
+
+            pieces.Add(pieceId);
+            data = data[piece.Length..];
+        }
+
+        Append(id, [], pieces.DrainToImmutable(), pack);
+    }
+
     private void Append(BlobId id, ReadOnlySpan<byte> data, ImmutableArray<BlobId> children, int pack)
     {
         var offset = GetWriter(pack).Append(data);
@@ -1210,7 +1241,7 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
     /// <summary>
     /// The pack of this build that holds a blob it wrote.
     /// </summary>
-    private PackFile WriterOf(BlobEntry written) => Volatile.Read(ref _writers[-1 - written.Location.Pack])!;
+    private PackFile WriterOf(BlobLocation written) => Volatile.Read(ref _writers[-1 - written.Pack])!;
 
     private DouzeException Unreadable(Exception e) => new($"cannot read the cache '{_directory}' ({e.Message}): build with --no-cache, or delete it");
 
@@ -1218,14 +1249,9 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
     {
         try
         {
-            if (_previous.Blobs.TryGetValue(id, out var entry))
+            if (TryGetEntry(id, out var entry))
             {
-                return ReadPack(entry.Location);
-            }
-
-            if (_written.TryGetValue(id, out entry))
-            {
-                return WriterOf(entry).Read(entry.Location.Offset, entry.Location.Length);
+                return id.Kind == BlobKind.Content && !entry.Children.IsEmpty ? ReadPieces(entry.Children) : ReadLocation(entry.Location);
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
@@ -1234,6 +1260,59 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
         }
 
         throw new DouzeException($"the cache '{_directory}' has no {id.Kind.ToString().ToLowerInvariant()} {id.Hash}: build with --no-cache, or delete it");
+    }
+
+    private bool TryGetEntry(BlobId id, [NotNullWhen(true)] out BlobEntry? entry) => _previous.Blobs.TryGetValue(id, out entry) || _written.TryGetValue(id, out entry);
+
+    /// <summary>
+    /// Reads a blob of a previous build, or of this one (whose pack has no number yet).
+    /// </summary>
+    private byte[] ReadLocation(BlobLocation location) => location.Pack >= 0 ? ReadPack(location) : WriterOf(location).Read(location.Offset, location.Length);
+
+    /// <summary>
+    /// Reads a content stored in pieces. Those that follow each other in a pack, all of them after a clean build, are read
+    /// together.
+    /// </summary>
+    private byte[] ReadPieces(ImmutableArray<BlobId> pieces)
+    {
+        var runs = new List<BlobLocation>();
+        var length = 0;
+
+        foreach (var id in pieces)
+        {
+            if (!TryGetEntry(id, out var entry))
+            {
+                throw new InvalidDataException($"a piece of a file is missing: {id.Hash}");
+            }
+
+            var location = entry.Location;
+            length = checked(length + location.Length);
+
+            if (runs.Count > 0 && runs[^1] is var last && last.Pack == location.Pack && last.Offset + last.Length == location.Offset)
+            {
+                runs[^1] = last with { Length = last.Length + location.Length };
+            }
+            else
+            {
+                runs.Add(location);
+            }
+        }
+
+        if (runs.Count == 1)
+        {
+            return ReadLocation(runs[0]);
+        }
+
+        var bytes = GC.AllocateUninitializedArray<byte>(length);
+        var at = 0;
+
+        foreach (var run in runs)
+        {
+            ReadLocation(run).CopyTo(bytes.AsSpan(at));
+            at += run.Length;
+        }
+
+        return bytes;
     }
 
     /// <summary>
@@ -1293,7 +1372,7 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
 
             if (_written.TryGetValue(id, out entry))
             {
-                return WriterOf(entry).ReadStream(entry.Location.Offset, entry.Location.Length, state, read);
+                return WriterOf(entry.Location).ReadStream(entry.Location.Offset, entry.Location.Length, state, read);
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)

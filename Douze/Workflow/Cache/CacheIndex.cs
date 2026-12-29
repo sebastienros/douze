@@ -55,7 +55,7 @@ internal readonly record struct SourceStat(long Length, DateTime LastWriteTimeUt
 /// </summary>
 internal sealed class CacheIndex
 {
-    public const int FormatVersion = 5;
+    public const int FormatVersion = 6;
 
     private static readonly byte[] Magic = "DOUZE-CACHE\n"u8.ToArray();
 

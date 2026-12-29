@@ -78,6 +78,8 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
   it reads: the packs are then read in order, close blobs together, instead of once per page. A build writes the contents
   of files to a pack, and the metadata, nodes and memos, which are 20 times smaller, to another. The keys of a `group-by`
   template are a cached result too (`UnitKey.GroupKeysUnit`), with what they read: a template that reads the clock is not.
+  A text of 1 MB or more (the search index) is stored in pieces cut by its content (`ContentPieces`), the children of its
+  blob, so that an edit of a page adds to the packs only the pieces that changed.
 - `Douze/Workflow/Watch/`: watch mode and the dev server. `FileWatcher` batches the changes of the source folder into a
   `ChangeSet`; `IncrementalBuilder` runs the builds of a session, keeping the cache, the template loader (invalidating
   changed files) and the source snapshot; `DevServer` serves the output folder (`HttpListener`) and `LiveReload` sends
