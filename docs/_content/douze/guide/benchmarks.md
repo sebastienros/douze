@@ -90,7 +90,7 @@ file date are not in the same order, and the texts that name the site or the gen
 |---|---|
 | Machine | Intel Xeon @ 2.30 GHz, 4 CPUs, 15 GB, Ubuntu 24.04.5 LTS (Linux 6.18.65 x86_64) |
 | Docker | Docker 29.10.0 on Ubuntu 24.04.5 LTS x86_64 (4 CPUs, 15.6 GB of memory) |
-| Douze | Commit `de8c355`, built from source like a release binary (native AOT with Satori GC and `Meziantou.Framework.Markdown` 2.1.6) |
+| Douze | Commit `de8c355`, built from source like a release binary |
 | Hugo | 0.168.0 extended, release binary on `debian:trixie-slim` |
 | Eleventy, Astro | Node.js 24.22.1 (`node:24.22.1-trixie-slim`) |
 | Jekyll | Ruby 3.4.11 (`ruby:3.4.11-slim-trixie`), sass-embedded 1.109.0 |
@@ -163,8 +163,7 @@ this way: their caches were deleted before each run, as the benchmark requires.
 - Douze and Hugo use multiple cores. Eleventy and Jekyll do most of their work on one thread.
 - The benchmark ran in Docker on a 4-CPU Linux x86_64 VM (Intel Xeon @ 2.30 GHz). The results published here before
   2026-12-28 are not comparable: those were measured on an Apple M4 Pro (arm64 Docker VM).
-- Douze has no stable release yet: this is a build of the repository at commit `de8c355`, using
-  `Meziantou.Framework.Markdown` 2.1.6 and Satori GC (see [Environment](#environment)).
+- Douze has no stable release yet: this is a build of the repository at commit `de8c355` (see [Environment](#environment)).
 - 3 runs per size is few on a shared cloud VM. Clean builds of one size differ by up to 49% at 4000 files for Douze
   (0.991 to 1.478 s) and 24% for Hugo (1.405 to 1.745 s); Douze's median is faster than Hugo's at every size.
 - The Markdown files are small and plain. On a real site, templates, images and code highlighting take most of the build
