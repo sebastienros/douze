@@ -109,6 +109,29 @@ public class SnippetTests : CacheTestBase
             await RenderAsync($"<<< @/a.cs{regions}{{2}}[Program.cs]\n"));
     }
 
+    /// <summary>
+    /// The files are one block, in the order of the import, in the language of the first one.
+    /// </summary>
+    [Theory]
+    [InlineData("@/a.cs#config+@/b.ts#main", "cs", "config();\n\nmain();\n  more();")]
+    [InlineData("@/b.ts#main + ../a.cs#usings+config", "ts", "main();\n  more();\n\nusing A;\n\nconfig();")]
+    [InlineData("@/a.cs#usings+@/c.txt+@/a.cs#config", "cs", "using A;\n\nall\n\nconfig();")]
+    [InlineData("@/c.txt+@/empty.cs+@/a.cs#config", "txt", "all\n\nconfig();")]
+    public async Task SeveralFiles(string import, string lang, string expected)
+    {
+        await Source.WriteTextFileAsync("/a.cs", "#region usings\nusing A;\n#endregion\n#region config\nconfig();\n#endregion\n");
+        await Source.WriteTextFileAsync("/b.ts", "  // #region main\n  main();\n    more();\n  // #endregion\n");
+        await Source.WriteTextFileAsync("/c.txt", "all\n");
+        await Source.WriteTextFileAsync("/empty.cs", "");
+
+        Assert.Equal(
+            $"<pre data-lang=\"{lang}\" data-meta=\"{{3}} title=&quot;A&quot;\"><code class=\"language-{lang}\">{expected}\n</code></pre>\n",
+            await RenderAsync($"<<< {import}{{3}}[A]\n"));
+        Assert.Equal(
+            $"```{lang} {{3}} title=\"A\"\n{expected}\n```\n",
+            await RenderAsync($"---\nmarkdown: false\n---\n<<< {import}{{3}}[A]\n", output: "/page/index.md"));
+    }
+
     [Theory]
     [InlineData("a.cs", "cs", null)]
     [InlineData("a.cs{2}", "cs", "{2}")]
@@ -394,6 +417,10 @@ public class SnippetTests : CacheTestBase
     [InlineData("<<< @/a.cs#create-oder", "'@/a.cs' has no region 'create-oder'; did you mean 'create-order'?")]
     [InlineData("<<< @/a.cs#create-order+create-oder", "'@/a.cs' has no region 'create-oder'; did you mean 'create-order'?")]
     [InlineData("<<< @/a.cs#create-order+", "'@/a.cs' has no region 'create-order+'; did you mean 'create-order'?")]
+    [InlineData("<<< @/a.cs#create-order+@/nope.cs", "'@/nope.cs' does not exist")]
+    [InlineData("<<< @/a.cs#create-order+./a.bin", "'./a.bin' does not exist")]
+    [InlineData("<<< @/a.cs#create-order+@/a.cs#create-oder", "'@/a.cs' has no region 'create-oder'; did you mean 'create-order'?")]
+    [InlineData("<<< @/a.cs+@/open.cs#a", "region 'a' of '@/open.cs' has no end")]
     [InlineData("<<< @/open.cs#a+a", "region 'a' of '@/open.cs' has no end")]
     [InlineData("<<< @/open.cs#a", "region 'a' of '@/open.cs' has no end")]
     [InlineData("<<< @/twice.cs#a", "region 'a' of '@/twice.cs' has no end")]
@@ -442,6 +469,27 @@ public class SnippetTests : CacheTestBase
         await code.WriteTextFileAsync("/src/b.cs", "back");
         await BuildCachedAsync();
         Assert.Contains("back", await Output.ReadAllTextAsync("/b/index.html"));
+    }
+
+    [Theory]
+    [InlineData("/a.cs", "config();\n\nchanged();")]
+    [InlineData("/b.cs", "changed();\n\nmain();")]
+    public async Task APageRunsAgainWhenAnyFileOfItsImportChanges(string file, string expected)
+    {
+        await Source.WriteTextFileAsync("/a.cs", "main();");
+        await Source.WriteTextFileAsync("/b.cs", "config();");
+        await Source.WriteTextFileAsync("/_content/page.md", "<<< @/b.cs+@/a.cs");
+        await Source.WriteTextFileAsync("/_content/other.md", "text");
+        await DetectAsync();
+
+        await BuildCachedAsync();
+        Assert.Empty(StepsThatRan(await BuildCachedAsync()));
+
+        await Source.WriteTextFileAsync(file, "changed();");
+        await DetectAsync();
+
+        Assert.Equal(["/page/index.md"], Executed(await BuildCachedAsync(), "markdown"));
+        Assert.Contains($">{expected}\n</code>", await Output.ReadAllTextAsync("/page/index.html"));
     }
 
     [Fact]

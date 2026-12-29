@@ -440,6 +440,7 @@ after its opening can follow, in this order, all of it optional:
 | `<<< @/src/client.ts` | ` ```ts ` |
 | `<<< @/src/client.ts#create{2,4-6}` | ` ```ts {2,4-6} ` |
 | `<<< @/src/client.ts#imports+create` | ` ```ts ` |
+| `<<< @/src/config.ts+@/src/client.ts#create` | ` ```ts ` |
 | `<<< @/src/client.txt{http}` | ` ```http ` |
 | `<<< @/src/client.ts{2 showLineNumbers}` | ` ```ts {2} showLineNumbers ` |
 | `<<< @/src/client.ts{2 js showLineNumbers}` | ` ```js {2} showLineNumbers ` |
@@ -508,6 +509,15 @@ such as the `using` lines that many samples share:
 
 Each part loses the indentation of its own lines, and the lines to mark are those of the block. A region whose name has
 a `+`, such as `C++`, is imported alone.
+
+A path after the `+` adds the code of another file, such as a class and the code that uses it:
+
+```md
+<<< @/src/AppConfig.cs#config+@/src/Program.cs#main[Program.cs]
+```
+
+That path starts with `@/`, `./` or `../`, and the names that follow it are regions of its file. Without one, the part is the
+whole file. The language is that of the first file, unless the braces have another.
 
 A file or a region that does not exist fails the build:
 

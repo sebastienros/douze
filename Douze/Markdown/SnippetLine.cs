@@ -2,14 +2,13 @@ namespace Douze.Markdown;
 
 /// <summary>
 /// The parts of the line of an import: <c>&lt;&lt;&lt; path#region{options}[title]</c>, with groups of attributes
-/// (<c>{#id .class}</c>) after the path, the options or the title.
+/// (<c>{#id .class}</c>) after the path, the options or the title. <c>path#region+@/path#region</c> is the code of both files.
 /// </summary>
-/// <param name="Path">The path of the file, with <c>/</c>.</param>
-/// <param name="Region">The name of the region, or those of several with <c>+</c> between them; null for the whole file.</param>
+/// <param name="Sources">The files, one or more, in the order of the line.</param>
 /// <param name="Options">What the braces have, or an empty string.</param>
 /// <param name="Attributes">The groups of attributes, with their braces, or an empty string.</param>
 /// <param name="Title">The title, or null.</param>
-internal sealed record SnippetLine(string Path, string? Region, string Options, string Attributes, string? Title)
+internal sealed record SnippetLine(IReadOnlyList<SnippetSource> Sources, string Options, string Attributes, string? Title)
 {
     /// <summary>
     /// Whether a line, without its indentation, is an import: what follows the marker is always a path.
@@ -41,14 +40,12 @@ internal sealed record SnippetLine(string Path, string? Region, string Options, 
             {
                 if (text[index] is '{' or '[' && text[index - 1] is not ('/' or '\\') && ParseEnd(text[index..], attributes) is var (options, groups, title))
                 {
-                    var (path, region) = SplitRegion(text[..index].TrimEnd());
-                    return new SnippetLine(path, region, options, groups, title);
+                    return new SnippetLine(SplitSources(text[..index].TrimEnd()), options, groups, title);
                 }
             }
         }
 
-        var (file, name) = SplitRegion(text);
-        return new SnippetLine(file, name, "", "", null);
+        return new SnippetLine(SplitSources(text), "", "", null);
     }
 
     /// <summary>
@@ -190,14 +187,43 @@ internal sealed record SnippetLine(string Path, string? Region, string Options, 
     }
 
     /// <summary>
+    /// The files of an import: one starts after a <c>+</c> that <c>@/</c>, <c>./</c> or <c>../</c> follows. Any other
+    /// <c>+</c> is of the path (<c>c++/a.cs</c>, <c>+page.svelte</c>), or between the names of regions.
+    /// </summary>
+    private static List<SnippetSource> SplitSources(ReadOnlySpan<char> text)
+    {
+        var sources = new List<SnippetSource>(1);
+        var start = 0;
+
+        for (var index = 1; index < text.Length; index++)
+        {
+            if (text[index] == '+' && text[(index + 1)..].TrimStart() is ['@' or '.', '/' or '\\', ..] or ['.', '.', '/' or '\\', ..])
+            {
+                sources.Add(SplitRegion(text[start..index].Trim()));
+                start = index + 1;
+            }
+        }
+
+        sources.Add(SplitRegion(text[start..].Trim()));
+        return sources;
+    }
+
+    /// <summary>
     /// The path and the name after its last <c>#</c>, which is of the path when a name cannot have what follows it
     /// (<c>C# samples/a.cs</c>).
     /// </summary>
-    private static (string Path, string? Region) SplitRegion(ReadOnlySpan<char> text)
+    private static SnippetSource SplitRegion(ReadOnlySpan<char> text)
     {
         var index = text.LastIndexOf('#');
         var isRegion = index > 0 && index < text.Length - 1 && !text[(index + 1)..].ContainsAny(@"/\{}[]");
         var path = (isRegion ? text[..index] : text).ToString().Replace('\\', '/');
-        return (path, isRegion ? text[(index + 1)..].ToString() : null);
+        return new SnippetSource(path, isRegion ? text[(index + 1)..].ToString() : null);
     }
 }
+
+/// <summary>
+/// A file of an import.
+/// </summary>
+/// <param name="Path">The path of the file, with <c>/</c>.</param>
+/// <param name="Region">The name of the region, or those of several with <c>+</c> between them; null for the whole file.</param>
+internal sealed record SnippetSource(string Path, string? Region);
