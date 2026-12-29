@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
@@ -27,6 +28,11 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
     private const string IndexFile = "index.bin";
     private const string PacksFolder = "packs";
     private const string LockFile = "lock";
+
+    // Blobs of a pack with fewer bytes than ReadGap between them are read together, at most about ReadSize at once: reading
+    // the bytes between them costs less than another call.
+    private const int ReadGap = 32 << 10;
+    private const int ReadSize = 1 << 20;
 
     // A source file whose time is that close to the build start may be changed again within the same time: its hash is
     // not trusted by the next build.
@@ -362,6 +368,78 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
         }
 
         _put[key] = unit with { Dependencies = dependencies.Hash };
+    }
+
+    /// <summary>
+    /// Records the group keys of the files of a group step (<see cref="Scheduling.UnitKey.GroupKeysUnit"/>), in the order of
+    /// the files: each key once, then the number of the key of each file.
+    /// </summary>
+    public void PutGroupKeys(Hash128 key, string step, string[] keys, DependencySet dependencies)
+    {
+        using var memory = new MemoryStream();
+
+        using (var writer = new BinaryWriter(memory, Encoding.UTF8, leaveOpen: true))
+        {
+            var numbers = new Dictionary<string, int>(StringComparer.Ordinal);
+
+            foreach (var group in keys)
+            {
+                numbers.TryAdd(group, numbers.Count);
+            }
+
+            writer.Write7BitEncodedInt(numbers.Count);
+
+            foreach (var (group, _) in numbers.OrderBy(static x => x.Value))
+            {
+                writer.Write(group);
+            }
+
+            writer.Write7BitEncodedInt(keys.Length);
+
+            foreach (var group in keys)
+            {
+                writer.Write7BitEncodedInt(numbers[group]);
+            }
+        }
+
+        var bytes = memory.GetBuffer().AsSpan(0, (int)memory.Length);
+        var id = new BlobId(BlobKind.Content, Hash128.Of(bytes));
+
+        if (!Exists(id))
+        {
+            WriteOnceBytes(id, bytes);
+        }
+
+        // Without metadata: it is not a file.
+        var output = new CachedOutput(FPath.Root, id.Hash, bytes.Length, IsText: false, Hash128.Empty, null, null, null);
+        Put(key, new CachedUnit(step, Scheduling.UnitKey.GroupKeysUnit, dependencies.Hash, [output], null), dependencies);
+    }
+
+    /// <summary>
+    /// Reads what <see cref="PutGroupKeys"/> stored into <paramref name="keys"/>, or returns false when it is for another
+    /// number of files.
+    /// </summary>
+    public bool TryReadGroupKeys(CachedUnit unit, string?[] keys)
+    {
+        using var reader = new BinaryReader(new MemoryStream(ReadBlob(new BlobId(BlobKind.Content, unit.Outputs[0].Content)), writable: false), Encoding.UTF8);
+        var groups = new string[reader.Read7BitEncodedInt()];
+
+        for (var i = 0; i < groups.Length; i++)
+        {
+            groups[i] = reader.ReadString();
+        }
+
+        if (reader.Read7BitEncodedInt() != keys.Length)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < keys.Length; i++)
+        {
+            keys[i] = groups[reader.Read7BitEncodedInt()];
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -703,30 +781,176 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
     public Metadata GetMetadata(Hash128 hash)
     {
         return _metadata.GetOrAdd(hash, static (hash, cache) => Metadata.FromLoader(hash, () =>
-            cache.ReadBlobStream(new BlobId(BlobKind.Metadata, hash), cache, static (stream, _, source) =>
+            cache.ReadBlobStream(new BlobId(BlobKind.Metadata, hash), cache, static (stream, _, source) => DecodeMetadata(stream, source))), this);
+    }
+
+    private static (NodeObject Own, FPath Directory) DecodeMetadata(Stream stream, BuildCache cache)
+    {
+        using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
+        return NodeSerializer.ReadMetadata(reader, cache);
+    }
+
+    private static Node DecodeNode(Stream stream, int length, BuildCache cache, Hash128 hash)
+    {
+        using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
+        var node = NodeSerializer.Read(reader, cache) ?? throw new InvalidDataException("A node blob is empty");
+
+        // The hash is known: it is the blob's. The size is an estimate, only used to store the node apart again.
+        switch (node)
+        {
+            case NodeObject obj: obj.HashCache.Set(hash, Math.Max(length, NodeSerializer.SeparateSize + 1)); break;
+            case NodeArray array: array.HashCache.Set(hash, Math.Max(length, NodeSerializer.SeparateSize + 1)); break;
+        }
+
+        return node;
+    }
+
+    /// <summary>
+    /// Reads the metadata of <paramref name="files"/> that is not in memory yet, for a step that needs that of every file:
+    /// in the order of the packs, neighbors together, instead of with a read per file when it is first used.
+    /// <paramref name="keys"/>: the properties that the step reads too, whose value can be stored apart.
+    /// </summary>
+    public void LoadMetadata(IReadOnlyList<VirtualFile> files, ReadOnlySpan<string> keys, int maxDegreeOfParallelism, CancellationToken ct)
+    {
+        var metadata = new List<(BlobLocation Location, Metadata Value)>();
+
+        for (var i = 0; i < files.Count; i++)
+        {
+            var value = files[i].Metadata;
+
+            if (!value.IsLoaded && _previous.Blobs.TryGetValue(new BlobId(BlobKind.Metadata, value.Hash), out var entry))
             {
-                using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
-                return NodeSerializer.ReadMetadata(reader, source);
-            })), this);
+                metadata.Add((entry.Location, value));
+            }
+        }
+
+        ReadBatches(metadata, maxDegreeOfParallelism, ct, (stream, _, value) =>
+        {
+            // Two files can have the same.
+            if (!value.IsLoaded)
+            {
+                var (own, directory) = DecodeMetadata(stream, this);
+                value.SetLoaded(own, directory);
+            }
+        });
+
+        if (keys.IsEmpty)
+        {
+            return;
+        }
+
+        var nodes = new List<(BlobLocation Location, Hash128 Value)>();
+
+        for (var i = 0; i < files.Count; i++)
+        {
+            if (!files[i].Metadata.IsLoaded)
+            {
+                continue;
+            }
+
+            foreach (var (key, value) in files[i].Metadata.Own.Items)
+            {
+                if (value is DeferredNode deferred && keys.Contains(key) && !_nodes.ContainsKey(deferred.Hash) && _previous.Blobs.TryGetValue(new BlobId(BlobKind.Node, deferred.Hash), out var entry))
+                {
+                    nodes.Add((entry.Location, deferred.Hash));
+                }
+            }
+        }
+
+        ReadBatches(nodes, maxDegreeOfParallelism, ct, (stream, length, hash) =>
+        {
+            if (!_nodes.ContainsKey(hash))
+            {
+                _nodes.TryAdd(hash, new Lazy<Node>(DecodeNode(stream, length, this, hash)));
+            }
+        });
+    }
+
+    /// <summary>
+    /// Reads <paramref name="blobs"/> of the previous builds in any order, close ones with one read, and passes each to
+    /// <paramref name="read"/>, on several threads.
+    /// </summary>
+    private void ReadBatches<T>(List<(BlobLocation Location, T Value)> blobs, int maxDegreeOfParallelism, CancellationToken ct, Action<Stream, int, T> read)
+    {
+        if (blobs.Count == 0)
+        {
+            return;
+        }
+
+        blobs.Sort(static (a, b) => a.Location.Pack != b.Location.Pack ? a.Location.Pack.CompareTo(b.Location.Pack) : a.Location.Offset.CompareTo(b.Location.Offset));
+
+        var batches = new List<(int Start, int Count, int Length)>();
+        var start = 0;
+
+        for (var i = 1; i <= blobs.Count; i++)
+        {
+            var first = blobs[start].Location;
+            var last = blobs[i - 1].Location;
+            var length = last.Offset + last.Length - first.Offset;
+
+            if (i == blobs.Count || blobs[i].Location.Pack != first.Pack || blobs[i].Location.Offset - (last.Offset + last.Length) > ReadGap || length >= ReadSize)
+            {
+                batches.Add((start, i - start, checked((int)length)));
+                start = i;
+            }
+        }
+
+        try
+        {
+            Parallel.ForEach(batches, new ParallelOptions { MaxDegreeOfParallelism = maxDegreeOfParallelism, CancellationToken = ct }, batch =>
+            {
+                var origin = blobs[batch.Start].Location;
+                var buffer = ArrayPool<byte>.Shared.Rent(batch.Length);
+
+                try
+                {
+                    ReadPackRange(origin, buffer.AsSpan(0, batch.Length));
+
+                    for (var i = batch.Start; i < batch.Start + batch.Count; i++)
+                    {
+                        var (location, value) = blobs[i];
+                        using var stream = new MemoryStream(buffer, (int)(location.Offset - origin.Offset), location.Length, writable: false);
+                        read(stream, location.Length, value);
+                    }
+                }
+                finally
+                {
+                    ArrayPool<byte>.Shared.Return(buffer);
+                }
+            });
+        }
+        catch (AggregateException e)
+        {
+            // A damaged pack fails several at once: reported as one failure, like the read of a blob.
+            var inner = e.InnerExceptions[0];
+
+            if (inner is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                throw Unreadable(inner);
+            }
+
+            ExceptionDispatchInfo.Throw(inner);
+        }
+    }
+
+    private void ReadPackRange(BlobLocation origin, Span<byte> destination)
+    {
+        if (OpenPack(origin.Pack, out var closed) is { } pack)
+        {
+            pack.Read(origin.Offset, destination);
+            return;
+        }
+
+        using (closed)
+        {
+            closed!.Read(origin.Offset, destination);
+        }
     }
 
     public Node GetNode(Hash128 hash)
     {
         return _nodes.GetOrAdd(hash, static (hash, cache) => new Lazy<Node>(() =>
-            cache.ReadBlobStream(new BlobId(BlobKind.Node, hash), (cache, hash), static (stream, length, state) =>
-            {
-                using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
-                var node = NodeSerializer.Read(reader, state.cache) ?? throw new InvalidDataException("A node blob is empty");
-
-                // The hash is known: it is the blob's. The size is an estimate, only used to store the node apart again.
-                switch (node)
-                {
-                    case NodeObject obj: obj.HashCache.Set(state.hash, Math.Max(length, NodeSerializer.SeparateSize + 1)); break;
-                    case NodeArray array: array.HashCache.Set(state.hash, Math.Max(length, NodeSerializer.SeparateSize + 1)); break;
-                }
-
-                return node;
-            }), LazyThreadSafetyMode.ExecutionAndPublication), this).Value;
+            cache.ReadBlobStream(new BlobId(BlobKind.Node, hash), (cache, hash), static (stream, length, state) => DecodeNode(stream, length, state.cache, state.hash)), LazyThreadSafetyMode.ExecutionAndPublication), this).Value;
     }
 
     public void PutNode(Node node, Hash128 hash)
@@ -943,6 +1167,8 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
         }
     }
 
+    private DouzeException Unreadable(Exception e) => new($"cannot read the cache '{_directory}' ({e.Message}): build with --no-cache, or delete it");
+
     private byte[] ReadBlob(BlobId id)
     {
         try
@@ -959,33 +1185,56 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            throw new DouzeException($"cannot read the cache '{_directory}' ({e.Message}): build with --no-cache, or delete it");
+            throw Unreadable(e);
         }
 
         throw new DouzeException($"the cache '{_directory}' has no {id.Kind.ToString().ToLowerInvariant()} {id.Hash}: build with --no-cache, or delete it");
     }
 
-    private byte[] ReadPack(BlobLocation location)
+    /// <summary>
+    /// The pack to read, opened on the first read. Once the cache is disposed, returns null and a pack that the caller
+    /// disposes after its read.
+    /// </summary>
+    private PackFile? OpenPack(int number, out PackFile? closed)
     {
-        if (Volatile.Read(ref _packs[location.Pack]) is not { } pack)
-        {
-            lock (_packsLock)
-            {
-                if (_disposed)
-                {
-                    using var closed = PackFile.OpenRead(Path.Combine(_directory, PacksFolder, _previous.Packs[location.Pack]));
-                    return closed.Read(location.Offset, location.Length);
-                }
+        closed = null;
 
-                if ((pack = _packs[location.Pack]) == null)
-                {
-                    pack = PackFile.OpenRead(Path.Combine(_directory, PacksFolder, _previous.Packs[location.Pack]));
-                    Volatile.Write(ref _packs[location.Pack], pack);
-                }
-            }
+        if (Volatile.Read(ref _packs[number]) is { } pack)
+        {
+            return pack;
         }
 
-        return pack.Read(location.Offset, location.Length);
+        lock (_packsLock)
+        {
+            var path = Path.Combine(_directory, PacksFolder, _previous.Packs[number]);
+
+            if (_disposed)
+            {
+                closed = PackFile.OpenRead(path);
+                return null;
+            }
+
+            if ((pack = _packs[number]) == null)
+            {
+                pack = PackFile.OpenRead(path);
+                Volatile.Write(ref _packs[number], pack);
+            }
+
+            return pack;
+        }
+    }
+
+    private byte[] ReadPack(BlobLocation location)
+    {
+        if (OpenPack(location.Pack, out var closed) is { } pack)
+        {
+            return pack.Read(location.Offset, location.Length);
+        }
+
+        using (closed)
+        {
+            return closed!.Read(location.Offset, location.Length);
+        }
     }
 
     private T ReadBlobStream<TState, T>(BlobId id, TState state, Func<Stream, int, TState, T> read)
@@ -1004,7 +1253,7 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            throw new DouzeException($"cannot read the cache '{_directory}' ({e.Message}): build with --no-cache, or delete it");
+            throw Unreadable(e);
         }
 
         throw new DouzeException($"the cache '{_directory}' has no {id.Kind.ToString().ToLowerInvariant()} {id.Hash}: build with --no-cache, or delete it");
@@ -1012,25 +1261,15 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
 
     private T ReadPackStream<TState, T>(BlobLocation location, TState state, Func<Stream, int, TState, T> read)
     {
-        if (Volatile.Read(ref _packs[location.Pack]) is not { } pack)
+        if (OpenPack(location.Pack, out var closed) is { } pack)
         {
-            lock (_packsLock)
-            {
-                if (_disposed)
-                {
-                    using var closed = PackFile.OpenRead(Path.Combine(_directory, PacksFolder, _previous.Packs[location.Pack]));
-                    return closed.ReadStream(location.Offset, location.Length, state, read);
-                }
-
-                if ((pack = _packs[location.Pack]) == null)
-                {
-                    pack = PackFile.OpenRead(Path.Combine(_directory, PacksFolder, _previous.Packs[location.Pack]));
-                    Volatile.Write(ref _packs[location.Pack], pack);
-                }
-            }
+            return pack.ReadStream(location.Offset, location.Length, state, read);
         }
 
-        return pack.ReadStream(location.Offset, location.Length, state, read);
+        using (closed)
+        {
+            return closed!.ReadStream(location.Offset, location.Length, state, read);
+        }
     }
 
     /// <summary>

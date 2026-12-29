@@ -122,6 +122,15 @@ internal sealed class PackFile : IDisposable
     }
 
     /// <summary>
+    /// Reads the bytes at <paramref name="offset"/>, which can hold several blobs.
+    /// </summary>
+    public void Read(long offset, Span<byte> destination)
+    {
+        ValidateRange(offset, destination.Length);
+        ReadInto(offset, destination);
+    }
+
+    /// <summary>
     /// Reads a blob into a pooled buffer and passes a <see cref="Stream"/> over it to <paramref name="reader"/>,
     /// avoiding a GC allocation per deserialized metadata or node blob.
     /// </summary>

@@ -114,8 +114,8 @@ internal sealed class MiniSearchStep : Step, IReduceStep, IGroupStep
 
         var parallel = new ParallelOptions { MaxDegreeOfParallelism = context.Build.MaxDegreeOfParallelism, CancellationToken = ct };
 
-        // The data of the pages that come from the cache is read in parallel, before the loop that needs all of it.
-        Parallel.ForEach(files, parallel, static file => _ = file.Metadata.Own);
+        // The data of the pages that come from the cache is read together, before the loop that needs all of it.
+        context.Build.Cache?.LoadMetadata(files, [], context.Build.MaxDegreeOfParallelism, ct);
 
         // Filter candidates sequentially so DependencyTracker is never touched concurrently.
         var included = new List<(VirtualFile File, string Url, string? MetaTitle, string Keywords, Dictionary<string, string>? Extra, bool Symbol)>(files.Count);

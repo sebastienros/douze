@@ -479,4 +479,103 @@ public sealed class BuildCacheTests : IDisposable
         {
         }
     }
+
+    /// <summary>
+    /// The metadata of many files, in one read or several, with the values that are stored apart.
+    /// </summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(100_000)]
+    public async Task LoadsMetadataTogether(int between)
+    {
+        const int Count = 100;
+        var input = Input("/a.md");
+        var keys = new Hash128[Count];
+
+        static NodeObject Own(int i) => new()
+        {
+            ["title"] = NodeValue.Create($"Page {i}"),
+            ["links"] = new NodeArray(Enumerable.Range(0, 100).Select(x => (Node?)NodeValue.Create($"/{i}/link-{x}/")).ToArray()),
+            ["other"] = new NodeArray(Enumerable.Range(0, 100).Select(x => (Node?)NodeValue.Create($"/{i}/other-{x}/")).ToArray()),
+        };
+
+        using (var cache = Open())
+        {
+            for (var i = 0; i < Count; i++)
+            {
+                var file = input.With("step", path: $"/{i}.html", content: FileContent.FromText($"{i}{new string('x', between)}"), metadata: new Metadata(Own(i), "/pages/"));
+                keys[i] = await PutAsync(cache, $"/{i}.md", input, file);
+            }
+
+            cache.Save(succeeded: true);
+        }
+
+        using (var cache = Open())
+        {
+            var files = keys.Select(x => cache.Restore(cache.TryGetUnit(x, out var unit) ? unit.Outputs[0] : throw new InvalidOperationException(), [input], Provenance.Source)).Reverse().ToList();
+            files.Add(input);
+            Assert.DoesNotContain(files.Take(Count), x => x.Metadata.IsLoaded);
+
+            cache.LoadMetadata(files, ["links"], 4, Ct);
+            Assert.All(files, x => Assert.True(x.Metadata.IsLoaded));
+
+            // Again, with everything in memory.
+            cache.LoadMetadata(files, ["links"], 4, Ct);
+
+            for (var i = 0; i < Count; i++)
+            {
+                var metadata = files[Count - 1 - i].Metadata;
+                Assert.Equal("/pages/", metadata.Directory.FullName);
+                Assert.Equal(NodeHash.Of(Own(i)), NodeHash.Of(metadata.Own));
+                Assert.Equal($"/{i}/link-99/", ((NodeArray)metadata.Own["links"]!)[99]!.GetValue<string>());
+            }
+        }
+    }
+
+    [Fact]
+    public async Task ADamagedPackIsReportedWhenMetadataIsLoadedTogether()
+    {
+        var input = Input("/a.md");
+        Hash128 key;
+
+        using (var cache = Open())
+        {
+            key = await PutAsync(cache, "/a.md", input, input.With("step", metadata: new Metadata(new NodeObject { ["title"] = NodeValue.Create("Page") }, "/")));
+            cache.Save(succeeded: true);
+        }
+
+        var pack = Assert.Single(Packs);
+        await File.WriteAllBytesAsync(pack, [.. (await File.ReadAllBytesAsync(pack, Ct)).Select(static x => (byte)0xff)], Ct);
+
+        using (var cache = Open())
+        {
+            Assert.True(cache.TryGetUnit(key, out var unit));
+            var file = cache.Restore(unit.Outputs[0], [input], Provenance.Source);
+            var error = Assert.ThrowsAny<Exception>(() => cache.LoadMetadata([file], [], 4, Ct));
+            Assert.False(file.Metadata.IsLoaded);
+            Assert.IsNotType<AggregateException>(error);
+        }
+    }
+
+    [Fact]
+    public void GroupKeysRoundTrip()
+    {
+        var key = Hash128.OfText("keys");
+        string[] keys = ["en", "", "fi", "en", "en"];
+
+        using (var cache = Open())
+        {
+            cache.PutGroupKeys(key, "search", keys, DependencySet.Empty);
+            cache.Save(succeeded: true);
+        }
+
+        using (var cache = Open())
+        {
+            Assert.True(cache.TryGetUnit(key, out var unit));
+            var read = new string?[keys.Length];
+            Assert.True(cache.TryReadGroupKeys(unit, read));
+            Assert.Equal(keys, read);
+            Assert.False(cache.TryReadGroupKeys(unit, new string?[keys.Length + 1]));
+        }
+    }
 }

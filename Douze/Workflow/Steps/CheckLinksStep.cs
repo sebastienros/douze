@@ -97,6 +97,9 @@ internal sealed class CheckLinksStep : Step, IReduceStep, IReplayObserver
 
     public async ValueTask<StepOutput> ProcessAllAsync(IReadOnlyList<VirtualFile> files, StepContext context, CancellationToken ct)
     {
+        // Every page is checked again when one changes: the links and anchors of the others come from the cache, read together.
+        context.Build.Cache?.LoadMetadata(files, _anchors ? [LinksStep.LinksKey, LinksStep.AnchorsKey] : [LinksStep.LinksKey], context.Build.MaxDegreeOfParallelism, ct);
+
         var targets = new Dictionary<string, VirtualFile>(files.Count, StringComparer.Ordinal);
 
         foreach (var file in files)

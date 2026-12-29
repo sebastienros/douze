@@ -911,26 +911,9 @@ internal sealed class Scheduler
             }
 
             // Files are sorted, so every group's files are sorted too.
-            var resolver = new GroupKeyResolver(Node.Definition.GroupBy!, Context, Name);
-            var partition = _scheduler._untrackedTracker;
-            DependencyTracker.Current = partition;
             var groups = new Dictionary<string, List<VirtualFile>>(StringComparer.Ordinal);
-
-            var keys = new string?[files.Count];
             var options = new ParallelOptions { MaxDegreeOfParallelism = Context.MaxDegreeOfParallelism, CancellationToken = token };
-
-            // A template per file: in parallel, then grouped in the order of the files.
-            await Parallel.ForAsync(0, keys.Length, options, async (i, ct) =>
-            {
-                try
-                {
-                    keys[i] = await resolver.GetKeyAsync(files[i], Run.Scopes, partition, ct);
-                }
-                catch (Exception e) when (e is not OperationCanceledException)
-                {
-                    ReportFailure(BuildError.FromException(Name, files[i].Path, e));
-                }
-            });
+            var keys = await GetGroupKeysAsync(files, options, token);
 
             for (var i = 0; i < keys.Length; i++)
             {
@@ -948,7 +931,6 @@ internal sealed class Scheduler
             }
 
             var ordered = groups.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => new FileGroup(x.Key, x.Value)).ToArray();
-            DependencyTracker.Current = null;
 
             // A file without a key is missing from a group, and nobody knows which.
             if (IsInputIncomplete)
@@ -964,6 +946,116 @@ internal sealed class Scheduler
                 var inputs = recordResults ? Refs(group.Files) : ImmutableArray<FileRef>.Empty;
                 await RunUnitAsync(new UnitKey(Name, group.Key), group.Files, inputs, (context, ct) => step.ProcessGroupAsync(group, context, ct), null, ct);
             });
+        }
+
+        /// <summary>
+        /// The group key of each file, null for a file whose key failed (reported). With the cache, the keys of a template are
+        /// a result like that of a unit, with what they read: a build that changes no metadata does not read that of every
+        /// file to group them again.
+        /// </summary>
+        private async Task<string?[]> GetGroupKeysAsync(List<VirtualFile> files, ParallelOptions options, CancellationToken token)
+        {
+            var resolver = new GroupKeyResolver(Node.Definition.GroupBy!, Context, Name);
+            var keys = new string?[files.Count];
+
+            if (resolver.IsPath)
+            {
+                for (var i = 0; i < keys.Length; i++)
+                {
+                    keys[i] = await resolver.GetKeyAsync(files[i], Run.Scopes, _scheduler._untrackedTracker, token);
+                }
+
+                return keys;
+            }
+
+            var replay = files.Count == 0 ? null : _replay;
+            var resultKey = default(Hash128);
+
+            if (replay != null)
+            {
+                // The contents are not in the key: a template does not see them. The settings of the filters that render are.
+                resultKey = ResultKey.ComputeFromFiles(_nameHash, Hash128.Combine(Node.Definition.ConfigHash, Hash128.OfText(UnitKey.GroupKeysUnit), Context.MarkdownVersion(Name)), Refs(files), _version, contents: false, files);
+
+                if (await TryReplayGroupKeysAsync(replay, resultKey, keys, token))
+                {
+                    return keys;
+                }
+            }
+
+            Context.Cache?.LoadMetadata(files, [], Context.MaxDegreeOfParallelism, token);
+
+            // A template per file: in parallel, then grouped in the order of the files. The dependencies are those of a few
+            // trackers, since their locks would be shared by every thread.
+            var size = Math.Max(16, (files.Count + Context.MaxDegreeOfParallelism - 1) / Context.MaxDegreeOfParallelism);
+            var trackers = new DependencyTracker[(files.Count + size - 1) / size];
+
+            await Parallel.ForAsync(0, trackers.Length, options, async (t, ct) =>
+            {
+                var tracker = replay == null
+                    ? _scheduler._untrackedTracker
+                    : new DependencyTracker { SourceDates = _scheduler.SourceDates, TimeZone = Context.Site.TimeZone };
+                trackers[t] = tracker;
+                DependencyTracker.Current = tracker;
+
+                for (var i = t * size; i < Math.Min((t + 1) * size, files.Count); i++)
+                {
+                    try
+                    {
+                        keys[i] = await resolver.GetKeyAsync(files[i], Run.Scopes, tracker, ct);
+                    }
+                    catch (Exception e) when (e is not OperationCanceledException)
+                    {
+                        ReportFailure(BuildError.FromException(Name, files[i].Path, e));
+                    }
+                }
+            });
+
+            if (replay != null && !resolver.ReadsClock && Array.TrueForAll(trackers, x => x.IsReusable) && Array.TrueForAll(keys, x => x != null))
+            {
+                var dependencies = new DependencyTracker();
+
+                foreach (var tracker in trackers)
+                {
+                    dependencies.Add(tracker.ToSet());
+                }
+
+                StoreGroupKeys(replay, resultKey, keys!, replay.Cache.Intern(dependencies.ToSet()));
+            }
+
+            return keys;
+        }
+
+        private async ValueTask<bool> TryReplayGroupKeysAsync(ReplayState replay, Hash128 resultKey, string?[] keys, CancellationToken ct)
+        {
+            if (!replay.Cache.TryGetUnit(resultKey, out var cached) || cached.Step != Name || cached.Unit != UnitKey.GroupKeysUnit)
+            {
+                return false;
+            }
+
+            var dependencies = replay.Cache.GetDependencies(cached);
+
+            // The templates run again to report their warnings, which fail this build.
+            if ((dependencies.Warned && Context.Options.WarningsAsErrors)
+                || !await replay.IsUnchangedAsync(Name, Run.Scopes, cached.Dependencies, dependencies, ct)
+                || !replay.Cache.TryReadGroupKeys(cached, keys))
+            {
+                return false;
+            }
+
+            replay.Cache.Reused(resultKey, cached);
+            return true;
+        }
+
+        private void StoreGroupKeys(ReplayState replay, Hash128 resultKey, string[] keys, DependencySet dependencies)
+        {
+            try
+            {
+                replay.Cache.PutGroupKeys(resultKey, Name, keys, dependencies);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                Context.View.Message(Progress.LogLevel.Warning, Name, $"cannot write the cache: {e.Message}");
+            }
         }
 
         /// <summary>

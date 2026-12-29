@@ -12,6 +12,8 @@ namespace Douze.Workflow.Scheduling;
 /// </summary>
 internal sealed class GroupKeyResolver
 {
+    private bool _readsClock;
+
     private readonly string _groupBy;
     private readonly ParsedTemplate? _template;
     private readonly TemplateOptions _options;
@@ -27,6 +29,16 @@ internal sealed class GroupKeyResolver
         }
     }
 
+    /// <summary>
+    /// Whether the key is the path of the file or its folder, which nothing else changes.
+    /// </summary>
+    public bool IsPath => _template == null;
+
+    /// <summary>
+    /// Whether a key depends on the date of the build: the keys of another build can be others.
+    /// </summary>
+    public bool ReadsClock => Volatile.Read(ref _readsClock);
+
     public async ValueTask<string> GetKeyAsync(VirtualFile file, ScopeSet scopes, DependencyTracker deps, CancellationToken ct)
     {
         switch (_groupBy)
@@ -38,6 +50,11 @@ internal sealed class GroupKeyResolver
         }
 
         var context = new TemplateContext(_options) { CancellationToken = ct };
+        context.Now = () =>
+        {
+            Volatile.Write(ref _readsClock, true);
+            return _options.Now();
+        };
         context.AmbientValues[AmbientKeys.Scopes] = scopes;
         context.AmbientValues[AmbientKeys.Dependencies] = deps;
         context.AmbientValues[AmbientKeys.File] = file;

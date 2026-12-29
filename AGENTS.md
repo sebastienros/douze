@@ -74,7 +74,9 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
   `NodeObject`, but code that uses `NodeObject.Items` sees it. The
   scheduler replays a unit whose key is cached and whose dependencies did not change (`Scheduling/ReplayState`). A watch
   session keeps the cache open: each build commits to it in memory (`Commit`), the session writes the index once
-  (`Persist`).
+  (`Persist`). A step that reads the metadata of every file calls `BuildCache.LoadMetadata` first, with the properties
+  it reads: the packs are then read in order, close blobs together, instead of once per page. The keys of a `group-by`
+  template are a cached result too (`UnitKey.GroupKeysUnit`), with what they read: a template that reads the clock is not.
 - `Douze/Workflow/Watch/`: watch mode and the dev server. `FileWatcher` batches the changes of the source folder into a
   `ChangeSet`; `IncrementalBuilder` runs the builds of a session, keeping the cache, the template loader (invalidating
   changed files) and the source snapshot; `DevServer` serves the output folder (`HttpListener`) and `LiveReload` sends
