@@ -144,27 +144,24 @@ internal sealed class MiniSearchStep : Step, IReduceStep, IGroupStep
         }
 
         // Extract HTML sections in parallel while preserving the sorted file order.
-        var extracted = new ExtractedPage[included.Count];
+        var extracted = new ExtractedPage?[included.Count];
 
         if (included.Count > 0)
         {
             var cache = context.Build.Cache;
 
+            var keys = included.ConvertAll(x => Hash128.Combine(_extraction, x.File.Content.Hash));
+
             // The index is made again when any page changes: the sections of the pages that did not are in the cache,
             // which also saves reading their contents.
-            await Parallel.ForEachAsync(Enumerable.Range(0, included.Count), parallel, async (i, token) =>
+            cache?.ReadMemos(Name, keys, context.Build.MaxDegreeOfParallelism, ct, (i, memo) => extracted[i] = ExtractedPageCodec.Read(memo));
+
+            await Parallel.ForEachAsync(Enumerable.Range(0, included.Count).Where(i => extracted[i] == null), parallel, async (i, token) =>
             {
                 var content = included[i].File.Content;
-                var key = Hash128.Combine(_extraction, content.Hash);
-
-                if (cache != null && cache.TryGetMemo(Name, key, out var memo))
-                {
-                    extracted[i] = ExtractedPageCodec.Read(memo);
-                    return;
-                }
-
-                extracted[i] = HtmlSearchExtractor.Extract(await content.ReadTextAsync(token), _levels, _indexCode, _ignoreClasses);
-                cache?.PutMemo(Name, key, ExtractedPageCodec.Write(extracted[i]));
+                var page = HtmlSearchExtractor.Extract(await content.ReadTextAsync(token), _levels, _indexCode, _ignoreClasses);
+                extracted[i] = page;
+                cache?.PutMemo(Name, keys[i], ExtractedPageCodec.Write(page));
 
                 // The site would be in memory otherwise.
                 content.Compact();
@@ -177,7 +174,7 @@ internal sealed class MiniSearchStep : Step, IReduceStep, IGroupStep
         for (var i = 0; i < included.Count; i++)
         {
             var entry = included[i];
-            var page = extracted[i];
+            var page = extracted[i]!.Value;
             var title = entry.MetaTitle ?? page.Title ?? FallbackTitle(entry.Url);
 
             if (page.Sections.Count == 0)

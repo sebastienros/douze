@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text;
 using Douze.FileSystems;
 using Douze.Nodes;
 using Douze.Progress;
@@ -555,6 +556,147 @@ public sealed class BuildCacheTests : IDisposable
             Assert.False(file.Metadata.IsLoaded);
             Assert.IsNotType<AggregateException>(error);
         }
+    }
+
+    [Fact]
+    public void ReadsMemosTogether()
+    {
+        var keys = Enumerable.Range(0, 50).Select(i => Hash128.OfText($"key {i}")).ToArray();
+
+        using (var cache = Open())
+        {
+            // Every other key, and another step.
+            for (var i = 0; i < keys.Length; i += 2)
+            {
+                cache.PutMemo("search", keys[i], Encoding.UTF8.GetBytes($"memo {i}"));
+            }
+
+            cache.PutMemo("search", Hash128.OfText("unused"), "unused"u8);
+            cache.PutMemo("other", Hash128.OfText("other"), "other"u8);
+            cache.Save(succeeded: true);
+        }
+
+        for (var build = 0; build < 2; build++)
+        {
+            using var cache = Open();
+            var values = new string?[keys.Length];
+            cache.ReadMemos("search", keys, 4, Ct, (i, stream) => values[i] = new StreamReader(stream).ReadToEnd());
+            Assert.Equal(Enumerable.Range(0, keys.Length).Select(i => i % 2 == 0 ? $"memo {i}" : null), values);
+
+            // The memos that were read are kept.
+            cache.Save(succeeded: true);
+        }
+
+        using (var cache = Open())
+        {
+            Assert.True(cache.TryGetMemo("other", Hash128.OfText("other"), out _));
+            Assert.False(cache.TryGetMemo("search", Hash128.OfText("unused"), out _));
+        }
+    }
+
+    /// <summary>
+    /// The contents of files are in a pack, and what a step can need for every page in another, after a compaction too.
+    /// </summary>
+    [Fact]
+    public async Task ContentsHaveTheirOwnPack()
+    {
+        var input = Input("/a.md");
+        var content = new string('c', 3 << 20);
+
+        async Task BuildAsync(string content)
+        {
+            using var cache = Open();
+            await PutAsync(cache, "/a.md", input, input.With("step", content: FileContent.FromText(content), metadata: new Metadata(new NodeObject { ["title"] = NodeValue.Create("A title") }, "/")));
+            cache.PutMemo("step", Hash128.OfText("memo"), "A memo"u8);
+            cache.Save(succeeded: true);
+        }
+
+        // One pack is the content, nothing else; the other has the metadata and the memo.
+        async Task AssertPacksAsync(string content)
+        {
+            var packs = await Task.WhenAll(Packs.Select(x => File.ReadAllTextAsync(x, Encoding.Latin1, Ct)));
+            Assert.Equal(2, packs.Length);
+            Assert.Single(packs, x => x == content);
+            Assert.Single(packs, x => x.Contains("A title", StringComparison.Ordinal) && x.Contains("A memo", StringComparison.Ordinal));
+        }
+
+        await BuildAsync(content);
+        await AssertPacksAsync(content);
+
+        // Two contents in a pack, one of which is not used anymore: compacted.
+        using (var cache = Open())
+        {
+            await PutAsync(cache, "/a.md", input, input.With("step", content: FileContent.FromText("small"), metadata: new Metadata(new NodeObject { ["title"] = NodeValue.Create("A title") }, "/")));
+            await PutAsync(cache, "/unused.md", input, input.With("step", content: FileContent.FromText(new string('d', 5 << 20))));
+            Assert.True(cache.TryGetMemo("step", Hash128.OfText("memo"), out _));
+            cache.Save(succeeded: true);
+        }
+
+        using (var cache = Open())
+        {
+            Assert.True(cache.TryGetUnit(Hash128.OfText("/a.md"), out var unit));
+            cache.Reused(Hash128.OfText("/a.md"), unit);
+            Assert.True(cache.TryGetMemo("step", Hash128.OfText("memo"), out _));
+            cache.Save(succeeded: true);
+        }
+
+        await AssertPacksAsync("small");
+    }
+
+    /// <summary>
+    /// Every build leaves a pack or two, whose blobs are all used: the small ones are merged when there are many.
+    /// </summary>
+    [Fact]
+    public async Task ManySmallPacksAreMerged()
+    {
+        const int Builds = 80;
+        var input = Input("/a.md");
+        var large = Text(5 << 20, seed: 1);
+        var most = 0;
+
+        for (var i = 0; i < Builds; i++)
+        {
+            using var cache = Open();
+
+            for (var k = 0; k < i; k++)
+            {
+                Assert.True(cache.TryGetUnit(Hash128.OfText($"/{k}.md"), out var unit));
+                cache.Reused(Hash128.OfText($"/{k}.md"), unit);
+            }
+
+            // The first pack is large: it stays as it is.
+            await PutAsync(cache, $"/{i}.md", input, input.With("step", content: FileContent.FromText(i == 0 ? large : $"content {i}"), metadata: new Metadata(new NodeObject { ["title"] = NodeValue.Create($"Page {i}") }, "/")));
+            cache.Save(succeeded: true);
+            most = Math.Max(most, Packs.Length);
+        }
+
+        Assert.InRange(most, 60, 66);
+
+        using (var cache = Open())
+        {
+            for (var i = 0; i < Builds; i++)
+            {
+                Assert.True(cache.TryGetUnit(Hash128.OfText($"/{i}.md"), out var unit));
+                var file = cache.Restore(unit.Outputs[0], [input], Provenance.Source);
+                Assert.Equal(i == 0 ? large : $"content {i}", await file.Content.ReadTextAsync(Ct));
+                Assert.Equal($"Page {i}", file.Metadata.Own["title"]!.GetValue<string>());
+            }
+        }
+    }
+
+    /// <summary>
+    /// A text whose parts all differ, the same for a seed.
+    /// </summary>
+    private static string Text(int length, int seed)
+    {
+        var random = new Random(seed);
+        return string.Create(length, random, static (span, random) =>
+        {
+            foreach (ref var c in span)
+            {
+                c = (char)('a' + random.Next(26));
+            }
+        });
     }
 
     [Fact]

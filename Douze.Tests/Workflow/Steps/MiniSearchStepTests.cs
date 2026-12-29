@@ -36,10 +36,10 @@ public class MiniSearchStepTests : StepTestBase
     public void AnExtractedPageIsReadBack()
     {
         var page = new ExtractedPage("Title", [new ExtractedSection(null, "", "é text", ""), new ExtractedSection("id", "A › B", "", "code")]);
-        var read = ExtractedPageCodec.Read(ExtractedPageCodec.Write(page));
+        var read = ExtractedPageCodec.Read(new MemoryStream(ExtractedPageCodec.Write(page)));
         Assert.Equal(page.Title, read.Title);
         Assert.Equal(page.Sections, read.Sections);
-        Assert.Null(ExtractedPageCodec.Read(ExtractedPageCodec.Write(new ExtractedPage(null, []))).Title);
+        Assert.Null(ExtractedPageCodec.Read(new MemoryStream(ExtractedPageCodec.Write(new ExtractedPage(null, [])))).Title);
     }
 
     [Fact]
