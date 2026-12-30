@@ -52,7 +52,32 @@ public class AttributesSiteTests : CacheTestBase
         Assert.Contains("<p>Call /api/{id} with orders. Then {query name}.</p>", html);
         Assert.Contains("a.js", html);
         Assert.Contains("mark", html);
+        Assert.Contains(" id=\"sample\"", html);
         Assert.DoesNotContain("{#sample}", html);
+    }
+
+    /// <summary>
+    /// A link to the id of a fence works once the fence is highlighted.
+    /// </summary>
+    [Fact]
+    public async Task CheckLinksFindsTheIdOfAHighlightedFence()
+    {
+        var workflow = WorkflowLoader.Load("""
+            steps:
+              pages: { inputs: "**/*.md", uses: frontmatter }
+              markdown: { needs: pages, uses: markdown, with: { extensions: [attributes] } }
+              highlight: { needs: markdown, uses: highlight }
+              links: { needs: highlight, uses: links }
+              check: { needs: links, uses: check-links }
+              write: { needs: links, uses: write }
+            """, "douze.yml").Workflow!;
+        await WriteAsync("/a.md", "[see](#hello)\n\n```js {#hello}\nlet a;\n```");
+
+        await BuildSuccessfullyAsync(workflow);
+        Assert.Contains("<figure class=\"code code-code\" data-language=\"js\" id=\"hello\">", await ReadAsync("/a.html"));
+
+        await WriteAsync("/a.md", "[see](#gone)\n\n```js {#hello}\nlet a;\n```");
+        Assert.Contains("#gone", Assert.Single((await BuildAsync(workflow)).Errors).Message);
     }
 
     /// <summary>

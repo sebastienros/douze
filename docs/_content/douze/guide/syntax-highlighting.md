@@ -158,7 +158,8 @@ and the `+` and `-` are removed:
 
 ### Ids, classes and attributes
 
-[Attributes](markdown.md#custom-ids-and-attributes) in braces are set on the block, to link to it or to style it:
+With the `attributes` Markdown extension, [attributes](markdown.md#custom-ids-and-attributes) in braces are set on the
+block, to link to it or to style it:
 
 ````md
 ```js title="hello.js" {#hello .wide}

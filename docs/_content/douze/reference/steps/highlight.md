@@ -64,7 +64,8 @@ Every option is also given to the block template, in `code.options`.
 
 The [attributes](../configuration.md#attributes) of a fence, such as `{#create-order .wide data-x=1}`, are those of its
 block: the default markup has them on the `<figure>`, and the block template gets them in `code.id`, `code.class` and
-`code.attributes`. The class of the language (`language-csharp`) is not one of them.
+`code.attributes`. The class of the language (`language-csharp`) is not one of them. The `<figure>` has a `data-language`
+of its own: the default markup leaves out that of a fence, which `code.attributes` still has.
 
 ### Templates
 
@@ -77,7 +78,7 @@ with a copy button, and the twoslash classes of other renderers (`twoslash-hover
 |---|---|
 | `code.language`, `code.grammar` | the fence's language in lower case, and the grammar that highlighted it |
 | `code.meta`, `code.options` | the meta as written, and its options by key |
-| `code.id`, `code.class`, `code.attributes` | the id of the fence, its classes in one string, and its other attributes by name; `code.id` and `code.class` are nil when it has none |
+| `code.id`, `code.class`, `code.attributes` | the id of the fence, its classes in one string, and its other attributes by name, in lower case; `code.id` and `code.class` are nil when it has none, and `code.attributes` is an empty object |
 | `code.title`, `code.frame`, `code.terminal` | the title, the frame (`code`, `terminal`, `none`), whether it is a terminal |
 | `code.copy` | the code to copy (without the comment lines of a terminal, unless `copy-terminal-comments`) |
 | `code.lines` | each line: `html`, `text`, `number`, `marker` (`mark`, `ins`, `del`), `label`, `indent` |

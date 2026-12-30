@@ -516,6 +516,8 @@ internal sealed class HighlightStep : Step, IMapStep
             return ValueTask.FromResult(tokenizer.Tokenize(code, grammar));
         }
 
+        private static readonly FluidValue EmptyObject = Object([]);
+
         private static FluidValue Raw(string html) => StringValue.Create(html, false);
 
         private static FluidValue Text(string? text) => text == null ? NilValue.Instance : StringValue.Create(text);
@@ -593,7 +595,9 @@ internal sealed class HighlightStep : Step, IMapStep
                 ["popup"] = BooleanValue.Create(model.Popup),
                 ["id"] = Text(model.Attributes?.Id),
                 ["class"] = Text(model.Attributes?.Class),
-                ["attributes"] = Object(model.Attributes?.Others.ToDictionary(x => x.Key, x => (FluidValue)StringValue.Create(x.Value), StringComparer.OrdinalIgnoreCase) ?? []),
+                ["attributes"] = model.Attributes is { Others.Count: > 0 } attributes
+                    ? Object(attributes.Others.ToDictionary(x => x.Key, x => (FluidValue)StringValue.Create(x.Value)))
+                    : EmptyObject,
                 ["lines"] = ArrayValue.Create(lines),
                 ["rows"] = ArrayValue.Create(rows),
             });
@@ -956,8 +960,7 @@ internal sealed class HighlightStep : Step, IMapStep
 
             var language = langStart >= 0 ? DecodeSlice(html, langStart, langLen).ToLowerInvariant() : "";
 
-            // Up to the next <pre>, which a tag that nothing closes (in a comment, a script) does not hide.
-            var attributes = CodeAttributes.Read(UntilNextPre(span[p..]), language, classPrefix, out var tagLength);
+            var attributes = ReadAttributes(span[p..], language, out var tagLength);
 
             if (tagLength < 0)
             {
@@ -999,6 +1002,29 @@ internal sealed class HighlightStep : Step, IMapStep
         }
 
         return fences;
+
+        CodeAttributes? ReadAttributes(ReadOnlySpan<char> text, string language, out int length)
+        {
+            if (text[0] == '>')
+            {
+                length = 1;
+                return null;
+            }
+
+            length = -1;
+            var end = text.IndexOf('>') + 1;
+
+            // Nothing closes it.
+            if (end == 0)
+            {
+                return null;
+            }
+
+            // Nearly always the end of the tag. Otherwise it is in a value, and the tag ends before the next <pre>, which one
+            // that nothing closes (in a comment, a script) does not hide.
+            var attributes = CodeAttributes.Read(UntilNextPre(text[..end]), language, classPrefix, out length);
+            return length < 0 ? CodeAttributes.Read(UntilNextPre(text), language, classPrefix, out length) : attributes;
+        }
 
         // The text before the next <pre> element, which <preview> in the value of an attribute is not.
         static ReadOnlySpan<char> UntilNextPre(ReadOnlySpan<char> text)

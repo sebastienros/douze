@@ -184,6 +184,11 @@ public sealed class HighlightStepTests : CacheTestBase
     [InlineData("```js title=\"a.js\" {.wide .tall data-x=\"a > b\" lang=en}\nlet a;\n```", "class=\"code code-code has-title wide tall\" data-language=\"js\" data-x=\"a &gt; b\" lang=\"en\">")]
     [InlineData("{#one}\n\n```js\nlet a;\n```", "class=\"code code-code\" data-language=\"js\" id=\"one\">")]
     [InlineData("```JS {data-language=x hidden=\"\"}\nlet a;\n```", "class=\"code code-code\" data-language=\"js\" hidden=\"\">")]
+    [InlineData("```js {DATA-LANGUAGE=x DATA-X=1}\nlet a;\n```", "class=\"code code-code\" data-language=\"js\" data-x=\"1\">")]
+    [InlineData("<pre data-lang=\"js\"><code =foo Bar=1 =>let a;</code></pre>", "class=\"code code-code\" data-language=\"js\" foo=\"\" bar=\"1\">")]
+    // The first one wins, also when it is empty or only has the language.
+    [InlineData("<pre data-lang=\"js\"><code id=\"\" class=\"language-js\" ID=\"a\" Class=\"wide\">let a;</code></pre>", "class=\"code code-code\" data-language=\"js\">")]
+    [InlineData("<pre data-lang=\"js\"><code id=\"a\" class=\"wide\" id=\"\" class=\"b\">let a;</code></pre>", "class=\"code code-code wide\" data-language=\"js\" id=\"a\">")]
     [InlineData("``` {.wide}\nlet a;\n```", "class=\"code code-code wide\" data-language=\"\">")]
     // An indented block, and those that Markdown did not write.
     [InlineData("{.wide}\n\n    let a;", "class=\"code code-code wide\" data-language=\"\">")]
@@ -232,6 +237,7 @@ public sealed class HighlightStepTests : CacheTestBase
     [InlineData("<!-- <pre><code title=' --> it's >")]
     [InlineData("<!-- <pre><code title=\" -->\n<!-- <pre><code -->")]
     [InlineData("<!-- <pre><code> -->")]
+    [InlineData("<script>const a = '<pre><code a';</script>")]
     [InlineData("<script>const a = '<pre><code class=\"';</script>")]
     public async Task ATagThatIsNotClosedDoesNotHideTheNextFence(string html)
     {
@@ -248,7 +254,7 @@ public sealed class HighlightStepTests : CacheTestBase
         await Source.WriteTextFileAsync("/_includes/block.liquid", "[{{ code.id }}|{{ code.class }}|{% for a in code.attributes %}{{ a[0] }}={{ a[1] }};{% endfor %}|{{ code.attributes.data-x }}]");
 
         var html = await RenderAsync(
-            Fence("js", "let a;", "{#one .wide .tall data-x=1 data-y=2}") + "\n" + Fence("js", "let b;"),
+            Fence("js", "let a;", "{#one .wide .tall DATA-X=1 data-y=2}") + "\n" + Fence("js", "let b;"),
             StepTestBase.With(("templates", new NodeObject { ["block"] = NodeValue.Create("block.liquid") })));
 
         Assert.Equal("[one|wide tall|data-x=1;data-y=2;|1]\n[|||]\n", html);

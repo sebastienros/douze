@@ -5,7 +5,7 @@ namespace Douze.Highlighting;
 /// <summary>
 /// What a fence sets on its block with <c>{#id .class key=value}</c>, which the <c>markdown</c> step writes on the
 /// <c>&lt;code&gt;</c> element: the id, the classes but for the one of the language, and the other attributes by name, in
-/// their order.
+/// lower case as in HTML, in their order.
 /// </summary>
 internal sealed record CodeAttributes(string? Id, string? Class, IReadOnlyDictionary<string, string> Others)
 {
@@ -26,6 +26,8 @@ internal sealed record CodeAttributes(string? Id, string? Class, IReadOnlyDictio
         string? id = null;
         string? classes = null;
         Dictionary<string, string>? others = null;
+        var hasId = false;
+        var hasClass = false;
         var position = 0;
         length = -1;
 
@@ -44,7 +46,8 @@ internal sealed record CodeAttributes(string? Id, string? Class, IReadOnlyDictio
                 return id == null && classes == null && others == null ? null : new CodeAttributes(id, classes, others ?? None);
             }
 
-            if (html[position] == '/')
+            // Not the start of a name.
+            if (html[position] is '/' or '=')
             {
                 position++;
                 continue;
@@ -79,18 +82,20 @@ internal sealed record CodeAttributes(string? Id, string? Class, IReadOnlyDictio
                 }
             }
 
-            // The first of a name wins, as in a browser.
+            // The first of a name wins, as in a browser, also when it is empty.
             if (name.Equals("class", StringComparison.OrdinalIgnoreCase))
             {
-                classes ??= ReadClasses(value, language, classPrefix);
+                classes = hasClass ? classes : ReadClasses(value, language, classPrefix);
+                hasClass = true;
             }
             else if (name.Equals("id", StringComparison.OrdinalIgnoreCase))
             {
-                id ??= value.IsEmpty ? null : Decode(value);
+                id = hasId ? id : value.IsEmpty ? null : Decode(value);
+                hasId = true;
             }
             else
             {
-                (others ??= new(StringComparer.OrdinalIgnoreCase)).TryAdd(name.ToString(), Decode(value));
+                (others ??= []).TryAdd(ToLower(name), Decode(value));
             }
         }
     }
@@ -128,6 +133,15 @@ internal sealed record CodeAttributes(string? Id, string? Class, IReadOnlyDictio
             && name.EndsWith(language, StringComparison.OrdinalIgnoreCase);
 
     private static string Decode(ReadOnlySpan<char> value) => value.Contains('&') ? WebUtility.HtmlDecode(value.ToString()) : value.ToString();
+
+    // Only ASCII, as in HTML.
+    private static string ToLower(ReadOnlySpan<char> name) => string.Create(name.Length, name, static (span, name) =>
+    {
+        for (var i = 0; i < span.Length; i++)
+        {
+            span[i] = char.IsAsciiLetterUpper(name[i]) ? (char)(name[i] | 0x20) : name[i];
+        }
+    });
 
     private static int SkipSpaces(ReadOnlySpan<char> html, int start)
     {
