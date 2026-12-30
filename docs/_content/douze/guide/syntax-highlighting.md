@@ -173,6 +173,9 @@ var d = 4;
   and `showLineNumbers=false` turns it off for one.
 - `wrap` wraps long lines instead of scrolling.
 
+Fences in a [code group](markdown.md#code-groups) become tabs named by their titles, so they are highlighted without a
+title or a terminal frame.
+
 Every option is also given to the block template as `code.options`, so a template can read options of its own.
 
 ## The markup

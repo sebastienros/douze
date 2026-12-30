@@ -225,14 +225,14 @@ markdown:
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `extensions` | string or list | `[pipetables, footnotes, tasklists, definitionlists, attributes, autolinks, alerts, customcontainers]` | Markdig extensions, applied in order but `attributes` last. |
+| `extensions` | string or list | `[pipetables, footnotes, tasklists, definitionlists, attributes, autolinks, alerts, customcontainers]` | Markdown extensions, applied in order but `attributes` last. |
 | `aside` | mapping | see below | How `:::note` containers and `> [!NOTE]` alerts render. |
 | `links` | `true` or `false` | `true` | Relative links to `.md` files become the urls of their pages, and relative images and links to other files lead to the file next to the page's source: see [Links](steps/markdown.md#links). |
 | `broken-links` | `warn`, `fail` or `ignore` | `warn` | What a link to a `.md` file that does not exist, or is not published (`permalink: false`), does: log a warning in every build (unless a [`check-links`](steps/check-links.md) step reports it), fail the build, or nothing. |
 | `code.class-prefix` | string | `language-` | The prefix of the language class of a fence's `code` element. |
 | `code.passthrough` | string or list | `[mermaid]` | Fence languages rendered as `<pre class="mermaid">` without `code`, for a client script. |
 | `images` | mapping | see below | The defaults of the image features. |
-| `tabs` | mapping | see below | Where the script and the styles of `::::tabs` go. |
+| `tabs` | mapping | see below | Where the script and the styles of `::::tabs` and `:::code-group` go. |
 | `math` | `true`, `false` or mapping | `false` | Renders LaTeX formulas (`$x$`, `$$` blocks, `math` fences) as MathML. A mapping turns it on too. |
 | `math.output` | string | `assets/math` | The folder of the output for the stylesheet and the font of formulas. Written when a page has a formula. |
 | `math.macros` | mapping | none | LaTeX macros for every formula, by name (`\RR`), with `#1` to `#9` for their arguments. |
@@ -250,12 +250,12 @@ See [Diagrams and math](../guide/diagrams-and-math.md) for `math`, `mermaid`, `g
 
 ### extensions
 
-The names are Markdig's: `common`, `advanced`, `alerts`, `pipetables`, `gfm-pipetables`, `emphasisextras`,
+The available names are: `common`, `advanced`, `alerts`, `pipetables`, `gfm-pipetables`, `emphasisextras`,
 `listextras`, `hardlinebreak`, `footnotes`, `footers`, `citations`, `attributes`, `gridtables`, `abbreviations`,
 `emojis`, `definitionlists`, `customcontainers`, `figures`, `mathematics`, `bootstrap`, `medialinks`, `smartypants`,
 `tasklists`, `diagrams`, `nofollowlinks`, `noopenerlinks`, `noreferrerlinks`, `nohtml`, `yaml`, `nonascii-noescape`,
 `autolinks`, `globalization`, `cjk-friendly-emphasis`, plus `none`, and `strikethrough`, Douze's `emphasisextras`
-without subscript, superscript, inserted and marked text. [`attributes`](#attributes) is Douze's own. `advanced` is Markdig's set without `autoidentifiers`:
+without subscript, superscript, inserted and marked text. [`attributes`](#attributes) is Douze's own. `advanced` is the full set without `autoidentifiers`:
 heading ids are the [headings step](steps/headings.md)'s. `mathematics` and `diagrams` write markup for a script of the site,
 and are not needed for `math` and `mermaid`.
 
@@ -361,6 +361,19 @@ With `customcontainers`, `::::tabs[Group]` around `:::tab[Label]` blocks renders
 </div>
 ```
 
+A `:::code-group[Group]` of code fences is a group with a tab per fence, labeled with its `title`, or else its language:
+
+```html
+<div class="douze-tabs douze-tabs--code" data-group="Group">
+<div class="douze-tabs__panel">
+<div class="douze-tabs__label">npm</div>
+<pre data-lang="sh" data-meta="title=&quot;npm&quot; tab"><code class="language-sh">...</code></pre>
+</div>
+</div>
+```
+
+The `tab` option at the end of the meta tells [highlight](steps/highlight.md#fence-options) that the tab has the title.
+
 - The `<link>` and the `<script>` are before the first tabs of a page. A page without tabs loads nothing, and a site
   without tabs has neither file. Tabs in the body of a shortcode, in `markdownify` or in the `markdown` tag load them
   too: they are rendered apart from the page, and the script runs once.
@@ -369,7 +382,7 @@ With `customcontainers`, `::::tabs[Group]` around `:::tab[Label]` blocks renders
   `localStorage`, under `douze-tabs:<group>`.
 - `{#some-id .some-class}` after a name sets the attributes of the group or of the panel (`attributes`). Give an id at
   least two characters.
-- `tabs` and `tab` cannot be kinds of asides.
+- `tabs`, `tab` and `code-group` cannot be kinds of asides.
 
 The stylesheet takes its colors from the text of the page, light or dark. These CSS variables, set on `:root` or any
 ancestor, change it:
@@ -397,6 +410,9 @@ Malformed tabs fail the page:
 | `':::tab[A]' is not closed; add ':::' after its content`, `'::::tabs' is not closed; add '::::' after its last tab` | Close the block with as many colons as it opens with. |
 | `'::::tabs' can only contain ':::tab[Label]' blocks`, `'::::tabs' has no ':::tab[Label]' block` | Move the content into a tab. A `:::` line in a fence also closes the tab: give the tab more colons. |
 | `a tab needs a label: ':::tab[Label]'`, `two tabs of the same group are named 'A'` | Give each tab its own label. |
+| `':::code-group' can only contain code fences; use '::::tabs' for other content`, `':::code-group' has no code fence` | Keep only fences in the group. |
+| `a fence of a code group needs a title or a language: ...`, `two fences of the same code group are named 'sh'; give each its own title` | Give each fence its own `title`. |
+| `this fence is not closed in ':::code-group'; ...`, `':::code-group' is not closed; add ':::' after its last fence` | Close the fence and the group. A `:::` line in a fence also closes the group: give it more colons. |
 | `cannot read ':::tab[A'; write ':::tab[Name]', without text after the ']'` | Close the bracket. After it, only attributes (`{#id .class}`) are allowed. |
 
 ### images

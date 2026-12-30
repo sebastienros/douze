@@ -1,4 +1,4 @@
-/* Default stylesheet of the tabs of Douze's Markdown (::::tabs). Override the --douze-tabs-* variables on any ancestor. */
+/* Default stylesheet of the tabs of Douze's Markdown (::::tabs, :::code-group). Override the --douze-tabs-* variables on any ancestor. */
 
 .douze-tabs {
   margin: var(--douze-tabs-margin, 0 0 1.25rem);
@@ -48,12 +48,29 @@
   margin-bottom: 0;
 }
 
+/* A code group: the code fills its panel. */
+
+.douze-tabs--code > .douze-tabs__panel {
+  padding: 0;
+}
+
+.douze-tabs--code > .douze-tabs__panel > :last-child {
+  margin: 0;
+  border: 0;
+  border-radius: 0 0 var(--douze-tabs-radius, 8px) var(--douze-tabs-radius, 8px);
+}
+
 /* Without the script, and in print: every panel, under its label. */
 
 .douze-tabs__label {
   margin-bottom: 0.5rem;
   font-weight: 600;
   break-after: avoid;
+}
+
+.douze-tabs--code > .douze-tabs__panel > .douze-tabs__label {
+  margin: 0;
+  padding: 0.5rem var(--douze-tabs-padding, 1rem);
 }
 
 .douze-tabs:not([data-ready]) > .douze-tabs__panel + .douze-tabs__panel {

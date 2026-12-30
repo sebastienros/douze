@@ -364,6 +364,60 @@ public sealed partial class ApiPagesTests : DotNetApiTestBase
     }
 
     [Fact]
+    public async Task LinksOfAMarkdownCopyAreAbsoluteWithSiteUrl()
+    {
+        await CopySampleAsync();
+        await Source.WriteTextFileAsync("/_content/guide.md", "[](api:Contoso.Widgets.Widget) <api:Contoso.Widgets.Bag{T}> [w](api:Contoso.Widgets.Widget)");
+        Site = await SiteOptions.DetectAsync(Source, Output, null, null, settings: new SiteSettings { Url = "https://example.com/project/" });
+        var with = StepTestBase.With(("permalink", "{{ url }}.md"), ("links", "{{ link }}index.html.md"));
+        var workflow = StepTestBase.Workflow([.. DotNetSite().Steps.TakeWhile(x => x.Name != "markdown"), StepTestBase.Step("twins", "fork", needs: ["render"], match: ["**/*.md"], with: with)]);
+
+        var result = await BuildSuccessfullyAsync(workflow);
+        Assert.Equal(
+            "[`Widget`](https://example.com/project/api/contoso.widgets.widget/) [`Bag<T>`](https://example.com/project/api/contoso.widgets.bag-1/) [w](https://example.com/project/api/contoso.widgets.widget/)",
+            await StepTestBase.TextAsync(StepTestBase.Outputs(result["twins"]).Single(x => x.Path.FullName == "/guide/index.html.md")));
+    }
+
+    [Fact]
+    public async Task UnknownApiLinkInAMarkdownCopyReportsSourceLocation()
+    {
+        await CopySampleAsync();
+        await Source.WriteTextFileAsync("/_content/guide.md", "---\ntitle: Guide\n---\nIntro\n\nSee [](api:Contoso.Widgets.Wigdet).\n");
+        var with = StepTestBase.With(("permalink", "{{ url }}.md"), ("links", "{{ link }}index.html.md"));
+        var workflow = StepTestBase.Workflow([.. DotNetSite().Steps.TakeWhile(x => x.Name != "markdown"), StepTestBase.Step("twins", "fork", needs: ["render"], match: ["**/*.md"], with: with)]);
+
+        var result = await BuildAsync(workflow);
+
+        Assert.False(result.Succeeded);
+        var error = Assert.Single(result.Errors).ToString();
+        Assert.StartsWith("error: twins: /_content/guide.md(6,8): 'api:Contoso.Widgets.Wigdet' is not in the API reference; did you mean 'Contoso.Widgets.Widget'?", error);
+    }
+
+    [Fact]
+    public async Task ApiShortNamesWithBackticksAreFencedSafelyInMarkdownCopies()
+    {
+        await Source.WriteTextFileAsync("/_data/ref.json", """
+            {"url": "/api/", "namespaces": [{"name": "Lib", "url": "/api/lib/", "types": [
+              {"kind": "class", "name": "Foo`1", "url": "/api/lib.foo/"},
+              {"kind": "class", "name": "`Op`", "url": "/api/lib.op/"}]}]}
+            """);
+        await Source.WriteTextFileAsync("/_content/guide.md", "[](api:Lib.Foo`1) <api:Lib.`Op`>");
+
+        var site = SiteOf(StepTestBase.Step("data", "data", inputs: ["_data/**"], with: StepTestBase.With(("scope", "site"))));
+        var steps = site.Steps
+            .TakeWhile(x => x.Name != "markdown")
+            .Select(x => x.Name == "reference" ? StepTestBase.Step("reference", "api-pages", needs: ["data"], with: StepTestBase.With(("data", "ref"))) : x)
+            .Where(x => x.Name != "api");
+        var with = StepTestBase.With(("permalink", "{{ url }}.md"), ("links", "{{ link }}index.html.md"));
+        var workflow = StepTestBase.Workflow([.. steps, StepTestBase.Step("twins", "fork", needs: ["render"], match: ["**/*.md"], with: with)]);
+
+        var result = await BuildSuccessfullyAsync(workflow);
+        Assert.Equal(
+            "[``Foo`1``](/api/lib.foo/) [`` `Op` ``](/api/lib.op/)",
+            await StepTestBase.TextAsync(StepTestBase.Outputs(result["twins"]).Single(x => x.Path.FullName == "/guide/index.html.md")));
+    }
+
+    [Fact]
     public async Task UnknownNamesAreErrorsWithTheirPositions()
     {
         await CopySampleAsync();
@@ -583,7 +637,7 @@ public sealed partial class ApiPagesTests : DotNetApiTestBase
     public async Task TheSiteDoesNotDependOnTheParallelism()
     {
         await CopySampleAsync();
-        await WriteBytesAsync("/lib/Markdig.dll", await File.ReadAllBytesAsync(typeof(Markdig.Markdown).Assembly.Location, TestContext.Current.CancellationToken));
+        await WriteBytesAsync("/lib/Meziantou.Framework.Markdown.dll", await File.ReadAllBytesAsync(typeof(Meziantou.Framework.Markdown.MarkdownConverter).Assembly.Location, TestContext.Current.CancellationToken));
         var xml = await File.ReadAllTextAsync(SampleXml, TestContext.Current.CancellationToken);
         await Source.WriteTextFileAsync("/lib/Contoso.Widgets.xml", xml.Replace("Draws a widget.", "<see cref=\"!:Zero\"/> <see cref=\"!:Gone\"/>.").Replace("Grows the widget.", "<see cref=\"!:Missing\"/>."));
 
@@ -606,18 +660,18 @@ public sealed partial class ApiPagesTests : DotNetApiTestBase
     public async Task TwoAssembliesAreOneReference()
     {
         await CopySampleAsync();
-        await WriteBytesAsync("/lib/Markdig.dll", await File.ReadAllBytesAsync(typeof(Markdig.Markdown).Assembly.Location, TestContext.Current.CancellationToken));
-        await Source.WriteTextFileAsync("/_content/guide.md", "[](api:Markdig.Markdown.ToHtml) [](api:Contoso.Widgets.Widget)");
+        await WriteBytesAsync("/lib/Meziantou.Framework.Markdown.dll", await File.ReadAllBytesAsync(typeof(Meziantou.Framework.Markdown.MarkdownConverter).Assembly.Location, TestContext.Current.CancellationToken));
+        await Source.WriteTextFileAsync("/_content/guide.md", "[](api:Meziantou.Framework.Markdown.MarkdownConverter.ToHtml) [](api:Contoso.Widgets.Widget)");
         var result = await BuildSuccessfullyAsync(DotNetSite());
 
         var index = await PageAsync("/api/index.html");
         Assert.Contains("<code>Contoso.Widgets</code></td>", index);
-        Assert.Contains("<code>Markdig</code></td>", index);
-        Assert.Contains("/api/markdig.markdownpipeline/index.html", StepTestBase.Outputs(result["layout"]).Select(x => x.Path.FullName));
+        Assert.Contains("<code>Meziantou.Framework.Markdown</code></td>", index);
+        Assert.Contains("/api/meziantou.framework.markdown.markdownconverter/index.html", StepTestBase.Outputs(result["layout"]).Select(x => x.Path.FullName));
 
         // The navigation has the namespaces of both.
         var widget = await PageAsync("/api/contoso.widgets.widget/index.html");
-        Assert.Contains("<a href=\"/api/markdig.syntax/\">Markdig.Syntax</a>", widget);
+        Assert.Contains("<a href=\"/api/meziantou.framework.markdown/\">Meziantou.Framework.Markdown</a>", widget);
     }
 
     [Fact]

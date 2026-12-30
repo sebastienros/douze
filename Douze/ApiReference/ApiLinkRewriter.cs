@@ -1,7 +1,7 @@
 using Douze.FileSystems;
+using Douze.Markdown;
 using Douze.Workflow;
-using Markdig.Syntax;
-using Markdig.Syntax.Inlines;
+using Meziantou.Framework.Markdown;
 
 namespace Douze.ApiReference;
 
@@ -18,51 +18,86 @@ internal sealed record ApiLinkContext(Metadata Metadata, ScopeSet Scopes, Depend
 internal static class ApiLinkRewriter
 {
     /// <exception cref="ApiLinkException">Links name something that is not in the reference.</exception>
-    public static void Rewrite(MarkdownDocument document, ApiLinkContext context)
+    public static void Rewrite(
+        MarkdownSyntaxTree tree,
+        Dictionary<MarkdownCustomContainerSyntax, AsideTitleData>? asideTitles,
+        ApiLinkContext context,
+        RewrittenContent rewritten)
     {
         List<ApiLinkError>? errors = null;
 
-        (string Url, string Text)? Resolve(string url, MarkdownObject link)
+        RewriteTree(tree, lineOffset: 0, context, rewritten, ref errors);
+
+        if (asideTitles != null)
         {
-            var resolved = ApiLinks.Resolve(url[ApiLinks.Scheme.Length..], context, out var error);
-
-            if (resolved == null)
+            foreach (var title in asideTitles.Values)
             {
-                (errors ??= []).Add(new ApiLinkError(url, link.Line + 1, error));
-            }
-
-            return resolved;
-        }
-
-        // The autolinks are replaced: listed first.
-        foreach (var link in document.Descendants<AutolinkInline>().Where(x => IsApi(x.Url)).ToList())
-        {
-            if (Resolve(link.Url, link) is { } target)
-            {
-                var replacement = new LinkInline(target.Url, "") { IsClosed = true, Line = link.Line, Column = link.Column, Span = link.Span, UrlSpan = SourceSpan.Empty };
-                replacement.AppendChild(new CodeInline(target.Text));
-                link.ReplaceBy(replacement);
-            }
-        }
-
-        foreach (var link in document.Descendants<LinkInline>())
-        {
-            if (link.IsImage || !IsApi(link.Url) || Resolve(link.Url!, link) is not { } target)
-            {
-                continue;
-            }
-
-            link.Url = target.Url;
-
-            if (link.FirstChild == null)
-            {
-                link.AppendChild(new CodeInline(target.Text));
+                RewriteTree(title.Tree, lineOffset: title.Line - 1, context, rewritten, ref errors);
             }
         }
 
         if (errors != null)
         {
             throw new ApiLinkException(errors);
+        }
+    }
+
+    private static void RewriteTree(
+        MarkdownSyntaxTree tree,
+        int lineOffset,
+        ApiLinkContext context,
+        RewrittenContent rewritten,
+        ref List<ApiLinkError>? errors)
+    {
+        (string Url, string Text)? Resolve(string url, MarkdownSyntaxNode link, ref List<ApiLinkError>? err)
+        {
+            var resolved = ApiLinks.Resolve(url[ApiLinks.Scheme.Length..], context, out var error);
+
+            if (resolved == null)
+            {
+                var line = tree.GetLineSpan(link.Span).Start.Line + 1 + lineOffset;
+                (err ??= []).Add(new ApiLinkError(url, line, error));
+            }
+
+            return resolved;
+        }
+
+        foreach (var node in tree.GetRoot().DescendantNodes())
+        {
+            switch (node)
+            {
+                case MarkdownAutolinkSyntax autolink when IsApi(autolink.Destination):
+                    if (Resolve(autolink.Destination, autolink, ref errors) is { } autoTarget)
+                    {
+                        rewritten.SetApiAutolink(autolink, autoTarget.Url, autoTarget.Text);
+                    }
+
+                    break;
+
+                case MarkdownLinkSyntax { IsImage: false } link when IsApi(link.Destination):
+                    if (Resolve(link.Destination!, link, ref errors) is { } linkTarget)
+                    {
+                        rewritten.SetLinkUrl(link, linkTarget.Url);
+
+                        if (!link.Text.Any())
+                        {
+                            rewritten.SetLinkDefaultCodeText(link, linkTarget.Text);
+                        }
+                    }
+
+                    break;
+
+                case MarkdownGridTableSyntax grid:
+                    foreach (var row in grid.Rows)
+                    {
+                        foreach (var cell in row.Cells)
+                        {
+                            RewriteTree(cell.Content, lineOffset, context, rewritten, ref errors);
+                        }
+                    }
+
+                    break;
+            }
         }
     }
 

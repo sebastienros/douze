@@ -44,6 +44,7 @@ public class OutputFiltersTests : FilterTests
     public async Task RelativeUrl()
     {
         Assert.Equal("/blog/a/", await RenderAsync("{{ 'a/' | relative_url }}", scopes: SiteUrl("https://example.com/blog/")));
+        Assert.Equal("/blog/go?to=https://other.org", await RenderAsync("{{ '/go?to=https://other.org' | relative_url }}", scopes: SiteUrl("https://example.com/blog/")));
         Assert.Equal("/a/", await RenderAsync("{{ '/a/' | relative_url }}", scopes: SiteUrl("https://example.com")));
         Assert.Equal("/a/", await RenderAsync("{{ '/a/' | relative_url }}"));
     }

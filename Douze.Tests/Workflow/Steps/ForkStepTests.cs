@@ -162,7 +162,7 @@ public class ForkStepTests : StepTestBase
 
     private const string ToCopy = "{{ link }}index.html.md";
 
-    internal static WorkflowDefinition LinkedTwins(string links = ToCopy, string? content = null) => Workflow(
+    internal static WorkflowDefinition LinkedTwins(string links = ToCopy, string? content = null, bool strict = false) => Workflow(
         Step("data", "data", inputs: ["_data/**"], with: With(("scope", NodeValue.Create("site")))),
         Step("pages", "frontmatter", inputs: ["_content/**"]),
         Step("permalink", "permalink", needs: ["pages"], with: With(("root", NodeValue.Create("_content")))),
@@ -171,7 +171,8 @@ public class ForkStepTests : StepTestBase
         Step("twins", "fork", needs: ["render"], match: ["docs/a/*", "**/index.html"], with: With(
             ("permalink", NodeValue.Create("/copies{{ url }}.md")),
             ("content", content == null ? null : NodeValue.Create(content)),
-            ("links", NodeValue.Create(links)))));
+            ("links", NodeValue.Create(links)),
+            ("strict", strict ? NodeValue.Create(true) : null))));
 
     private async Task<string> LinkedTwinAsync(string markdown, WorkflowDefinition? workflow = null)
     {
@@ -181,6 +182,7 @@ public class ForkStepTests : StepTestBase
         await Source.WriteTextFileAsync("/_content/docs/caf\u00E9 1.md", "---\ntitle: B\n---\nOther");
         await Source.WriteTextFileAsync("/_content/docs/caf\u00E9.md", "Other");
         await Source.WriteTextFileAsync("/_content/docs/pic.png", "png");
+        await Source.WriteTextFileAsync("/_content/docs/other.png", "png");
 
         var result = await BuildSuccessfullyAsync(workflow ?? LinkedTwins());
         return await TextAsync(Outputs(result["twins"]).Single(x => x.Path.FullName == "/copies/docs/a/index.html.md"));
@@ -191,30 +193,89 @@ public class ForkStepTests : StepTestBase
     [InlineData("[*b*](<b.md>)", "[*b*](</docs/b/index.html.md>)")]
     [InlineData("[m](moved.md)", "[m](/elsewhere/index.html.md)")]
     [InlineData("[one][b], [two][b] and [b]\n\n[b]: b.md \"B\"", "[one][b], [two][b] and [b]\n\n[b]: /docs/b/index.html.md \"B\"")]
+    [InlineData("[b][ref]\n\n[ref]: <b.md>", "[b][ref]\n\n[ref]: </docs/b/index.html.md>")]
     [InlineData("[![pic](pic.png)](b.md)", "[![pic](/docs/pic.png)](/docs/b/index.html.md)")]
     [InlineData("- a\n  > [b](b.md)\n\n| a | b |\n|---|---|\n| [b](b.md) | c |", "- a\n  > [b](/docs/b/index.html.md)\n\n| a | b |\n|---|---|\n| [b](/docs/b/index.html.md) | c |")]
     [InlineData("[b](b.md)\r\n\r\n[b](b.md)\r\n", "[b](/docs/b/index.html.md)\r\n\r\n[b](/docs/b/index.html.md)\r\n")]
-    // HTML, in a line, a block and a quote, and what a shortcode wrote.
+    // Aside titles (bracket and space syntax).
+    [InlineData(":::note[See [b](b.md) and ![p](pic.png)]\nRead [m](moved.md)\n:::", ":::note[See [b](/docs/b/index.html.md) and ![p](/docs/pic.png)]\nRead [m](/elsewhere/index.html.md)\n:::")]
+    [InlineData(":::tip See [b](b.md)\nBody\n:::", ":::tip See [b](/docs/b/index.html.md)\nBody\n:::")]
+    // HTML, in a line, a block, a quote, an alert, and what a shortcode wrote.
     [InlineData("a <a href=\"b.md\">b</a>", "a <a href=\"/docs/b/index.html.md\">b</a>")]
     [InlineData("<p>\n<a href=b.md>b</a>\n<img src='pic.png' srcset=\"pic.png 2x\">\n</p>", "<p>\n<a href=\"/docs/b/index.html.md\">b</a>\n<img src='/docs/pic.png' srcset=\"/docs/pic.png 2x\">\n</p>")]
+    [InlineData("<img srcset=\"pic.png&#32;2x\">", "<img srcset=\"/docs/pic.png 2x\">")]
+    [InlineData("<img srcset=\"pic.png 1x&#44;other.png 2x\">", "<img srcset=\"/docs/pic.png 1x,/docs/other.png 2x\">")]
+    [InlineData("<img srcset=pic.png&#32;1x,other.png&#32;2x>", "<img srcset=\"/docs/pic.png 1x,/docs/other.png 2x\">")]
+    [InlineData("<img srcset=pic.png,&#32;other.png>", "<img srcset=\"/docs/pic.png, /docs/other.png\">")]
+    [InlineData("<img srcset=pic.png,>", "<img srcset=\"/docs/pic.png,\">")]
     [InlineData("> <p>\n> <a href=\"b.md\">b</a>\n> </p>", "> <p>\n> <a href=\"/docs/b/index.html.md\">b</a>\n> </p>")]
+    [InlineData("> [!NOTE]\n> <a\n> href=\"b.md\">b</a>", "> [!NOTE]\n> <a\n> href=\"/docs/b/index.html.md\">b</a>")]
     [InlineData("- \u001E<p>\u001D\u001D<a href=\"b.md\">b</a>\u001D</p>\u001E\n\n[b](b.md)", "- <p>\n\n<a href=\"/docs/b/index.html.md\">b</a>\n</p>\n\n[b](/docs/b/index.html.md)")]
     [InlineData("\u001E<img\u001Dsrc=\"pic.png\">\u001E", "<img\nsrc=\"/docs/pic.png\">")]
     [InlineData("> x <a\n> href=\"b.md\">b</a>", "> x <a\n> href=\"/docs/b/index.html.md\">b</a>")]
     [InlineData("> - > <p>\n>   > <a\n>   > href=\"b.md\"\n>   > >b</a></p>", "> - > <p>\n>   > <a\n>   > href=\"/docs/b/index.html.md\"\n>   > >b</a></p>")]
     [InlineData("<p><a\nhref=\"b.md\"\n>b</a></p>", "<p><a\nhref=\"/docs/b/index.html.md\"\n>b</a></p>")]
     [InlineData("> <p>\n> <img srcset=\"pic.png 1x,\n> pic.png?a&amp;b 2x\">\n> </p>", "> <p>\n> <img srcset=\"/docs/pic.png 1x,\n> /docs/pic.png?a&amp;b 2x\">\n> </p>")]
+    [InlineData("> <p>\n> <img srcset=\"pic.png&#32;1x&#44;\n> other.png&#32;2x\">\n> </p>", "> <p>\n> <img srcset=\"/docs/pic.png&#32;1x&#44;\n> /docs/other.png&#32;2x\">\n> </p>")]
     // What Markdown would read in another way is encoded.
     [InlineData("[b](b.md#a\\\\)", "[b](/docs/b/index.html.md#a%5C)")]
     [InlineData("[b](b.md?a=1&b=2&amp;copy;=3)", "[b](/docs/b/index.html.md?a=1&b=2&amp;copy;=3)")]
     [InlineData("[b](b.md#x(y)) [c](caf\u00E9.md)", "[b](/docs/b/index.html.md#x%28y%29) [c](/docs/caf%C3%A9/index.html.md)")]
-    // Left as they are: code, other sites, anchors, and links that the render of the page reports.
+    // Left as they are: code, other sites, anchors, root-relative without site.url, and links that the render of the page reports.
     [InlineData("`[b](b.md)` \\[b](b.md)\n\n```md\n[b](b.md)\n```", null)]
     [InlineData("[x](https://example.com/b.md) <https://example.com> [y](//example.com/) [z](#b) [m](mailto:a@example.com)", null)]
+    [InlineData("[r](/feed.xml) [p](/a(b)) <a href=\"/feed.xml\">f</a>", null)]
     [InlineData("[x](missing.md) [y](../../../../b.md)", null)]
     public async Task LinksLeadToTheCopies(string markdown, string? expected)
     {
         Assert.Equal(expected ?? markdown, await LinkedTwinAsync(markdown));
+    }
+
+    [Fact]
+    public async Task RootRelativeLinksAreNotMutatedWhenSiteUrlIsUnset()
+    {
+        await Source.WriteTextFileAsync("/_content/docs/a.md", "[r](/feed.xml) [p](/a(b)) <a href=\"/feed.xml\">f</a> <img srcset=\"/a.png 1x, /b.png 2x\">");
+        await Source.WriteTextFileAsync("/_content/docs/b.md", "B");
+
+        var result = await BuildSuccessfullyAsync(LinkedTwins());
+        var outputs = Outputs(result["twins"]);
+        var original = outputs.Single(x => x.Path.FullName == "/docs/a/index.md");
+        var copy = outputs.Single(x => x.Path.FullName == "/copies/docs/a/index.html.md");
+
+        Assert.Same(original.Content, copy.Content);
+    }
+
+    [Fact]
+    public async Task LinksInGridTablesAreRewritten()
+    {
+        var markdown = """
+            +------------------------+------------------------+
+            | See [b](b.md)          | And [m][outer]         |
+            | and ![p](pic.png)      | and <a href="b.md">b</a>|
+            +------------------------+------------------------+
+            | [inner][cell]          | Plain                  |
+            |                        |                        |
+            | [cell]: b.md           |                        |
+            +------------------------+------------------------+
+
+            [outer]: moved.md
+            """;
+
+        var expected = """
+            +------------------------+------------------------+
+            | See [b](/docs/b/index.html.md)          | And [m][outer]         |
+            | and ![p](/docs/pic.png)      | and <a href="/docs/b/index.html.md">b</a>|
+            +------------------------+------------------------+
+            | [inner][cell]          | Plain                  |
+            |                        |                        |
+            | [cell]: /docs/b/index.html.md           |                        |
+            +------------------------+------------------------+
+
+            [outer]: /elsewhere/index.html.md
+            """;
+
+        Site = await SiteOptions.DetectAsync(Source, Output, null, null, markdown: new MarkdownOptions { Extensions = [.. MarkdownOptions.DefaultExtensions, "gridtables"] });
+        Assert.Equal(expected, await LinkedTwinAsync(markdown));
     }
 
     [Fact]
@@ -240,6 +301,83 @@ public class ForkStepTests : StepTestBase
     public async Task LinksOfAContentTemplate()
     {
         Assert.Equal("[b](/docs/b/index.html.md)\n\n[b](/docs/b/index.html.md)", await LinkedTwinAsync("[b](b.md)", LinkedTwins(content: "[b](b.md)\n\n{{ content }}")));
+    }
+
+    [Fact]
+    public async Task LinksRunEvenWhenMarkdownLinksAreDisabled()
+    {
+        await Source.WriteTextFileAsync("/_content/docs/a.md", "[b](b.md)");
+        await Source.WriteTextFileAsync("/_content/docs/b.md", "B");
+
+        Site = await SiteOptions.DetectAsync(Source, Output, null, null, markdown: new MarkdownOptions { RewriteLinks = false });
+        var workflow = Workflow(
+            Step("pages", "frontmatter", inputs: ["_content/**"]),
+            Step("permalink", "permalink", needs: ["pages"], with: With(("root", NodeValue.Create("_content")))),
+            Step("collections", "collect", needs: ["permalink"]),
+            Step("render", "liquid", needs: ["permalink", "collections"]),
+            Step("twins", "fork", needs: ["render"], match: ["docs/a/*"], with: With(
+                ("permalink", NodeValue.Create("/copies{{ url }}.md")),
+                ("links", NodeValue.Create(ToCopy)))),
+            Step("markdown", "markdown", needs: ["twins"], match: ["docs/a/*"]));
+
+        var result = await BuildSuccessfullyAsync(workflow);
+        Assert.Equal("[b](/docs/b/index.html.md)", await TextAsync(Outputs(result["twins"]).Single(x => x.Path.FullName == "/copies/docs/a/index.html.md")));
+        Assert.Equal("<p><a href=\"b.md\">b</a></p>\n", await TextAsync(Outputs(result["markdown"]).Single(x => x.Path.FullName == "/docs/a/index.html")));
+    }
+
+    [Fact]
+    public async Task LinksWithStrictFailOnUndefinedVariable()
+    {
+        await Source.WriteTextFileAsync("/_content/docs/a.md", "[b](b.md)");
+        await Source.WriteTextFileAsync("/_content/docs/b.md", "B");
+
+        // Strict mode succeeds when links uses only defined variables, even without site.url.
+        Assert.Equal("[b](/docs/b/index.html.md)", await LinkedTwinAsync("[b](b.md)", LinkedTwins(ToCopy, strict: true)));
+
+        var result = await BuildAsync(LinkedTwins("{{ link }}{{ missing }}", strict: true));
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("undefined variable 'missing'", Assert.Single(result.Errors).ToString());
+    }
+
+    [Fact]
+    public async Task LinksFollowSiteLocales()
+    {
+        await Source.WriteTextFileAsync("/_content/docs/a.md", "[b](b.md) [only](only.md)");
+        await Source.WriteTextFileAsync("/_content/docs/b.md", "B");
+        await Source.WriteTextFileAsync("/_content/docs/only.md", "Only");
+        await Source.WriteTextFileAsync("/_content/ja/docs/a.md", "[b](b.md) [only](only.md)");
+        await Source.WriteTextFileAsync("/_content/ja/docs/b.md", "B ja");
+
+        var settings = Douze.Workflow.Yaml.WorkflowLoader.Load("""
+            site:
+              locales:
+                default: en
+                fallback: true
+                languages:
+                  en: { label: English }
+                  ja: { label: Japanese }
+            steps:
+              pages: { inputs: "_content/**", uses: frontmatter }
+              permalink: { needs: pages, uses: permalink }
+              collections: { needs: permalink, uses: collect }
+              localize: { needs: [permalink, collections], uses: localize }
+              render: { needs: [localize, collections], uses: liquid }
+              twins:
+                needs: render
+                uses: fork
+                match: ["**/a/index.md"]
+                with:
+                  permalink: "/copies{{ url }}.md"
+                  links: "{{ link }}index.html.md"
+            """, "douze.yml");
+
+        Site = await SiteOptions.DetectAsync(Source, Output, null, null, settings.Site, settings.Markdown);
+        var result = await BuildSuccessfullyAsync(settings.Workflow);
+        var outputs = Outputs(result["twins"]);
+
+        Assert.Equal("[b](/docs/b/index.html.md) [only](/docs/only/index.html.md)", await TextAsync(outputs.Single(x => x.Path.FullName == "/copies/docs/a/index.html.md")));
+        Assert.Equal("[b](/ja/docs/b/index.html.md) [only](/ja/docs/only/index.html.md)", await TextAsync(outputs.Single(x => x.Path.FullName == "/copies/ja/docs/a/index.html.md")));
     }
 
     [Fact]

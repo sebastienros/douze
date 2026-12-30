@@ -16,7 +16,7 @@ section of `douze.yml`, and changes their extension to `.html`, so that the step
 
 ## What it does
 
-- Renders the file's content with Markdig and the pipeline of the `markdown` section: its extensions, asides, code
+- Renders the file's content with `Meziantou.Framework.Markdown` and the pipeline of the `markdown` section: its extensions, asides, code
   fence markup, relative links and raw regions. Without a `markdown` section, Markdown is CommonMark with no
   extension (Douze's own fence markup, raw regions and link rewriting still apply).
 - Rewrites the relative links and images that lead to a source file, resolved from the folder of the page's source file
@@ -113,7 +113,7 @@ url is `/docs/setup/`:
 
 ## Heading ids
 
-Heading ids are not set here (Markdig's `autoidentifiers` is not available): the [headings](headings.md)
+Heading ids are not set here (`autoidentifiers` is not available): the [headings](headings.md)
 step gives every heading an id, except those set with `{#id}` and the
 [`attributes` extension](../configuration.md#attributes).
 
@@ -121,7 +121,7 @@ step gives every heading an id, except those set with `{#id}` and the
 
 | Option | Type | Default | Meaning |
 |---|---|---|---|
-| `extensions` | string or list of strings | the `markdown` section's | Replaces the extensions for this step and keeps the section's other settings. A string can join names with `+` (`pipetables+footnotes`). `none` is no extension, `advanced` is Markdig's set without `autoidentifiers` |
+| `extensions` | string or list of strings | the `markdown` section's | Replaces the extensions for this step and keeps the section's other settings. A string can join names with `+` (`pipetables+footnotes`). `none` is no extension, `advanced` is the full set without `autoidentifiers` |
 
 The names are those of the `markdown.extensions` key: see [`markdown` in douze.yml](../configuration.md).
 

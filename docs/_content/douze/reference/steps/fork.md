@@ -25,9 +25,10 @@ For each consumed file, the step emits two files: the file itself, unchanged, an
   or `/.htaccess`.
 - The copy's data is the file's, with `data` merged over it, and `url` set to the copy's path.
 - The copy's content is the file's, or `content` rendered with the file's data and the file's text as `content`.
+- With `links`, the [links of the copy](#links) are rewritten on the resulting Markdown text before raw regions are
+  decoded. Without it they stay as they are in the source.
 - With `strip-regions` (the default), the [raw regions](../../guide/markdown.md#raw-regions) that block shortcodes leave
   in a Markdown page are replaced with what the shortcodes wrote.
-- With `links`, the [links of the copy](#links) lead to pages of the site. Without it they stay as they are in the source.
 - A file for which `skip`, a Liquid condition, is true gets no copy (it still passes through).
 
 Templates render without HTML encoding, so paths and Markdown keep their characters.
@@ -40,7 +41,8 @@ should not process it (a `markdown` step that must not render the Markdown twin,
 A link such as `[Setup](../setup.md#windows)` starts from the source file. In a copy that stays Markdown it leads
 nowhere, since the site does not have that file. `links` writes the links of the copy of a `.md` file as the
 [`markdown` step](markdown.md) does for the HTML of the page: relative links and images, those of raw HTML, and
-[`api:` links](api-pages.md), which get the name of the item as text when they have none.
+[`api:` links](api-pages.md), which get the name of the item as text when they have none. It runs on the copy even when
+[`markdown.links`](../configuration.md#markdown) is `false`.
 
 `links` is a template of the url of a link to another page. `link` is the url of that page (`/guide/setup/`), without
 the query and the fragment of the link, which are added to the result. It is not encoded, like the `url` of a page; the
@@ -135,7 +137,8 @@ steps:
 
 The result of a file depends on the data its templates read, and on the `markdown` section and the
 [index names](permalink.md#index-pages), since `content` can render Markdown. With `links`,
-it also depends on the urls of the pages it links to.
+it also depends on the urls of the pages it links to, whether linked static files exist, `site.url`, and the targets of
+its `api:` links.
 
 ## Related
 

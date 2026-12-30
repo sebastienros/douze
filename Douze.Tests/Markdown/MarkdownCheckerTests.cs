@@ -67,7 +67,7 @@ public class MarkdownCheckerTests
     }
 
     [Theory]
-    [InlineData("a | b\n---|---\n1\n1 | 2", "pipetables")]
+    [InlineData("a\n---|---\n1 | 2", "pipetables")]
     [InlineData("| a | b |\n|---|\n| 1 | 2 |", "gfm-pipetables")]
     public void ATableShownAsTextIsAMistake(string markdown, string extension)
     {

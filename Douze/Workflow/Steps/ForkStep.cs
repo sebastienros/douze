@@ -1,7 +1,6 @@
 using Douze.ApiReference;
 using Douze.FileSystems;
 using Douze.Liquid;
-using Douze.Liquid.Filters;
 using Douze.Markdown;
 using Douze.Nodes;
 using Fluid;
@@ -168,7 +167,7 @@ internal sealed class ForkStep : Step, IMapStep
             }
 
             // Before the regions are decoded: their HTML is not Markdown.
-            if (rewritesLinks)
+            if (rewritesLinks && LinkRewriter.MayHaveCopyLinks(text))
             {
                 model ??= new MetadataValue(file.Metadata);
                 text = await RewriteLinksAsync(text, model, file, context, ct);
@@ -198,15 +197,17 @@ internal sealed class ForkStep : Step, IMapStep
 
     private async ValueTask<string> RewriteLinksAsync(string text, MetadataValue model, VirtualFile file, StepContext context, CancellationToken ct)
     {
-        var template = context.Build.Templates.GetOrParse(_linksHash, _links!, $"links of step '{Name}'");
-        var templateContext = CreateTemplateContext(model, file, context, ct);
+        TemplateContext? templateContext = null;
+        ParsedTemplate? template = null;
+        var hasSiteUrl = false;
+        string? siteUrl = null;
 
         try
         {
             return await context.Build.Markdown.RewriteLinksAsync(text,
                 new LinkContext(file.Metadata, context.Scopes, context.Dependencies),
                 new ApiLinkContext(file.Metadata, context.Scopes, context.Dependencies),
-                new CopyLinks(PageAsync, RootedAsync));
+                new CopyLinks(PageAsync, SiteUrl));
         }
         catch (ApiLinkException e)
         {
@@ -216,16 +217,41 @@ internal sealed class ForkStep : Step, IMapStep
         // 'link' is not encoded, like the 'url' of a page and the keys of collections.urls.
         async ValueTask<string> PageAsync(string url)
         {
+            template ??= context.Build.Templates.GetOrParse(_linksHash, _links!, $"links of step '{Name}'");
+            templateContext ??= CreateTemplateContext(model, file, context, ct);
             templateContext.SetValue("link", StringValue.Create(url));
             var link = (await template.Template.RenderAsync(templateContext, NullEncoder.Default)).Trim();
             return link.Length > 0 ? link : throw new DouzeException($"the 'links' of step '{Name}' are empty for the link to '{url}' in '{file.SourcePath ?? file.Path}'");
         }
 
-        // Nothing writes the path of the site before the urls of a file that is not HTML.
-        async ValueTask<string> RootedAsync(string url)
+        // Resolved lazily once per file: nothing writes the path of the site before the urls of a file that is not HTML.
+        string? SiteUrl()
         {
-            return (await OutputFilters.AbsoluteUrl(StringValue.Create(url), FilterArguments.Empty, templateContext)).ToStringValue(templateContext);
+            if (!hasSiteUrl)
+            {
+                hasSiteUrl = true;
+                siteUrl = ResolveSiteUrl(file.Metadata, context.Scopes, context.Dependencies);
+            }
+
+            return siteUrl;
         }
+    }
+
+    private static string? ResolveSiteUrl(Metadata metadata, ScopeSet scopes, DependencyTracker? dependencies)
+    {
+        if (scopes.TryResolveTracked(metadata, "site", null, dependencies, out var node, out var recorder)
+            && node is NodeObject site)
+        {
+            recorder?.Member("url").ReadWhole();
+
+            if (site["url"] is NodeValue<string> { Value: { Length: > 0 } url }
+                && url.TrimEnd('/') is { Length: > 0 } trimmed)
+            {
+                return trimmed;
+            }
+        }
+
+        return null;
     }
 
     private TemplateContext CreateTemplateContext(MetadataValue model, VirtualFile file, StepContext context, CancellationToken ct)

@@ -9,21 +9,21 @@ The documentation is at <https://sebastienros.github.io/douze/>, built by Douze 
 
 # performance
 
-Build times of Douze, Hugo, Eleventy, Astro and Jekyll, each in its own Docker image, in a VM with 4 of the 14
-cores of an Apple M4 Pro, fastest of 3 clean builds, in seconds. The Markdown column is Zach Leatherman's
+Build times of Douze, Hugo, Eleventy, Astro and Jekyll, each in its own Docker image, on a 4-CPU Linux x86_64 VM
+(Intel Xeon @ 2.30 GHz, 15 GB), fastest of 3 clean builds, in seconds. The Markdown column is Zach Leatherman's
 [Markdown build benchmark](https://www.zachleat.com/web/build-benchmark/) with 4,000 files; the other two build
 documentation pages of about 8 KB with highlighted code and heading ids.
 
 | Generator | 4,000 Markdown files | 4,000 docs pages | 16,000 docs pages |
 |---|---:|---:|---:|
-| Douze | 0.110 | 0.595 | 2.236 |
-| Hugo | 0.281 | 2.291 | 9.929 |
-| Jekyll | 1.882 | 19.957 | 79.064 |
-| Eleventy | 6.068 | 4.186 | 21.287 |
-| Astro | 3.002 | 14.428 | failed |
+| Douze | 0.991 | 4.427 | 16.944 |
+| Hugo | 1.405 | 12.809 | 53.115 |
+| Jekyll | 7.794 | 76.212 | 332.209 |
+| Eleventy | 25.716 | 17.247 | 86.278 |
+| Astro | 15.702 | 72.630 | failed |
 
 Astro fails at 16,000 pages: its content layer data store grows past the largest string V8 allows. In the Markdown
-benchmark, Douze and Hugo build the same blog, page by page. These figures are from 2026-12-24. The setup, the caveats
+benchmark, Douze and Hugo build the same blog, page by page. These figures are from 2026-12-28. The setup, the caveats
 and the other sizes are in the [benchmarks](https://sebastienros.github.io/douze/guide/benchmarks/) page;
 `bench/ssg-comparison/run.sh` and `run-docs-heavy.sh` run them again.
 
@@ -489,7 +489,7 @@ markdown:
 ```
 
 Without the section, Markdown is CommonMark with no extension. With it, `extensions` defaults to the list above; it
-takes Markdig's names, and `advanced`, Markdig's set without `autoidentifiers` (heading ids are the `headings`
+takes `Meziantou.Framework.Markdown` extension names, and `advanced`, the full set without `autoidentifiers` (heading ids are the `headings`
 step's). An unknown name is an error (`unknown Markdown extension 'tabels'; did you mean 'pipetables'?`). The
 `extensions` option of a `markdown` step replaces the extensions for that step and keeps the other settings.
 
@@ -503,6 +503,8 @@ step's). An unknown name is an error (`unknown Markdown extension 'tabels'; did 
   remembered. Without JavaScript and in print, every panel shows under its label. The first tabs of a page load
   `tabs.js` and `tabs.css` (3 KB compressed), which Douze writes to `tabs.output` when a page has tabs; the
   `--douze-tabs-*` CSS variables change the colors. Malformed tabs are errors.
+- Code groups: `:::code-group[Group]` ... `:::` around code fences is a group of tabs with a tab per fence, named by its
+  `title`, or else its language. Its fences have the option `tab` in their meta, for `highlight` to leave out the title.
 - Code: a fence renders as `<pre data-lang="csharp" data-meta="{3-4}"><code class="language-csharp">`, the meta being
   the rest of the info string, for highlighters; a `passthrough` language renders as `<pre class="mermaid">`.
 - Diagrams, charts and math: with `mermaid: true`, `graphviz: true` (`dot`/`graphviz` fences) or `charts: true` (`chart`
@@ -1084,7 +1086,7 @@ grammars and themes (the grammars of VS Code and of most highlighters for the we
   removed: `title-from-comment`), `frame=code|terminal|none` (terminal languages get a terminal frame), line markers
   `{1,3-5}`, `ins={2}`, `del={3}` (`{"Label":2-3}` labels them), inline markers `"text"` and `/regex/` (keyed the same
   way), `diff` fences (with `lang=ts` to highlight the code), `collapse={4-10}` with `collapseStyle`,
-  `showLineNumbers` and `startLineNumber=`, `wrap`. Every option is also given to the template.
+  `showLineNumbers` and `startLineNumber=`, `wrap`, and `tab` (in a code group: no title nor terminal frame). Every option is also given to the template.
 - Twoslash: a fence with a `data-twoslash` attribute (from `hover-typescript`, `hover-csharp` or `hover-go`) gets its
   popups: the hovered code wraps the hover's type (highlighted as a block of its own, in the fence's language),
   documentation (Markdown) and tags; errors, queries, highlights and custom tags too.

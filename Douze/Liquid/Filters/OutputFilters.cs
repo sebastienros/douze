@@ -196,10 +196,10 @@ internal static class OutputFilters
         return site.IsNil() ? null : FilterHelpers.AsString(await site.GetValueAsync("url", context), context) is { Length: > 0 } url ? url : null;
     }
 
-    private static bool IsAbsolute(string url) => url.StartsWith("//", StringComparison.Ordinal) || HasScheme(url) || url.StartsWith("mailto:", StringComparison.Ordinal);
+    internal static bool IsAbsolute(string url) => url.StartsWith("//", StringComparison.Ordinal) || HasScheme(url) || url.StartsWith("mailto:", StringComparison.Ordinal);
 
     // Not the url in the query of another one: /go?to=https://example.com.
-    private static bool HasScheme(string url) => url.IndexOf("://", StringComparison.Ordinal) is > 0 and var end && url.AsSpan(0, end).IndexOfAny('/', '?', '#') < 0;
+    private static bool HasScheme(string url) => url.Length > 0 && char.IsAsciiLetter(url[0]) && url.IndexOf("://", StringComparison.Ordinal) is > 0 and var end && url.AsSpan(0, end).IndexOfAny('/', '?', '#') < 0;
 
     private static string Rooted(string url) => url.StartsWith('/') ? url : "/" + url;
 
