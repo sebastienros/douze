@@ -304,6 +304,63 @@ public class SnippetTests : CacheTestBase
         }
     }
 
+    /// <summary>
+    /// An import is a tab of a code group, named by its title or its file, with or without lines between them.
+    /// </summary>
+    [Theory]
+    [InlineData("<<< @/a.cs\n\n<<< @/b.cs{2 ts wrap}[The B]\n\n```sh\nc\n```\n")]
+    [InlineData("<<< @/a.cs\n<<< @/b.cs{2 ts wrap}[The B]\n```sh\nc\n```\n")]
+    public async Task InACodeGroup(string content)
+    {
+        await Source.WriteTextFileAsync("/a.cs", "a");
+        await Source.WriteTextFileAsync("/b.cs", "b");
+
+        var html = await RenderAsync($":::code-group[G]\n{content}:::\n\n<<< @/a.cs\n");
+
+        Assert.EndsWith("""
+            <div class="douze-tabs douze-tabs--code" data-group="G">
+            <div class="douze-tabs__panel">
+            <div class="douze-tabs__label">a.cs</div>
+            <pre data-lang="cs" data-meta="tab"><code class="language-cs">a
+            </code></pre>
+            </div>
+            <div class="douze-tabs__panel">
+            <div class="douze-tabs__label">The B</div>
+            <pre data-lang="ts" data-meta="{2} wrap title=&quot;The B&quot; tab"><code class="language-ts">b
+            </code></pre>
+            </div>
+            <div class="douze-tabs__panel">
+            <div class="douze-tabs__label">sh</div>
+            <pre data-lang="sh" data-meta="tab"><code class="language-sh">c
+            </code></pre>
+            </div>
+            </div>
+            <pre data-lang="cs"><code class="language-cs">a
+            </code></pre>
+
+            """, html);
+    }
+
+    [Fact]
+    public async Task AnImportThatEndsACodeGroupHasItsAttributes()
+    {
+        await Source.WriteTextFileAsync("/src/a.cs", "a");
+
+        var html = await RenderAsync("- b\n\n  :::code-group\n  <<< @/src/a.cs{.wide}\n  :::\n");
+
+        Assert.Contains("<div class=\"douze-tabs__label\">a.cs</div>\n<pre data-lang=\"cs\" data-meta=\"tab\"><code class=\"wide language-cs\">a\n</code></pre>\n</div>\n</div>\n", html);
+    }
+
+    [Fact]
+    public async Task TwoImportsOfACodeGroupHaveTheSameName()
+    {
+        await Source.WriteTextFileAsync("/a.cs", "#region x\nx\n#endregion");
+
+        Assert.Equal(
+            "error: markdown: /page/index.md(3,1): two fences of the same code group are named 'a.cs'; give each its own title",
+            await ErrorAsync(":::code-group\n<<< @/a.cs\n<<< @/a.cs#x\n:::\n"));
+    }
+
     [Fact]
     public async Task InACellOfAGridTable()
     {

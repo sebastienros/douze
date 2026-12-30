@@ -1,4 +1,4 @@
-// The tabs of Douze's Markdown (::::tabs). The page holds every panel with its label; this script, loaded right before
+// The tabs of Douze's Markdown (::::tabs, :::code-group). The page holds every panel with its label; this script, loaded right before
 // the first group, turns each group into a tab list as soon as the browser has parsed it, before it is painted.
 (() => {
   const root = document.documentElement;
