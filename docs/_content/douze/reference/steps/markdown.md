@@ -182,6 +182,7 @@ error: markdown: /docs/a/index.md(9,1): snippet: '../../../client.cs' is outside
 error: markdown: /docs/a/index.md(9,1): snippet: '@/src/client.cs' has no region 'crate'; did you mean 'create'?
 error: markdown: /docs/a/index.md(9,1): snippet: region 'create' of '@/src/client.cs' has no end
 error: markdown: /docs/a/index.md(9,1): snippet: '@/src/client.dll' is not a text file
+error: markdown: /docs/a/index.md(9,7): snippet: an import cannot follow the checkbox of a task on its line: put it below, after an empty line
 error: markdown: /docs/a/index.md(9,1): snippet: the line after an import must be empty
 ```
 
