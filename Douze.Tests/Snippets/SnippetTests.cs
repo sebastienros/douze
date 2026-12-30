@@ -106,7 +106,7 @@ public class SnippetTests : CacheTestBase
             """);
 
         Assert.Equal(
-            $"<pre data-lang=\"cs\" data-meta=\"{{2}} title=&quot;Program.cs&quot;\"><code class=\"language-cs\">{expected}\n</code></pre>\n",
+            $"<pre data-lang=\"cs\" data-meta=\"{{2}} title=&quot;Program.cs&quot;\"><code class=\"language-cs\">{expected}{(expected.Length > 0 ? "\n" : "")}</code></pre>\n",
             await RenderAsync($"<<< @/a.cs{regions}{{2}}[Program.cs]\n"));
     }
 
@@ -133,6 +133,7 @@ public class SnippetTests : CacheTestBase
     [InlineData("a.cs {2 ts wrap} [a.ts]", "ts", "{2} wrap title=&quot;a.ts&quot;")]
     [InlineData("a.cs{twoslash}", "cs", "twoslash")]
     [InlineData("a.cs{showLineNumbers wrap}", "cs", "showLineNumbers wrap")]
+    [InlineData("b.JSON{nocheck}", "json", "nocheck")]
     [InlineData("a.cs{2 Wrap}[A]", "cs", "{2} Wrap title=&quot;A&quot;")]
     [InlineData("a.cs{ts twoslash}", "ts", "twoslash")]
     [InlineData("a.cs{frame=terminal}", "cs", "frame=terminal")]
@@ -261,6 +262,9 @@ public class SnippetTests : CacheTestBase
     [InlineData("```\n<<< @/a.cs\n```", "<pre><code>&lt;&lt;&lt; @/a.cs\n</code></pre>\n")]
     [InlineData("<<<<<<< HEAD", "<p>&lt;&lt;&lt;&lt;&lt;&lt;&lt; HEAD</p>\n")]
     [InlineData("<<<", "<p>&lt;&lt;&lt;</p>\n")]
+    [InlineData("<<<\n---", "<h2>&lt;&lt;&lt;</h2>\n")]
+    [InlineData("<<<\n===", "<h1>&lt;&lt;&lt;</h1>\n")]
+    [InlineData("<<<\n: text", "<dl>\n<dt>&lt;&lt;&lt;</dt>\n<dd>text</dd>\n</dl>\n")]
     public async Task OtherTextIsNotAnImport(string markdown, string html)
     {
         Assert.Equal(html, await RenderAsync(markdown));
@@ -382,6 +386,7 @@ public class SnippetTests : CacheTestBase
     [InlineData(":::::note\n:::tip\n<<< @/long.md\n\n<<< @/tip.md\n:::\n:::::\n", ":::::::note\n::::::tip\n{long}\n\n{tip}\n::::::\n:::::::\n")]
     // The end of the outer one closes both.
     [InlineData("::::note\n:::tip\n<<< @/tip.md\n::::\n", ":::::note\n::::tip\n{tip}\n:::::\n")]
+    [InlineData("<<< @/empty.cs\n", "```cs\n```\n")]
     [InlineData("- a\n\n  :::tip\n  > <<< @/a.cs\n\n  <<< @/long.md\n  :::\n", "- a\n\n  ::::::tip\n  > ```cs\n  > a\n  > ```\n\n  ```md\n  :::::\n  a\n  ```\n  ::::::\n")]
     [InlineData("::::tip\n<<< @/tip.md\n::::\n", "::::tip\n{tip}\n::::\n")]
     [InlineData(":::tip\n<<< @/open.md\n:::\n", ":::tip\n{open}\n:::\n")]
@@ -395,6 +400,7 @@ public class SnippetTests : CacheTestBase
             ["long.md"] = ":::::\na",
             ["open.md"] = "::: tip\na :::",
             ["figure.md"] = "^^^\na\n^^^ A caption",
+            ["empty.cs"] = "",
             ["a.cs"] = "a",
         };
 
@@ -700,6 +706,81 @@ public class SnippetTests : CacheTestBase
 
         await Source.WriteTextFileAsync("/_includes/group.html", "{% markdown %}\n<<< @src/a.cs\n{% endmarkdown %}");
         Assert.Contains("'@src/a.cs' is relative to a page", Assert.Single((await GroupAsync()).Errors).ToString());
+    }
+
+    /// <summary>
+    /// The name of a file without an extension is its language, when it can be one.
+    /// </summary>
+    [Theory]
+    [InlineData("Dockerfile", "dockerfile")]
+    [InlineData("my file", "text")]
+    [InlineData("a[0]b", "text")]
+    [InlineData("=x", "text")]
+    public async Task AFileWithoutAnExtension(string name, string lang)
+    {
+        await Source.WriteTextFileAsync($"/{name}", "a");
+
+        Assert.Equal($"<pre data-lang=\"{lang}\"><code class=\"language-{lang}\">a\n</code></pre>\n", await RenderAsync($"<<< @/{name}\n"));
+        Assert.Equal($"<pre data-lang=\"{lang}\" data-meta=\"wrap\"><code class=\"wide language-{lang}\">a\n</code></pre>\n", await RenderAsync($"<<< @/{name}{{.wide}}{{wrap}}\n"));
+        Assert.Equal($"```{lang} {{.wide}} wrap\na\n```\n", await RenderAsync($"---\nmarkdown: false\n---\n<<< @/{name}{{.wide}}{{wrap}}\n", output: "/page/index.md"));
+    }
+
+    [Fact]
+    public async Task AFileWithAByteOrderMark()
+    {
+        await Source.WriteFileAsync("/a.cs", Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes("#region a\r\n  é\r\n#endregion")).ToArray());
+
+        Assert.Equal("<pre data-lang=\"cs\"><code class=\"language-cs\">é\n</code></pre>\n", await RenderAsync("<<< @/a.cs#a\n"));
+        Assert.Contains(">#region a\n", await RenderAsync("<<< @/a.cs\n"));
+    }
+
+    /// <summary>
+    /// A folder is an error of the page, also on the disk, where reading one is an error of the system, and also when it was
+    /// a file in the last build.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AFolderIsAnError(bool onDisk)
+    {
+        var root = Path.Combine(CacheDirectory, "repository");
+        var docs = Path.Combine(root, "docs");
+        var code = onDisk ? (IFileSystem)new PhysicalFileSystem(root) : new MemoryFileSystem();
+        Directory.CreateDirectory(docs);
+        await code.WriteTextFileAsync("/src", "a");
+        Site = new SiteOptions { Source = Source, Output = Output, Code = code, SourceDirectory = docs, CodeDirectory = root, Markdown = Markdown };
+
+        await Source.WriteTextFileAsync("/_content/page.md", "<<< @/src\n");
+        Assert.Empty((await BuildCachedAsync()).Errors);
+
+        await code.DeleteFileAsync("/src");
+        await code.WriteTextFileAsync("/src/a.cs", "a");
+
+        var error = Assert.Single((await BuildAsync(options: Options())).Errors).ToString();
+        Assert.Equal("error: markdown: /page/index.md(1,1): snippet: '@/src' is a folder", error);
+
+        await Source.WriteTextFileAsync("/_content/page.md", "<<< @/src/\n");
+        Assert.Contains("(1,1): snippet: '@/src/' is a folder", Assert.Single((await BuildAsync(options: Options())).Errors).ToString());
+    }
+
+    /// <summary>
+    /// The lines that a shortcode writes are one of the page, and an error is at the same place in a page that stays Markdown.
+    /// </summary>
+    [Theory]
+    [InlineData("a {% group %}x\ny\nz{% endgroup %} b\n\n<<< @/nope.cs\n", 8, 1)]
+    [InlineData("{% group %}\nx\ny\nz\n{% endgroup %}\n\n- <<< @/nope.cs\n", 10, 3)]
+    [InlineData("text\n\n{% import %}\n\ntext\n", 5, 1)]
+    public async Task TheLineOfAnErrorAfterAShortcode(string content, int line, int column)
+    {
+        await Source.WriteTextFileAsync("/_includes/shortcodes/group.liquid", "---\nblock: true\n---\n{{ source | raw }}");
+        await Source.WriteTextFileAsync("/_includes/shortcodes/import.liquid", "x\n\n<<< @/nope.cs\n");
+
+        foreach (var data in new[] { "markdown: false", "title: T" })
+        {
+            Assert.Equal(
+                $"error: markdown: /page/index.md({line},{column}): snippet: '@/nope.cs' does not exist",
+                await ErrorAsync($"---\n{data}\n---\n{content}"));
+        }
     }
 
     /// <summary>

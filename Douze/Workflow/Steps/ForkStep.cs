@@ -149,7 +149,7 @@ internal sealed class ForkStep : Step, IMapStep
                     var templateContext = CreateTemplateContext(model, file, context, ct);
 
                     // The template can put it in another format, where an import is no longer one.
-                    if (_stripRegions && isMarkdown)
+                    if (_stripRegions && isMarkdown && renderer.Config.HasSnippets)
                     {
                         text = await ReadImportsAsync(text, renderer.ExpandImportsAsync);
                     }
@@ -161,7 +161,7 @@ internal sealed class ForkStep : Step, IMapStep
 
             if (_stripRegions)
             {
-                text = isMarkdown && (_content == null || IsMarkdown(path))
+                text = isMarkdown && renderer.Config.HasSnippets && (_content == null || IsMarkdown(path))
                     ? await ReadImportsAsync(text, renderer.ToPlainAsync)
                     : RawRegionExtension.StripMarkers(text);
             }

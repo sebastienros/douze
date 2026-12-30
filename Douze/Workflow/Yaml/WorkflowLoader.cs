@@ -197,6 +197,12 @@ internal static partial class WorkflowLoader
                     break;
 
                 case "code":
+                    if (string.IsNullOrWhiteSpace(text))
+                    {
+                        errors.Add(new("'code' must be a folder: '.' is the source folder", yaml.Location(value!)));
+                        break;
+                    }
+
                     site = site with { Code = text };
                     break;
 

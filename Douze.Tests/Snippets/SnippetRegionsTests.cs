@@ -101,6 +101,8 @@ public class SnippetRegionsTests
 
     [Theory]
     [InlineData("#regional a")]
+    [InlineData("#region-a {")]
+    [InlineData("#region.a {")]
     [InlineData("var region = a;")]
     [InlineData("x(); // #region a")]
     [InlineData("/* #region a */ .b { color: red; }")]

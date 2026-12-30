@@ -20,7 +20,19 @@ internal sealed class SnippetFile
         }
     }
 
+    /// <summary>
+    /// A file that cannot be read.
+    /// </summary>
+    /// <param name="error">Why, as what follows its path.</param>
+    public SnippetFile(string error)
+    {
+        Hash = DependencySet.Absent;
+        Error = error;
+    }
+
     public Hash128 Hash { get; }
+
+    public string? Error { get; }
 
     /// <summary>
     /// The code and its regions; null when the file is not a text.

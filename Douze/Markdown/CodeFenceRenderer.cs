@@ -86,7 +86,7 @@ internal static class CodeFenceRenderer
     public static void WriteSnippet(MarkdownHtmlWriter writer, Snippet snippet, MarkdownPipelineConfig config, MarkdownRenderState state, DouzeAttributes? blockAttributes, bool isTab = false)
     {
         writer.EnsureNewLine();
-        Write(writer, snippet.Code + "\n", snippet.Line - 1, isFenced: true, snippet.Lang, snippet.Meta, config, state, snippet.Attributes, blockAttributes, isTab);
+        Write(writer, snippet.Code.Length == 0 ? "" : snippet.Code + "\n", snippet.Line - 1, isFenced: true, snippet.Lang, snippet.Meta, config, state, snippet.Attributes, blockAttributes, isTab);
     }
 
     private static void Write(

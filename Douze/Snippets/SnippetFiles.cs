@@ -80,6 +80,25 @@ internal sealed class SnippetFiles
             _outside.TryAdd(fullPath, 0);
         }
 
-        return await _files.TryReadFileAsync(path) is { } bytes ? new SnippetFile(bytes) : null;
+        try
+        {
+            if (await _files.TryReadFileAsync(path) is { } bytes)
+            {
+                return new SnippetFile(bytes);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Reading a folder is an error too, whose message depends on the system.
+            if (!await IsFolderAsync())
+            {
+                return new SnippetFile($"cannot be read: {e.Message}");
+            }
+        }
+
+        return await IsFolderAsync() ? new SnippetFile("is a folder") : null;
+
+        async ValueTask<bool> IsFolderAsync() =>
+            (await _files.GetDirectoryEntryAsync(new FPath(path.FullName.TrimEnd('/') + "/", validate: false))).Exists;
     }
 }

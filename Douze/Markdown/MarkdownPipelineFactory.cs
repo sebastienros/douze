@@ -167,9 +167,9 @@ internal sealed class MarkdownPipelineConfig
     /// <paramref name="markdown"/> can possibly trigger.
     /// </summary>
     public MarkdownParseOptions GetParseOptions(string markdown) =>
-        GetParseOptions(markdown, HasAttributes && AttributesExtension.MayHaveAttributes(markdown));
+        GetParseOptions(markdown, HasAttributes && AttributesExtension.MayHaveAttributes(markdown), HasSnippets && SnippetExtension.IsIn(markdown));
 
-    public MarkdownParseOptions GetParseOptions(string markdown, bool mayHaveAttributes)
+    public MarkdownParseOptions GetParseOptions(string markdown, bool mayHaveAttributes, bool mayHaveSnippets)
     {
         var mask = 0;
 
@@ -188,7 +188,7 @@ internal sealed class MarkdownPipelineConfig
             mask |= 4;
         }
 
-        if (HasSnippets && SnippetExtension.IsIn(markdown))
+        if (mayHaveSnippets)
         {
             mask |= 8;
         }
