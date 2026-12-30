@@ -179,6 +179,31 @@ public class MiniSearchStepTests : StepTestBase
     }
 
     [Fact]
+    public async Task SkipsContentHashingWithoutCache()
+    {
+        var definition = Step("search", "minisearch", with: With(("assets", NodeValue.Create(false))));
+        var step = new Douze.Workflow.Steps.MiniSearchStep(definition);
+        var site = await SiteOptions.DetectAsync(Source, Output, null, null);
+        await using var build = await BuildContext.CreateAsync(site, new BuildOptions { UseCache = false, MaxDegreeOfParallelism = 4 }, Douze.Progress.SilentProgressView.Discard, Douze.Tracing.NullTraceRecorder.Instance, ct: TestContext.Current.CancellationToken);
+        Assert.Null(build.Cache);
+
+        var file = new VirtualFile(
+            new FPath("/guide/index.html"),
+            FileContent.FromBytes("<h1>Guide</h1><p>Some content to index.</p>"u8.ToArray(), isText: true),
+            new Metadata(new NodeObject { ["title"] = NodeValue.Create("Guide") }, "/guide/"),
+            "text/html",
+            Provenance.Source);
+        Assert.False(file.Content.IsHashKnown);
+
+        var context = new StepContext(definition, build.BaseScopes, build, DependencyTracker.Null, default);
+        DependencyTracker.Current = DependencyTracker.Null;
+        var output = await step.ProcessAllAsync([file], context, TestContext.Current.CancellationToken);
+
+        Assert.False(file.Content.IsHashKnown);
+        Assert.Single(output.Files.AsEnumerable());
+    }
+
+    [Fact]
     public void ValidatesOptions()
     {
         Assert.Throws<WorkflowValidationException>(() => WorkflowGraph.Build(SearchWorkflow(With(("levels", NodeValue.Create(7))))));

@@ -1,3 +1,6 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+
 namespace Douze.Workflow.Cache;
 
 /// <summary>
@@ -36,27 +39,28 @@ internal static class ContentPieces
             return data.Length;
         }
 
-        var gear = s_gear;
+        ref var dataRef = ref MemoryMarshal.GetReference(data);
+        ref var gearRef = ref MemoryMarshal.GetArrayDataReference(s_gear);
         var hash = 0UL;
 
-        foreach (var b in data[(MinPiece - Window)..MinPiece])
+        for (nuint i = MinPiece - Window; i < MinPiece; i++)
         {
-            hash = (hash << 1) + gear[b];
+            hash = (hash << 1) + Unsafe.Add(ref gearRef, (nuint)Unsafe.Add(ref dataRef, i));
         }
 
-        var end = Math.Min(data.Length, MaxPiece);
+        var end = (nuint)Math.Min(data.Length, MaxPiece);
 
-        for (var i = MinPiece; i < end; i++)
+        for (nuint i = MinPiece; i < end; i++)
         {
             if ((hash & CutMask) == 0)
             {
-                return i;
+                return (int)i;
             }
 
-            hash = (hash << 1) + gear[data[i]];
+            hash = (hash << 1) + Unsafe.Add(ref gearRef, (nuint)Unsafe.Add(ref dataRef, i));
         }
 
-        return end;
+        return (int)end;
     }
 
     /// <summary>

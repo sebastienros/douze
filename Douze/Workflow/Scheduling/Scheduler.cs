@@ -913,7 +913,7 @@ internal sealed class Scheduler
             // Files are sorted, so every group's files are sorted too.
             var groups = new Dictionary<string, List<VirtualFile>>(StringComparer.Ordinal);
             var options = new ParallelOptions { MaxDegreeOfParallelism = Context.MaxDegreeOfParallelism, CancellationToken = token };
-            var keys = await GetGroupKeysAsync(files, options, token);
+            var keys = await GetGroupKeysAsync(files, token);
 
             for (var i = 0; i < keys.Length; i++)
             {
@@ -953,7 +953,7 @@ internal sealed class Scheduler
         /// a result like that of a unit, with what they read: a build that changes no metadata does not read that of every
         /// file to group them again.
         /// </summary>
-        private async Task<string?[]> GetGroupKeysAsync(List<VirtualFile> files, ParallelOptions options, CancellationToken token)
+        private async Task<string?[]> GetGroupKeysAsync(List<VirtualFile> files, CancellationToken token)
         {
             var resolver = new GroupKeyResolver(Node.Definition.GroupBy!, Context, Name);
             var keys = new string?[files.Count];
@@ -968,7 +968,12 @@ internal sealed class Scheduler
                 return keys;
             }
 
-            var replay = files.Count == 0 ? null : _replay;
+            if (files.Count == 0)
+            {
+                return keys;
+            }
+
+            var replay = _replay;
             var resultKey = default(Hash128);
 
             if (replay != null)
@@ -982,33 +987,46 @@ internal sealed class Scheduler
                 }
             }
 
-            Context.Cache?.LoadMetadata(files, [], Context.MaxDegreeOfParallelism, token);
+            await Context.Parallelism.WaitAsync(token);
+            var extra = Context.TakeFreeSlots(Math.Min(Context.MaxDegreeOfParallelism - 1, files.Count - 1));
+            var parallelism = 1 + extra;
+            DependencyTracker[] trackers;
 
-            // A template per file: in parallel, then grouped in the order of the files. The dependencies are those of a few
-            // trackers, since their locks would be shared by every thread.
-            var size = Math.Max(16, (files.Count + Context.MaxDegreeOfParallelism - 1) / Context.MaxDegreeOfParallelism);
-            var trackers = new DependencyTracker[(files.Count + size - 1) / size];
-
-            await Parallel.ForAsync(0, trackers.Length, options, async (t, ct) =>
+            try
             {
-                var tracker = replay == null
-                    ? _scheduler._untrackedTracker
-                    : new DependencyTracker { SourceDates = _scheduler.SourceDates, TimeZone = Context.Site.TimeZone };
-                trackers[t] = tracker;
-                DependencyTracker.Current = tracker;
+                Context.Cache?.LoadMetadata(files, [], parallelism, token);
 
-                for (var i = t * size; i < Math.Min((t + 1) * size, files.Count); i++)
+                // A template per file: in parallel, then grouped in the order of the files. The dependencies are those of a few
+                // trackers, since their locks would be shared by every thread.
+                var size = Math.Max(16, (files.Count + parallelism - 1) / parallelism);
+                trackers = new DependencyTracker[(files.Count + size - 1) / size];
+                var groupOptions = new ParallelOptions { MaxDegreeOfParallelism = parallelism, CancellationToken = token };
+
+                await Parallel.ForAsync(0, trackers.Length, groupOptions, async (t, ct) =>
                 {
-                    try
+                    var tracker = replay == null
+                        ? _scheduler._untrackedTracker
+                        : new DependencyTracker { SourceDates = _scheduler.SourceDates, TimeZone = Context.Site.TimeZone };
+                    trackers[t] = tracker;
+                    DependencyTracker.Current = tracker;
+
+                    for (var i = t * size; i < Math.Min((t + 1) * size, files.Count); i++)
                     {
-                        keys[i] = await resolver.GetKeyAsync(files[i], Run.Scopes, tracker, ct);
+                        try
+                        {
+                            keys[i] = await resolver.GetKeyAsync(files[i], Run.Scopes, tracker, ct);
+                        }
+                        catch (Exception e) when (e is not OperationCanceledException)
+                        {
+                            ReportFailure(BuildError.FromException(Name, files[i].Path, e));
+                        }
                     }
-                    catch (Exception e) when (e is not OperationCanceledException)
-                    {
-                        ReportFailure(BuildError.FromException(Name, files[i].Path, e));
-                    }
-                }
-            });
+                });
+            }
+            finally
+            {
+                Context.Parallelism.Release(parallelism);
+            }
 
             if (replay != null && !resolver.ReadsClock && Array.TrueForAll(trackers, x => x.IsReusable) && Array.TrueForAll(keys, x => x != null))
             {

@@ -21,7 +21,8 @@ namespace Douze.Workflow.Cache;
 /// by hash, <see cref="PackFile"/>) and <c>lock</c>, held while a build uses the cache.</para>
 /// <para>A successful build keeps the units it used, replayed or ran: the results of units that no longer exist (an
 /// edited page's previous version, a deleted page) are dropped, so the cache does not grow with every edit. A build that
-/// fails or is cancelled keeps the previous units too. Packs whose blobs are mostly unused are compacted.</para>
+/// fails or is cancelled keeps the previous units too. Packs whose blobs are mostly unused are compacted, and small
+/// packs are merged when there are many.</para>
 /// </remarks>
 internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
 {
@@ -29,9 +30,10 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
     private const string PacksFolder = "packs";
     private const string LockFile = "lock";
 
-    // Blobs of a pack with fewer bytes than ReadGap between them are read together, at most about ReadSize at once: reading
-    // the bytes between them costs less than another call.
+    // Blobs of a pack with fewer bytes than ReadGap between them are read together, up to ReadSize (or smaller batches
+    // down to MinBatchSize when reading in parallel): reading the bytes between them costs less than another call.
     private const int ReadGap = 32 << 10;
+    private const int MinBatchSize = 64 << 10;
     private const int ReadSize = 1 << 20;
 
     // The packs that the index keeps before it merges those smaller than SmallPack: opening a cache looks at each.
@@ -46,6 +48,7 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
     private readonly IDisposable _lock;
     private readonly IProgressView _view;
     private readonly Lock _writerLock = new();
+    private readonly Lock _pieceLock = new();
 
     // The results of the previous builds, read from the index or committed by the previous build of a watch session,
     // the packs that hold their blobs, and whether the index on disk is that one. Packs are opened on first read, under
@@ -64,9 +67,10 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
     // The packs of this build: the contents of files (0), and the metadata, nodes and memos (1), which take a twentieth of
     // the space and which a step can need for every page: they are close to each other in a pack without the contents.
     // Created on first use and read without the lock (Volatile), so a reader that sees one sees it constructed. The
-    // location of a blob in them has the pack number -1 or -2 until the build is committed.
+    // location of a blob in them has the pack number -2 or -3 until the build is committed (-1 is BlobLocation.Virtual).
     private const int ContentPack = 0;
     private const int DataPack = 1;
+    private const int WriterPackBase = -2;
     private readonly PackFile?[] _writers = new PackFile?[2];
 
     private readonly ConcurrentDictionary<BlobId, BlobEntry> _written;
@@ -214,9 +218,35 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
                 lengths[i] = meta.Length;
             }
 
-            foreach (var entry in index.Blobs.Values)
+            foreach (var (id, entry) in index.Blobs)
             {
-                if (entry.Location.Offset + entry.Location.Length > lengths[entry.Location.Pack])
+                if (entry.Location.IsVirtual)
+                {
+                    if (id.Kind != BlobKind.Content || entry.Children.IsEmpty)
+                    {
+                        throw new InvalidDataException($"virtual blob '{id.Hash}' has no pieces");
+                    }
+
+                    foreach (var child in entry.Children)
+                    {
+                        if (child.Kind != BlobKind.Content
+                            || !index.Blobs.TryGetValue(child, out var piece)
+                            || piece.Location.IsVirtual
+                            || !piece.Children.IsEmpty)
+                        {
+                            throw new InvalidDataException($"a piece of '{id.Hash}' is missing or invalid: {child.Hash}");
+                        }
+                    }
+
+                    continue;
+                }
+
+                if (entry.Location.Pack < 0 || entry.Location.Pack >= lengths.Length)
+                {
+                    throw new InvalidDataException("a blob is in an unknown pack");
+                }
+
+                if (entry.Location.Length > lengths[entry.Location.Pack] || entry.Location.Offset > lengths[entry.Location.Pack] - entry.Location.Length)
                 {
                     throw new InvalidDataException($"the pack '{index.Packs[entry.Location.Pack]}' is shorter than its blobs");
                 }
@@ -326,7 +356,7 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
 
         if (_memos.TryGetValue(key, out var memo) || _previous.Memos.TryGetValue(key, out memo))
         {
-            value = ReadBlob(new BlobId(BlobKind.Content, memo.Value));
+            value = ReadBlob(new BlobId(BlobKind.Memo, memo.Value));
             _memos.TryAdd(key, (owner, memo.Value));
             return true;
         }
@@ -336,8 +366,8 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
     }
 
     /// <summary>
-    /// <see cref="TryGetMemo"/> for many keys, whose values are read together: passes the index of each key that has a value,
-    /// and the value, to <paramref name="read"/>, on several threads.
+    /// Reads the values of many keys together (from this build or a previous one, like <see cref="TryGetMemo"/>): passes
+    /// the index of each key that has a value, and its stream, to <paramref name="read"/>, on several threads.
     /// </summary>
     public void ReadMemos(string owner, IReadOnlyList<Hash128> keys, int maxDegreeOfParallelism, CancellationToken ct, Action<int, Stream> read)
     {
@@ -346,9 +376,16 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
 
         for (var i = 0; i < keys.Count; i++)
         {
-            if (_previous.Memos.TryGetValue(keys[i], out var memo) && _previous.Blobs.TryGetValue(new BlobId(BlobKind.Content, memo.Value), out var entry))
+            if (!(_memos.TryGetValue(keys[i], out var memo) || _previous.Memos.TryGetValue(keys[i], out memo)))
             {
-                _memos.TryAdd(keys[i], (owner, memo.Value));
+                continue;
+            }
+
+            _memos.TryAdd(keys[i], (owner, memo.Value));
+            var id = new BlobId(BlobKind.Memo, memo.Value);
+
+            if (TryGetEntry(id, out var entry))
+            {
                 blobs.Add((entry.Location, i));
             }
         }
@@ -370,12 +407,11 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
 
         _memoOwners.TryAdd(owner, 0);
         var hash = Hash128.Of(value);
-        var id = new BlobId(BlobKind.Content, hash);
+        var id = new BlobId(BlobKind.Memo, hash);
 
         if (!Exists(id))
         {
-            var bytes = value.ToArray();
-            WriteOnce(id, () => Append(id, bytes, [], DataPack));
+            WriteOnceBytes(id, value, DataPack, isText: false);
         }
 
         _memos[key] = (owner, hash);
@@ -454,25 +490,59 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
     /// </summary>
     public bool TryReadGroupKeys(CachedUnit unit, string?[] keys)
     {
-        using var reader = new BinaryReader(new MemoryStream(ReadBlob(new BlobId(BlobKind.Content, unit.Outputs[0].Content)), writable: false), Encoding.UTF8);
-        var groups = new string[reader.Read7BitEncodedInt()];
-
-        for (var i = 0; i < groups.Length; i++)
+        if (unit.Outputs.Length != 1)
         {
-            groups[i] = reader.ReadString();
+            throw Unreadable(new InvalidDataException($"Expected 1 output for group keys unit, found {unit.Outputs.Length}"));
         }
 
-        if (reader.Read7BitEncodedInt() != keys.Length)
+        return ReadBlobStream(new BlobId(BlobKind.Content, unit.Outputs[0].Content), keys, static (stream, length, keys) =>
         {
-            return false;
-        }
+            using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
+            var groupCount = reader.Read7BitEncodedInt();
 
-        for (var i = 0; i < keys.Length; i++)
-        {
-            keys[i] = groups[reader.Read7BitEncodedInt()];
-        }
+            if (groupCount < 0 || groupCount > length)
+            {
+                throw new InvalidDataException($"Invalid group key count {groupCount}");
+            }
 
-        return true;
+            var groups = new string[groupCount];
+
+            for (var i = 0; i < groups.Length; i++)
+            {
+                groups[i] = reader.ReadString();
+            }
+
+            var keyCount = reader.Read7BitEncodedInt();
+
+            if (keyCount < 0 || keyCount > length)
+            {
+                throw new InvalidDataException($"Invalid file count {keyCount}");
+            }
+
+            if (keyCount != keys.Length)
+            {
+                return false;
+            }
+
+            for (var i = 0; i < keys.Length; i++)
+            {
+                var group = reader.Read7BitEncodedInt();
+
+                if ((uint)group >= (uint)groups.Length)
+                {
+                    throw new InvalidDataException($"Group key index {group} is out of range");
+                }
+
+                keys[i] = groups[group];
+            }
+
+            if (stream.Position != length)
+            {
+                throw new InvalidDataException("Unexpected trailing data in group keys blob");
+            }
+
+            return true;
+        });
     }
 
     /// <summary>
@@ -845,21 +915,32 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
     /// </summary>
     public void LoadMetadata(IReadOnlyList<VirtualFile> files, ReadOnlySpan<string> keys, int maxDegreeOfParallelism, CancellationToken ct)
     {
+        if (files.Count == 0)
+        {
+            return;
+        }
+
         var metadata = new List<(BlobLocation Location, Metadata Value)>();
+        HashSet<Hash128>? seenMetadata = null;
 
         for (var i = 0; i < files.Count; i++)
         {
             var value = files[i].Metadata;
 
-            if (!value.IsLoaded && _previous.Blobs.TryGetValue(new BlobId(BlobKind.Metadata, value.Hash), out var entry))
+            if (!value.IsLoaded && (seenMetadata ??= []).Add(value.Hash))
             {
-                metadata.Add((entry.Location, value));
+                var id = new BlobId(BlobKind.Metadata, value.Hash);
+
+                if (_previous.Blobs.TryGetValue(id, out var entry) || _written.TryGetValue(id, out entry))
+                {
+                    metadata.Add((entry.Location, value));
+                }
             }
         }
 
         ReadBatches(metadata, maxDegreeOfParallelism, ct, (stream, _, value) =>
         {
-            // Two files can have the same.
+            // Another step can have loaded it concurrently.
             if (!value.IsLoaded)
             {
                 var (own, directory) = DecodeMetadata(stream, this);
@@ -873,6 +954,7 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
         }
 
         var nodes = new List<(BlobLocation Location, Hash128 Value)>();
+        HashSet<Hash128>? seenNodes = null;
 
         for (var i = 0; i < files.Count; i++)
         {
@@ -883,9 +965,14 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
 
             foreach (var (key, value) in files[i].Metadata.Own.Items)
             {
-                if (value is DeferredNode deferred && keys.Contains(key) && !_nodes.ContainsKey(deferred.Hash) && _previous.Blobs.TryGetValue(new BlobId(BlobKind.Node, deferred.Hash), out var entry))
+                if (value is DeferredNode deferred && keys.Contains(key) && !_nodes.ContainsKey(deferred.Hash) && (seenNodes ??= []).Add(deferred.Hash))
                 {
-                    nodes.Add((entry.Location, deferred.Hash));
+                    var id = new BlobId(BlobKind.Node, deferred.Hash);
+
+                    if (_previous.Blobs.TryGetValue(id, out var entry) || _written.TryGetValue(id, out entry))
+                    {
+                        nodes.Add((entry.Location, deferred.Hash));
+                    }
                 }
             }
         }
@@ -900,8 +987,8 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
     }
 
     /// <summary>
-    /// Reads <paramref name="blobs"/> of the previous builds in any order, close ones with one read, and passes each to
-    /// <paramref name="read"/>, on several threads.
+    /// Reads <paramref name="blobs"/> in any order, close ones with one read, and passes each to <paramref name="read"/>,
+    /// on several threads.
     /// </summary>
     private void ReadBatches<T>(List<(BlobLocation Location, T Value)> blobs, int maxDegreeOfParallelism, CancellationToken ct, Action<Stream, int, T> read)
     {
@@ -910,64 +997,160 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
             return;
         }
 
-        blobs.Sort(static (a, b) => a.Location.Pack != b.Location.Pack ? a.Location.Pack.CompareTo(b.Location.Pack) : a.Location.Offset.CompareTo(b.Location.Offset));
+        blobs.Sort(static (a, b) =>
+        {
+            var c = a.Location.Pack.CompareTo(b.Location.Pack);
+            if (c != 0)
+            {
+                return c;
+            }
+
+            c = a.Location.Offset.CompareTo(b.Location.Offset);
+            return c != 0 ? c : a.Location.Length.CompareTo(b.Location.Length);
+        });
+
+        var parallelism = Math.Max(1, maxDegreeOfParallelism);
+        var batchLimit = ReadSize;
+
+        if (parallelism > 1)
+        {
+            var totalSpan = 0L;
+            var spanPack = blobs[0].Location.Pack;
+            var spanStart = blobs[0].Location.Offset;
+            var spanEnd = spanStart + blobs[0].Location.Length;
+
+            for (var i = 1; i < blobs.Count; i++)
+            {
+                var loc = blobs[i].Location;
+                var end = loc.Offset + loc.Length;
+
+                if (loc.Pack != spanPack || loc.Offset - spanEnd > ReadGap)
+                {
+                    totalSpan += spanEnd - spanStart;
+                    spanPack = loc.Pack;
+                    spanStart = loc.Offset;
+                    spanEnd = end;
+                }
+                else if (end > spanEnd)
+                {
+                    spanEnd = end;
+                }
+            }
+
+            totalSpan += spanEnd - spanStart;
+            batchLimit = (int)Math.Clamp(totalSpan / (parallelism * 2L), MinBatchSize, ReadSize);
+        }
 
         var batches = new List<(int Start, int Count, int Length)>();
         var start = 0;
+        var first = blobs[0].Location;
+        var batchEnd = first.Offset + first.Length;
 
-        for (var i = 1; i <= blobs.Count; i++)
+        for (var i = 1; i < blobs.Count; i++)
         {
-            var first = blobs[start].Location;
-            var last = blobs[i - 1].Location;
-            var length = last.Offset + last.Length - first.Offset;
+            var next = blobs[i].Location;
+            var nextEnd = next.Offset + next.Length;
+            var mergedEnd = Math.Max(batchEnd, nextEnd);
 
-            if (i == blobs.Count || blobs[i].Location.Pack != first.Pack || blobs[i].Location.Offset - (last.Offset + last.Length) > ReadGap || length >= ReadSize)
+            if (next.Pack != first.Pack
+                || next.Offset - batchEnd > ReadGap
+                || (mergedEnd > batchEnd && mergedEnd - first.Offset > batchLimit))
             {
-                batches.Add((start, i - start, checked((int)length)));
+                batches.Add((start, i - start, checked((int)(batchEnd - first.Offset))));
                 start = i;
+                first = next;
+                batchEnd = nextEnd;
+            }
+            else
+            {
+                batchEnd = mergedEnd;
             }
         }
 
+        batches.Add((start, blobs.Count - start, checked((int)(batchEnd - first.Offset))));
+
         try
         {
-            Parallel.ForEach(batches, new ParallelOptions { MaxDegreeOfParallelism = maxDegreeOfParallelism, CancellationToken = ct }, batch =>
+            if (batches.Count == 1 || parallelism == 1)
             {
-                var origin = blobs[batch.Start].Location;
-                var buffer = ArrayPool<byte>.Shared.Rent(batch.Length);
-
-                try
+                foreach (var batch in batches)
                 {
-                    ReadPackRange(origin, buffer.AsSpan(0, batch.Length));
-
-                    for (var i = batch.Start; i < batch.Start + batch.Count; i++)
-                    {
-                        var (location, value) = blobs[i];
-                        using var stream = new MemoryStream(buffer, (int)(location.Offset - origin.Offset), location.Length, writable: false);
-                        read(stream, location.Length, value);
-                    }
+                    ct.ThrowIfCancellationRequested();
+                    ReadBatch(batch);
                 }
-                finally
-                {
-                    ArrayPool<byte>.Shared.Return(buffer);
-                }
-            });
+            }
+            else
+            {
+                Parallel.ForEach(batches, new ParallelOptions { MaxDegreeOfParallelism = parallelism, CancellationToken = ct }, ReadBatch);
+            }
         }
         catch (AggregateException e)
         {
             // A damaged pack fails several at once: reported as one failure, like the read of a blob.
             var inner = e.InnerExceptions[0];
 
-            if (inner is IOException or UnauthorizedAccessException or InvalidDataException)
+            if (IsCorruptRead(inner))
             {
                 throw Unreadable(inner);
             }
 
             ExceptionDispatchInfo.Throw(inner);
         }
+        catch (Exception e) when (IsCorruptRead(e))
+        {
+            throw Unreadable(e);
+        }
+
+        void ReadBatch((int Start, int Count, int Length) batch)
+        {
+            var origin = blobs[batch.Start].Location;
+
+            if (batch.Length == 0)
+            {
+                ReadPackRange(origin, Span<byte>.Empty);
+
+                for (var i = batch.Start; i < batch.Start + batch.Count; i++)
+                {
+                    using var empty = new MemoryStream([], writable: false);
+                    read(empty, 0, blobs[i].Value);
+                }
+
+                return;
+            }
+
+            var buffer = ArrayPool<byte>.Shared.Rent(batch.Length);
+
+            try
+            {
+                ReadPackRange(origin, buffer.AsSpan(0, batch.Length));
+
+                for (var i = batch.Start; i < batch.Start + batch.Count; i++)
+                {
+                    var (location, value) = blobs[i];
+                    using var stream = new MemoryStream(buffer, (int)(location.Offset - origin.Offset), location.Length, writable: false);
+                    read(stream, location.Length, value);
+                }
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buffer);
+            }
+        }
     }
 
     private void ReadPackRange(BlobLocation origin, Span<byte> destination)
     {
+        if (origin.Pack < 0)
+        {
+            if (origin.IsVirtual)
+            {
+                throw new InvalidDataException("Cannot read pack bytes for a virtual blob");
+            }
+
+            WriterOf(origin.Pack).Read(origin.Offset, destination);
+            return;
+        }
+
         if (OpenPack(origin.Pack, out var closed) is { } pack)
         {
             pack.Read(origin.Offset, destination);
@@ -1181,8 +1364,8 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
     }
 
     /// <summary>
-    /// Appends the content of a file. A large text is stored in pieces (<see cref="ContentPieces"/>): its blob is empty, and
-    /// its children are its pieces, in order.
+    /// Appends the content of a file. A large text is stored in pieces (<see cref="ContentPieces"/>): its entry is virtual
+    /// (<see cref="BlobLocation.Virtual"/>) and its children are its pieces, in order.
     /// </summary>
     private void AppendContent(BlobId id, ReadOnlySpan<byte> data, int pack, bool isText)
     {
@@ -1192,29 +1375,50 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
             return;
         }
 
-        var pieces = ImmutableArray.CreateBuilder<BlobId>(data.Length / ContentPieces.MinPiece + 1);
+        var pieces = ImmutableArray.CreateBuilder<BlobId>(data.Length / (64 << 10) + 1);
+        List<(BlobId Id, int Offset, int Length)>? missing = null;
+        var offset = 0;
 
-        while (!data.IsEmpty)
+        while (offset < data.Length)
         {
-            var piece = data[..ContentPieces.NextLength(data)];
-            var pieceId = new BlobId(BlobKind.Content, Hash128.Of(piece));
+            var length = ContentPieces.NextLength(data[offset..]);
+            var pieceId = new BlobId(BlobKind.Content, Hash128.Of(data.Slice(offset, length)));
 
             if (!Exists(pieceId))
             {
-                WriteOnceBytes(pieceId, piece, pack, isText: false);
+                (missing ??= []).Add((pieceId, offset, length));
             }
 
             pieces.Add(pieceId);
-            data = data[piece.Length..];
+            offset += length;
         }
 
-        Append(id, [], pieces.DrainToImmutable(), pack);
+        if (missing != null)
+        {
+            lock (_pieceLock)
+            {
+                PackFile? writer = null;
+                var writerPack = WriterPackNumber(pack);
+
+                foreach (var (pieceId, pieceOffset, pieceLength) in missing)
+                {
+                    if (!Exists(pieceId))
+                    {
+                        writer ??= GetWriter(pack);
+                        var packOffset = writer.Append(data.Slice(pieceOffset, pieceLength));
+                        _written[pieceId] = new BlobEntry(new BlobLocation(writerPack, packOffset, pieceLength), []);
+                    }
+                }
+            }
+        }
+
+        _written[id] = new BlobEntry(BlobLocation.Virtual, pieces.DrainToImmutable());
     }
 
     private void Append(BlobId id, ReadOnlySpan<byte> data, ImmutableArray<BlobId> children, int pack)
     {
         var offset = GetWriter(pack).Append(data);
-        _written[id] = new BlobEntry(new BlobLocation(-1 - pack, offset, data.Length), children);
+        _written[id] = new BlobEntry(new BlobLocation(WriterPackNumber(pack), offset, data.Length), children);
     }
 
     private PackFile GetWriter(int pack)
@@ -1238,10 +1442,25 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
 
     private PackFile CreatePack() => PackFile.Create(Path.Combine(_directory, PacksFolder, Guid.NewGuid().ToString("N") + ".pack"));
 
+    private static int WriterPackNumber(int writerIndex) => WriterPackBase - writerIndex;
+
     /// <summary>
     /// The pack of this build that holds a blob it wrote.
     /// </summary>
-    private PackFile WriterOf(BlobLocation written) => Volatile.Read(ref _writers[-1 - written.Pack])!;
+    private PackFile WriterOf(int pack)
+    {
+        var index = WriterPackBase - pack;
+
+        if ((uint)index >= (uint)_writers.Length || Volatile.Read(ref _writers[index]) is not { } writer)
+        {
+            throw new InvalidDataException($"The cache writer pack {pack} is not open");
+        }
+
+        return writer;
+    }
+
+    private static bool IsCorruptRead(Exception e) =>
+        e is IOException or UnauthorizedAccessException or InvalidDataException or FormatException or OverflowException or ArgumentException;
 
     private DouzeException Unreadable(Exception e) => new($"cannot read the cache '{_directory}' ({e.Message}): build with --no-cache, or delete it");
 
@@ -1251,10 +1470,10 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
         {
             if (TryGetEntry(id, out var entry))
             {
-                return id.Kind == BlobKind.Content && !entry.Children.IsEmpty ? ReadPieces(entry.Children) : ReadLocation(entry.Location);
+                return entry.Location.IsVirtual ? ReadPieces(entry.Children) : ReadLocation(entry.Location);
             }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+        catch (Exception e) when (IsCorruptRead(e))
         {
             throw Unreadable(e);
         }
@@ -1267,11 +1486,11 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
     /// <summary>
     /// Reads a blob of a previous build, or of this one (whose pack has no number yet).
     /// </summary>
-    private byte[] ReadLocation(BlobLocation location) => location.Pack >= 0 ? ReadPack(location) : WriterOf(location).Read(location.Offset, location.Length);
+    private byte[] ReadLocation(BlobLocation location) => location.Pack >= 0 ? ReadPack(location) : WriterOf(location.Pack).Read(location.Offset, location.Length);
 
     /// <summary>
-    /// Reads a content stored in pieces. Those that follow each other in a pack, all of them after a clean build, are read
-    /// together.
+    /// Reads a content stored in pieces. Adjacent pieces in a pack (all of them after a clean build) are read together
+    /// directly into the destination array.
     /// </summary>
     private byte[] ReadPieces(ImmutableArray<BlobId> pieces)
     {
@@ -1286,11 +1505,17 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
             }
 
             var location = entry.Location;
+
+            if (location.IsVirtual || !entry.Children.IsEmpty)
+            {
+                throw new InvalidDataException($"a piece of a file cannot be virtual: {id.Hash}");
+            }
+
             length = checked(length + location.Length);
 
             if (runs.Count > 0 && runs[^1] is var last && last.Pack == location.Pack && last.Offset + last.Length == location.Offset)
             {
-                runs[^1] = last with { Length = last.Length + location.Length };
+                runs[^1] = last with { Length = checked(last.Length + location.Length) };
             }
             else
             {
@@ -1298,9 +1523,9 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
             }
         }
 
-        if (runs.Count == 1)
+        if (length == 0)
         {
-            return ReadLocation(runs[0]);
+            return [];
         }
 
         var bytes = GC.AllocateUninitializedArray<byte>(length);
@@ -1308,7 +1533,7 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
 
         foreach (var run in runs)
         {
-            ReadLocation(run).CopyTo(bytes.AsSpan(at));
+            ReadPackRange(run, bytes.AsSpan(at, run.Length));
             at += run.Length;
         }
 
@@ -1365,17 +1590,21 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
     {
         try
         {
-            if (_previous.Blobs.TryGetValue(id, out var entry))
+            if (TryGetEntry(id, out var entry))
             {
-                return ReadPackStream(entry.Location, state, read);
-            }
+                if (entry.Location.IsVirtual)
+                {
+                    var bytes = ReadPieces(entry.Children);
+                    using var memory = new MemoryStream(bytes, writable: false);
+                    return read(memory, bytes.Length, state);
+                }
 
-            if (_written.TryGetValue(id, out entry))
-            {
-                return WriterOf(entry.Location).ReadStream(entry.Location.Offset, entry.Location.Length, state, read);
+                return entry.Location.Pack >= 0
+                    ? ReadPackStream(entry.Location, state, read)
+                    : WriterOf(entry.Location.Pack).ReadStream(entry.Location.Offset, entry.Location.Length, state, read);
             }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+        catch (Exception e) when (IsCorruptRead(e))
         {
             throw Unreadable(e);
         }
@@ -1432,7 +1661,8 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
 
     /// <summary>
     /// Writes the index of the committed results when it changed since it was read or last written, compacting the
-    /// packs when most of their bytes are unused, and deletes the packs it does not list.
+    /// packs when most of their bytes are unused or merging small packs when there are many, and deletes the packs it
+    /// does not list.
     /// </summary>
     public void Persist()
     {
@@ -1473,12 +1703,18 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
 
     /// <summary>
     /// Updates the previous results in place: the units this build used (and, after a failure, the previous ones too),
-    /// the blobs it wrote, in its pack, and the stats of the source files. Nothing is collected: blobs, dependency sets
+    /// the blobs it wrote, in its packs, and the stats of the source files. Nothing is collected: blobs, dependency sets
     /// and packs that nothing uses anymore stay until <see cref="PersistCore"/>, so that a rebuild of a watch session
     /// costs what it changed, not the size of the cache.
     /// </summary>
     private void CommitCore(bool succeeded)
     {
+        // Flush all writers before mutating index or writer state so a partial flush failure leaves the cache consistent.
+        for (var i = 0; i < _writers.Length; i++)
+        {
+            _writers[i]?.Flush();
+        }
+
         var index = _previous;
         var changed = false;
 
@@ -1537,12 +1773,11 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
         {
             if (_writers[i] is { } writer)
             {
-                writer.Flush();
                 writer.Dispose();
                 _writers[i] = null;
 
                 // Its only write failed.
-                if (!_written.Values.Any(x => x.Location.Pack == -1 - i))
+                if (!_written.Values.Any(x => x.Location.Pack == WriterPackNumber(i)))
                 {
                     TryDelete(writer.Path);
                     continue;
@@ -1553,16 +1788,21 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
             }
         }
 
-        if (index.Packs.Count > first)
+        if (!_written.IsEmpty)
         {
             foreach (var (id, entry) in _written)
             {
-                index.Blobs[id] = entry with { Location = entry.Location with { Pack = numbers[-1 - entry.Location.Pack] } };
+                index.Blobs[id] = entry.Location.IsVirtual
+                    ? entry
+                    : entry with { Location = entry.Location with { Pack = numbers[WriterPackBase - entry.Location.Pack] } };
             }
 
-            lock (_packsLock)
+            if (index.Packs.Count > first)
             {
-                Array.Resize(ref _packs, index.Packs.Count);
+                lock (_packsLock)
+                {
+                    Array.Resize(ref _packs, index.Packs.Count);
+                }
             }
 
             changed = true;
@@ -1628,6 +1868,7 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
         // The blobs the units use, and their children.
         var live = new HashSet<BlobId>(previous.Blobs.Count);
         var pending = new Stack<BlobId>(previous.Blobs.Count);
+        HashSet<Hash128>? dataContents = null;
 
         void Use(BlobId id)
         {
@@ -1646,6 +1887,11 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
             {
                 Use(new BlobId(BlobKind.Content, output.Content));
                 Use(new BlobId(BlobKind.Metadata, output.Metadata));
+
+                if (unit.Unit == Scheduling.UnitKey.GroupKeysUnit)
+                {
+                    (dataContents ??= []).Add(output.Content);
+                }
             }
 
             if (unit.Scope is { } scope)
@@ -1665,7 +1911,7 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
         foreach (var (key, memo) in previous.Memos)
         {
             index.Memos[key] = memo;
-            Use(new BlobId(BlobKind.Content, memo.Value));
+            Use(new BlobId(BlobKind.Memo, memo.Value));
         }
 
         var entries = new Dictionary<BlobId, BlobEntry>(previous.Blobs.Count);
@@ -1681,8 +1927,12 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
             }
 
             entries[id] = entry;
-            used += entry.Location.Length;
-            packUsed[entry.Location.Pack] = true;
+
+            if (!entry.Location.IsVirtual)
+            {
+                used += entry.Location.Length;
+                packUsed[entry.Location.Pack] = true;
+            }
 
             foreach (var child in entry.Children)
             {
@@ -1722,10 +1972,54 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
             }
         }
 
+        int PackKindOf(BlobId id) => id.Kind == BlobKind.Content && dataContents?.Contains(id.Hash) != true ? ContentPack : DataPack;
+
         // The packs whose used blobs go to new ones: all of them when most of their bytes are unused, or the small ones when
-        // there are many, since each build that ran something leaves some.
+        // there are many and merging actually reduces the pack count.
         var compacts = total > 4 << 20 && used < total / 2;
-        var merges = keptPackCount > MaxPacks;
+        var merges = false;
+
+        if (!compacts && keptPackCount > MaxPacks)
+        {
+            var smallPackCount = 0;
+
+            for (var p = 0; p < packUsed.Length; p++)
+            {
+                if (packUsed[p] && lengths[p] < SmallPack)
+                {
+                    smallPackCount++;
+                }
+            }
+
+            if (smallPackCount > 1)
+            {
+                var hasContent = false;
+                var hasData = false;
+
+                foreach (var (id, entry) in entries)
+                {
+                    if (!entry.Location.IsVirtual && lengths[entry.Location.Pack] < SmallPack)
+                    {
+                        if (PackKindOf(id) == ContentPack)
+                        {
+                            hasContent = true;
+                        }
+                        else
+                        {
+                            hasData = true;
+                        }
+
+                        if (hasContent && hasData)
+                        {
+                            break;
+                        }
+                    }
+                }
+
+                merges = smallPackCount > (hasContent ? 1 : 0) + (hasData ? 1 : 0);
+            }
+        }
+
         var packNumbers = new int[packUsed.Length];
 
         for (var p = 0; p < packUsed.Length; p++)
@@ -1744,7 +2038,11 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
 
         foreach (var (id, entry) in entries)
         {
-            if (packNumbers[entry.Location.Pack] is >= 0 and var number)
+            if (entry.Location.IsVirtual)
+            {
+                index.Blobs[id] = entry;
+            }
+            else if (packNumbers[entry.Location.Pack] is >= 0 and var number)
             {
                 index.Blobs[id] = number == entry.Location.Pack ? entry : entry with { Location = entry.Location with { Pack = number } };
             }
@@ -1756,10 +2054,8 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
 
         if (moved.Count > 0)
         {
-            var memos = previous.Memos.Values.Select(static x => x.Value).ToHashSet();
-
             // The contents, then the rest, like the packs of a build.
-            foreach (var pack in moved.GroupBy(x => x.Id.Kind == BlobKind.Content && !memos.Contains(x.Id.Hash) ? ContentPack : DataPack).OrderBy(static x => x.Key))
+            foreach (var pack in moved.GroupBy(x => PackKindOf(x.Id)).OrderBy(static x => x.Key))
             {
                 using var compacted = CreatePack();
                 var number = index.Packs.Count;
@@ -1842,19 +2138,42 @@ internal sealed class BuildCache : IDisposable, INodeStore, INodeSource
 
     public void Dispose()
     {
-        lock (_packsLock)
+        Exception? error = null;
+
+        try
         {
-            _disposed = true;
-            ClosePacks();
+            lock (_packsLock)
+            {
+                _disposed = true;
+                ClosePacks();
+            }
+
+            for (var i = 0; i < _writers.Length; i++)
+            {
+                if (_writers[i] is { } writer)
+                {
+                    _writers[i] = null;
+
+                    try
+                    {
+                        writer.Dispose();
+                    }
+                    catch (Exception e)
+                    {
+                        error ??= e;
+                    }
+                }
+            }
+        }
+        finally
+        {
+            _lock.Dispose();
         }
 
-
-        foreach (var writer in _writers)
+        if (error != null)
         {
-            writer?.Dispose();
+            ExceptionDispatchInfo.Throw(error);
         }
-
-        _lock.Dispose();
     }
 
     /// <summary>

@@ -5,16 +5,17 @@ using Douze.FileSystems;
 
 namespace Douze.Workflow.Cache;
 
-internal enum BlobKind : byte { Content, Metadata, Node }
+internal enum BlobKind : byte { Content, Metadata, Node, Memo }
 
 /// <summary>
-/// A blob: file content by content hash, metadata by metadata hash, or a node stored apart by node hash.
+/// A blob: file content by content hash, metadata by metadata hash, a node stored apart by node hash, or a step memo
+/// by value hash.
 /// </summary>
 internal readonly record struct BlobId(BlobKind Kind, Hash128 Hash);
 
 /// <summary>
-/// Where a blob is, and the blobs it references (the nodes and metadata a metadata or node blob refers to by hash), so
-/// that the blobs still in use are known without reading them.
+/// Where a blob is, and the blobs it references (the nodes and metadata a metadata or node blob refers to by hash, or
+/// the pieces of a large text content blob in order), so that the blobs still in use are known without reading them.
 /// </summary>
 internal sealed record BlobEntry(BlobLocation Location, ImmutableArray<BlobId> Children);
 
@@ -70,7 +71,7 @@ internal sealed class CacheIndex
     public Dictionary<FPath, SourceStat> Sources { get; } = [];
 
     /// <summary>
-    /// The memos of steps: by key, the step that stored it and the content blob that holds the value.
+    /// The memos of steps: by key, the step that stored it and the memo blob that holds the value.
     /// </summary>
     public Dictionary<Hash128, (string Owner, Hash128 Value)> Memos { get; } = [];
 
@@ -150,9 +151,18 @@ internal sealed class CacheIndex
             {
                 writer.Write((byte)id.Kind);
                 Hash(id.Hash);
-                writer.Write7BitEncodedInt(entry.Location.Pack);
-                writer.Write7BitEncodedInt64(entry.Location.Offset);
-                writer.Write7BitEncodedInt(entry.Location.Length);
+
+                if (entry.Location.IsVirtual)
+                {
+                    writer.Write7BitEncodedInt(0);
+                }
+                else
+                {
+                    writer.Write7BitEncodedInt(entry.Location.Pack + 1);
+                    writer.Write7BitEncodedInt64(entry.Location.Offset);
+                    writer.Write7BitEncodedInt(entry.Location.Length);
+                }
+
                 writer.Write7BitEncodedInt(entry.Children.Length);
 
                 foreach (var child in entry.Children)
@@ -421,8 +431,35 @@ internal sealed class CacheIndex
 
         for (var i = 0; i < blobs; i++)
         {
-            var id = new BlobId((BlobKind)reader.ReadByte(), Hash());
-            var location = new BlobLocation(reader.Read7BitEncodedInt(), reader.Read7BitEncodedInt64(), reader.Read7BitEncodedInt());
+            var kind = (BlobKind)reader.ReadByte();
+
+            if (kind > BlobKind.Memo)
+            {
+                throw new InvalidDataException($"Unknown blob kind {(byte)kind}");
+            }
+
+            var id = new BlobId(kind, Hash());
+            var packToken = reader.Read7BitEncodedInt();
+            BlobLocation location;
+
+            if (packToken == 0)
+            {
+                location = BlobLocation.Virtual;
+            }
+            else
+            {
+                var pack = packToken - 1;
+                var offset = reader.Read7BitEncodedInt64();
+                var length = reader.Read7BitEncodedInt();
+
+                if (pack < 0 || pack >= index.Packs.Count || offset < 0 || length < 0)
+                {
+                    throw new InvalidDataException("A blob is in an unknown pack");
+                }
+
+                location = new BlobLocation(pack, offset, length);
+            }
+
             var childCount = reader.Read7BitEncodedInt();
             ImmutableArray<BlobId> children;
 
@@ -436,18 +473,51 @@ internal sealed class CacheIndex
 
                 for (var c = 0; c < arr.Length; c++)
                 {
-                    arr[c] = new BlobId((BlobKind)reader.ReadByte(), Hash());
+                    var childKind = (BlobKind)reader.ReadByte();
+
+                    if (childKind > BlobKind.Memo)
+                    {
+                        throw new InvalidDataException($"Unknown blob kind {(byte)childKind}");
+                    }
+
+                    arr[c] = new BlobId(childKind, Hash());
                 }
 
                 children = ImmutableCollectionsMarshal.AsImmutableArray(arr);
             }
 
-            if (location.Pack < 0 || location.Pack >= index.Packs.Count)
+            if (location.IsVirtual)
             {
-                throw new InvalidDataException("A blob is in an unknown pack");
+                if (id.Kind != BlobKind.Content || children.IsEmpty)
+                {
+                    throw new InvalidDataException("A virtual blob must be a content blob with pieces");
+                }
+            }
+            else if (id.Kind == BlobKind.Content && !children.IsEmpty)
+            {
+                throw new InvalidDataException("A non-virtual content blob cannot have pieces");
             }
 
             index.Blobs[id] = new BlobEntry(location, children);
+        }
+
+        foreach (var (id, entry) in index.Blobs)
+        {
+            if (!entry.Location.IsVirtual)
+            {
+                continue;
+            }
+
+            foreach (var child in entry.Children)
+            {
+                if (child.Kind != BlobKind.Content
+                    || !index.Blobs.TryGetValue(child, out var piece)
+                    || piece.Location.IsVirtual
+                    || !piece.Children.IsEmpty)
+                {
+                    throw new InvalidDataException($"A piece of '{id.Hash}' is missing or invalid: {child.Hash}");
+                }
+            }
         }
 
         var sets = reader.Read7BitEncodedInt();
@@ -685,7 +755,7 @@ internal sealed class CacheIndex
             var owner = RequiredString();
             var value = Hash();
 
-            if (!index.Blobs.ContainsKey(new BlobId(BlobKind.Content, value)))
+            if (!index.Blobs.ContainsKey(new BlobId(BlobKind.Memo, value)))
             {
                 throw new InvalidDataException("A memo refers to an unknown blob");
             }

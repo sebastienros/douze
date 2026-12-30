@@ -4,16 +4,26 @@ using Microsoft.Win32.SafeHandles;
 namespace Douze.Workflow.Cache;
 
 /// <summary>
-/// Where a blob is: its pack, its offset and its length.
+/// Where a blob is: its pack, its offset and its length. A virtual blob (<see cref="Virtual"/>) has no pack bytes of
+/// its own; its bytes are assembled from its children.
 /// </summary>
-internal readonly record struct BlobLocation(int Pack, long Offset, int Length);
+internal readonly record struct BlobLocation(int Pack, long Offset, int Length)
+{
+    /// <summary>
+    /// No pack bytes: a virtual blob whose bytes are assembled from its children (a large text stored in pieces).
+    /// </summary>
+    public static readonly BlobLocation Virtual = new(-1, 0, 0);
+
+    public bool IsVirtual => Pack == Virtual.Pack;
+}
 
 /// <summary>
-/// An append-only file of blobs. A build writes the blobs of the units it runs to a new pack, then the index makes them
-/// visible: a build that stops before saving its index leaves a pack nobody references, deleted by the next build.
-/// Thousands of small files would cost a file creation each, which is what limits writing a site (benchmark finding 4).
-/// Read-only packs use <see cref="FileOptions.RandomAccess"/> and pooled buffers for stream reads to avoid kernel
-/// readahead waste and per-blob array allocations without bloating process RSS via memory mapping.
+/// An append-only file of blobs. A build writes the blobs of the units it runs to new packs (file contents in one,
+/// metadata, nodes and memos in another), then the index makes them visible: a build that stops before saving its index
+/// leaves packs nobody references, deleted by the next build. Thousands of small files would cost a file creation each,
+/// which is what limits writing a site (benchmark finding 4). Read-only packs use <see cref="FileOptions.RandomAccess"/>
+/// and pooled buffers for stream reads to avoid kernel readahead waste and per-blob array allocations without bloating
+/// process RSS via memory mapping.
 /// </summary>
 internal sealed class PackFile : IDisposable
 {
@@ -233,13 +243,18 @@ internal sealed class PackFile : IDisposable
     {
         lock (_lock)
         {
-            if (_writable && _writeBuffer != null)
+            try
             {
-                FlushLocked();
-                _writeBuffer = null;
+                if (_writable && _writeBuffer != null)
+                {
+                    FlushLocked();
+                }
             }
-
-            _handle.Dispose();
+            finally
+            {
+                _writeBuffer = null;
+                _handle.Dispose();
+            }
         }
     }
 }
