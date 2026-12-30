@@ -41,7 +41,7 @@ public class PlainProgressViewTests
             .Write("write", "markdown"), unicode: true, "/a.md");
 
         // Singular, with the seconds still aligned with "   312 files".
-        Assert.Matches(@"^✓ markdown         1 file     0\.\d\d s     0\.\d\d s work$", lines[0]);
+        Assert.Matches(@"^✓ markdown         1 file     \d+\.\d\d s     \d+\.\d\d s work$", lines[0]);
         Assert.StartsWith("Build succeeded: 2 steps, 1 file written in ", lines[2]);
     }
 

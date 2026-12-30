@@ -344,7 +344,7 @@ public class SnippetTests : CacheTestBase
             <div class="douze-tabs douze-tabs--code" data-group="G">
             <div class="douze-tabs__panel">
             <div class="douze-tabs__label">a.cs</div>
-            <pre data-lang="cs" data-meta="tab"><code class="language-cs">a
+            <pre data-lang="cs" data-meta="title=&quot;a.cs&quot; tab"><code class="language-cs">a
             </code></pre>
             </div>
             <div class="douze-tabs__panel">
@@ -372,8 +372,34 @@ public class SnippetTests : CacheTestBase
 
         var html = await RenderAsync("- b\n\n  :::code-group\n  <<< @/src/a.cs{.wide}\n  <<< @/src/b.cs+@/src/a.cs\n  :::\n");
 
-        Assert.Contains("<div class=\"douze-tabs__label\">a.cs</div>\n<pre data-lang=\"cs\" data-meta=\"tab\"><code class=\"wide language-cs\">a\n</code></pre>\n</div>\n", html);
-        Assert.Contains("<div class=\"douze-tabs__label\">b.cs</div>\n<pre data-lang=\"cs\" data-meta=\"tab\"><code class=\"language-cs\">b\n\na\n</code></pre>\n</div>\n</div>\n", html);
+        Assert.Contains("<div class=\"douze-tabs__label\">a.cs</div>\n<pre data-lang=\"cs\" data-meta=\"title=&quot;a.cs&quot; tab\"><code class=\"wide language-cs\">a\n</code></pre>\n</div>\n", html);
+        Assert.Contains("<div class=\"douze-tabs__label\">b.cs</div>\n<pre data-lang=\"cs\" data-meta=\"title=&quot;b.cs&quot; tab\"><code class=\"language-cs\">b\n\na\n</code></pre>\n</div>\n</div>\n", html);
+    }
+
+    /// <summary>
+    /// A page that stays Markdown renders the same group as the page, with the names of the files.
+    /// </summary>
+    [Fact]
+    public async Task ACodeGroupOfAPageThatStaysMarkdownHasItsNames()
+    {
+        await Source.WriteTextFileAsync("/src/a.cs", "a");
+        await Source.WriteTextFileAsync("/src/b.cs", "b");
+        const string group = "::: code-group [G] {.wide}\n<<< @/src/a.cs{2 title=\" \"}\n<<< @/src/b.cs{.b}\n<<< @/src/b.cs{title=\"C\"}\n:::\n\n<<< @/src/a.cs\n";
+
+        var html = await RenderAsync(group);
+        var markdown = await RenderAsync($"---\nmarkdown: false\n---\n{group}", output: "/page/index.md");
+
+        Assert.Equal("::: code-group [G] {.wide}\n```cs {2} title=\" \" title=\"a.cs\"\na\n```\n```cs {.b} title=\"b.cs\"\nb\n```\n```cs title=\"C\"\nb\n```\n:::\n\n```cs\na\n```\n", markdown);
+        Assert.Contains("<div class=\"douze-tabs__label\">b.cs</div>", html);
+        Assert.Equal(html, await RenderAsync(markdown));
+    }
+
+    [Fact]
+    public async Task AnImportOfACodeGroupWithAQuoteThatIsNotClosed()
+    {
+        await Source.WriteTextFileAsync("/a.cs", "a");
+
+        Assert.Contains("<div class=\"douze-tabs__label\">cs</div>", await RenderAsync(":::code-group\n<<< @/a.cs{cs \"x}\n:::\n"));
     }
 
     [Fact]

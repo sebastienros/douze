@@ -96,7 +96,7 @@ internal static partial class SnippetExtension
                         var start = StartOf(node);
                         var end = text.IndexOf('\n', start);
                         var line = text.AsSpan(start..(end < 0 ? text.Length : end)).TrimEnd();
-                        (snippets ??= new(ReferenceEqualityComparer.Instance))[node] = Create(SnippetLine.Parse(line, config.HasAttributes)!, start, line.Length, PositionOf(node, start), isInCell: cellLine != null, config);
+                        (snippets ??= new(ReferenceEqualityComparer.Instance))[node] = Create(SnippetLine.Parse(line, config.HasAttributes)!, start, line.Length, PositionOf(node, start), isInCell: cellLine != null, isTab: IsTab(node, text), config);
                         break;
 
                     // A line of = or - under an import, or one that starts with a colon: Markdown reads both as one element.
@@ -133,6 +133,9 @@ internal static partial class SnippetExtension
                 return cellLine is { } line ? (line, 1) : (document.GetLineSpan(node.Span).Start.Line + 1, start - lineStart + 1);
             }
         }
+
+        bool IsTab(SyntaxNode node, string text) =>
+            config.HasCustomContainers && node.Parent is MarkdownCustomContainerSyntax container && TabsMarkup.IsCodeGroup(container, text, config);
 
         // Most nodes of a page are those of its text, which has no import.
         static bool HasBlocks(SyntaxNode node) =>
@@ -318,13 +321,13 @@ internal static partial class SnippetExtension
     /// <summary>
     /// What the line of an import means, as the info string of a fence says it.
     /// </summary>
-    private static Snippet Create(SnippetLine import, int start, int length, (int Line, int Column) position, bool isInCell, MarkdownPipelineConfig config)
+    private static Snippet Create(SnippetLine import, int start, int length, (int Line, int Column) position, bool isInCell, bool isTab, MarkdownPipelineConfig config)
     {
         var (lang, lines, meta) = SplitOptions(import.Options);
+        var name = import.Sources[0].Name;
 
         if (lang.Length == 0)
         {
-            var name = import.Sources[0].Name;
             var extension = name[(name.LastIndexOf('.') + 1)..].ToLowerInvariant();
             lang = Languages.GetValueOrDefault(extension, extension);
         }
@@ -337,12 +340,20 @@ internal static partial class SnippetExtension
             meta = info[lang.Length..].Trim();
         }
 
+        meta = Join(lines, meta, import.Title is { } title ? CodeMeta.Format("title", title) : "");
+
+        // The files of a group are told apart by their names, as many have the same language: also in a page that stays Markdown.
+        if (isTab && string.IsNullOrWhiteSpace(CodeMeta.ParseOrEmpty(meta).GetString("title")))
+        {
+            meta = Join(meta, CodeMeta.Format("title", name));
+        }
+
         return new Snippet
         {
             Sources = import.Sources,
             Lang = lang,
             Attributes = attributes,
-            Meta = Join(lines, meta, import.Title is { } title ? CodeMeta.Format("title", title) : ""),
+            Meta = meta,
             Start = start,
             Length = length,
             Line = position.Line,
