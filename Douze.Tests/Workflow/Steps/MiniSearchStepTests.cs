@@ -36,10 +36,10 @@ public class MiniSearchStepTests : StepTestBase
     public void AnExtractedPageIsReadBack()
     {
         var page = new ExtractedPage("Title", [new ExtractedSection(null, "", "é text", ""), new ExtractedSection("id", "A › B", "", "code")]);
-        var read = ExtractedPageCodec.Read(ExtractedPageCodec.Write(page));
+        var read = ExtractedPageCodec.Read(new MemoryStream(ExtractedPageCodec.Write(page)));
         Assert.Equal(page.Title, read.Title);
         Assert.Equal(page.Sections, read.Sections);
-        Assert.Null(ExtractedPageCodec.Read(ExtractedPageCodec.Write(new ExtractedPage(null, []))).Title);
+        Assert.Null(ExtractedPageCodec.Read(new MemoryStream(ExtractedPageCodec.Write(new ExtractedPage(null, [])))).Title);
     }
 
     [Fact]
@@ -176,6 +176,31 @@ public class MiniSearchStepTests : StepTestBase
 
         using var frDoc = JsonDocument.Parse(await TextAsync(files[1]));
         Assert.Equal("Bonjour", Assert.Single(frDoc.RootElement.GetProperty("documents").EnumerateArray()).GetProperty("title").GetString());
+    }
+
+    [Fact]
+    public async Task SkipsContentHashingWithoutCache()
+    {
+        var definition = Step("search", "minisearch", with: With(("assets", NodeValue.Create(false))));
+        var step = new Douze.Workflow.Steps.MiniSearchStep(definition);
+        var site = await SiteOptions.DetectAsync(Source, Output, null, null);
+        await using var build = await BuildContext.CreateAsync(site, new BuildOptions { UseCache = false, MaxDegreeOfParallelism = 4 }, Douze.Progress.SilentProgressView.Discard, Douze.Tracing.NullTraceRecorder.Instance, ct: TestContext.Current.CancellationToken);
+        Assert.Null(build.Cache);
+
+        var file = new VirtualFile(
+            new FPath("/guide/index.html"),
+            FileContent.FromBytes("<h1>Guide</h1><p>Some content to index.</p>"u8.ToArray(), isText: true),
+            new Metadata(new NodeObject { ["title"] = NodeValue.Create("Guide") }, "/guide/"),
+            "text/html",
+            Provenance.Source);
+        Assert.False(file.Content.IsHashKnown);
+
+        var context = new StepContext(definition, build.BaseScopes, build, DependencyTracker.Null, default);
+        DependencyTracker.Current = DependencyTracker.Null;
+        var output = await step.ProcessAllAsync([file], context, TestContext.Current.CancellationToken);
+
+        Assert.False(file.Content.IsHashKnown);
+        Assert.Single(output.Files.AsEnumerable());
     }
 
     [Fact]

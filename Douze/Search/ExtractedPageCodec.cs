@@ -32,9 +32,9 @@ internal static class ExtractedPageCodec
         return stream.ToArray();
     }
 
-    public static ExtractedPage Read(byte[] bytes)
+    public static ExtractedPage Read(Stream stream)
     {
-        using var reader = new BinaryReader(new MemoryStream(bytes, writable: false), Encoding.UTF8);
+        using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
         var title = ReadText(reader);
         var count = reader.Read7BitEncodedInt();
         var sections = new List<ExtractedSection>(count);

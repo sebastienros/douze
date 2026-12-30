@@ -21,7 +21,7 @@ internal sealed class MarkdownRenderer
 {
     private readonly IFileSystem _source;
     private readonly SourceUrls _urls;
-    private readonly LinkRewriter? _links;
+    private readonly LinkRewriter _links;
     private readonly MarkupCache? _markup;
 
     /// <exception cref="ArgumentException">An extension name is invalid (the loader validates them first).</exception>
@@ -32,7 +32,7 @@ internal sealed class MarkdownRenderer
         _urls = urls;
         Config = MarkdownPipelineFactory.Create(options);
         _markup = options.Math != null || options.Mermaid || options.Graphviz || options.Charts ? new MarkupCache() : null;
-        _links = options.RewriteLinks ? new LinkRewriter(source, urls) : null;
+        _links = new LinkRewriter(source, urls);
         Hash = Hash128.Combine(options.Hash, urls.Hash);
     }
 
@@ -120,7 +120,7 @@ internal sealed class MarkdownRenderer
 
         RewrittenContent? rewritten = null;
 
-        if (_links != null && links != null && (parsedAsideTitles != null || LinkRewriter.MayHaveRelativeLinks(markdown)))
+        if (Options.RewriteLinks && links != null && (parsedAsideTitles != null || LinkRewriter.MayHaveRelativeLinks(markdown)))
         {
             rewritten = new RewrittenContent();
 
@@ -282,7 +282,7 @@ internal sealed class MarkdownRenderer
             return false;
         }
 
-        if (_links != null && links != null && LinkRewriter.MayHaveRelativeLinks(markdown))
+        if (Options.RewriteLinks && links != null && LinkRewriter.MayHaveRelativeLinks(markdown))
         {
             return false;
         }
@@ -447,6 +447,39 @@ internal sealed class MarkdownRenderer
 
             return i < 0 || text[i] == '\n';
         }
+    }
+
+    /// <summary>
+    /// The Markdown text with its links leading to what they lead to in its HTML, whatever <see cref="MarkdownOptions.RewriteLinks"/>
+    /// is, and everything else unchanged (<see cref="LinkRewriter.RewriteTextAsync"/>).
+    /// </summary>
+    /// <exception cref="ApiLinkException">An <c>api:</c> link names nothing.</exception>
+    public async ValueTask<string> RewriteLinksAsync(string markdown, LinkContext links, ApiLinkContext api, CopyLinks copy)
+    {
+        if (!LinkRewriter.MayHaveCopyLinks(markdown))
+        {
+            return markdown;
+        }
+
+        var parseOptions = Config.GetParseOptions(markdown);
+        var tree = MarkdownSyntaxTree.ParseText(markdown, parseOptions);
+
+        Dictionary<MarkdownCustomContainerSyntax, AsideTitleData>? parsedAsideTitles = null;
+
+        if (Config.HasCustomContainers && markdown.Contains(":::", StringComparison.Ordinal))
+        {
+            parsedAsideTitles = AsideExtension.ParseTitles(tree, markdown, Config);
+        }
+
+        RewrittenContent? rewritten = null;
+
+        if (markdown.Contains(ApiLinks.Scheme, StringComparison.Ordinal))
+        {
+            rewritten = new RewrittenContent();
+            ApiLinkRewriter.Rewrite(tree, parsedAsideTitles, api, rewritten);
+        }
+
+        return await _links.RewriteTextAsync(markdown, tree, parsedAsideTitles, links, rewritten, copy);
     }
 
     /// <summary>

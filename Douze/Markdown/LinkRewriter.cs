@@ -2,10 +2,14 @@ using System.Buffers;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
+using System.Text.RegularExpressions;
+using Douze.ApiReference;
 using Douze.FileSystems;
+using Douze.Liquid.Filters;
 using Douze.Nodes;
 using Douze.Workflow;
 using Douze.Workflow.Steps;
+using Meziantou.Framework.Language;
 using Meziantou.Framework.Markdown;
 
 namespace Douze.Markdown;
@@ -67,6 +71,13 @@ internal sealed record LinkContext(Metadata Page, ScopeSet Scopes, DependencyTra
 }
 
 /// <summary>
+/// How the urls of a copy of a page that stays Markdown are written.
+/// </summary>
+/// <param name="Page">The url to write for the one of the page of a Markdown file, neither encoded.</param>
+/// <param name="SiteUrl">The base url of the site (<c>site.url</c>, without a trailing slash), resolved lazily, or null.</param>
+internal sealed record CopyLinks(Func<string, ValueTask<string>> Page, Func<string?> SiteUrl);
+
+/// <summary>
 /// Rewrites the relative links and images of a parsed document to the urls of the files they lead to, resolved from the
 /// source folder of the page: from a page of <c>/_content/docs/</c>, <c>other.md</c> is <c>/docs/other/</c>,
 /// <c>README.md</c> is <c>/docs/</c>, <c>../a/b.md#usage</c> is <c>/a/b/#usage</c>, <c>pic.png</c> is
@@ -87,7 +98,17 @@ internal sealed record LinkContext(Metadata Page, ScopeSet Scopes, DependencyTra
 /// does.
 /// </para>
 /// </summary>
-internal sealed class LinkRewriter
+/// <remarks>
+/// A pass over the syntax tree between parsing and rendering: the existence of a target is read from the source file
+/// system, which is asynchronous. A unit depends on the recorded urls of the pages it links to only
+/// (<see cref="ValueAccess"/>), on whether the other targets exist (<see cref="DependencyTracker.RecordExistence"/>),
+/// so that creating or deleting one renders the page again, and on nothing without relative links. The urls are root
+/// relative, so they do not depend on the output path of the page: a page and its locale copies share them
+/// (<see cref="Workflow.Scheduling.VariantSharing"/>). The exception, in the Markdown of the page itself, is a link to a
+/// file that is right as it is written, because the page is written to the folder of its source (<c>index.md</c>): it is
+/// kept, and the unit then depends on the url of the page.
+/// </remarks>
+internal sealed partial class LinkRewriter
 {
     private const string MarkdownExtension = ".md";
 
@@ -96,6 +117,12 @@ internal sealed class LinkRewriter
 
     // The characters of a path that need no encoding in a url, an HTML attribute or a srcset.
     private static readonly SearchValues<char> PathCharacters = SearchValues.Create("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~!$()*+;=:@/");
+
+    // What a url cannot have as the destination of a Markdown link.
+    private static readonly SearchValues<char> DestinationCharacters = SearchValues.Create(" ()<>|\\&");
+
+    // The subset of DestinationCharacters that require percent-encoding.
+    private static readonly SearchValues<char> DestinationEscapeCharacters = SearchValues.Create(" ()<>|\\");
 
     private readonly IFileSystem _source;
     private readonly SourceUrls _urls;
@@ -133,10 +160,17 @@ internal sealed class LinkRewriter
     /// Fast zero-allocation pre-check: returns <c>false</c> when <paramref name="markdown"/> definitely contains no
     /// relative Markdown link/image and no HTML link attribute, so the direct renderer can be used.
     /// </summary>
-    public static bool MayHaveRelativeLinks(string markdown)
-    {
-        var span = markdown.AsSpan();
+    public static bool MayHaveRelativeLinks(string markdown) => MayHaveLinks(markdown, includeRootRelative: false);
 
+    /// <summary>
+    /// Fast zero-allocation pre-check for <see cref="RewriteTextAsync"/>: returns <c>false</c> when
+    /// <paramref name="markdown"/> definitely contains no relative, root-relative, <c>api:</c> or HTML link.
+    /// </summary>
+    public static bool MayHaveCopyLinks(string markdown) =>
+        markdown.Contains(ApiLinks.Scheme, StringComparison.Ordinal) || MayHaveLinks(markdown, includeRootRelative: true);
+
+    private static bool MayHaveLinks(ReadOnlySpan<char> span, bool includeRootRelative)
+    {
         if (HasTag(span) && span.ContainsAny(LinkAttributes))
         {
             return true;
@@ -162,7 +196,7 @@ internal sealed class LinkRewriter
 
             index += found + 2;
 
-            // Skip optional spaces/tabs and optional '<'
+            // Skip optional spaces/tabs/line breaks and optional '<'
             var pos = index;
 
             while (pos < span.Length && span[pos] is ' ' or '\t' or '\r' or '\n')
@@ -182,17 +216,27 @@ internal sealed class LinkRewriter
 
             var first = span[pos];
 
-            if (first is '/' or '#' or '?' or ')')
+            if (first is '#' or '?' or ')')
             {
                 continue;
             }
 
-            // Check if it has an ASCII scheme (e.g. https:, mailto:, data:) before /, ?, #, ), whitespace
+            if (first == '/')
+            {
+                if (includeRootRelative && (pos + 1 >= span.Length || span[pos + 1] != '/'))
+                {
+                    return true;
+                }
+
+                continue;
+            }
+
+            // Check if it has an ASCII scheme (e.g. https:, mailto:, data:) before /, ?, #, ), whitespace, >, \
             if (char.IsAsciiLetter(first))
             {
                 var end = pos + 1;
 
-                while (end < span.Length && span[end] is not (':' or '/' or '?' or '#' or ')' or ' ' or '\t' or '\r' or '\n' or '>'))
+                while (end < span.Length && span[end] is not (':' or '/' or '?' or '#' or ')' or ' ' or '\t' or '\r' or '\n' or '>' or '\\'))
                 {
                     end++;
                 }
@@ -231,6 +275,512 @@ internal sealed class LinkRewriter
         }
 
         return page.Broken;
+    }
+
+    /// <summary>
+    /// <paramref name="markdown"/> with its links rewritten and everything else as it is written, for a copy of the page
+    /// that stays Markdown. The links are those of <see cref="RewriteAsync"/>, <c>api:</c> links, and the root relative
+    /// ones when the site has a url, with the urls of <paramref name="copy"/>. A link that leads nowhere is left as it is:
+    /// the render of the page reports it.
+    /// </summary>
+    public async ValueTask<string> RewriteTextAsync(
+        string markdown,
+        MarkdownSyntaxTree tree,
+        Dictionary<MarkdownCustomContainerSyntax, AsideTitleData>? asideTitles,
+        LinkContext context,
+        RewrittenContent? apiRewritten,
+        CopyLinks copy)
+    {
+        var page = new LinkedPage(context, _urls.Locales, copy);
+        var changes = await CollectTextChangesAsync(tree.GetRoot(), tree, markdown, markdown, mapper: null, page, apiRewritten, copy, changes: null);
+
+        if (asideTitles != null)
+        {
+            foreach (var title in asideTitles.Values)
+            {
+                changes = await CollectTextChangesAsync(title.Tree.GetRoot(), title.Tree, title.Text, markdown, new OffsetMapper(title.Tree, title.Offset), page, apiRewritten, copy, changes);
+            }
+        }
+
+        if (changes is not { Count: > 0 })
+        {
+            return markdown;
+        }
+
+        changes.Sort(static (a, b) =>
+        {
+            var cmp = a.Start.CompareTo(b.Start);
+
+            if (cmp != 0)
+            {
+                return cmp;
+            }
+
+            cmp = a.End.CompareTo(b.End);
+            return cmp != 0 ? cmp : StringComparer.Ordinal.Compare(a.Text, b.Text);
+        });
+
+        var builder = new StringBuilder(markdown.Length + changes.Count * 32);
+        var position = 0;
+
+        for (var i = 0; i < changes.Count; i++)
+        {
+            var (start, end, text) = changes[i];
+
+            if (i > 0 && changes[i - 1] == changes[i])
+            {
+                continue;
+            }
+
+            builder.Append(markdown, position, start - position).Append(text);
+            position = end;
+        }
+
+        return builder.Append(markdown, position, markdown.Length - position).ToString();
+    }
+
+    private async ValueTask<List<(int Start, int End, string Text)>?> CollectTextChangesAsync(
+        MarkdownSyntaxNode root,
+        MarkdownSyntaxTree currentTree,
+        string currentText,
+        string documentText,
+        SpanMapper? mapper,
+        LinkedPage page,
+        RewrittenContent? apiRewritten,
+        CopyLinks copy,
+        List<(int Start, int End, string Text)>? changes)
+    {
+        foreach (var node in root.DescendantNodes())
+        {
+            switch (node)
+            {
+                case MarkdownAutolinkSyntax autolink when apiRewritten?.ApiAutolinks != null && apiRewritten.ApiAutolinks.TryGetValue(autolink, out var apiTarget):
+                    var autoUrl = ApplySiteUrl(apiTarget.Url, copy);
+                    var autoSpan = MapSpan(mapper, currentTree, autolink.Span);
+                    (changes ??= []).Add((autoSpan.Start, autoSpan.End, $"[{FormatCodeSpan(apiTarget.Text)}]({EncodeDestination(autoUrl)})"));
+                    break;
+
+                case MarkdownLinkSyntax link:
+                    string? rewrittenUrl;
+
+                    if (apiRewritten?.LinkUrls != null && apiRewritten.LinkUrls.TryGetValue(link, out var apiUrl))
+                    {
+                        rewrittenUrl = ApplySiteUrl(apiUrl, copy);
+
+                        if (apiRewritten.LinkDefaultCodeText != null
+                            && apiRewritten.LinkDefaultCodeText.TryGetValue(link, out var defaultText)
+                            && currentText.AsSpan(link.Span.Start).StartsWith("[]", StringComparison.Ordinal))
+                        {
+                            var insertSpan = MapSpan(mapper, currentTree, new TextSpan(link.Span.Start + 1, 0));
+                            (changes ??= []).Add((insertSpan.Start, insertSpan.End, FormatCodeSpan(defaultText)));
+                        }
+                    }
+                    else if (link.Destination is { Length: > 0 } url)
+                    {
+                        rewrittenUrl = await RewriteUrlAsync(url, canBePage: !link.IsImage, page);
+                    }
+                    else
+                    {
+                        break;
+                    }
+
+                    if (rewrittenUrl == null)
+                    {
+                        break;
+                    }
+
+                    // The url of a reference link is in its definition, which several links can share.
+                    var destSpan = link.Definition is { } def
+                        ? MapSpan(mapper, def.SyntaxTree, def.DestinationToken.Span)
+                        : MapSpan(mapper, currentTree, link.DestinationToken.Span);
+
+                    if (destSpan.IsEmpty)
+                    {
+                        break;
+                    }
+
+                    var destination = EncodeDestination(rewrittenUrl);
+                    (changes ??= []).Add((destSpan.Start, destSpan.End, documentText[destSpan.Start] == '<' ? $"<{destination}>" : destination));
+                    break;
+
+                case MarkdownRawHtmlSyntax rawHtml when !rawHtml.Span.IsEmpty:
+                    changes = await CollectHtmlNodeChangesAsync(rawHtml, rawHtml.Span, currentTree, currentText, mapper, page, changes);
+                    break;
+
+                case MarkdownHtmlBlockSyntax htmlBlock when !htmlBlock.Span.IsEmpty:
+                    changes = await CollectHtmlNodeChangesAsync(htmlBlock, htmlBlock.Span, currentTree, currentText, mapper, page, changes);
+                    break;
+
+                case MarkdownExtensionBlockSyntax { Name: RawRegionExtension.ExtensionName } region when region.Texts.Length > 0 && !region.Texts[0].Span.IsEmpty:
+                    changes = await CollectHtmlNodeChangesAsync(region, region.Texts[0].Span, currentTree, currentText, mapper, page, changes);
+                    break;
+
+                case MarkdownGridTableSyntax grid:
+                    foreach (var row in grid.Rows)
+                    {
+                        foreach (var cell in row.Cells)
+                        {
+                            changes = await CollectTextChangesAsync(cell.Content.GetRoot(), cell.Content, cell.Text, documentText, new GridCellMapper(cell, mapper), page, apiRewritten, copy, changes);
+                        }
+                    }
+
+                    break;
+            }
+        }
+
+        return changes;
+    }
+
+    private async ValueTask<List<(int Start, int End, string Text)>?> CollectHtmlNodeChangesAsync(
+        MarkdownSyntaxNode node,
+        TextSpan span,
+        MarkdownSyntaxTree currentTree,
+        string currentText,
+        SpanMapper? mapper,
+        LinkedPage page,
+        List<(int Start, int End, string Text)>? changes)
+    {
+        var html = currentText[span.Start..span.End];
+
+        if (!HasLinks(html))
+        {
+            return changes;
+        }
+
+        // Read from the text, where each url has its position, without what is not HTML there.
+        html = WithoutQuoteMarkers(html, node);
+
+        if (html.Contains(RawRegionExtension.NewLine))
+        {
+            html = html.Replace(RawRegionExtension.NewLine, '\n');
+        }
+
+        if (node is MarkdownExtensionBlockSyntax)
+        {
+            html = WithoutFences(html, currentTree);
+        }
+
+        var collector = new Collector(html, rootRelative: true);
+        LinkScanner.Scan(html, ref collector);
+
+        if (collector.Links is not { } links)
+        {
+            return changes;
+        }
+
+        foreach (var (start, end, kind) in links)
+        {
+            var quoted = start > 0 && html[start - 1] is '"' or '\'';
+            var raw = html[start..end];
+
+            if (kind == LinkKind.Srcset)
+            {
+                if (!raw.Contains('\n'))
+                {
+                    var value = raw.Contains('&') ? WebUtility.HtmlDecode(raw) : raw;
+
+                    if (await RewriteSrcsetAsync(value, page) is { } rewritten)
+                    {
+                        var encoded = EncodeAttribute(rewritten);
+                        var mapped = MapSpan(mapper, currentTree, new TextSpan(span.Start + start, end - start));
+                        (changes ??= []).Add((mapped.Start, mapped.End, quoted ? encoded : $"\"{encoded}\""));
+                    }
+                }
+                else if (raw.Contains('&'))
+                {
+                    // Multi-line srcset: replace each url at its own position so quote markers and raw region newlines stay.
+                    var (decoded, offsets) = DecodeHtmlWithOffsets(raw);
+
+                    foreach (var range in LinkScanner.SrcsetUrls(decoded))
+                    {
+                        if (await RewriteUrlAsync(decoded[range], canBePage: false, page) is { } rewritten)
+                        {
+                            var from = start + offsets[range.Start.Value];
+                            var to = start + offsets[range.End.Value];
+                            var mapped = MapSpan(mapper, currentTree, new TextSpan(span.Start + from, to - from));
+                            (changes ??= []).Add((mapped.Start, mapped.End, EncodeAttribute(rewritten)));
+                        }
+                    }
+                }
+                else
+                {
+                    foreach (var range in LinkScanner.SrcsetUrls(raw))
+                    {
+                        if (await RewriteUrlAsync(raw[range], canBePage: false, page) is { } rewritten)
+                        {
+                            var from = start + range.Start.Value;
+                            var to = start + range.End.Value;
+                            var mapped = MapSpan(mapper, currentTree, new TextSpan(span.Start + from, to - from));
+                            (changes ??= []).Add((mapped.Start, mapped.End, EncodeAttribute(rewritten)));
+                        }
+                    }
+                }
+            }
+            else
+            {
+                var from = start;
+                var to = end;
+
+                if (quoted && raw.Contains('\n'))
+                {
+                    while (from < to && char.IsWhiteSpace(html[from]))
+                    {
+                        from++;
+                    }
+
+                    while (to > from && char.IsWhiteSpace(html[to - 1]))
+                    {
+                        to--;
+                    }
+
+                    raw = html[from..to];
+                }
+
+                var value = raw.Contains('&') ? WebUtility.HtmlDecode(raw) : raw;
+
+                if (value.Trim() is { Length: > 0 } url && await RewriteUrlAsync(url, canBePage: kind == LinkKind.Href, page) is { } rewritten)
+                {
+                    var encoded = EncodeAttribute(rewritten);
+                    var mapped = MapSpan(mapper, currentTree, new TextSpan(span.Start + from, to - from));
+                    (changes ??= []).Add((mapped.Start, mapped.End, quoted ? encoded : $"\"{encoded}\""));
+                }
+            }
+        }
+
+        return changes;
+    }
+
+    private static (string Decoded, int[] Offsets) DecodeHtmlWithOffsets(string raw)
+    {
+        var builder = new StringBuilder(raw.Length);
+        var offsets = new int[raw.Length + 1];
+        var count = 0;
+
+        for (var i = 0; i < raw.Length;)
+        {
+            if (raw[i] == '&')
+            {
+                var limit = Math.Min(raw.Length, i + 32);
+                var semi = -1;
+
+                for (var j = i + 1; j < limit; j++)
+                {
+                    if (raw[j] == ';')
+                    {
+                        semi = j;
+                        break;
+                    }
+
+                    if (raw[j] == '&' || char.IsWhiteSpace(raw[j]))
+                    {
+                        break;
+                    }
+                }
+
+                if (semi > i + 1)
+                {
+                    var entity = raw[i..(semi + 1)];
+                    var decoded = WebUtility.HtmlDecode(entity);
+
+                    if (decoded != entity)
+                    {
+                        foreach (var c in decoded)
+                        {
+                            offsets[count++] = i;
+                            builder.Append(c);
+                        }
+
+                        i = semi + 1;
+                        continue;
+                    }
+                }
+            }
+
+            offsets[count++] = i;
+            builder.Append(raw[i++]);
+        }
+
+        offsets[count] = raw.Length;
+        return (builder.ToString(), offsets);
+    }
+
+    /// <summary>
+    /// <paramref name="html"/>, the text of <paramref name="node"/>, with a space for each <c>&gt;</c> that starts its
+    /// lines in the block quotes or alerts the node is in: it would end a tag that has several lines.
+    /// </summary>
+    private static string WithoutQuoteMarkers(string html, MarkdownSyntaxNode node)
+    {
+        var quotes = 0;
+
+        for (var current = node.Parent; current != null; current = current.Parent)
+        {
+            if (current is MarkdownBlockQuoteSyntax or MarkdownAlertSyntax)
+            {
+                quotes++;
+            }
+        }
+
+        if (quotes == 0 || !html.Contains('\n'))
+        {
+            return html;
+        }
+
+        return string.Create(html.Length, (html, quotes), static (span, state) =>
+        {
+            state.html.CopyTo(span);
+
+            for (var i = 0; i < span.Length; i++)
+            {
+                if (span[i] != '\n')
+                {
+                    continue;
+                }
+
+                for (var left = state.quotes; left > 0 && i + 1 < span.Length && span[i + 1] is ' ' or '\t' or '>'; i++)
+                {
+                    if (span[i + 1] == '>')
+                    {
+                        span[i + 1] = ' ';
+                        left--;
+                    }
+                }
+            }
+        });
+    }
+
+    /// <summary>
+    /// The text of a raw region with spaces for its fences: they are code once the copy has no markers, such as that of an
+    /// import, and code stays as it is.
+    /// </summary>
+    private static string WithoutFences(string html, MarkdownSyntaxTree tree)
+    {
+        if (!html.Contains("```", StringComparison.Ordinal) && !html.Contains("~~~", StringComparison.Ordinal))
+        {
+            return html;
+        }
+
+        char[]? characters = null;
+
+        foreach (var node in MarkdownSyntaxTree.ParseText(html, tree.Options).GetRoot().DescendantNodes())
+        {
+            if (node is MarkdownCodeBlockSyntax { IsFenced: true })
+            {
+                (characters ??= html.ToCharArray()).AsSpan(node.Span.Start, node.Span.Length).Fill(' ');
+            }
+        }
+
+        return characters == null ? html : new string(characters);
+    }
+
+    /// <summary>
+    /// A url as the destination of a Markdown link: the characters that would end it, or a table cell, are encoded, and
+    /// what would be read as an escape or an entity.
+    /// </summary>
+    private static string EncodeDestination(string url)
+    {
+        if (url.AsSpan().IndexOfAny(DestinationCharacters) < 0)
+        {
+            return url;
+        }
+
+        var result = url;
+
+        if (url.AsSpan().IndexOfAny(DestinationEscapeCharacters) >= 0)
+        {
+            var builder = new StringBuilder(url.Length + 16);
+
+            foreach (var c in url)
+            {
+                switch (c)
+                {
+                    case ' ':
+                        builder.Append("%20");
+                        break;
+                    case '(':
+                        builder.Append("%28");
+                        break;
+                    case ')':
+                        builder.Append("%29");
+                        break;
+                    case '<':
+                        builder.Append("%3C");
+                        break;
+                    case '>':
+                        builder.Append("%3E");
+                        break;
+                    case '|':
+                        builder.Append("%7C");
+                        break;
+                    case '\\':
+                        builder.Append("%5C");
+                        break;
+                    default:
+                        builder.Append(c);
+                        break;
+                }
+            }
+
+            result = builder.ToString();
+        }
+
+        return result.Contains('&') ? Entity().Replace(result, "&amp;") : result;
+    }
+
+    /// <summary>
+    /// Wraps <paramref name="text"/> in a CommonMark code span, using a longer backtick fence when it contains backticks.
+    /// </summary>
+    private static string FormatCodeSpan(string text)
+    {
+        if (!text.Contains('`'))
+        {
+            return text.Length >= 2 && text[0] == ' ' && text[^1] == ' ' && !text.AsSpan().IsWhiteSpace()
+                ? $"` {text} `"
+                : $"`{text}`";
+        }
+
+        var maxRun = 0;
+        var run = 0;
+
+        foreach (var c in text)
+        {
+            if (c == '`')
+            {
+                run++;
+
+                if (run > maxRun)
+                {
+                    maxRun = run;
+                }
+            }
+            else
+            {
+                run = 0;
+            }
+        }
+
+        var fence = new string('`', maxRun + 1);
+        var pad = text[0] == '`' || text[^1] == '`' || (text[0] == ' ' && text[^1] == ' ' && !text.AsSpan().IsWhiteSpace());
+        return pad ? $"{fence} {text} {fence}" : $"{fence}{text}{fence}";
+    }
+
+    /// <summary>
+    /// The <c>&amp;</c> of what Markdown reads as an entity: <c>&amp;copy;</c>, <c>&amp;#169;</c>.
+    /// </summary>
+    [GeneratedRegex("&(?=#?[A-Za-z0-9]+;)")]
+    private static partial Regex Entity();
+
+    private static TextSpan MapSpan(SpanMapper? mapper, SyntaxTree? nodeTree, TextSpan span) =>
+        mapper == null ? span : mapper.Map(nodeTree, span);
+
+    private static string ApplySiteUrl(string url, CopyLinks copy)
+    {
+        if (OutputFilters.IsAbsolute(url))
+        {
+            return url;
+        }
+
+        var rooted = url.StartsWith('/') ? url : "/" + url;
+        return copy.SiteUrl() is { } siteUrl ? siteUrl + rooted : rooted;
     }
 
     private async ValueTask RewriteTreeAsync(MarkdownSyntaxNode root, LinkedPage page, RewrittenContent rewritten)
@@ -296,7 +846,9 @@ internal sealed class LinkRewriter
     {
         if (!TrySplit(url, out var path, out var suffix))
         {
-            return null;
+            return page.Copy is { } copy && url[0] == '/' && !url.StartsWith("//", StringComparison.Ordinal) && copy.SiteUrl() is { } siteUrl
+                ? siteUrl + url
+                : null;
         }
 
         var isPage = path.EndsWith(MarkdownExtension, StringComparison.Ordinal);
@@ -316,6 +868,11 @@ internal sealed class LinkRewriter
         else if (isPage)
         {
             (rewritten, broken) = await PageUrlAsync(file, page);
+
+            if (rewritten != null)
+            {
+                rewritten = Encode(page.Copy is { } copy ? await copy.Page(rewritten) : rewritten);
+            }
         }
         else
         {
@@ -327,17 +884,22 @@ internal sealed class LinkRewriter
             (page.Broken ??= []).Add($"broken link '{url}': {broken}");
         }
 
+        if (rewritten != null && page.Copy != null)
+        {
+            rewritten = ApplySiteUrl(rewritten, page.Copy);
+        }
+
         return rewritten == null ? null : rewritten + suffix;
     }
 
     /// <summary>
-    /// The url of the page of a Markdown file, or why there is none; neither for a file that is not known to be a page.
+    /// The url of the page of a Markdown file, not encoded, or why there is none; neither for a file that is not known to be a page.
     /// </summary>
     private async ValueTask<(string? Url, string? Broken)> PageUrlAsync(FPath file, LinkedPage page)
     {
         if (page.Urls.Find(file) is { } published)
         {
-            return (Encode(published), null);
+            return (published, null);
         }
 
         var target = await GetTargetAsync(file);
@@ -359,7 +921,7 @@ internal sealed class LinkRewriter
         }
 
         page.Dependencies?.RecordExistence(target.Path, exists: true);
-        return (target.EncodedUrl, null);
+        return (target.Url, null);
     }
 
     /// <summary>
@@ -439,7 +1001,7 @@ internal sealed class LinkRewriter
     /// </summary>
     private async ValueTask<string?> RewriteHtmlAsync(string html, LinkedPage page)
     {
-        var collector = new Collector(html);
+        var collector = new Collector(html, rootRelative: false);
         LinkScanner.Scan(html, ref collector);
 
         if (collector.Links is not { } links)
@@ -468,7 +1030,7 @@ internal sealed class LinkRewriter
                 continue;
             }
 
-            var quoted = html[start - 1] is '"' or '\'';
+            var quoted = start > 0 && html[start - 1] is '"' or '\'';
             var encoded = EncodeAttribute(rewritten);
 
             (builder ??= new StringBuilder(html.Length + 64))
@@ -538,15 +1100,15 @@ internal sealed class LinkRewriter
     private enum LinkKind { Href, Source, Srcset }
 
     /// <summary>
-    /// Collects where the urls that may be relative are.
+    /// Collects where the urls that may be relative are, and the root relative ones on request.
     /// </summary>
-    private struct Collector(string html) : LinkScanner.IVisitor
+    private struct Collector(string html, bool rootRelative) : LinkScanner.IVisitor
     {
         public List<(int Start, int End, LinkKind Kind)>? Links { get; private set; }
 
         public void Attribute(ReadOnlySpan<char> name, int start, int end, bool isAnchor)
         {
-            if (start < end && LinkScanner.IsLink(name, out var isSrcset) && (isSrcset || html[start] is not ('/' or '#')))
+            if (start < end && LinkScanner.IsLink(name, out var isSrcset) && (isSrcset || (html[start] != '#' && (rootRelative || html[start] != '/'))))
             {
                 var kind = isSrcset ? LinkKind.Srcset : name.Equals("href", StringComparison.OrdinalIgnoreCase) ? LinkKind.Href : LinkKind.Source;
                 (Links ??= []).Add((start, end, kind));
@@ -554,9 +1116,40 @@ internal sealed class LinkRewriter
         }
     }
 
+    private abstract class SpanMapper
+    {
+        public abstract TextSpan Map(SyntaxTree? nodeTree, TextSpan span);
+    }
+
+    private sealed class OffsetMapper(MarkdownSyntaxTree tree, int offset) : SpanMapper
+    {
+        public override TextSpan Map(SyntaxTree? nodeTree, TextSpan span) =>
+            nodeTree == null || nodeTree == tree ? new TextSpan(span.Start + offset, span.Length) : span;
+    }
+
+    private sealed class GridCellMapper(MarkdownGridTableCell cell, SpanMapper? parent) : SpanMapper
+    {
+        public override TextSpan Map(SyntaxTree? nodeTree, TextSpan span)
+        {
+            if (nodeTree == null || nodeTree == cell.Content)
+            {
+                span = cell.MapSpan(span);
+                return parent == null ? span : parent.Map(null, span);
+            }
+
+            return parent == null ? span : parent.Map(nodeTree, span);
+        }
+    }
+
     private readonly record struct Target(FPath Path, bool Exists, string? Url, string? EncodedUrl, Hash128? Content);
 
-    private sealed class LinkedPage(LinkContext context, LocaleSet locales)
+    /// <summary>
+    /// The page a document is rendered for: where its links start from, what the render depends on, and its broken links.
+    /// </summary>
+    /// <param name="context">The page.</param>
+    /// <param name="locales">The locales of the site.</param>
+    /// <param name="copy">The urls of a copy of the page that stays Markdown; null for the page itself.</param>
+    private sealed class LinkedPage(LinkContext context, LocaleSet locales, CopyLinks? copy = null)
     {
         private PageUrls? _urls;
         private bool _hasUrlFolder;
@@ -564,6 +1157,8 @@ internal sealed class LinkRewriter
         private bool _isCopy;
 
         public FPath Directory => context.Page.Directory;
+
+        public CopyLinks? Copy => copy;
 
         public DependencyTracker? Dependencies => context.Dependencies;
 
@@ -573,7 +1168,8 @@ internal sealed class LinkRewriter
 
         public bool IsRightAsWritten(string path, string targetUrl)
         {
-            if (UrlFolder() is not { } folder || !LeadsTo(folder, path, targetUrl))
+            // A copy can be at another url, and all its links are written the same way.
+            if (copy != null || UrlFolder() is not { } folder || !LeadsTo(folder, path, targetUrl))
             {
                 return false;
             }
