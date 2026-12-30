@@ -1,3 +1,4 @@
+using Douze.ApiReference;
 using Douze.FileSystems;
 using Douze.Liquid;
 using Douze.Markdown;
@@ -13,9 +14,11 @@ namespace Douze.Workflow.Steps;
 /// own metadata is the file's with <c>with.data</c> merged over it and <c>url</c> set to the copy's path; its content is
 /// the file's, shared, or <c>with.content</c> rendered with the file's model and the file's text as <c>content</c>.
 /// With <c>with.strip-regions</c> (default true), the raw regions of the copy's text are decoded
-/// (<see cref="RawRegionExtension"/>). A file for which <c>with.skip</c> (a Liquid expression) is true gets no copy.
-/// <c>with.strict: true</c> makes an undefined variable of the permalink or the content an error. A permalink with an
-/// empty segment or an empty file name (<c>/.txt</c>, <c>/a//b.md</c>: a value that rendered nothing) is an error.
+/// (<see cref="RawRegionExtension"/>). With <c>with.links</c>, the links of the copy of a <c>.md</c> file lead where those
+/// of the page's HTML do, as absolute urls when the site has one; the option is a Liquid template of the url of a link to
+/// another page (<c>link</c>), which can lead to the copy of that page. A file for which <c>with.skip</c> (a Liquid
+/// expression) is true gets no copy. <c>with.strict: true</c> makes an undefined variable of the permalink, the content or
+/// the links an error. A permalink with an empty segment or an empty file name (<c>/.txt</c>, <c>/a//b.md</c>: a value that rendered nothing) is an error.
 /// </summary>
 /// <remarks>
 /// Templates render without HTML encoding: a path, a Markdown or a text copy must keep its characters.
@@ -30,13 +33,15 @@ internal sealed class ForkStep : Step, IMapStep
     private readonly bool _contentIsLiteral;
     private readonly NodeObject? _data;
     private readonly bool _stripRegions;
+    private readonly string? _links;
+    private readonly Hash128 _linksHash;
     private readonly string? _skipTemplate;
     private readonly Hash128 _skipHash;
     private readonly bool _strict;
 
     public ForkStep(StepDefinition definition) : base(definition)
     {
-        var options = new WithOptions(definition, "permalink", "data", "content", "strip-regions", "skip", "strict");
+        var options = new WithOptions(definition, "permalink", "data", "content", "strip-regions", "links", "skip", "strict");
         _permalink = options.GetRequiredString("permalink");
         _permalinkIsLiteral = !LiquidStep.HasLiquidSyntax(_permalink);
         _permalinkHash = _permalinkIsLiteral ? default : Hash128.OfText(_permalink);
@@ -59,6 +64,17 @@ internal sealed class ForkStep : Step, IMapStep
 
         _stripRegions = options.GetBool("strip-regions", defaultValue: true);
         _strict = options.GetBool("strict");
+        _links = options.GetString("links");
+
+        if (_links != null)
+        {
+            if (!LiquidStep.HasLiquidSyntax(_links))
+            {
+                throw new WorkflowValidationException($"option 'links' of step '{Name}' must be a template of the url of a link, such as '{{{{ link }}}}'", definition.Location);
+            }
+
+            _linksHash = Hash128.OfText(_links);
+        }
 
         if (definition.With["data"] is { } data)
         {
@@ -127,8 +143,9 @@ internal sealed class ForkStep : Step, IMapStep
         }
 
         var content = file.Content;
+        var rewritesLinks = _links != null && file.Content.IsText && file.Path.GetExtensionWithDot() == ".md";
 
-        if (_content != null || (_stripRegions && file.Content.IsText))
+        if (_content != null || rewritesLinks || (_stripRegions && file.Content.IsText))
         {
             var original = file.Content.IsText ? await file.Content.ReadTextAsync(ct) : "";
             var text = original;
@@ -147,6 +164,13 @@ internal sealed class ForkStep : Step, IMapStep
                     templateContext.SetValue("content", StringValue.Create(text));
                     text = await contentTemplate.Template.RenderAsync(templateContext, NullEncoder.Default);
                 }
+            }
+
+            // Before the regions are decoded: their HTML is not Markdown.
+            if (rewritesLinks && LinkRewriter.MayHaveCopyLinks(text))
+            {
+                model ??= new MetadataValue(file.Metadata);
+                text = await RewriteLinksAsync(text, model, file, context, ct);
             }
 
             if (_stripRegions)
@@ -169,6 +193,65 @@ internal sealed class ForkStep : Step, IMapStep
         });
 
         return FileList.Of([file, file.With(Name, path: path, content: content, metadata: metadata)]);
+    }
+
+    private async ValueTask<string> RewriteLinksAsync(string text, MetadataValue model, VirtualFile file, StepContext context, CancellationToken ct)
+    {
+        TemplateContext? templateContext = null;
+        ParsedTemplate? template = null;
+        var hasSiteUrl = false;
+        string? siteUrl = null;
+
+        try
+        {
+            return await context.Build.Markdown.RewriteLinksAsync(text,
+                new LinkContext(file.Metadata, context.Scopes, context.Dependencies),
+                new ApiLinkContext(file.Metadata, context.Scopes, context.Dependencies),
+                new CopyLinks(PageAsync, SiteUrl));
+        }
+        catch (ApiLinkException e)
+        {
+            throw await e.LocateAsync(context.Build.Source, file.SourcePath, text, ct);
+        }
+
+        // 'link' is not encoded, like the 'url' of a page and the keys of collections.urls.
+        async ValueTask<string> PageAsync(string url)
+        {
+            template ??= context.Build.Templates.GetOrParse(_linksHash, _links!, $"links of step '{Name}'");
+            templateContext ??= CreateTemplateContext(model, file, context, ct);
+            templateContext.SetValue("link", StringValue.Create(url));
+            var link = (await template.Template.RenderAsync(templateContext, NullEncoder.Default)).Trim();
+            return link.Length > 0 ? link : throw new DouzeException($"the 'links' of step '{Name}' are empty for the link to '{url}' in '{file.SourcePath ?? file.Path}'");
+        }
+
+        // Resolved lazily once per file: nothing writes the path of the site before the urls of a file that is not HTML.
+        string? SiteUrl()
+        {
+            if (!hasSiteUrl)
+            {
+                hasSiteUrl = true;
+                siteUrl = ResolveSiteUrl(file.Metadata, context.Scopes, context.Dependencies);
+            }
+
+            return siteUrl;
+        }
+    }
+
+    private static string? ResolveSiteUrl(Metadata metadata, ScopeSet scopes, DependencyTracker? dependencies)
+    {
+        if (scopes.TryResolveTracked(metadata, "site", null, dependencies, out var node, out var recorder)
+            && node is NodeObject site)
+        {
+            recorder?.Member("url").ReadWhole();
+
+            if (site["url"] is NodeValue<string> { Value: { Length: > 0 } url }
+                && url.TrimEnd('/') is { Length: > 0 } trimmed)
+            {
+                return trimmed;
+            }
+        }
+
+        return null;
     }
 
     private TemplateContext CreateTemplateContext(MetadataValue model, VirtualFile file, StepContext context, CancellationToken ct)

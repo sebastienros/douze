@@ -131,7 +131,7 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
   `MarkdownPipelineFactory` builds the immutable, thread-safe `MarkdownPipelineConfig` of a build, which `MarkdownRenderer` (`BuildContext.Markdown`)
   renders concurrently (using the zero-tree direct HTML renderer `MarkdownConverter.ToHtml` when no Douze syntax extensions or AST rewrites apply, and `MarkdownSyntaxTree` + `DouzeHtmlNodeRenderer` otherwise): anything that renders Markdown uses it, never a second configuration. Douze's own
   markup: raw regions (`RawRegionExtension`), asides (`AsideExtension`), tabs and code groups (`TabsMarkup`, with `tabs.js` and `tabs.css`), code fences (`CodeFenceRenderer`), relative
-  links and images (`LinkRewriter`), `{#id .class key=value}` (`AttributesExtension`, in place of built-in generic
+  links and images (`LinkRewriter`, which also rewrites them in the text of a copy for the `fork` step), `{#id .class key=value}` (`AttributesExtension`, in place of built-in generic
   attributes: anything else in braces stays text). `Workflow/SourceUrls` is the one place that turns a source file into
   its url; a unit that only looks whether a file exists records it with `DependencyTracker.RecordExistence`.
   `HeadingScanner` and `Slugger` give the `headings` step the headings of rendered HTML. `MarkdownChecker` finds the mistakes
