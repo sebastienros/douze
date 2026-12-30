@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text;
+using System.Text.RegularExpressions;
 using Douze.FileSystems;
 using Douze.Markdown;
 using Douze.Tests.Workflow.Cache;
@@ -30,15 +31,15 @@ public class SnippetTests : CacheTestBase
 
     private static readonly MarkdownOptions Markdown = new() { Extensions = [.. MarkdownOptions.DefaultExtensions, "snippets"] };
 
-    private async Task DetectAsync(string? directory = null, string settings = "")
+    private async Task DetectAsync(string? directory = null, string settings = "", MarkdownOptions? markdown = null)
     {
-        Site = await SiteOptions.DetectAsync(Source, Output, directory, null, WorkflowLoader.Load(settings, "douze.yml").Site, Markdown);
+        Site = await SiteOptions.DetectAsync(Source, Output, directory, null, WorkflowLoader.Load(settings, "douze.yml").Site, markdown ?? Markdown);
     }
 
-    private async Task<string> RenderAsync(string content, string page = "/_content/page.md", string output = "/page/index.html")
+    private async Task<string> RenderAsync(string content, string page = "/_content/page.md", string output = "/page/index.html", MarkdownOptions? options = null)
     {
         await Source.WriteTextFileAsync(page, content);
-        await DetectAsync();
+        await DetectAsync(markdown: options);
         await BuildSuccessfullyAsync();
         return await Output.ReadAllTextAsync(output);
     }
@@ -392,6 +393,48 @@ public class SnippetTests : CacheTestBase
         Assert.Equal("::: code-group [G] {.wide}\n```cs {2} title=\" \" title=\"a.cs\"\na\n```\n```cs {.b} title=\"b.cs\"\nb\n```\n```cs title=\"C\"\nb\n```\n:::\n\n```cs\na\n```\n", markdown);
         Assert.Contains("<div class=\"douze-tabs__label\">b.cs</div>", html);
         Assert.Equal(html, await RenderAsync(markdown));
+    }
+
+    /// <summary>
+    /// A line of the code that ends the container around it, also in a fence, needs a longer container in the Markdown.
+    /// </summary>
+    [Theory]
+    [InlineData(":::code-group\n<<< @/tip.md\n<<< @/a.cs\n:::\nafter\n", "::::code-group\n{tip title=\"tip.md\"}\n{a title=\"a.cs\"}\n::::\nafter\n")]
+    [InlineData(":::tip\n<<< @/tip.md\n\ntext\n:::\nafter\n", "::::tip\n{tip}\n\ntext\n::::\nafter\n")]
+    // The ones around it are longer than it, and the others stay.
+    [InlineData("::::tabs\n:::tab[A]\n<<< @/tip.md\n:::\n:::tab[B]\nb\n:::\n::::\n", ":::::tabs\n::::tab[A]\n{tip}\n::::\n:::tab[B]\nb\n:::\n:::::\n")]
+    [InlineData(":::::note\n:::tip\n<<< @/tip.md\n\n<<< @/long.md\n:::\n:::::\n", ":::::::note\n::::::tip\n{tip}\n\n{long}\n::::::\n:::::::\n")]
+    [InlineData(":::::note\n:::tip\n<<< @/long.md\n\n<<< @/tip.md\n:::\n:::::\n", ":::::::note\n::::::tip\n{long}\n\n{tip}\n::::::\n:::::::\n")]
+    // The end of the outer one closes both.
+    [InlineData("::::note\n:::tip\n<<< @/tip.md\n::::\n", ":::::note\n::::tip\n{tip}\n:::::\n")]
+    [InlineData("- a\n\n  :::tip\n  > <<< @/a.cs\n\n  <<< @/long.md\n  :::\n", "- a\n\n  ::::::tip\n  > ```cs\n  > a\n  > ```\n\n  ```md\n  :::::\n  a\n  ```\n  ::::::\n")]
+    [InlineData("::::tip\n<<< @/tip.md\n::::\n", "::::tip\n{tip}\n::::\n")]
+    [InlineData(":::tip\n<<< @/open.md\n:::\n", ":::tip\n{open}\n:::\n")]
+    [InlineData("^^^\n<<< @/figure.md\n^^^ The caption\n", "^^^^\n{figure}\n^^^^ The caption\n")]
+    [InlineData(":::tip\n^^^\n<<< @/figure.md\n^^^\n:::\n", ":::tip\n^^^^\n{figure}\n^^^^\n:::\n")]
+    public async Task TheContainersOfAnImportAreLongerThanTheLinesOfItsCode(string page, string expected)
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["tip.md"] = ":::tip\na\n  :::",
+            ["long.md"] = ":::::\na",
+            ["open.md"] = "::: tip\na :::",
+            ["figure.md"] = "^^^\na\n^^^ A caption",
+            ["a.cs"] = "a",
+        };
+
+        foreach (var (name, code) in files)
+        {
+            await Source.WriteTextFileAsync($"/{name}", code);
+            expected = Regex.Replace(expected, $@"\{{{name.Split('.')[0]}( [^}}]*)?\}}", x => $"```{name.Split('.')[1]}{x.Groups[1].Value}\n{code}\n```");
+        }
+
+        var options = new MarkdownOptions { Extensions = [.. Markdown.Extensions, "figures"] };
+        var html = await RenderAsync(page, options: options);
+        var markdown = await RenderAsync($"---\nmarkdown: false\n---\n{page}", output: "/page/index.md", options: options);
+
+        Assert.Equal(expected, markdown);
+        Assert.Equal(html, await RenderAsync(markdown, options: options));
     }
 
     [Fact]
