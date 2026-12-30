@@ -9,21 +9,21 @@ The documentation is at <https://sebastienros.github.io/douze/>, built by Douze 
 
 # performance
 
-Build times of Douze, Hugo, Eleventy, Astro and Jekyll, each in its own Docker image, in a VM with 4 of the 14
-cores of an Apple M4 Pro, fastest of 3 clean builds, in seconds. The Markdown column is Zach Leatherman's
+Build times of Douze, Hugo, Eleventy, Astro and Jekyll, each in its own Docker image, on a 4-CPU Linux x86_64 VM
+(Intel Xeon @ 2.30 GHz, 15 GB), fastest of 3 clean builds, in seconds. The Markdown column is Zach Leatherman's
 [Markdown build benchmark](https://www.zachleat.com/web/build-benchmark/) with 4,000 files; the other two build
 documentation pages of about 8 KB with highlighted code and heading ids.
 
 | Generator | 4,000 Markdown files | 4,000 docs pages | 16,000 docs pages |
 |---|---:|---:|---:|
-| Douze | 0.110 | 0.595 | 2.236 |
-| Hugo | 0.281 | 2.291 | 9.929 |
-| Jekyll | 1.882 | 19.957 | 79.064 |
-| Eleventy | 6.068 | 4.186 | 21.287 |
-| Astro | 3.002 | 14.428 | failed |
+| Douze | 0.991 | 4.427 | 16.944 |
+| Hugo | 1.405 | 12.809 | 53.115 |
+| Jekyll | 7.794 | 76.212 | 332.209 |
+| Eleventy | 25.716 | 17.247 | 86.278 |
+| Astro | 15.702 | 72.630 | failed |
 
 Astro fails at 16,000 pages: its content layer data store grows past the largest string V8 allows. In the Markdown
-benchmark, Douze and Hugo build the same blog, page by page. These figures are from 2026-12-24. The setup, the caveats
+benchmark, Douze and Hugo build the same blog, page by page. These figures are from 2026-12-28. The setup, the caveats
 and the other sizes are in the [benchmarks](https://sebastienros.github.io/douze/guide/benchmarks/) page;
 `bench/ssg-comparison/run.sh` and `run-docs-heavy.sh` run them again.
 
