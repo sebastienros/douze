@@ -169,12 +169,20 @@ internal static partial class SnippetExtension
     /// longer opening and end.
     /// </summary>
     /// <exception cref="MarkdownException">A file or a region does not exist.</exception>
-    public static async ValueTask<string> ExpandAsync(string markdown, MarkdownPipelineConfig config, SnippetFiles files, FPath directory, DependencyTracker? dependencies)
+    public static async ValueTask<string> ExpandAsync(string markdown, MarkdownPipelineConfig config, SnippetFiles files, FPath directory, DependencyTracker? dependencies) =>
+        (await ExpandPartAsync(markdown, config, files, directory, dependencies)).Text;
+
+    /// <summary>
+    /// Expands a text or one of its raw regions, with the lengths that a container and a figure around it need, or 0.
+    /// </summary>
+    private static async ValueTask<(string Text, int Container, int Figure)> ExpandPartAsync(string markdown, MarkdownPipelineConfig config, SnippetFiles files, FPath directory, DependencyTracker? dependencies)
     {
         var tree = MarkdownSyntaxTree.ParseText(markdown, config.GetParseOptions(markdown));
         var snippets = Find(tree, markdown, config);
         var edits = new List<(int Start, int Length, string Text)>();
         Dictionary<SyntaxNode, int>? fences = null;
+        var container = 0;
+        var figure = 0;
 
         if (snippets?.Values.FirstOrDefault(x => x.IsInCell) is { } cell)
         {
@@ -190,20 +198,24 @@ internal static partial class SnippetExtension
                 var lineStart = start == 0 ? 0 : markdown.LastIndexOf('\n', start - 1) + 1;
                 var prefix = TagPosition.PrefixOf(markdown.AsSpan(lineStart, start - lineStart));
                 edits.Add((start, snippet.Length, Fence(snippet, code).Replace("\n", "\n" + prefix, StringComparison.Ordinal)));
-                Lengthen(block, code, ':');
-                Lengthen(block, code, '^');
+                container = Math.Max(container, Lengthen(block, ':', LongestEnd(code, ':') + 1));
+                figure = Math.Max(figure, Lengthen(block, '^', LongestEnd(code, '^') + 1));
             }
             else if (RawRegionExtension.IsRawRegion(block) && RawRegionExtension.DecodeHtml(block) is var html && IsIn(html))
             {
                 var start = markdown.IndexOf(RawRegionExtension.Marker, block.Span.Start);
                 var length = markdown.IndexOf(RawRegionExtension.Marker, start + 1) + 1 - start;
-                edits.Add((start, length, RawRegionExtension.Encode(await ExpandRegionAsync(html, block))));
+                var region = await ExpandRegionAsync(html, block);
+                edits.Add((start, length, RawRegionExtension.Encode(region.Text)));
+                // The region loses its markers later, and then its code is in the containers around it.
+                container = Math.Max(container, Lengthen(block, ':', region.Container));
+                figure = Math.Max(figure, Lengthen(block, '^', region.Figure));
             }
         }
 
         if (edits.Count == 0)
         {
-            return markdown;
+            return (markdown, 0, 0);
         }
 
         foreach (var (node, length) in fences ?? [])
@@ -223,16 +235,14 @@ internal static partial class SnippetExtension
             copied = start + length;
         }
 
-        return builder.Append(markdown, copied, markdown.Length - copied).ToString();
+        return (builder.Append(markdown, copied, markdown.Length - copied).ToString(), container, figure);
 
-        // The parser ends a container at such a line, also in a fence.
-        void Lengthen(SyntaxNode block, string code, char character)
+        // The parser ends a container at a line of its character, also in a fence. Returns what one around the text needs.
+        int Lengthen(SyntaxNode block, char character, int length)
         {
-            var length = LongestEnd(code, character) + 1;
-
             if (length <= 3)
             {
-                return;
+                return 0;
             }
 
             for (var parent = block.Parent; parent != null; parent = parent.Parent)
@@ -245,6 +255,8 @@ internal static partial class SnippetExtension
                     (fences ??= new(ReferenceEqualityComparer.Instance))[parent] = length++;
                 }
             }
+
+            return length;
         }
 
         void AddToFence(SyntaxToken fence, int length)
@@ -256,11 +268,11 @@ internal static partial class SnippetExtension
             }
         }
 
-        async ValueTask<string> ExpandRegionAsync(string html, MarkdownExtensionBlockSyntax region)
+        async ValueTask<(string Text, int Container, int Figure)> ExpandRegionAsync(string html, MarkdownExtensionBlockSyntax region)
         {
             try
             {
-                return await ExpandAsync(html, config, files, directory, dependencies);
+                return await ExpandPartAsync(html, config, files, directory, dependencies);
             }
             catch (MarkdownException e)
             {

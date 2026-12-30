@@ -149,6 +149,37 @@ public class ForkStepTests : StepTestBase
         Assert.Equal("error: copy: /a.md(3,1): snippet: '@/nope.cs' does not exist", Assert.Single(failed.Errors).ToString());
     }
 
+    /// <summary>
+    /// The code of a raw region ends the containers around the region, once the copy has no markers.
+    /// </summary>
+    [Theory]
+    [InlineData(":::tip\n[<div>|<<< @/tip.md|</div>]\n:::\nafter\n", "::::tip\n<div>\n\n{code}\n\n</div>\n::::\nafter\n")]
+    [InlineData("::::tabs\n:::tab[A]\n[<div>|<<< @/tip.md|</div>]\n:::\n::::\n", ":::::tabs\n::::tab[A]\n<div>\n\n{code}\n\n</div>\n::::\n:::::\n")]
+    // A container of the region is in the one around it.
+    [InlineData("::::note\n[<div>|:::tip\n<<< @/tip.md\n:::|</div>]\n::::\n", ":::::note\n<div>\n\n::::tip\n{code}\n::::\n\n</div>\n:::::\n")]
+    [InlineData("^^^\n[<div>|<<< @/figure.md|</div>]\n^^^ The caption\n", "^^^^\n<div>\n\n{figure}\n\n</div>\n^^^^ The caption\n")]
+    [InlineData("::::tip\n[<div>|<<< @/tip.md|</div>]\n::::\n", "::::tip\n<div>\n\n{code}\n\n</div>\n::::\n")]
+    public async Task TheContainersOfARawRegionAreLongerThanTheLinesOfItsCode(string page, string expected)
+    {
+        const string code = ":::tip\na\n:::";
+        const string figure = "^^^\na\n^^^";
+        Site = new SiteOptions { Source = Source, Output = Output, Markdown = new MarkdownOptions { Extensions = [.. Snippets.Extensions, "figures"] } };
+        await Source.WriteTextFileAsync("/tip.md", code);
+        await Source.WriteTextFileAsync("/figure.md", figure);
+        var region = page[(page.IndexOf("[<div>", StringComparison.Ordinal) + 1)..page.LastIndexOf(']')];
+        await Source.WriteTextFileAsync("/a.md", page.Replace($"[{region}]", RawRegionExtension.Encode(region.Replace("|", "\n\n"))));
+        expected = expected.Replace("{code}", $"```md\n{code}\n```").Replace("{figure}", $"```md\n{figure}\n```");
+
+        async Task<string> CopyAsync(params (string, NodeValue?)[] with)
+        {
+            var result = await BuildSuccessfullyAsync(Workflow(Step("pages", "frontmatter", inputs: ["a.md"]), Step("copy", "fork", needs: ["pages"], with: With([("permalink", NodeValue.Create("/copy.md")), .. with]))));
+            return await TextAsync(Outputs(result["copy"]).Single(x => x.Path.FullName == "/copy.md"));
+        }
+
+        Assert.Equal(expected, await CopyAsync());
+        Assert.Equal(expected, await CopyAsync(("content", NodeValue.Create("{{ content }}"))));
+    }
+
     [Fact]
     public async Task AnImportOfACopyThatDoesNotExistIsAnErrorOfThePage()
     {
