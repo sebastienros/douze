@@ -57,7 +57,7 @@ public class SnippetLineTests
     [InlineData("+@/a.cs", "+@/a.cs|")]
     public void AFileStartsAfterAPlus(string line, params string[] sources)
     {
-        var expected = sources.Select(x => x.Split('|') is [var path, var region] ? new SnippetSource(path, region.Length > 0 ? region : null) : null!).ToArray();
+        var expected = sources.Select(x => x.Split('|')).Select(x => new SnippetSource(x[0], x[1].Length > 0 ? x[1] : null)).ToArray();
 
         Assert.Equal(("", "", null), Read("<<< " + line, attributes: true, expected));
         Assert.Equal(("2 cs", "{.wide}", "A"), Read($"<<< {line}{{2 cs}}[A] {{.wide}}", attributes: true, expected));

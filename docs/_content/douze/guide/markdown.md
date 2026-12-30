@@ -561,7 +561,7 @@ such as the `using` lines that many samples share:
 <<< @/tests/OrderTests.cs#usings+create-order[Program.cs]
 ```
 
-Each part loses the indentation of its own lines, and the lines to mark are those of the block. A region whose name has
+Each region loses the indentation of its own lines, and the lines to mark are those of the block. A region whose name has
 a `+`, such as `C++`, is imported alone.
 
 A path after the `+` adds the code of another file, such as a class and the code that uses it:
@@ -571,7 +571,7 @@ A path after the `+` adds the code of another file, such as a class and the code
 ```
 
 That path starts with `@/`, `./` or `../`, and the names that follow it are regions of its file. Without one, the part is the
-whole file. The language is that of the first file, unless the braces have another.
+whole file, with its indentation. A part without code leaves no blank line. The language is that of the first file, unless the braces have another.
 
 A file or a region that does not exist fails the build:
 

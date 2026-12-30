@@ -4,12 +4,25 @@ namespace Douze.Markdown;
 /// The parts of the line of an import: <c>&lt;&lt;&lt; path#region{options}[title]</c>, with groups of attributes
 /// (<c>{#id .class}</c>) after the path, the options or the title. <c>path#region+@/path#region</c> is the code of both files.
 /// </summary>
-/// <param name="Sources">The files, one or more, in the order of the line.</param>
-/// <param name="Options">What the braces have, or an empty string.</param>
-/// <param name="Attributes">The groups of attributes, with their braces, or an empty string.</param>
-/// <param name="Title">The title, or null.</param>
-internal sealed record SnippetLine(IReadOnlyList<SnippetSource> Sources, string Options, string Attributes, string? Title)
+internal sealed class SnippetLine
 {
+    /// <summary>
+    /// The files, one or more, in the order of the line.
+    /// </summary>
+    public required IReadOnlyList<SnippetSource> Sources { get; init; }
+
+    /// <summary>
+    /// What the braces have, or an empty string.
+    /// </summary>
+    public string Options { get; init; } = "";
+
+    /// <summary>
+    /// The groups of attributes, with their braces, or an empty string.
+    /// </summary>
+    public string Attributes { get; init; } = "";
+
+    public string? Title { get; init; }
+
     /// <summary>
     /// Whether a line, without its indentation, is an import: what follows the marker is always a path.
     /// </summary>
@@ -40,12 +53,12 @@ internal sealed record SnippetLine(IReadOnlyList<SnippetSource> Sources, string 
             {
                 if (text[index] is '{' or '[' && text[index - 1] is not ('/' or '\\') && ParseEnd(text[index..], attributes) is var (options, groups, title))
                 {
-                    return new SnippetLine(SplitSources(text[..index].TrimEnd()), options, groups, title);
+                    return new SnippetLine { Sources = SplitSources(text[..index].TrimEnd()), Options = options, Attributes = groups, Title = title };
                 }
             }
         }
 
-        return new SnippetLine(SplitSources(text), "", "", null);
+        return new SnippetLine { Sources = SplitSources(text) };
     }
 
     /// <summary>
@@ -190,9 +203,15 @@ internal sealed record SnippetLine(IReadOnlyList<SnippetSource> Sources, string 
     /// The files of an import: one starts after a <c>+</c> that <c>@/</c>, <c>./</c> or <c>../</c> follows. Any other
     /// <c>+</c> is of the path (<c>c++/a.cs</c>, <c>+page.svelte</c>), or between the names of regions.
     /// </summary>
-    private static List<SnippetSource> SplitSources(ReadOnlySpan<char> text)
+    private static IReadOnlyList<SnippetSource> SplitSources(ReadOnlySpan<char> text)
     {
-        var sources = new List<SnippetSource>(1);
+        // Most imports have one file.
+        if (!text.Contains('+'))
+        {
+            return [SplitRegion(text)];
+        }
+
+        var sources = new List<SnippetSource>();
         var start = 0;
 
         for (var index = 1; index < text.Length; index++)
@@ -226,7 +245,7 @@ internal sealed record SnippetLine(IReadOnlyList<SnippetSource> Sources, string 
 /// </summary>
 /// <param name="Path">The path of the file, with <c>/</c>.</param>
 /// <param name="Region">The name of the region, or those of several with <c>+</c> between them; null for the whole file.</param>
-internal sealed record SnippetSource(string Path, string? Region)
+internal readonly record struct SnippetSource(string Path, string? Region)
 {
     /// <summary>
     /// The name of the file, without its folders.

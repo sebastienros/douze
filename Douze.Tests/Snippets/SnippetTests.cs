@@ -118,7 +118,10 @@ public class SnippetTests : CacheTestBase
     [InlineData("@/b.ts#main + ../a.cs#usings+config", "ts", "main();\n  more();\n\nusing A;\n\nconfig();")]
     [InlineData("@/a.cs#usings+@/c.txt+@/a.cs#config", "cs", "using A;\n\nall\n\nconfig();")]
     [InlineData("@/c.txt+@/empty.cs+@/a.cs#config", "txt", "all\n\nconfig();")]
-    public async Task SeveralFiles(string import, string lang, string expected)
+    // The language of the braces is that of the block.
+    [InlineData("@/c.txt+@/b.ts#main", "ts", "all\n\nmain();\n  more();", " ts")]
+    [InlineData("@/a.cs#config+@/b.ts#main", "js", "config();\n\nmain();\n  more();", " js")]
+    public async Task SeveralFiles(string import, string lang, string expected, string option = "")
     {
         await Source.WriteTextFileAsync("/a.cs", "#region usings\nusing A;\n#endregion\n#region config\nconfig();\n#endregion\n");
         await Source.WriteTextFileAsync("/b.ts", "  // #region main\n  main();\n    more();\n  // #endregion\n");
@@ -127,10 +130,10 @@ public class SnippetTests : CacheTestBase
 
         Assert.Equal(
             $"<pre data-lang=\"{lang}\" data-meta=\"{{3}} title=&quot;A&quot;\"><code class=\"language-{lang}\">{expected}\n</code></pre>\n",
-            await RenderAsync($"<<< {import}{{3}}[A]\n"));
+            await RenderAsync($"<<< {import}{{3{option}}}[A]\n"));
         Assert.Equal(
             $"```{lang} {{3}} title=\"A\"\n{expected}\n```\n",
-            await RenderAsync($"---\nmarkdown: false\n---\n<<< {import}{{3}}[A]\n", output: "/page/index.md"));
+            await RenderAsync($"---\nmarkdown: false\n---\n<<< {import}{{3{option}}}[A]\n", output: "/page/index.md"));
     }
 
     [Theory]
@@ -552,6 +555,7 @@ public class SnippetTests : CacheTestBase
     [InlineData("<<< @/a.cs#create-order+@/nope.cs", "'@/nope.cs' does not exist")]
     [InlineData("<<< @/a.cs#create-order+./a.bin", "'./a.bin' does not exist")]
     [InlineData("<<< @/a.cs#create-order+@/a.cs#create-oder", "'@/a.cs' has no region 'create-oder'; did you mean 'create-order'?")]
+    [InlineData("<<< @/a.cs+@/a.bin", "'@/a.bin' is not a text file")]
     [InlineData("<<< @/a.cs+@/open.cs#a", "region 'a' of '@/open.cs' has no end")]
     [InlineData("<<< @/open.cs#a+a", "region 'a' of '@/open.cs' has no end")]
     [InlineData("<<< @/open.cs#a", "region 'a' of '@/open.cs' has no end")]
@@ -662,6 +666,54 @@ public class SnippetTests : CacheTestBase
         }
     }
 
+    /// <summary>
+    /// A watch session watches every file of an import that is outside the source folder, also those of a replayed page.
+    /// </summary>
+    [Fact]
+    public async Task EveryFileOfAnImportIsWatched()
+    {
+        var root = Path.Combine(CacheDirectory, "repository");
+        var docs = Path.Combine(root, "docs");
+        var a = Path.Combine(root, "src", "a.cs");
+        var b = Path.Combine(root, "src", "b.cs");
+        Directory.CreateDirectory(docs);
+        Directory.CreateDirectory(Path.Combine(root, "src"));
+        await File.WriteAllTextAsync(a, "a", TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(b, "b", TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(docs, "c.cs"), "c", TestContext.Current.CancellationToken);
+
+        await Source.WriteTextFileAsync("/_content/page.md", "<<< @/src/b.cs+../c.cs+../../src/a.cs\n");
+        await DetectAsync(docs, "site:\n  code: ..\n");
+
+        Assert.Equal([a, b], (await BuildCachedAsync()).SnippetFiles);
+        Assert.Contains(">b\n\nc\n\na\n</code>", await Output.ReadAllTextAsync("/page/index.html"));
+
+        var replayed = await BuildCachedAsync();
+        Assert.Empty(StepsThatRan(replayed));
+        Assert.Equal([a, b], replayed.SnippetFiles);
+
+        File.Delete(a);
+        Assert.Equal([a, b], (await BuildAsync(options: Options())).SnippetFiles);
+    }
+
+    [Theory]
+    [InlineData("@/../secret.cs")]
+    [InlineData("../../secret.cs")]
+    public async Task EveryFileOfAnImportIsInTheFolder(string path)
+    {
+        var docs = Path.Combine(CacheDirectory, "docs");
+        Directory.CreateDirectory(docs);
+        await Source.WriteTextFileAsync("/a.cs", "a");
+        await File.WriteAllTextAsync(Path.Combine(CacheDirectory, "secret.cs"), "secret", TestContext.Current.CancellationToken);
+
+        await Source.WriteTextFileAsync("/_content/page.md", $"<<< @/a.cs+{path}\n");
+        await DetectAsync(docs);
+
+        Assert.Equal(
+            $"error: markdown: /page/index.md(1,1): snippet: '{path}' is outside the folder of 'site.code'",
+            Assert.Single((await BuildAsync()).Errors).ToString());
+    }
+
     [Fact]
     public async Task TheCaseOfTheFoldersIsThatOfTheSystem()
     {
@@ -747,6 +799,9 @@ public class SnippetTests : CacheTestBase
 
         await Source.WriteTextFileAsync("/_includes/group.html", "{% markdown %}\n<<< ./a.cs\n{% endmarkdown %}");
         Assert.Contains("'./a.cs' is relative to a page, and there is none here: start it with '@/'", Assert.Single((await GroupAsync()).Errors).ToString());
+
+        await Source.WriteTextFileAsync("/_includes/group.html", "{% markdown %}\n<<< @/src/a.cs+./b.cs\n{% endmarkdown %}");
+        Assert.Contains("'./b.cs' is relative to a page, and there is none here: start it with '@/'", Assert.Single((await GroupAsync()).Errors).ToString());
 
         await Source.WriteTextFileAsync("/_includes/group.html", "{% markdown %}\n<<< @src/a.cs\n{% endmarkdown %}");
         Assert.Contains("'@src/a.cs' is relative to a page", Assert.Single((await GroupAsync()).Errors).ToString());

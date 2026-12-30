@@ -841,7 +841,7 @@ compiled and tested:
 - The braces have the lines to mark, the language (that of the first file by default) and other options of a fence, and the
   brackets its title. With the `attributes` extension, `{#id .class}` sets the id and the classes. The result is a fence
   for every step (`highlight`, `check-code`), in a page that stays Markdown and in the Markdown copies of `fork`.
-- A missing file or region is an error, and the page renders again when the file changes.
+- A missing file or region is an error, and the page renders again when a file changes.
 
 # diagnostics
 
