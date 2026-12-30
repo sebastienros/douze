@@ -26,10 +26,7 @@ Each run also compares the HTML files written with the pages the generator is ex
 build fails, or that misses a page or writes another one, is reported as failed. Then `check-sites.mjs` compares the
 blogs themselves (["The check"](#the-check)), and `run.sh` stops before the report when they are not equivalent.
 
-The committed results of both scenarios are from 2026-12-24, with Douze at `209ea92`, built with older versions of
-three packages because the package feed of the machine did not have the pinned ones: Markdig 1.6.0 (pinned: 1.8.0),
-Meziantou.Framework.Mermaid 1.0.16 (1.0.18) and PublishWithSatoriGC 11.0.0-satori.42242472725.2
-(11.0.2-satori.50427786344.1).
+The committed results of both scenarios are from 2026-12-28, with Douze at `de8c355` on a 4-CPU Intel Xeon @ 2.30 GHz Linux x86_64 VM.
 
 The Markdown samples are the benchmark's (`_markdown-samples/<size>`, borrowed from Sean C Davis's SSG build performance
 repository), at the commit pinned in `versions.env`: a `title` in front matter and three paragraphs of lorem ipsum,
@@ -135,7 +132,7 @@ What remains different between Douze and Hugo:
 
 | Image | Base | Generator |
 |---|---|---|
-| `ssgbench-douze` | `DOTNET_SDK_IMAGE` with clang and zlib1g-dev to build, `DOTNET_RUNTIME_DEPS_IMAGE` to run | `dotnet publish Douze -c Release` from the archived sources: native AOT with the Satori GC, as released |
+| `ssgbench-douze` | `DOTNET_SDK_IMAGE` with clang and zlib1g-dev to build, `DOTNET_RUNTIME_DEPS_IMAGE` to run | `dotnet publish Douze -c Release` from the archived sources: native AOT, as released |
 | `ssgbench-hugo` | `DEBIAN_IMAGE` | `hugo_extended` release binary |
 | `ssgbench-eleventy` | `NODE_IMAGE` | eleventy-base-blog's `package-lock.json` |
 | `ssgbench-astro` | `NODE_IMAGE` | `npm install` of the example, then `astro` at the exact version |
