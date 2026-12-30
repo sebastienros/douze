@@ -29,6 +29,9 @@ internal static class TabsMarkup
     public static bool IsKind(ReadOnlySpan<char> kind) =>
         kind.Equals(GroupKind, StringComparison.OrdinalIgnoreCase) || kind.Equals(TabKind, StringComparison.OrdinalIgnoreCase) || kind.Equals(CodeGroupKind, StringComparison.OrdinalIgnoreCase);
 
+    public static bool IsCodeGroup(MarkdownCustomContainerSyntax block, string source, MarkdownPipelineConfig config) =>
+        AsideExtension.ParseInfo(CleanInfo(block, source, config, resolved: null).Info).Kind == CodeGroupKind;
+
     /// <summary>
     /// Writes <paramref name="block"/> when it is a container of this syntax.
     /// </summary>
@@ -178,9 +181,8 @@ internal static class TabsMarkup
 
             if (snippets != null && snippets.TryGetValue(child, out var snippet))
             {
-                // Files are told apart by their names: many have the same language.
-                var name = CodeMeta.ParseOrEmpty(snippet.Meta).GetString("title");
-                Add(child, string.IsNullOrWhiteSpace(name) ? snippet.Path[(snippet.Path.LastIndexOf('/') + 1)..] : name.Trim());
+                // The title is that of its file by default.
+                Add(child, LabelOf(snippet.Meta, snippet.Lang));
                 continue;
             }
 
@@ -195,8 +197,7 @@ internal static class TabsMarkup
             }
 
             var (language, meta, _) = CodeFenceRenderer.ReadInfo(fence, config);
-            var title = CodeMeta.ParseOrEmpty(meta).GetString("title");
-            var label = string.IsNullOrWhiteSpace(title) ? language : title.Trim();
+            var label = LabelOf(meta, language);
 
             if (label.Length == 0)
             {
@@ -222,6 +223,12 @@ internal static class TabsMarkup
         }
 
         WritePanels(writer, "douze-tabs douze-tabs--code", group, groupAttributes, tabs, assetsUrl, state, WriteCode);
+
+        static string LabelOf(string meta, string language)
+        {
+            var title = CodeMeta.ParseOrEmpty(meta).GetString("title");
+            return string.IsNullOrWhiteSpace(title) ? language : title.Trim();
+        }
 
         void Add(MarkdownBlockSyntax tab, string label)
         {
