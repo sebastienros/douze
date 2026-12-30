@@ -87,6 +87,19 @@ public class WorkflowSourceTests : IDisposable
     }
 
     [Fact]
+    public async Task TimeZoneOptionWinsOverTheSiteSection()
+    {
+        Assert.Same(TimeZoneInfo.Utc, (await LoadAsync()).TimeZone);
+        Assert.Equal("Asia/Tokyo", (await LoadAsync("--timezone", "Asia/Tokyo")).TimeZone.Id);
+
+        await WriteAsync(WorkflowSource.DefaultFileName, "site:\n  timezone: Europe/Paris\n");
+        Assert.Equal("Europe/Paris", (await LoadAsync()).TimeZone.Id);
+        Assert.Equal("Asia/Tokyo", (await LoadAsync("--timezone", "Asia/Tokyo")).TimeZone.Id);
+
+        async Task<SiteOptions> LoadAsync(params string[] args) => (await WorkflowSource.LoadAsync(CommandLine.Parse(["-s", _folder, .. args]), _folder)).Site;
+    }
+
+    [Fact]
     public async Task OutputOptionWinsOverTheSiteSection()
     {
         var output = Path.Combine(_folder, "out");

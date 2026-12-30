@@ -1,4 +1,4 @@
-﻿using System.Reflection;
+using System.Reflection;
 using System.Reflection.Emit;
 using System.Text;
 using System.Xml.Linq;
@@ -384,33 +384,33 @@ public sealed class DotNetApiStepTests : DotNetApiTestBase
     [Fact]
     public async Task TheBasesOfAnExcludedBaseType()
     {
-        await WriteBytesAsync("/lib/Markdig.dll", await File.ReadAllBytesAsync(typeof(Markdig.Markdown).Assembly.Location, TestContext.Current.CancellationToken));
+        await WriteBytesAsync("/lib/Meziantou.Framework.Markdown.dll", await File.ReadAllBytesAsync(typeof(Meziantou.Framework.Markdown.MarkdownConverter).Assembly.Location, TestContext.Current.CancellationToken));
 
-        await Source.WriteTextFileAsync("/lib/Markdig.xml", """
+        await Source.WriteTextFileAsync("/lib/Meziantou.Framework.Markdown.xml", """
             <doc><members>
-              <member name="T:Markdig.Syntax.HeadingBlock"><inheritdoc/></member>
-              <member name="T:Markdig.Syntax.LeafBlock"><inheritdoc/><remarks>See <see cref="T:Markdig.Syntax.LeafBlock"/> and <see cref="P:Markdig.Syntax.LeafBlock.Inline"/>.</remarks></member>
-              <member name="T:Markdig.Syntax.Block"><summary>A block.</summary></member>
+              <member name="T:Meziantou.Framework.Markdown.MarkdownHeadingSyntax"><inheritdoc/></member>
+              <member name="T:Meziantou.Framework.Markdown.MarkdownBlockSyntax"><inheritdoc/><remarks>See <see cref="T:Meziantou.Framework.Markdown.MarkdownBlockSyntax"/> and <see cref="M:Meziantou.Framework.Markdown.MarkdownBlockSyntax.GetGenericAttributes"/>.</remarks></member>
+              <member name="T:Meziantou.Framework.Markdown.MarkdownSyntaxNode"><summary>A block.</summary></member>
             </members></doc>
             """);
 
         async Task<NodeObject> HeadingAsync(NodeObject? with) =>
-            Type(ApiValue(await BuildSuccessfullyAsync(StepTestBase.Workflow(Api(with)))), "Markdig.Syntax.HeadingBlock");
+            Type(ApiValue(await BuildSuccessfullyAsync(StepTestBase.Workflow(Api(with)))), "Meziantou.Framework.Markdown.MarkdownHeadingSyntax");
 
         static string[] Names(Node? types) => [.. ((NodeArray)types!).Select(x => Text(x!["type"] ?? x, "name")!)];
 
         var heading = await HeadingAsync(null);
-        Assert.Equal(["object", "MarkdownObject", "Block", "LeafBlock"], Names(heading["inheritance"]));
-        Assert.Equal(["LeafBlock", "Block", "MarkdownObject"], Names(heading["inheritedMembers"]));
+        Assert.Equal(["object", "SyntaxNode", "MarkdownSyntaxNode", "MarkdownBlockSyntax"], Names(heading["inheritance"]));
+        Assert.Equal(["MarkdownBlockSyntax", "MarkdownSyntaxNode"], Names(heading["inheritedMembers"]));
 
         // The chain and the members of the other bases do not stop there.
-        heading = await HeadingAsync(StepTestBase.With(("exclude", "Markdig.Syntax.LeafBlock")));
-        Assert.Equal(["object", "MarkdownObject", "Block", "LeafBlock"], Names(heading["inheritance"]));
-        Assert.Equal(["Block", "MarkdownObject"], Names(heading["inheritedMembers"]));
+        heading = await HeadingAsync(StepTestBase.With(("exclude", "Meziantou.Framework.Markdown.MarkdownBlockSyntax")));
+        Assert.Equal(["object", "SyntaxNode", "MarkdownSyntaxNode", "MarkdownBlockSyntax"], Names(heading["inheritance"]));
+        Assert.Equal(["MarkdownSyntaxNode"], Names(heading["inheritedMembers"]));
 
         // Nor do the comments.
         Assert.Equal("A block.", Text(heading, "summary"));
-        Assert.Equal("See <code>LeafBlock</code> and <code>LeafBlock.Inline</code>.", Text(heading, "remarks"));
+        Assert.Equal("See <code>MarkdownBlockSyntax</code> and <code>MarkdownBlockSyntax.GetGenericAttributes</code>.", Text(heading, "remarks"));
     }
 
     [Fact]

@@ -1180,7 +1180,8 @@ time.
    ones), and a third of a build that changes nothing went to reading the size and date of its outputs.
 
    - On Linux, `mkdir` takes the lock of the parent folder, and the threads that wait for it spin. The threads that create
-     folders in one parent now wait for each other in Douze, without using the CPU.
+     folders in one parent now wait for each other in Douze, without using the CPU. Windows does the same, macOS does not
+     (below).
    - On Windows, `Directory.CreateDirectory` looks for the folder and its parents first. When the parent is known to
      exist, one `CreateDirectoryW` replaces that: 25% fewer cycles per folder.
    - On Windows 11 24H2 and later, `GetFileInformationByName` reads the size and date of a file without opening it: 20,500
@@ -1198,4 +1199,45 @@ time.
 
    On Windows, a clean build of the 2,000 pages takes 12% fewer kernel instructions. On Linux, the threads now sleep where
    they spun, so there are more context switches (10,000 to 12,400 against 4,200 to 6,800 for the blog), and how much a
-   folder costs depends on the disk. Not measured: macOS, and the wall time on a machine that does nothing else.
+   folder costs depends on the disk. Not measured: the wall time on a machine that does nothing else.
+
+   *macOS:* waiting in Douze made clean builds slower there, so macOS creates folders without that lock. Native AOT with
+   Satori, clean output and cache, `-p 14`, M4 Pro (14 cores, APFS), both versions in random order, median wall time and
+   range in seconds. The work of the `write` step is the median of 7 other runs:
+
+   | Site | Folders in a parent | Runs | With the lock | Without | `write`, with | `write`, without |
+   |---|--:|--:|--:|--:|--:|--:|
+   | synthetic 4000 | 500 | 11 | 0.743 (0.718 to 1.185) | 0.562 (0.522 to 0.713) | 2.41 | 1.61 |
+   | synthetic 4000, `--no-cache` | 500 | 9 | 0.695 (0.687 to 0.734) | 0.460 (0.441 to 0.464) | | |
+   | blog of 4,000 posts, `--features off` | 4,000 | 11 | 0.571 (0.560 to 0.593) | 0.454 (0.433 to 0.491) | 1.66 | 1.11 |
+   | blog of 16,000 posts, `--features off` | 16,000 | 7 | 2.276 (2.181 to 2.470) | 1.734 (1.678 to 1.776) | | |
+
+   System time is the same (1.08 and 1.09 s for the blog of 4,000 posts); the lock added user time (1.51 against 1.10 s)
+   and context switches (50,100 against 39,800). The machine was on battery, with an antivirus scanning in the background.
+
+28. *Commit `de8c355`, 2026-12-28.* **Replacing Markdig with `Meziantou.Framework.Markdown` 2.1.6 speeds up Markdown
+    rendering on the direct zero-tree path by 25 to 47%.** `Meziantou.Framework.Markdown` 2.1.6 renders straight to HTML
+    without allocating a syntax tree (`MarkdownConverter.ToHtml`) when no custom `NodeRenderers` or `SyntaxExtensions`
+    are active. `MarkdownRenderer` routes pages without Douze syntax extensions or AST rewrites through the direct
+    renderer (including pages with simple language-only code fences via SIMD-jumping `CheckSimpleFences` and
+    `CodeFenceRenderer.InsertDataLang`), and falls back to `MarkdownSyntaxTree` + `DouzeHtmlNodeRenderer` otherwise,
+    with a zero-allocation `AttributesExtension.MayHaveAttributes` pre-check and O(1) feature guards.
+
+    Native AOT with Satori GC, `--no-cache`, Intel Xeon @ 2.30 GHz (4 CPUs, Linux x86_64), alternating runs against the
+    Markdig baseline (`b31b9b5`):
+
+    | Site | Metric | Markdig | MFM 2.1.6 | Delta |
+    |---|---|---:|---:|---:|
+    | `synthetic 10000` (`--nav none`, code fences) | `markdown` step work (`-p 1`, median of 3) | 1.05 s | 0.79 s | -25% |
+    | `synthetic 10000` | `markdown` step work (parallel, median of 5) | 1.39 s | 0.98 s | -30% |
+    | `synthetic 10000` | total build wall (`-p 1`, median of 3) | 5.24 s | 4.24 s | -19% |
+    | `blog 5000` (`--features off`) | `markdown` step work (`-p 1`, median of 3) | 0.36 s | 0.19 s | -47% |
+    | `blog 5000` | `markdown` step work (parallel, median of 5) | 0.57 s | 0.34 s | -40% |
+    | `docs` (112 pages, all extensions, relative `.md` links, fence meta) | parallel wall / user CPU (median of 7) | 0.80 / 1.12 s | 0.62 / 1.08 s | -23% / -4% |
+    | `docs` | `markdown` / `check-markdown` work (`-p 1`, median of 3) | 0.07 / 0.04 s | 0.09 / 0.06 s | +0.02 / +0.02 s |
+
+    On `docs`, every page has relative `.md` links and 93 of 112 have code-fence metadata, so all pages take the full
+    lossless `MarkdownSyntaxTree` path; `markdown` and `check-markdown` add about 20 ms each on one thread while full
+    parallel build time stays slightly ahead. In isolated single-threaded Release microbenchmarks, direct
+    `MarkdownConverter.ToHtml` is 5.3× faster than Markdig on `synthetic` (35.5 vs 199.5 ms for 1,000 files), 3.2× faster
+    on `blog` (5.9 vs 19.1 ms for 500 files), and uses 37 to 45% fewer allocations.

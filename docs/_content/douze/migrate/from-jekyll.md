@@ -46,7 +46,7 @@ templates.
 | A Mermaid script or plugin | `mermaid: true` in `markdown` |
 | `{% highlight ruby %}` | a fence and the [`highlight` step](../guide/syntax-highlighting.md) |
 | `{% link %}`, `{% post_url %}` | a relative link to the `.md` file, rewritten to the page's url, `permalink` included ([Markdown](../guide/markdown.md)) |
-| kramdown | Markdig: enable `pipetables`, `footnotes`, `smartypants` and others in `markdown` |
+| kramdown | `Meziantou.Framework.Markdown`: enable `pipetables`, `footnotes`, `smartypants` and others in `markdown` |
 | Tabs plugins | `::::tabs` and `:::tab[Label]` in Markdown, with `customcontainers` ([Tabs](../guide/markdown.md#tabs)) |
 | kramdown IAL `{: .note #id}` | `{.note #id}`, without the colon, with the [`attributes` extension](../guide/markdown.md#custom-ids-and-attributes); `{: .note}` stays in the text, and the attributes of a list, a table or a quote go before it |
 | Automatic heading ids | the [`headings` step](../reference/steps/headings.md) |
@@ -87,8 +87,8 @@ Douze has Fluid's standard Liquid filters (`date`, `where`, `sort`, `map`, `uniq
 - **Relative links in Markdown** start from the source file, not from the url of the page, when the file exists.
 - **Links rewritten from relative links to files** are root-relative and do not include the path of `site.url`: a site
   served under `/blog/` writes its internal links with `relative_url` in templates.
-- **Dates.** A front matter `date` without a time is midnight UTC, whatever the machine that builds, and Douze has no
-  `timezone` setting: write the time and offset (`2024-03-05T10:00:00+01:00`) for another time zone.
+- **Dates.** A front matter `date` without a time is midnight UTC, whatever the machine that builds. The
+  `timezone` of `_config.yml` is [`site.timezone`](../reference/configuration.md#sitetimezone) in `douze.yml`.
 - **Includes.** The Jekyll form `{% include note.html kind="tip" %}` is a syntax error (`Invalid 'include' tag`).
 - **Sidebars.** `sidebar` is a list of the site's pages when nothing defines it: a layout with `{% if page.sidebar %}`
   becomes `{% if sidebar %}`, true on every page but those with `sidebar: false`.

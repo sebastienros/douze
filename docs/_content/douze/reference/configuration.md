@@ -67,6 +67,7 @@ The folders of the site and the values every template sees under `site`.
 | `liquid-tag` | `true` or `false` | `false` | Whether templates can use the [`{% liquid %}` tag](liquid.md#liquid). Every template takes a little longer to parse with it. |
 | `locales` | mapping | none | The locales of the site, see [locales](#sitelocales). |
 | `sitemap` | boolean | `true` | `false` leaves the [sitemap](steps/sitemap.md) and its `robots.txt` out of the default workflow. |
+| `timezone` | IANA name | `UTC` | The time zone of dates, see [time zone](#sitetimezone). `--timezone` wins. |
 
 Folders are relative to the source folder and must stay inside it (no `..`). The output folder, the cache folder and
 `.douze` are never sources when they are inside the source folder.
@@ -86,6 +87,24 @@ site:
   parallelism: 8
   liquid-tag: true
 ```
+
+### site.timezone
+
+```yaml title="douze.yml"
+site:
+  timezone: Europe/Paris
+```
+
+The time zone of the site, an IANA name such as `Europe/Paris` or `America/New_York`. It is UTC by default, never that of
+the machine, so that a site is the same wherever it is built. It is the time zone of:
+
+- the dates written without one: `date: 2026-03-02` is midnight in Paris, also to decide whether a page is in the future;
+- the dates that Douze gives: `"now"`, `page.date`, and `page.updated` and `page.created` of the
+  [`git` step](steps/git.md);
+- `--date` without a time zone.
+
+A date written with an offset, or with `Z`, keeps it. Expressions in `douze.yml` itself are in UTC. `--timezone` replaces
+the setting for a build, and `--timezone local` uses the time zone of the machine.
 
 ### site.locales
 
@@ -206,7 +225,7 @@ markdown:
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `extensions` | string or list | `[pipetables, footnotes, tasklists, definitionlists, attributes, autolinks, alerts, customcontainers]` | Markdig extensions, applied in order but `attributes` last. |
+| `extensions` | string or list | `[pipetables, footnotes, tasklists, definitionlists, attributes, autolinks, alerts, customcontainers]` | Markdown extensions, applied in order but `attributes` last. |
 | `aside` | mapping | see below | How `:::note` containers and `> [!NOTE]` alerts render. |
 | `links` | `true` or `false` | `true` | Relative links to `.md` files become the urls of their pages, and relative images and links to other files lead to the file next to the page's source: see [Links](steps/markdown.md#links). |
 | `broken-links` | `warn`, `fail` or `ignore` | `warn` | What a link to a `.md` file that does not exist, or is not published (`permalink: false`), does: log a warning in every build (unless a [`check-links`](steps/check-links.md) step reports it), fail the build, or nothing. |
@@ -231,12 +250,12 @@ See [Diagrams and math](../guide/diagrams-and-math.md) for `math`, `mermaid`, `g
 
 ### extensions
 
-The names are Markdig's: `common`, `advanced`, `alerts`, `pipetables`, `gfm-pipetables`, `emphasisextras`,
+The available names are: `common`, `advanced`, `alerts`, `pipetables`, `gfm-pipetables`, `emphasisextras`,
 `listextras`, `hardlinebreak`, `footnotes`, `footers`, `citations`, `attributes`, `gridtables`, `abbreviations`,
 `emojis`, `definitionlists`, `customcontainers`, `figures`, `mathematics`, `bootstrap`, `medialinks`, `smartypants`,
 `tasklists`, `diagrams`, `nofollowlinks`, `noopenerlinks`, `noreferrerlinks`, `nohtml`, `yaml`, `nonascii-noescape`,
 `autolinks`, `globalization`, `cjk-friendly-emphasis`, plus `none`, and `strikethrough`, Douze's `emphasisextras`
-without subscript, superscript, inserted and marked text. [`attributes`](#attributes) is Douze's own. `advanced` is Markdig's set without `autoidentifiers`:
+without subscript, superscript, inserted and marked text. [`attributes`](#attributes) is Douze's own. `advanced` is the full set without `autoidentifiers`:
 heading ids are the [headings step](steps/headings.md)'s. `mathematics` and `diagrams` write markup for a script of the site,
 and are not needed for `math` and `mermaid`.
 
@@ -676,6 +695,7 @@ the shape is valid.
 | `'<key>' must be a folder inside the source folder` | A `site` folder with `..`. |
 | `'parallelism' must be a positive integer` | |
 | `'liquid-tag' must be true or false`, `'sitemap' must be true or false` | |
+| `unknown time zone '<name>'; expected an IANA name such as 'Europe/Paris'` | Also on a machine without time zone data (`tzdata`), but for `UTC`. |
 | `'site.locales' needs 'default', the locale whose pages have no url prefix` | |
 | `'default' must be a locale folder name`, `'<name>' is not a locale folder name` | Names with `/`, `\`, spaces, `.` or `..`. |
 | `'dir' must be 'ltr' or 'rtl'` | |

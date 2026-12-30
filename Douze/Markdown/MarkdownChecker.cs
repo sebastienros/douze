@@ -1,11 +1,8 @@
 using System.Buffers;
 using System.Text;
 using System.Text.RegularExpressions;
-using Markdig;
-using Markdig.Extensions.Tables;
-using Markdig.Renderers.Html;
-using Markdig.Syntax;
-using Markdig.Syntax.Inlines;
+using Meziantou.Framework.Language;
+using Meziantou.Framework.Markdown;
 
 namespace Douze.Markdown;
 
@@ -24,7 +21,7 @@ internal sealed partial class MarkdownChecker
     // In the text of a block (CheckText): what is not text, such as code, a resolved link or an escaped character.
     private const char Other = '\uFFFC';
 
-    private readonly MarkdownPipeline _pipeline;
+    private readonly MarkdownPipelineConfig _config;
     private readonly MarkdownRules _rules;
     private readonly bool _tables;
     private readonly bool _gfmTables;
@@ -35,7 +32,7 @@ internal sealed partial class MarkdownChecker
     /// <param name="rules">The rules that run.</param>
     public MarkdownChecker(MarkdownOptions options, MarkdownRules rules = MarkdownRules.All)
     {
-        _pipeline = MarkdownPipelineFactory.Create(options, positions: true);
+        _config = MarkdownPipelineFactory.Create(options);
         _rules = rules;
         _gfmTables = options.HasExtension("gfm-pipetables");
         _tables = _gfmTables || options.HasExtension("pipetables");
@@ -102,13 +99,27 @@ internal sealed partial class MarkdownChecker
     private sealed class Reader(MarkdownChecker checker, string markdown)
     {
         private readonly List<(int Offset, MarkdownRules Rule, string Message)> _problems = [];
+        private ResolvedAttributes? _resolved;
+        private Dictionary<MarkdownCustomContainerSyntax, AsideTitleData>? _asideTitles;
 
         // The level of the last heading, HTML ones included.
         private int _level;
 
         public List<(int Offset, MarkdownRules Rule, string Message)> Read()
         {
-            VisitBlocks(Markdig.Markdown.Parse(markdown, checker._pipeline));
+            var tree = MarkdownSyntaxTree.ParseText(markdown, checker._config.GetParseOptions(markdown));
+
+            if (checker._config.HasAttributes && AttributesExtension.MayHaveAttributes(markdown))
+            {
+                _resolved = AttributesExtension.Resolve(tree);
+            }
+
+            if (checker._config.HasCustomContainers && markdown.Contains(":::", StringComparison.Ordinal))
+            {
+                _asideTitles = AsideExtension.ParseTitles(tree, markdown, checker._config);
+            }
+
+            VisitBlocks(tree.GetRoot().Blocks);
             return _problems;
         }
 
@@ -120,18 +131,18 @@ internal sealed partial class MarkdownChecker
             }
         }
 
-        private void VisitBlocks(ContainerBlock container)
+        private void VisitBlocks(IEnumerable<MarkdownBlockSyntax> blocks)
         {
             // The headings of this container (the page, a tab, a list item) that contain the current one, by index, and the
             // texts of each: two tabs can have the same headings.
             List<(int Level, int Index)>? open = null;
             HashSet<(int Parent, string Text)>? seen = null;
 
-            foreach (var block in container)
+            foreach (var block in blocks)
             {
                 switch (block)
                 {
-                    case HeadingBlock heading:
+                    case MarkdownHeadingSyntax heading:
                         CheckLevel(heading);
 
                         if ((checker._rules & MarkdownRules.RepeatedHeading) != 0)
@@ -145,10 +156,10 @@ internal sealed partial class MarkdownChecker
                             }
 
                             // A heading with an id of its own is one that its author tells apart.
-                            var text = TextOf(heading.Inline);
+                            var text = TextOf(heading.Inlines);
                             var parent = open.Count > 0 ? open[^1].Index : -1;
 
-                            if (text.Length > 0 && !seen.Add((parent, text)) && heading.TryGetAttributes()?.Id == null)
+                            if (text.Length > 0 && !seen.Add((parent, text)) && _resolved?.TryGet(heading)?.Id == null)
                             {
                                 Report(MarkdownRules.RepeatedHeading, heading.Span.Start, $"the heading '{text}' is twice in the same section");
                             }
@@ -156,41 +167,122 @@ internal sealed partial class MarkdownChecker
                             open.Add((heading.Level, heading.Span.Start));
                         }
 
-                        CheckText(heading);
+                        CheckText(heading.Inlines, heading.Span, isTopParagraph: false, source: markdown, baseOffset: 0);
                         break;
 
-                    case Table table:
+                    case MarkdownTableSyntax table:
                         CheckTable(table);
-                        VisitBlocks(table);
-                        break;
 
-                    case ContainerBlock child:
-                        VisitBlocks(child);
-                        break;
-
-                    case HtmlBlock html:
-                        ReadHtmlLevel(html);
-
-                        if (html.Type is not (HtmlBlockType.Comment or HtmlBlockType.ScriptPreOrStyle))
+                        if (table.HeaderRow != null)
                         {
-                            CheckHtmlImages(html.Span);
+                            foreach (var cell in table.HeaderRow.Cells)
+                            {
+                                CheckText(cell.Inlines, cell.Span, isTopParagraph: false, source: markdown, baseOffset: 0);
+                            }
+                        }
+
+                        foreach (var row in table.Rows)
+                        {
+                            foreach (var cell in row.Cells)
+                            {
+                                CheckText(cell.Inlines, cell.Span, isTopParagraph: false, source: markdown, baseOffset: 0);
+                            }
+                        }
+
+                        break;
+
+                    case MarkdownBlockQuoteSyntax quote:
+                        VisitBlocks(quote.Blocks);
+                        break;
+
+                    case MarkdownAlertSyntax alert:
+                        VisitBlocks(alert.Blocks);
+                        break;
+
+                    case MarkdownCustomContainerSyntax container:
+                        if (_asideTitles != null && _asideTitles.TryGetValue(container, out var title))
+                        {
+                            foreach (var titleBlock in title.Tree.GetRoot().Blocks)
+                            {
+                                if (titleBlock is MarkdownParagraphSyntax tp)
+                                {
+                                    CheckText(tp.Inlines, tp.Span, isTopParagraph: false, source: title.Text, baseOffset: title.Offset);
+                                }
+                            }
+                        }
+
+                        VisitBlocks(container.Blocks);
+                        break;
+
+                    case MarkdownListSyntax list:
+                        foreach (var item in list.Items)
+                        {
+                            VisitBlocks(item.Blocks);
+                        }
+
+                        break;
+
+                    case MarkdownFooterSyntax footer:
+                        VisitBlocks(footer.Blocks);
+                        break;
+
+                    case MarkdownFigureSyntax figure:
+                        VisitBlocks(figure.Blocks);
+                        break;
+
+                    case MarkdownFootnoteDefinitionSyntax footnote:
+                        VisitBlocks(footnote.Blocks);
+                        break;
+
+                    case MarkdownDefinitionListSyntax defList:
+                        foreach (var item in defList.Items)
+                        {
+                            foreach (var term in item.Terms)
+                            {
+                                CheckText(term.Inlines, term.Span, isTopParagraph: false, source: markdown, baseOffset: 0);
+                            }
+
+                            VisitBlocks(item.Blocks);
+                        }
+
+                        break;
+
+                    case MarkdownHtmlBlockSyntax html:
+                        ReadHtmlLevel(html.Span);
+
+                        if (!IsCommentOrRawElement(html.Html))
+                        {
+                            CheckHtmlImages(html.Span, markdown, 0);
                         }
 
                         break;
 
                     // The HTML of a tag of the site.
-                    case RawRegionExtension.RawRegionBlock:
-                        ReadHtmlLevel(block);
+                    case MarkdownExtensionBlockSyntax { Name: RawRegionExtension.ExtensionName } raw:
+                        ReadHtmlLevel(raw.Span);
                         break;
 
-                    case LeafBlock { Inline: not null } leaf:
-                        CheckText(leaf);
+                    case MarkdownParagraphSyntax paragraph:
+                        CheckText(paragraph.Inlines, paragraph.Span, isTopParagraph: true, source: markdown, baseOffset: 0);
+                        break;
+
+                    case MarkdownFigureCaptionSyntax caption:
+                        CheckText(caption.Inlines, caption.Span, isTopParagraph: false, source: markdown, baseOffset: 0);
                         break;
                 }
             }
         }
 
-        private void CheckLevel(HeadingBlock heading)
+        private static bool IsCommentOrRawElement(string html)
+        {
+            var trimmed = html.AsSpan().TrimStart();
+            return trimmed.StartsWith("<!--", StringComparison.Ordinal)
+                || trimmed.StartsWith("<script", StringComparison.OrdinalIgnoreCase)
+                || trimmed.StartsWith("<pre", StringComparison.OrdinalIgnoreCase)
+                || trimmed.StartsWith("<style", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private void CheckLevel(MarkdownHeadingSyntax heading)
         {
             // The first heading has any level: the title of a page is often in its layout.
             if (_level > 0 && heading.Level > _level + 1)
@@ -204,9 +296,9 @@ internal sealed partial class MarkdownChecker
         /// <summary>
         /// Headings can be written in HTML between those in Markdown.
         /// </summary>
-        private void ReadHtmlLevel(Block block)
+        private void ReadHtmlLevel(TextSpan span)
         {
-            var html = Source(block.Span);
+            var html = Source(markdown, span);
 
             for (var i = html.LastIndexOf("<h", StringComparison.OrdinalIgnoreCase); i >= 0; i = html[..i].LastIndexOf("<h", StringComparison.OrdinalIgnoreCase))
             {
@@ -218,29 +310,31 @@ internal sealed partial class MarkdownChecker
             }
         }
 
-        private void CheckLink(LinkInline link)
+        private void CheckLink(MarkdownLinkSyntax link, string source, int baseOffset)
         {
-            var url = link.GetDynamicUrl != null ? link.GetDynamicUrl() ?? link.Url : link.Url;
+            var url = link.Destination;
 
             if (string.IsNullOrWhiteSpace(url))
             {
-                Report(MarkdownRules.EmptyLink, link.Span.Start, $"{(link.IsImage ? "the image" : "the link")} '{Shorten(Source(link.Span))}' has no address");
+                Report(MarkdownRules.EmptyLink, baseOffset + link.Span.Start, $"{(link.IsImage ? "the image" : "the link")} '{Shorten(Source(source, link.Span))}' has no address");
             }
-            else if (link.IsImage && !IsMedia(url) && TextOf(link).Length == 0)
+            else if (link.IsImage && !IsMedia(url) && TextOf(link.Text).Length == 0)
             {
-                Report(MarkdownRules.ImageAlt, link.Span.Start, $"the image '{Shorten(url)}' has no text for those who do not see it: ![what it shows]({Shorten(url)})");
+                Report(MarkdownRules.ImageAlt, baseOffset + link.Span.Start, $"the image '{Shorten(url)}' has no text for those who do not see it: ![what it shows]({Shorten(url)})");
             }
         }
 
         /// <summary>
         /// An image in HTML can say that it needs no text, with an empty one.
         /// </summary>
-        private void CheckHtmlImages(SourceSpan span)
+        private void CheckHtmlImages(TextSpan span, string source, int baseOffset)
         {
-            foreach (var match in ImageWithoutAlt().EnumerateMatches(Source(span)))
+            var slice = Source(source, span);
+
+            foreach (var match in ImageWithoutAlt().EnumerateMatches(slice))
             {
-                var tag = markdown.AsSpan(span.Start + match.Index, match.Length);
-                Report(MarkdownRules.ImageAlt, span.Start + match.Index, $"'{Shorten(tag)}' has no alt attribute for those who do not see the image; alt=\"\" is for a decoration");
+                var tag = slice.Slice(match.Index, match.Length);
+                Report(MarkdownRules.ImageAlt, baseOffset + span.Start + match.Index, $"'{Shorten(tag)}' has no alt attribute for those who do not see the image; alt=\"\" is for a decoration");
             }
         }
 
@@ -262,27 +356,22 @@ internal sealed partial class MarkdownChecker
         /// Looks at the links of a block, then for markup that was left as text: only text is looked at, at the positions of the
         /// source, with everything else replaced.
         /// </summary>
-        private void CheckText(LeafBlock block)
+        private void CheckText(IEnumerable<SyntaxNodeOrToken> inlines, TextSpan blockSpan, bool isTopParagraph, string source, int baseOffset)
         {
-            if (block.Inline == null)
-            {
-                return;
-            }
-
             var found = default(TextMarkers);
-            VisitInlines(block.Inline, ref found, block is ParagraphBlock && block.Parent is not TableCell);
+            VisitInlines(inlines, ref found, isTopParagraph, isRoot: true, source, baseOffset);
 
             var brackets = found.Brackets && (checker._rules & (MarkdownRules.ReversedLink | MarkdownRules.UndefinedReference)) != 0;
             var emphasis = found.Emphasis && (checker._rules & MarkdownRules.EmphasisSpaces) != 0;
-            var table = checker._tables && found.Pipes && found.Dashes && block is ParagraphBlock && block.Parent is not TableCell && (checker._rules & MarkdownRules.TableCells) != 0;
+            var table = checker._tables && found.Pipes && found.Dashes && isTopParagraph && (checker._rules & MarkdownRules.TableCells) != 0;
 
             if (!brackets && !emphasis && !table)
             {
                 return;
             }
 
-            var start = Math.Max(block.Span.Start, 0);
-            var length = Math.Min(block.Span.End + 1, markdown.Length) - start;
+            var start = Math.Max(blockSpan.Start, 0);
+            var length = Math.Min(blockSpan.End, source.Length) - start;
 
             if (length <= 0)
             {
@@ -292,21 +381,21 @@ internal sealed partial class MarkdownChecker
             var buffer = ArrayPool<char>.Shared.Rent(length);
             var text = buffer.AsSpan(0, length);
             text.Fill(Other);
-            CopyText(block.Inline, text, start);
+            CopyText(inlines, text, start, source);
 
             if (brackets)
             {
-                CheckBrackets(text, start);
+                CheckBrackets(text, start, source, baseOffset);
             }
 
             if (emphasis)
             {
-                CheckEmphasis(text, start);
+                CheckEmphasis(text, start, source, baseOffset);
             }
 
             if (table)
             {
-                CheckTableText(text, start);
+                CheckTableText(text, start, baseOffset);
             }
 
             ArrayPool<char>.Shared.Return(buffer);
@@ -320,49 +409,92 @@ internal sealed partial class MarkdownChecker
             public bool Dashes;
         }
 
-        private void VisitInlines(ContainerInline container, ref TextMarkers found, bool paragraph)
+        private void VisitInlines(IEnumerable<SyntaxNodeOrToken> inlines, ref TextMarkers found, bool paragraph, bool isRoot, string source, int baseOffset)
         {
-            for (var inline = container.FirstChild; inline != null; inline = inline.NextSibling)
+            SyntaxNodeOrToken? previous = null;
+
+            foreach (var item in inlines)
             {
-                switch (inline)
+                if (item.IsToken)
                 {
-                    case LiteralInline literal:
-                        var content = literal.Content.AsSpan();
+                    var tok = item.AsToken();
+                    var kind = (SyntaxKind)tok.RawKind;
+
+                    if (kind is SyntaxKind.TextToken or SyntaxKind.EmphasisDelimiterToken or SyntaxKind.OpenBracketToken or SyntaxKind.CloseBracketToken or SyntaxKind.ExclamationOpenBracketToken)
+                    {
+                        var content = tok.Text.AsSpan();
                         found.Brackets |= content.Contains(']');
-                        found.Emphasis |= content.Contains("**", StringComparison.Ordinal) || content.Contains("__", StringComparison.Ordinal);
+                        found.Emphasis |= content.Contains("**", StringComparison.Ordinal) || content.Contains("__", StringComparison.Ordinal) || kind == SyntaxKind.EmphasisDelimiterToken;
                         found.Pipes |= content.Contains('|');
                         found.Dashes |= content.Contains('-');
 
-                        if (paragraph && content is ['#', ..] && !literal.IsFirstCharacterEscaped && inline.PreviousSibling is null or LineBreakInline && container.Parent == null)
+                        if (paragraph && isRoot && kind == SyntaxKind.TextToken && content is ['#', ..]
+                            && (previous == null || IsLineBreak(previous.Value)))
                         {
-                            CheckHeadingSpace(literal, inline.PreviousSibling == null);
+                            var isLastLine = true;
+                            var after = false;
+
+                            foreach (var other in inlines)
+                            {
+                                if (after)
+                                {
+                                    if (IsLineBreak(other))
+                                    {
+                                        isLastLine = false;
+                                        break;
+                                    }
+                                }
+                                else if (other == item)
+                                {
+                                    after = true;
+                                }
+                            }
+
+                            CheckHeadingSpace(tok, first: previous == null, isLastLine, source, baseOffset);
                         }
-
-                        break;
-
-                    case LinkInline link:
-                        CheckLink(link);
-                        break;
-
-                    case HtmlInline html:
-                        CheckHtmlImages(html.Span);
-                        break;
+                    }
                 }
-
-                if (inline is ContainerInline child)
+                else if (item.AsNode() is MarkdownSyntaxNode node)
                 {
-                    VisitInlines(child, ref found, paragraph);
+                    switch (node)
+                    {
+                        case MarkdownLinkSyntax link:
+                            CheckLink(link, source, baseOffset);
+                            VisitInlines(link.Text, ref found, paragraph, isRoot: false, source, baseOffset);
+                            break;
+
+                        case MarkdownRawHtmlSyntax html:
+                            CheckHtmlImages(html.Span, source, baseOffset);
+                            break;
+
+                        case MarkdownEmphasisSyntax em:
+                            VisitInlines(em.Inlines, ref found, paragraph, isRoot: false, source, baseOffset);
+                            break;
+
+                        case MarkdownStrikethroughSyntax strike:
+                            VisitInlines(strike.Inlines, ref found, paragraph, isRoot: false, source, baseOffset);
+                            break;
+
+                        case MarkdownEmphasisExtraSyntax extra:
+                            VisitInlines(extra.Inlines, ref found, paragraph, isRoot: false, source, baseOffset);
+                            break;
+                    }
                 }
+
+                previous = item;
             }
         }
+
+        private static bool IsLineBreak(SyntaxNodeOrToken item) =>
+            item.IsToken && (SyntaxKind)item.AsToken().RawKind is SyntaxKind.LineEndingToken or SyntaxKind.HardLineBreakToken;
 
         /// <summary>
         /// <c>##Title</c> on any line. A single <c>#</c> is often a number or a word (<c>#42</c>): only a paragraph of one line that
         /// starts with a capital letter is a heading.
         /// </summary>
-        private void CheckHeadingSpace(LiteralInline literal, bool first)
+        private void CheckHeadingSpace(SyntaxToken token, bool first, bool isLastLine, string source, int baseOffset)
         {
-            var rest = markdown.AsSpan(literal.Span.Start);
+            var rest = source.AsSpan(token.Span.Start);
             var level = rest.IndexOfAnyExcept('#');
 
             if (level is < 1 or > 6 || char.IsWhiteSpace(rest[level]) || rest[level] == '\\')
@@ -370,74 +502,86 @@ internal sealed partial class MarkdownChecker
                 return;
             }
 
-            if (level == 1 && !(first && char.IsUpper(rest[1]) && IsLastLine(literal)))
+            if (level == 1 && !(first && char.IsUpper(rest[1]) && isLastLine))
             {
                 return;
             }
 
             var end = rest.IndexOfAny('\r', '\n');
-            Report(MarkdownRules.HeadingSpace, literal.Span.Start, $"'{Shorten(end < 0 ? rest : rest[..end])}' is not a heading: add a space after {rest[..level]}");
-
-            static bool IsLastLine(Inline inline)
-            {
-                for (var next = inline.NextSibling; next != null; next = next.NextSibling)
-                {
-                    if (next is LineBreakInline)
-                    {
-                        return false;
-                    }
-                }
-
-                return true;
-            }
+            Report(MarkdownRules.HeadingSpace, baseOffset + token.Span.Start, $"'{Shorten(end < 0 ? rest : rest[..end])}' is not a heading: add a space after {rest[..level]}");
         }
 
         /// <summary>
-        /// Writes the characters of <paramref name="container"/> that are text into <paramref name="text"/>, which starts at
-        /// <paramref name="start"/> of the source.
+        /// Writes the characters of <paramref name="inlines"/> that are text into <paramref name="text"/>, which starts at
+        /// <paramref name="start"/> of <paramref name="source"/>.
         /// </summary>
-        private void CopyText(ContainerInline container, Span<char> text, int start)
+        private void CopyText(IEnumerable<SyntaxNodeOrToken> inlines, Span<char> text, int start, string source)
         {
-            for (var inline = container.FirstChild; inline != null; inline = inline.NextSibling)
+            foreach (var item in inlines)
             {
-                var offset = inline.Span.Start - start;
-
-                switch (inline)
+                if (item.IsToken)
                 {
-                    case LiteralInline literal:
-                        // The backslash of an escaped character is in the span only.
-                        var escaped = literal.IsFirstCharacterEscaped ? 1 : 0;
-                        var content = literal.Content.AsSpan();
+                    var tok = item.AsToken();
+                    var kind = (SyntaxKind)tok.RawKind;
+                    var offset = tok.Span.Start - start;
 
-                        if (content.Length > escaped && offset >= 0 && offset + escaped + content.Length <= text.Length)
-                        {
-                            content[escaped..].CopyTo(text[(offset + 2 * escaped)..]);
-                        }
+                    switch (kind)
+                    {
+                        case SyntaxKind.TextToken:
+                        case SyntaxKind.EmphasisDelimiterToken:
+                        case SyntaxKind.OpenBracketToken:
+                        case SyntaxKind.CloseBracketToken:
+                        case SyntaxKind.ExclamationOpenBracketToken:
+                            var content = tok.Text.AsSpan();
 
-                        break;
+                            if (offset >= 0 && offset + content.Length <= text.Length)
+                            {
+                                content.CopyTo(text[offset..]);
+                            }
 
-                    case LineBreakInline when offset >= 0 && offset < text.Length:
-                        text[offset] = '\n';
-                        break;
+                            break;
 
-                    // An opening bracket or an asterisk that closes nothing.
-                    case DelimiterInline delimiter when offset >= 0 && offset < text.Length:
-                        text[offset] = markdown[delimiter.Span.Start];
-                        break;
+                        case SyntaxKind.LineEndingToken:
+                        case SyntaxKind.HardLineBreakToken:
+                            if (offset >= 0 && offset < text.Length)
+                            {
+                                text[offset] = '\n';
+                            }
 
-                    case LinkInline { IsAutoLink: true } or AutolinkInline when offset >= 0 && offset + inline.Span.Length <= text.Length:
-                        Source(inline.Span).CopyTo(text[offset..]);
-                        continue;
+                            break;
+                    }
                 }
-
-                if (inline is ContainerInline child)
+                else if (item.AsNode() is MarkdownSyntaxNode node)
                 {
-                    CopyText(child, text, start);
+                    var offset = node.Span.Start - start;
+
+                    switch (node)
+                    {
+                        case MarkdownAutolinkSyntax when offset >= 0 && offset + node.Span.Length <= text.Length:
+                            Source(source, node.Span).CopyTo(text[offset..]);
+                            break;
+
+                        case MarkdownEmphasisSyntax em:
+                            CopyText(em.Inlines, text, start, source);
+                            break;
+
+                        case MarkdownStrikethroughSyntax strike:
+                            CopyText(strike.Inlines, text, start, source);
+                            break;
+
+                        case MarkdownEmphasisExtraSyntax extra:
+                            CopyText(extra.Inlines, text, start, source);
+                            break;
+
+                        case MarkdownLinkSyntax link:
+                            CopyText(link.Text, text, start, source);
+                            break;
+                    }
                 }
             }
         }
 
-        private void CheckBrackets(ReadOnlySpan<char> text, int start)
+        private void CheckBrackets(ReadOnlySpan<char> text, int start, string source, int baseOffset)
         {
             foreach (var match in ReversedLink().EnumerateMatches(text))
             {
@@ -446,9 +590,9 @@ internal sealed partial class MarkdownChecker
 
                 if (IsAddress(url))
                 {
-                    var source = markdown.AsSpan(start + match.Index, match.Length);
-                    var label = source[1..source.IndexOf(")[", StringComparison.Ordinal)];
-                    Report(MarkdownRules.ReversedLink, start + match.Index, $"'{Shorten(source)}' is not a link: write [{Shorten(label)}]({Shorten(url)})");
+                    var slice = source.AsSpan(start + match.Index, match.Length);
+                    var label = slice[1..slice.IndexOf(")[", StringComparison.Ordinal)];
+                    Report(MarkdownRules.ReversedLink, baseOffset + start + match.Index, $"'{Shorten(slice)}' is not a link: write [{Shorten(label)}]({Shorten(url)})");
                 }
             }
 
@@ -460,14 +604,14 @@ internal sealed partial class MarkdownChecker
                     continue;
                 }
 
-                var source = markdown.AsSpan(start + match.Index, match.Length);
+                var slice = source.AsSpan(start + match.Index, match.Length);
                 var middle = text.Slice(match.Index, match.Length).IndexOf("][", StringComparison.Ordinal);
-                var name = source[(middle + 2)..^1];
-                name = name.IsEmpty ? source[1..middle] : name;
+                var name = slice[(middle + 2)..^1];
+                name = name.IsEmpty ? slice[1..middle] : name;
 
                 if (!name.IsWhiteSpace() && name[0] != '^')
                 {
-                    Report(MarkdownRules.UndefinedReference, start + match.Index, $"'{Shorten(source)}' is not a link: nothing defines [{Shorten(name)}]");
+                    Report(MarkdownRules.UndefinedReference, baseOffset + start + match.Index, $"'{Shorten(slice)}' is not a link: nothing defines [{Shorten(name)}]");
                 }
             }
 
@@ -478,7 +622,7 @@ internal sealed partial class MarkdownChecker
 
             foreach (var match in Footnote().EnumerateMatches(text))
             {
-                Report(MarkdownRules.UndefinedReference, start + match.Index, $"nothing defines the footnote {markdown.AsSpan(start + match.Index, match.Length)}");
+                Report(MarkdownRules.UndefinedReference, baseOffset + start + match.Index, $"nothing defines the footnote {source.AsSpan(start + match.Index, match.Length)}");
             }
         }
 
@@ -491,7 +635,7 @@ internal sealed partial class MarkdownChecker
                 && (text.Contains("://", StringComparison.Ordinal) || text is ['/' or '#', _, ..] || text.StartsWith("./") || text.StartsWith("../") || text.StartsWith("mailto:") || FileName().IsMatch(text));
         }
 
-        private void CheckEmphasis(ReadOnlySpan<char> text, int start)
+        private void CheckEmphasis(ReadOnlySpan<char> text, int start, string source, int baseOffset)
         {
             foreach (var match in SpacedEmphasis().EnumerateMatches(text))
             {
@@ -499,8 +643,8 @@ internal sealed partial class MarkdownChecker
 
                 if (char.IsWhiteSpace(inner[0]) || char.IsWhiteSpace(inner[^1]))
                 {
-                    var source = markdown.AsSpan(start + match.Index, match.Length);
-                    Report(MarkdownRules.EmphasisSpaces, start + match.Index, $"'{Shorten(source)}' is not bold: remove the spaces inside {source[..2]}, or write \\{source[0]}\\{source[1]} for the characters");
+                    var slice = source.AsSpan(start + match.Index, match.Length);
+                    Report(MarkdownRules.EmphasisSpaces, baseOffset + start + match.Index, $"'{Shorten(slice)}' is not bold: remove the spaces inside {slice[..2]}, or write \\{slice[0]}\\{slice[1]} for the characters");
                 }
             }
         }
@@ -508,52 +652,38 @@ internal sealed partial class MarkdownChecker
         /// <summary>
         /// A paragraph with the line of dashes of a table.
         /// </summary>
-        private void CheckTableText(ReadOnlySpan<char> text, int start)
+        private void CheckTableText(ReadOnlySpan<char> text, int start, int baseOffset)
         {
             foreach (var match in TableDashes().EnumerateMatches(text))
             {
                 var line = text[..match.Index].TrimEnd('\n').LastIndexOf('\n') + 1;
                 line += Math.Max(0, text[line..].IndexOfAnyExcept(Other, ' '));
-                Report(MarkdownRules.TableCells, start + line, "this table is shown as text: every row needs the cells of its header, between |");
+                Report(MarkdownRules.TableCells, baseOffset + start + line, "this table is shown as text: every row needs the cells of its header, between |");
                 return;
             }
         }
 
-        private void CheckTable(Table table)
+        private void CheckTable(MarkdownTableSyntax table)
         {
-            // The cells of a grid table (+---+) can span others.
-            if (!checker._tables || (checker._rules & MarkdownRules.TableCells) == 0 || table.Span.Start < 0 || table.Span.Start >= markdown.Length || markdown[table.Span.Start] == '+')
+            if (!checker._tables || (checker._rules & MarkdownRules.TableCells) == 0 || table.HeaderRow == null)
             {
                 return;
             }
 
-            var expected = 0;
+            var expected = CountCells(table.HeaderRow, out _);
 
-            foreach (var block in table)
+            foreach (var row in table.Rows)
             {
-                if (block is not TableRow row || row.Span.IsEmpty || row.Span.Start < table.Span.Start || row.Span.Start > table.Span.End)
-                {
-                    continue;
-                }
-
                 var cells = CountCells(row, out var offset);
 
-                if (expected == 0)
-                {
-                    expected = cells;
-                }
-                else if (cells != expected)
+                if (cells != expected)
                 {
                     Report(MarkdownRules.TableCells, offset, $"this row has {cells} {(cells == 1 ? "cell" : "cells")}, the header has {expected}{(cells > expected ? ": write \\| to show a |" : "")}");
                 }
             }
         }
 
-        /// <summary>
-        /// The cells of a row as it is written: Markdig adds the missing ones, and <c>gfm-pipetables</c> drops those after the last
-        /// of the header.
-        /// </summary>
-        private int CountCells(TableRow row, out int offset)
+        private int CountCells(MarkdownTableRowSyntax row, out int offset)
         {
             var start = markdown.AsSpan(0, row.Span.Start).LastIndexOf('\n') + 1;
             var length = markdown.AsSpan(start).IndexOf('\n');
@@ -594,18 +724,15 @@ internal sealed partial class MarkdownChecker
         /// Whether a character of a row is in code, a link or another markup, which <c>pipetables</c> does not split. Those of
         /// <c>gfm-pipetables</c> are split, as on GitHub.
         /// </summary>
-        private static bool IsInside(TableRow row, int offset)
+        private static bool IsInside(MarkdownTableRowSyntax row, int offset)
         {
-            foreach (var cell in row)
+            foreach (var cell in row.Cells)
             {
-                foreach (var block in (TableCell)cell)
+                foreach (var item in cell.Inlines)
                 {
-                    for (var inline = (block as LeafBlock)?.Inline?.FirstChild; inline != null; inline = inline.NextSibling)
+                    if (item.IsNode && item.Span.Start <= offset && offset < item.Span.End)
                     {
-                        if (inline is not (LiteralInline or DelimiterInline) && inline.Span.Start <= offset && offset <= inline.Span.End)
-                        {
-                            return true;
-                        }
+                        return true;
                     }
                 }
             }
@@ -613,43 +740,79 @@ internal sealed partial class MarkdownChecker
             return false;
         }
 
-        private ReadOnlySpan<char> Source(SourceSpan span)
+        private static ReadOnlySpan<char> Source(string source, TextSpan span)
         {
-            var start = Math.Clamp(span.Start, 0, markdown.Length);
-            return markdown.AsSpan(start, Math.Clamp(span.End + 1, start, markdown.Length) - start);
+            var start = Math.Clamp(span.Start, 0, source.Length);
+            return source.AsSpan(start, Math.Clamp(span.End, start, source.Length) - start);
         }
 
         /// <summary>
-        /// The text of what a container shows; <c>?</c> for what is not text, such as an image or a formula.
+        /// The text of what an inline list shows; <c>?</c> for what is not text, such as an image or a formula.
         /// </summary>
-        private static string TextOf(ContainerInline? container)
+        private string TextOf(IEnumerable<SyntaxNodeOrToken> inlines)
         {
-            if (container?.FirstChild is LiteralInline { NextSibling: null } single)
-            {
-                return single.Content.AsSpan().Trim().ToString();
-            }
-
             var builder = new StringBuilder();
-            Append(container, builder);
+            Append(inlines, builder);
             return builder.ToString().Trim();
 
-            static void Append(ContainerInline? container, StringBuilder builder)
+            void Append(IEnumerable<SyntaxNodeOrToken> items, StringBuilder sb)
             {
-                for (var inline = container?.FirstChild; inline != null; inline = inline.NextSibling)
+                foreach (var item in items)
                 {
-                    _ = inline switch
+                    if (item.IsToken)
                     {
-                        LiteralInline literal => builder.Append(literal.Content.AsSpan()),
-                        CodeInline code => builder.Append(code.Content),
-                        HtmlEntityInline entity => builder.Append(entity.Transcoded.AsSpan()),
-                        LineBreakInline => builder.Append(' '),
-                        ContainerInline => builder,
-                        _ => builder.Append('?'),
-                    };
+                        var tok = item.AsToken();
+                        var kind = (SyntaxKind)tok.RawKind;
 
-                    if (inline is ContainerInline child)
+                        if (kind == SyntaxKind.TextToken)
+                        {
+                            sb.Append(tok.Text);
+                        }
+                        else if (kind == SyntaxKind.EscapedCharacterToken && tok.Text.Length >= 2)
+                        {
+                            sb.Append(tok.Text[1..]);
+                        }
+                        else if (kind == SyntaxKind.EntityToken)
+                        {
+                            sb.Append(System.Net.WebUtility.HtmlDecode(tok.Text));
+                        }
+                        else if (kind is SyntaxKind.LineEndingToken or SyntaxKind.HardLineBreakToken)
+                        {
+                            sb.Append(' ');
+                        }
+                        else
+                        {
+                            sb.Append(tok.Text);
+                        }
+                    }
+                    else if (item.AsNode() is MarkdownSyntaxNode node)
                     {
-                        Append(child, builder);
+                        switch (node)
+                        {
+                            case MarkdownExtensionInlineSyntax { Name: AttributesExtension.ExtensionName } g when _resolved?.IsConsumedGroup(g) == true:
+                                break;
+                            case MarkdownExtensionInlineSyntax { Name: AttributesExtension.ExtensionName } g:
+                                sb.Append(g.Text);
+                                break;
+                            case MarkdownCodeSpanSyntax code:
+                                sb.Append(code.Code);
+                                break;
+                            case MarkdownEmphasisSyntax em:
+                                Append(em.Inlines, sb);
+                                break;
+                            case MarkdownStrikethroughSyntax strike:
+                                Append(strike.Inlines, sb);
+                                break;
+                            case MarkdownEmphasisExtraSyntax extra:
+                                Append(extra.Inlines, sb);
+                                break;
+                            case MarkdownLinkSyntax { IsImage: false } link:
+                                Append(link.Text, sb);
+                                break;
+                            default:
+                                sb.Append('?');
+                                break;
+                        }
                     }
                 }
             }

@@ -26,7 +26,8 @@ internal sealed class PhysicalFileSystem : IFileSystem
     private readonly ConcurrentDictionary<string, byte> _directories = new(StringComparer.Ordinal);
 
     // Creating a folder takes the lock of its parent in the kernel, where Linux waits by spinning: the threads that
-    // create folders in one parent wait here instead.
+    // create folders in one parent wait here instead. Not on macOS, where waiting here is slower than in the kernel
+    // (bench/README.md, finding 27).
     private readonly Lock[] _parentLocks = [.. Enumerable.Range(0, 16).Select(_ => new Lock())];
 
     public PhysicalFileSystem(FPath basePath)
@@ -239,6 +240,13 @@ internal sealed class PhysicalFileSystem : IFileSystem
 
     private void CreateDirectory(string directory)
     {
+        if (OperatingSystem.IsMacOS())
+        {
+            Directory.CreateDirectory(directory);
+            RecordDirectoryChain(directory);
+            return;
+        }
+
         var parent = directory.AsSpan(0, Math.Max(directory.LastIndexOf('/'), 0));
 
         lock (_parentLocks[(int)((uint)string.GetHashCode(parent) % (uint)_parentLocks.Length)])

@@ -123,7 +123,7 @@ Without any of them, the page has no `<lastmod>`. The date of the file (`page.da
 is the date of the checkout, and search engines stop trusting a sitemap whose pages all change every day.
 
 A text without a year, such as `May 5` or `12:30`, is not a date. A date without a time is written as a day, `2026-03-01`. Other dates are written in UTC, `2026-03-01T08:30:00Z`, and a
-time without a time zone is read as UTC.
+time without a time zone is in [that of the site](../configuration.md#sitetimezone), UTC by default.
 
 ## Values of a page
 

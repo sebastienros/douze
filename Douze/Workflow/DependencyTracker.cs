@@ -57,6 +57,12 @@ internal sealed class DependencyTracker
     public SourceDates? SourceDates { get; init; }
 
     /// <summary>
+    /// The time zone of the site (<see cref="SiteOptions.TimeZone"/>), which <see cref="NodeDates"/> reads dates in. It
+    /// is in the key of every result.
+    /// </summary>
+    public TimeZoneInfo TimeZone { get; init; } = TimeZoneInfo.Utc;
+
+    /// <summary>
     /// Records that the unit read the modification time of the source file <paramref name="source"/>
     /// (<c>page.date</c>), and returns it: the one of the build (<see cref="SourceDates"/>), else
     /// <paramref name="fallback"/>. A result is reused only while the file still has that date.

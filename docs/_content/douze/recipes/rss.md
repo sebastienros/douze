@@ -94,7 +94,7 @@ Each post gives its:
 
 | Value | From |
 |---|---|
-| Date | `date`, else the date of the file. A date without a time zone is UTC, on every machine |
+| Date | `date`, else the date of the file. A date without a time zone is in [that of the site](../reference/configuration.md#sitetimezone), UTC by default |
 | Update date | `updated`, when it is after the date |
 | Id | its url, or its `guid`, a URI that you keep when the url of the post changes |
 | Authors | `authors`, else `author`, with the `label` and the `url` of [`taxonomies.authors`](../guide/blog.md#a-page-per-tag) |

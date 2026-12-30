@@ -65,7 +65,7 @@ them are templates or command steps, and some are missing. Term pages and feeds 
 | Chroma highlighting | the [`highlight` step](../guide/syntax-highlighting.md) (TextMate grammars) |
 | Mermaid (a code block render hook and a script) | `mermaid: true` in `markdown` ([Diagrams and math](../guide/diagrams-and-math.md)) |
 | Math (`passthrough` and `transform.ToMath`) | `math: true` in `markdown`: `$...$` and `$$...$$`, not `\(...\)` and `\[...\]` |
-| Goldmark (GFM extensions on) | Markdig: enable them in `markdown` |
+| Goldmark (GFM extensions on) | `Meziantou.Framework.Markdown`: enable them in `markdown` |
 | Built-in sitemap and robots.txt | written when `site.url` is set in `douze.yml` ([sitemap](../recipes/sitemap.md)); a `sitemap.xml.liquid` replaces it |
 | Built-in RSS | a one-line template per feed with the `feed` filter ([feeds](../recipes/rss.md)) |
 | Multilingual sites | `site.locales` and the `localize` step |

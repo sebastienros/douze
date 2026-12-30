@@ -39,6 +39,7 @@ internal sealed class CommandLine
               --drafts               build drafts and pages dated in the future too (the default of serve)
               --no-drafts            leave them out of serve
               --date <date>          the date of the build, which decides what is in the future (default: now)
+              --timezone <zone>          time zone of dates, such as Europe/Paris, or local (default: site.timezone, else UTC)
               --keep-going               report every error instead of stopping the failing step
               --fail-fast                stop everything on the first error
               --warnings-as-errors       fail the build when it has warnings, once it reported them all
@@ -83,7 +84,14 @@ internal sealed class CommandLine
     public string? VersionFrom { get; private set; }   // null: the first version of the list
     public List<VarOverride> Vars { get; } = [];       // --var and --env, in order: the last one of a name wins
 
-    public DateTimeOffset? Date { get; private set; }   // --date; null: when the build starts
+    public TimeZoneInfo? TimeZone { get; private set; }   // --timezone; null: site.timezone
+
+    private string? _date;   // --date, a valid date
+
+    /// <summary>
+    /// The date of <c>--date</c>, in <paramref name="zone"/> when it has no time zone, or null: when the build starts.
+    /// </summary>
+    public DateTimeOffset? GetDate(TimeZoneInfo zone) => _date != null && NodeDates.TryParse(_date, zone, out var date) ? date : null;
 
     private bool? _drafts;
 
@@ -166,7 +174,8 @@ internal sealed class CommandLine
                 case "-p" or "--parallelism": result.Parallelism = Positive(); break;
                 case "--drafts": result._drafts = true; break;
                 case "--no-drafts": result._drafts = false; break;
-                case "--date": result.Date = DateValue(); break;
+                case "--date": result._date = DateValue(); break;
+                case "--timezone": result.TimeZone = TimeZoneValue(); break;
                 case "--keep-going": result.Failure = FailurePolicy.KeepGoing; break;
                 case "--fail-fast": result.Failure = FailurePolicy.FailFast; break;
                 case "--warnings-as-errors": result.WarningsAsErrors = true; break;
@@ -245,15 +254,25 @@ internal sealed class CommandLine
             return value;
         }
 
-        // Like the dates of pages: a date without a time zone is UTC.
-        DateTimeOffset DateValue()
+        // Like the dates of pages, a date without a time zone is in the one of the site, which is not known yet.
+        string DateValue()
         {
             var name = args[i];
             var value = Value();
 
-            return DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var date)
-                ? date
+            return NodeDates.TryParse(value, TimeZoneInfo.Utc, out _)
+                ? value
                 : throw new CommandLineException($"option '{name}' needs a date such as 2026-01-31 or 2026-01-31T09:00:00Z, not '{value}'");
+        }
+
+        TimeZoneInfo TimeZoneValue()
+        {
+            var name = args[i];
+            var value = Value();
+
+            return value == SiteTimeZone.Local ? SiteTimeZone.TryFind(TimeZoneInfo.Local.Id, out var local) ? local : TimeZoneInfo.Local
+                : SiteTimeZone.TryFind(value, out var zone) ? zone
+                : throw new CommandLineException($"option '{name}' needs an IANA time zone such as Europe/Paris, or 'local', not '{value}'");
         }
 
         int Positive()

@@ -67,8 +67,20 @@ public class CommandLineTests
     [Fact]
     public void Date()
     {
-        Assert.Null(CommandLine.Parse([]).Date);
-        Assert.Equal(new DateTimeOffset(2026, 1, 31, 0, 0, 0, TimeSpan.Zero), CommandLine.Parse(["--date", "2026-01-31"]).Date);
+        Assert.Null(CommandLine.Parse([]).GetDate(TimeZoneInfo.Utc));
+        Assert.Equal(new DateTimeOffset(2026, 1, 31, 0, 0, 0, TimeSpan.Zero), CommandLine.Parse(["--date", "2026-01-31"]).GetDate(TimeZoneInfo.Utc));
+        Assert.Equal(new DateTimeOffset(2026, 1, 31, 0, 0, 0, TimeSpan.FromHours(9)), CommandLine.Parse(["--date", "2026-01-31"]).GetDate(TimeZoneInfo.FindSystemTimeZoneById("Asia/Tokyo")));
+        Assert.Equal(TimeSpan.Zero, CommandLine.Parse(["--date", "2026-01-31T00:00:00Z"]).GetDate(TimeZoneInfo.FindSystemTimeZoneById("Asia/Tokyo"))!.Value.Offset);
         Assert.Equal("option '--date' needs a date such as 2026-01-31 or 2026-01-31T09:00:00Z, not 'soon'", Assert.Throws<CommandLineException>(() => CommandLine.Parse(["--date", "soon"])).Message);
+    }
+
+    [Fact]
+    public void TimeZone()
+    {
+        Assert.Null(CommandLine.Parse([]).TimeZone);
+        Assert.Equal("Asia/Tokyo", CommandLine.Parse(["--timezone", "Asia/Tokyo"]).TimeZone!.Id);
+        Assert.Same(TimeZoneInfo.Utc, CommandLine.Parse(["--timezone", "UTC"]).TimeZone);
+        Assert.Equal(TimeZoneInfo.Local.BaseUtcOffset, CommandLine.Parse(["--timezone", "local"]).TimeZone!.BaseUtcOffset);
+        Assert.Equal("option '--timezone' needs an IANA time zone such as Europe/Paris, or 'local', not 'Mars'", Assert.Throws<CommandLineException>(() => CommandLine.Parse(["--timezone", "Mars"])).Message);
     }
 }

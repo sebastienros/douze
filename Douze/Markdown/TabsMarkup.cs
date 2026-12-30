@@ -1,7 +1,4 @@
-using Markdig.Extensions.CustomContainers;
-using Markdig.Renderers;
-using Markdig.Renderers.Html;
-using Markdig.Syntax;
+using Meziantou.Framework.Markdown;
 
 namespace Douze.Markdown;
 
@@ -20,70 +17,103 @@ internal static class TabsMarkup
     /// Writes <paramref name="block"/> when it is a container of this syntax.
     /// </summary>
     /// <exception cref="MarkdownException">The container is malformed.</exception>
-    public static bool TryWrite(HtmlRenderer renderer, CustomContainer block, string assetsUrl)
+    public static bool TryWrite(
+        MarkdownHtmlWriter writer,
+        MarkdownCustomContainerSyntax block,
+        MarkdownSyntaxTree tree,
+        string source,
+        string assetsUrl,
+        MarkdownPipelineConfig config,
+        MarkdownRenderState state,
+        ResolvedAttributes? resolved)
     {
-        var info = Info(block);
+        var (info, attrs) = CleanInfo(block, source, config, resolved);
 
         switch (AsideExtension.ParseInfo(info).Kind)
         {
             case GroupKind:
-                WriteGroup(renderer, block, info, assetsUrl);
+                WriteGroup(writer, block, tree, source, info, attrs, assetsUrl, config, state, resolved);
                 return true;
 
             case TabKind:
                 // The tabs of a group are written by the group.
-                throw Error(block, block.Parent is CustomContainer parent && AsideExtension.ParseInfo(Info(parent)).Kind == TabKind
-                    ? $"':::{info}' is inside ':::{Info(parent)}'; close that tab with ':::' first"
-                    : $"':::{info}' is not directly inside '::::tabs'; the tabs need more colons than each ':::tab'");
+                if (block.Parent is MarkdownCustomContainerSyntax parent)
+                {
+                    var (parentInfo, _) = CleanInfo(parent, source, config, resolved);
+
+                    if (AsideExtension.ParseInfo(parentInfo).Kind == TabKind)
+                    {
+                        throw Error(block, tree, $"':::{info}' is inside ':::{parentInfo}'; close that tab with ':::' first");
+                    }
+                }
+
+                throw Error(block, tree, $"':::{info}' is not directly inside '::::tabs'; the tabs need more colons than each ':::tab'");
 
             default:
                 return false;
         }
     }
 
-    private static void WriteGroup(HtmlRenderer renderer, CustomContainer block, string info, string assetsUrl)
+    private static void WriteGroup(
+        MarkdownHtmlWriter writer,
+        MarkdownCustomContainerSyntax block,
+        MarkdownSyntaxTree tree,
+        string source,
+        string info,
+        DouzeAttributes? groupAttributes,
+        string assetsUrl,
+        MarkdownPipelineConfig config,
+        MarkdownRenderState state,
+        ResolvedAttributes? resolved)
     {
-        var group = Name(block, info);
-        var tabs = new List<(CustomContainer Block, string Label)>();
-        var colons = new string(':', block.OpeningFencedCharCount);
-        var state = (renderer as PooledHtmlRenderer)?.State;
-        var truncated = state is { Truncated: true };
+        var group = Name(block, tree, info);
+        var tabs = new List<(MarkdownCustomContainerSyntax Block, string Label, DouzeAttributes? Attributes)>();
+        var openCount = block.OpeningFenceToken.Text.Length;
+        var colons = new string(':', openCount);
+        var truncated = state.Truncated;
 
-        foreach (var child in block)
+        foreach (var child in block.Blocks)
         {
-            if (child is HtmlBlock { Type: HtmlBlockType.Comment })
+            if (child is MarkdownHtmlBlockSyntax html && html.Html.AsSpan().TrimStart().StartsWith("<!--", StringComparison.Ordinal))
             {
                 continue;
             }
 
-            if (child is not CustomContainer tab || Info(tab) is var tabInfo && AsideExtension.ParseInfo(tabInfo).Kind != TabKind)
+            if (child is not MarkdownCustomContainerSyntax tab)
             {
-                throw Error(child, $"'{colons}{info}' can only contain ':::tab[Label]' blocks");
+                throw Error(child, tree, $"'{colons}{info}' can only contain ':::tab[Label]' blocks");
             }
 
-            if (Name(tab, tabInfo) is not { } label)
+            var (tabInfo, tabAttrs) = CleanInfo(tab, source, config, resolved);
+
+            if (AsideExtension.ParseInfo(tabInfo).Kind != TabKind)
             {
-                throw Error(tab, "a tab needs a label: ':::tab[Label]'");
+                throw Error(child, tree, $"'{colons}{info}' can only contain ':::tab[Label]' blocks");
             }
 
-            if (tab.ClosingFencedCharCount == 0 && !truncated)
+            if (Name(tab, tree, tabInfo) is not { } label)
             {
-                throw Error(tab, block.OpeningFencedCharCount <= tab.OpeningFencedCharCount
+                throw Error(tab, tree, "a tab needs a label: ':::tab[Label]'");
+            }
+
+            if (tab.ClosingFenceToken.Text.Length == 0 && !truncated)
+            {
+                throw Error(tab, tree, openCount <= tab.OpeningFenceToken.Text.Length
                     ? $"'{colons}{info}' needs more colons than the ':::{tabInfo}' inside it, or the first ':::' closes both"
                     : $"':::{tabInfo}' is not closed; add ':::' after its content");
             }
 
             if (tabs.Exists(x => x.Label == label))
             {
-                throw Error(tab, $"two tabs of the same group are named '{label}'");
+                throw Error(tab, tree, $"two tabs of the same group are named '{label}'");
             }
 
-            tabs.Add((tab, label));
+            tabs.Add((tab, label, tabAttrs));
         }
 
-        if (block.ClosingFencedCharCount == 0 && !truncated)
+        if (block.ClosingFenceToken.Text.Length == 0 && !truncated)
         {
-            throw Error(block, $"'{colons}{info}' is not closed; add '{colons}' after its last tab");
+            throw Error(block, tree, $"'{colons}{info}' is not closed; add '{colons}' after its last tab");
         }
 
         if (tabs.Count == 0)
@@ -93,73 +123,127 @@ internal static class TabsMarkup
                 return;   // cut before the first tab
             }
 
-            throw Error(block, $"'{colons}{info}' has no ':::tab[Label]' block");
+            throw Error(block, tree, $"'{colons}{info}' has no ':::tab[Label]' block");
         }
 
-        renderer.EnsureLine();
+        writer.EnsureNewLine();
 
-        if (state is { HasTabs: false })
+        if (!state.HasTabs)
         {
             state.HasTabs = true;
-            renderer.Write("<link rel=\"stylesheet\" href=\"").WriteEscape(assetsUrl).WriteLine("tabs.css\">");
-            renderer.Write("<script src=\"").WriteEscape(assetsUrl).WriteLine("tabs.js\"></script>");
+            writer.WriteRawHtml("<link rel=\"stylesheet\" href=\"");
+            writer.WriteAttributeValue(assetsUrl);
+            writer.WriteRawHtml("tabs.css\">\n");
+            writer.WriteRawHtml("<script src=\"");
+            writer.WriteAttributeValue(assetsUrl);
+            writer.WriteRawHtml("tabs.js\"></script>\n");
         }
 
-        renderer.Write("<div").WriteAttributes(Attributes(block, "douze-tabs"));
+        writer.WriteRawHtml("<div");
+        WriteDivAttributes(writer, groupAttributes, "douze-tabs");
 
         if (group != null)
         {
-            renderer.Write(" data-group=\"").WriteEscape(group).Write('"');
+            writer.WriteRawHtml(" data-group=\"");
+            writer.WriteAttributeValue(group);
+            writer.WriteRawHtml("\"");
         }
 
-        renderer.WriteLine(">");
+        writer.WriteRawHtml(">\n");
 
-        var implicitParagraph = renderer.ImplicitParagraph;
-        renderer.ImplicitParagraph = false;
-
-        foreach (var (tab, label) in tabs)
+        foreach (var (tab, label, tabAttrs) in tabs)
         {
-            renderer.Write("<div").WriteAttributes(Attributes(tab, "douze-tabs__panel")).WriteLine(">");
-            renderer.Write("<div class=\"douze-tabs__label\">").WriteEscape(label).WriteLine("</div>");
-            renderer.WriteChildren(tab);
-            renderer.EnsureLine();
-            renderer.WriteLine("</div>");
+            writer.WriteRawHtml("<div");
+            WriteDivAttributes(writer, tabAttrs, "douze-tabs__panel");
+            writer.WriteRawHtml(">\n");
+            writer.WriteRawHtml("<div class=\"douze-tabs__label\">");
+            writer.WriteText(label);
+            writer.WriteRawHtml("</div>\n");
+            writer.WriteBlocks(tab.Blocks);
+            writer.EnsureNewLine();
+            writer.WriteRawHtml("</div>\n");
         }
 
-        renderer.ImplicitParagraph = implicitParagraph;
-        renderer.WriteLine("</div>");
+        writer.WriteRawHtml("</div>\n");
     }
 
-    /// <summary>
-    /// The generic attributes of a container (<c>{#some-id .wide}</c>), with <paramref name="cls"/> in place of the class
-    /// that Markdig derives from the info string.
-    /// </summary>
-    private static HtmlAttributes Attributes(CustomContainer block, string cls)
+    private static void WriteDivAttributes(MarkdownHtmlWriter writer, DouzeAttributes? attributes, string cls)
     {
-        var attributes = block.TryGetAttributes();
-        var result = new HtmlAttributes { Id = attributes?.Id, Properties = attributes?.Properties, Classes = [cls] };
-        result.Classes.AddRange(attributes?.Classes?.Where(x => x != block.Info) ?? []);
-        return result;
+        if (attributes == null)
+        {
+            writer.WriteRawHtml(" class=\"");
+            writer.WriteAttributeValue(cls);
+            writer.WriteRawHtml("\"");
+            return;
+        }
+
+        attributes.WriteTo(writer, extraClass: cls, extraClassFirst: true);
     }
 
-    // Markdig splits the info string at the first space.
-    private static string Info(CustomContainer block) => (string.IsNullOrEmpty(block.Arguments) ? block.Info ?? "" : $"{block.Info} {block.Arguments}").Trim();
+    internal static (string Info, DouzeAttributes? Attributes) CleanInfo(MarkdownCustomContainerSyntax block, string source, MarkdownPipelineConfig config, ResolvedAttributes? resolved)
+    {
+        var rawInfo = RawInfo(block, source);
+        DouzeAttributes? lineAttrs = null;
+
+        if (config.HasAttributes && rawInfo.Contains('{'))
+        {
+            AttributesExtension.TryTakeFromLine(rawInfo, out rawInfo, out lineAttrs);
+        }
+
+        var blockAttrs = resolved?.TryGet(block);
+        DouzeAttributes? merged = null;
+
+        if (lineAttrs != null || blockAttrs != null)
+        {
+            merged = new DouzeAttributes();
+
+            if (lineAttrs != null)
+            {
+                merged.MergeFrom(lineAttrs);
+            }
+
+            if (blockAttrs != null)
+            {
+                merged.MergeFrom(blockAttrs);
+            }
+        }
+
+        return (rawInfo.Trim(), merged);
+    }
+
+    internal static string RawInfo(MarkdownCustomContainerSyntax block, string source)
+    {
+        var start = block.OpeningFenceToken.Span.End;
+
+        if (start >= 0 && start <= source.Length)
+        {
+            var end = source.AsSpan(start).IndexOfAny('\r', '\n');
+            var line = end < 0 ? source.AsSpan(start) : source.AsSpan(start, end);
+            return line.Trim().ToString();
+        }
+
+        return (string.IsNullOrEmpty(block.Arguments) ? block.Name ?? "" : $"{block.Name} {block.Arguments}").Trim();
+    }
 
     /// <summary>
     /// The text in brackets after the kind, or after a space, like the title of an aside.
     /// </summary>
-    private static string? Name(CustomContainer block, string info)
+    private static string? Name(MarkdownCustomContainerSyntax block, MarkdownSyntaxTree tree, string info)
     {
         var (kind, name) = AsideExtension.ParseInfo(info);
 
         // Braces that are not attributes (AttributesExtension) are text: part of a name, or left after the brackets.
         if (info.Contains('[') && !info.EndsWith(']'))
         {
-            throw Error(block, $"cannot read ':::{info}'; write ':::{kind}[Name]', without text after the ']'");
+            throw Error(block, tree, $"cannot read ':::{info}'; write ':::{kind}[Name]', without text after the ']'");
         }
 
         return name;
     }
 
-    private static MarkdownException Error(Block block, string reason) => new(block.Line + 1, block.Column + 1, reason);
+    private static MarkdownException Error(MarkdownBlockSyntax block, MarkdownSyntaxTree tree, string reason)
+    {
+        var pos = tree.GetLineSpan(block.Span).Start;
+        return new MarkdownException(pos.Line + 1, pos.Character + 1, reason);
+    }
 }
