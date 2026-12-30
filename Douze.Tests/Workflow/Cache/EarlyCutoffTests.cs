@@ -429,4 +429,101 @@ public class EarlyCutoffTests : CacheTestBase
 
         Assert.Equal(["y", "z"], Executed(await BuildCachedAsync(workflow), "search"));
     }
+
+    private static WorkflowDefinition GroupedSearch(string groupBy) => Douze.Workflow.Yaml.WorkflowLoader.Load($$$"""
+        steps:
+          data: { inputs: "_data/**", uses: data, with: { scope: site } }
+          pages: { inputs: "_content/**", needs: data, uses: frontmatter }
+          search: { needs: pages, uses: minisearch, group-by: "{{{groupBy}}}", with: { output: "{group}", assets: false } }
+          write: { needs: search, uses: write }
+        """, "douze.yml").Workflow!;
+
+    private static bool[] MetadataRead(BuildResult result) => [.. result["pages"].Results.SelectMany(x => x.Files).Select(x => x.Metadata.IsLoaded)];
+
+    /// <summary>
+    /// Nothing changed: the group of each page comes from the cache, without reading the metadata of the page.
+    /// </summary>
+    [Fact]
+    public async Task TheKeysOfUnchangedPagesAreNotComputedAgain()
+    {
+        var workflow = GroupedSearch("{{ data.lang | default: data.fallback }}");
+        await Source.WriteTextFileAsync("/_data/fallback.yml", "en");
+        await Source.WriteTextFileAsync("/_content/a.html", "---\nlang: fi\n---\na");
+        await Source.WriteTextFileAsync("/_content/b.html", "b");
+        await BuildCachedAsync(workflow);
+
+        var second = await BuildCachedAsync(workflow);
+        Assert.Empty(StepsThatRan(second));
+        Assert.Equal([false, false], MetadataRead(second));
+        Assert.Equal(["en", "fi"], second["search"].Results.Select(x => x.Key.Unit).Order(StringComparer.Ordinal));
+
+        // The data that a key read.
+        await Source.WriteTextFileAsync("/_data/fallback.yml", "sv");
+        Site = null;
+        var third = await BuildCachedAsync(workflow);
+        Assert.Equal(["sv"], Executed(third, "search"));
+
+        // The metadata of a page.
+        await Source.WriteTextFileAsync("/_content/a.html", "---\nlang: de\n---\na");
+        Site = null;
+        var fourth = await BuildCachedAsync(workflow);
+        Assert.Equal(["de"], Executed(fourth, "search"));
+
+        // The content of a page, which its key cannot read.
+        await Source.WriteTextFileAsync("/_content/b.html", "b 2");
+        Site = null;
+        Assert.Equal(["sv"], Executed(await BuildCachedAsync(workflow), "search"));
+        Assert.Contains("b 2", await OutputAsync("/sv/index.json"));
+    }
+
+    [Fact]
+    public async Task KeysThatReadTheClockAreComputedAgain()
+    {
+        var workflow = GroupedSearch("{{ 'now' | date: '%Y' }}");
+        await Source.WriteTextFileAsync("/_content/a.html", "a");
+
+        async Task<string> GroupAsync(int year)
+        {
+            Site = null;
+            var result = await BuildAsync(workflow, Options(date: new DateTimeOffset(year, 6, 1, 0, 0, 0, TimeSpan.Zero)));
+            Assert.True(result.Succeeded);
+            return Assert.Single(result["search"].Results).Key.Unit;
+        }
+
+        Assert.Equal("2025", await GroupAsync(2025));
+        Assert.Equal("2026", await GroupAsync(2026));
+    }
+
+    /// <summary>
+    /// A page changes: the links and the metadata of the others are read together, and found broken as in a clean build.
+    /// </summary>
+    [Fact]
+    public async Task LinksOfUnchangedPagesAreCheckedAgain()
+    {
+        var workflow = Douze.Workflow.Yaml.WorkflowLoader.Load("""
+            steps:
+              pages: { inputs: "_content/**", uses: frontmatter }
+              links: { needs: pages, uses: links }
+              check: { needs: links, uses: check-links, with: { errors: warn } }
+              write: { needs: links, uses: write }
+            """, "douze.yml").Workflow!;
+
+        // Enough links for a list that the cache stores apart.
+        var links = string.Concat(Enumerable.Range(0, 80).Select(i => $"<p id=\"p{i}\"><a href=\"/_content/{i}.html#p{i}\">{i}</a></p>"));
+
+        for (var i = 0; i < 80; i++)
+        {
+            await Source.WriteTextFileAsync($"/_content/{i}.html", links);
+        }
+
+        await BuildCachedAsync(workflow);
+        Assert.Empty(Messages);
+
+        await Source.WriteTextFileAsync("/_content/7.html", "<p id=\"other\"></p>");
+        Site = null;
+        var second = await BuildCachedAsync(workflow);
+
+        Assert.Equal(["/7.html"], Executed(second, "links").Select(x => x[x.LastIndexOf('/')..]));
+        Assert.Equal(79, Messages.Count(x => x.Message.Contains("missing anchor '#p7' in '/_content/7.html'", StringComparison.Ordinal)));
+    }
 }

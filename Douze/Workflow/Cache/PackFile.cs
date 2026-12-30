@@ -9,11 +9,12 @@ namespace Douze.Workflow.Cache;
 internal readonly record struct BlobLocation(int Pack, long Offset, int Length);
 
 /// <summary>
-/// An append-only file of blobs. A build writes the blobs of the units it runs to a new pack, then the index makes them
-/// visible: a build that stops before saving its index leaves a pack nobody references, deleted by the next build.
-/// Thousands of small files would cost a file creation each, which is what limits writing a site (benchmark finding 4).
-/// Read-only packs use <see cref="FileOptions.RandomAccess"/> and pooled buffers for stream reads to avoid kernel
-/// readahead waste and per-blob array allocations without bloating process RSS via memory mapping.
+/// An append-only file of blobs. A build writes the blobs of the units it runs to new packs (file contents in one,
+/// metadata, nodes and memos in another), then the index makes them visible: a build that stops before saving its index
+/// leaves packs nobody references, deleted by the next build. Thousands of small files would cost a file creation each,
+/// which is what limits writing a site (benchmark finding 4). Read-only packs use <see cref="FileOptions.RandomAccess"/>
+/// and pooled buffers for stream reads to avoid kernel readahead waste and per-blob array allocations without bloating
+/// process RSS via memory mapping.
 /// </summary>
 internal sealed class PackFile : IDisposable
 {
@@ -122,6 +123,15 @@ internal sealed class PackFile : IDisposable
     }
 
     /// <summary>
+    /// Reads the bytes at <paramref name="offset"/>, which can hold several blobs.
+    /// </summary>
+    public void Read(long offset, Span<byte> destination)
+    {
+        ValidateRange(offset, destination.Length);
+        ReadInto(offset, destination);
+    }
+
+    /// <summary>
     /// Reads a blob into a pooled buffer and passes a <see cref="Stream"/> over it to <paramref name="reader"/>,
     /// avoiding a GC allocation per deserialized metadata or node blob.
     /// </summary>
@@ -224,13 +234,18 @@ internal sealed class PackFile : IDisposable
     {
         lock (_lock)
         {
-            if (_writable && _writeBuffer != null)
+            try
             {
-                FlushLocked();
-                _writeBuffer = null;
+                if (_writable && _writeBuffer != null)
+                {
+                    FlushLocked();
+                }
             }
-
-            _handle.Dispose();
+            finally
+            {
+                _writeBuffer = null;
+                _handle.Dispose();
+            }
         }
     }
 }

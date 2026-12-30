@@ -74,6 +74,22 @@ internal sealed class Metadata
     /// </summary>
     public bool IsLoaded => _load == null;
 
+    /// <summary>
+    /// Sets the values of metadata created with <see cref="FromLoader"/> that were read ahead of the first access. Ignored
+    /// when they are in memory.
+    /// </summary>
+    public void SetLoaded(NodeObject own, FPath directory)
+    {
+        lock (_lock)
+        {
+            if (_load != null)
+            {
+                (_own, _directory) = (own, directory);
+                _load = null;
+            }
+        }
+    }
+
     public Hash128 Hash
     {
         get
