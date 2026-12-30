@@ -94,6 +94,14 @@ internal static partial class SnippetExtension
                 {
                     case MarkdownExtensionBlockSyntax { Name: Name }:
                         var start = StartOf(node);
+
+                        // It would replace the checkbox, which a fence cannot follow either.
+                        if (node.Parent is MarkdownListItemSyntax { IsTask: true } task && !text.AsSpan(task.Span.Start, start - task.Span.Start).Contains('\n'))
+                        {
+                            var (row, column) = PositionOf(node, start);
+                            throw new MarkdownException(row, column, "snippet: an import cannot follow the checkbox of a task on its line: put it below, after an empty line");
+                        }
+
                         var line = LineAt(start);
                         (snippets ??= new(ReferenceEqualityComparer.Instance))[node] = Create(SnippetLine.Parse(line, config.HasAttributes)!, start, line.Length, PositionOf(node, start), isInCell: cellLine != null, isTab: IsTab(node, text), config);
                         break;
@@ -197,8 +205,8 @@ internal static partial class SnippetExtension
                 var start = snippet.Start;
                 var code = await ReadAsync(snippet, files, directory, dependencies);
                 var lineStart = start == 0 ? 0 : markdown.LastIndexOf('\n', start - 1) + 1;
-                var prefix = TagPosition.PrefixOf(markdown.AsSpan(lineStart, start - lineStart));
-                edits.Add((start, snippet.Length, Fence(snippet, code).Replace("\n", "\n" + prefix, StringComparison.Ordinal)));
+                var (kept, opening, prefix) = PlaceOf(block, markdown.AsSpan(lineStart, start - lineStart));
+                edits.Add((lineStart + kept, start + snippet.Length - lineStart - kept, opening + Fence(snippet, code).Replace("\n", "\n" + prefix, StringComparison.Ordinal)));
                 container = Math.Max(container, Lengthen(block, ':', LongestEnd(code, ':') + 1));
                 figure = Math.Max(figure, Lengthen(block, '^', LongestEnd(code, '^') + 1));
             }
@@ -289,6 +297,48 @@ internal static partial class SnippetExtension
             MarkdownFigureSyntax figure => (figure.OpeningFenceToken, figure.ClosingFenceToken),
             _ => default,
         };
+    }
+
+    /// <summary>
+    /// Where a fence goes after the text <paramref name="before"/> it on its line: how much of that text stays, what is
+    /// before the fence instead of the rest, and the prefix that keeps the next lines in the same containers: that of
+    /// <see cref="TagPosition.PrefixOf"/>, and what the marker of a footnote (<c>[^1]:</c>) or of a definition (<c>:</c>)
+    /// needs, which only a block can follow.
+    /// </summary>
+    private static (int Kept, string Opening, string Prefix) PlaceOf(SyntaxNode block, ReadOnlySpan<char> before)
+    {
+        // It has the length of the text it is for.
+        var prefix = TagPosition.PrefixOf(before);
+
+        if (prefix.Length == before.Length)
+        {
+            return (before.Length, "", prefix);
+        }
+
+        // The next lines have 4 spaces from the container that the marker is in.
+        const string indentation = "    ";
+
+        // Only at the start of a page. On its line, the space after the marker would count as that of the fence.
+        if (before[prefix.Length] == '[')
+        {
+            var end = before.IndexOf("]:", StringComparison.Ordinal) + 2;
+            var rest = before[end..].TrimStart(" \t");
+            return (end, $"\n{indentation}{rest}", indentation + TagPosition.PrefixOf(rest));
+        }
+
+        var marker = prefix.Length + 1;
+        var after = before[marker..].TrimStart(" \t");
+
+        if (!block.Ancestors().SkipWhile(x => x is not MarkdownDefinitionItemSyntax).Skip(1)
+            .Any(x => x is MarkdownListItemSyntax or MarkdownFootnoteDefinitionSyntax or MarkdownDefinitionItemSyntax))
+        {
+            // Or those of the text after the marker, when it is indented more. A space after the '>' of a quote is part of it.
+            var container = prefix.TrimEnd(' ').Length;
+            container += container > 0 && container < prefix.Length ? 1 : 0;
+            prefix = prefix[..container].PadRight(Math.Max(container, prefix.Length + 2 - indentation.Length));
+        }
+
+        return (marker, $" {after}", prefix + indentation + TagPosition.PrefixOf(after));
     }
 
     /// <summary>

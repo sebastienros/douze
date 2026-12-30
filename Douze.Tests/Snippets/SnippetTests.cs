@@ -447,6 +447,50 @@ public class SnippetTests : CacheTestBase
         Assert.Equal(html, await RenderAsync(markdown, options: options));
     }
 
+    /// <summary>
+    /// The fence stays in the footnote or the definition whose marker is before the import.
+    /// </summary>
+    [Theory]
+    [InlineData("x[^n]\n\n[^n]: <<< @/a.cs\n\nafter\n", "x[^n]\n\n[^n]:\n    ```cs\n    a\n    \n    b\n        c\n    ```\n\nafter\n")]
+    [InlineData("x[^n]\n\n   [^n]:  - <<< @/a.cs\n\n    more\n", "x[^n]\n\n   [^n]:\n    - ```cs\n      a\n      \n      b\n          c\n      ```\n\n    more\n")]
+    [InlineData("x[^n]\n\n[^n]: > - <<< @/a.cs\n\nafter\n", null)]
+    [InlineData("x[^n]\n\n[^n]:   <<< @/a.cs\n\nafter\n", null)]
+    [InlineData("term\n: <<< @/a.cs\n\nafter\n", "term\n: ```cs\n    a\n    \n    b\n        c\n    ```\n\nafter\n")]
+    [InlineData("term\n  :   <<< @/a.cs\n  : <<< @/a.cs\n\nafter\n", null)]
+    [InlineData("term\n   : <<< @/a.cs\n\nafter\n", null)]
+    [InlineData("term\n:\t<<< @/a.cs\n\nafter\n", null)]
+    [InlineData("term\n   :   - <<< @/a.cs\n\nafter\n", null)]
+    [InlineData(">   term\n>   :  <<< @/a.cs\n\nafter\n", null)]
+    [InlineData("- a\n\n  term\n  :  <<< @/a.cs\n\nafter\n", null)]
+    [InlineData("term\n  : - <<< @/a.cs\n\nafter\n", null)]
+    [InlineData("> term\n> : <<< @/a.cs\n\nafter\n", null)]
+    [InlineData("- term\n  : <<< @/a.cs\n\nafter\n", null)]
+    [InlineData("x[^n]\n\n[^n]: term\n    : <<< @/a.cs\n\nafter\n", null)]
+    [InlineData("- [ ] a\n\n  <<< @/a.cs\n\nafter\n", null)]
+    public async Task AnImportStaysInItsFootnoteOrDefinition(string page, string? expected)
+    {
+        await Source.WriteTextFileAsync("/a.cs", "a\n\nb\n    c");
+
+        var html = await RenderAsync(page);
+        var markdown = await RenderAsync($"---\nmarkdown: false\n---\n{page}", output: "/page/index.md");
+
+        Assert.Contains("a\n\nb\n    c\n</code>", html);
+        Assert.Equal(expected ?? markdown, markdown);
+        Assert.Equal(html, await RenderAsync(markdown));
+    }
+
+    [Fact]
+    public async Task AnImportAfterACheckboxIsAnError()
+    {
+        await Source.WriteTextFileAsync("/a.cs", "a");
+        await Source.WriteTextFileAsync("/_content/page.md", "text\n\n- [ ] <<< @/a.cs\n");
+        await DetectAsync();
+
+        var result = await BuildAsync();
+
+        Assert.Contains("/page/index.md(3,7): snippet: an import cannot follow the checkbox of a task on its line", Assert.Single(result.Errors).ToString());
+    }
+
     [Fact]
     public async Task AnImportOfACodeGroupWithAQuoteThatIsNotClosed()
     {
