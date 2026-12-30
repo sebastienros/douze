@@ -205,7 +205,7 @@ public class WasmStepTests : StepTestBase
     [Fact]
     public async Task TransformsTextWithCompiledWasmBinary()
     {
-        var wasmBytes = WasmRuntime.WatToWasm(UppercaseWat);
+        var wasmBytes = WasmRuntime.WatToWasm(UppercaseWat, TestContext.Current.CancellationToken);
         await Source.WriteFileAsync("/plugins/upper.wasm", wasmBytes);
         await Source.WriteTextFileAsync("/pages/hello.md", "---\ntitle: Hi\n---\nhello world");
 
