@@ -4,9 +4,18 @@ using Microsoft.Win32.SafeHandles;
 namespace Douze.Workflow.Cache;
 
 /// <summary>
-/// Where a blob is: its pack, its offset and its length.
+/// Where a blob is: its pack, its offset and its length. A virtual blob (<see cref="Virtual"/>) has no pack bytes of
+/// its own; its bytes are assembled from its children.
 /// </summary>
-internal readonly record struct BlobLocation(int Pack, long Offset, int Length);
+internal readonly record struct BlobLocation(int Pack, long Offset, int Length)
+{
+    /// <summary>
+    /// No pack bytes: a virtual blob whose bytes are assembled from its children (a large text stored in pieces).
+    /// </summary>
+    public static readonly BlobLocation Virtual = new(-1, 0, 0);
+
+    public bool IsVirtual => Pack == Virtual.Pack;
+}
 
 /// <summary>
 /// An append-only file of blobs. A build writes the blobs of the units it runs to new packs (file contents in one,

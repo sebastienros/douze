@@ -1882,7 +1882,9 @@ A version mismatch in `index.json` discards the cache.
   synthetic site has about 130,000 blobs per clean build; creating that many files would cost what writing the site
   costs (benchmark finding 4). *Since then,* a build writes two packs: the contents of files, and the rest (metadata,
   nodes, memos), which is 20 times smaller and which some steps need for every page. Those steps ask for it at once
-  (`BuildCache.LoadMetadata`, `ReadMemos`), and the cache reads close blobs together, in the order of the pack.
+  (`BuildCache.LoadMetadata`, `ReadMemos`), and the cache reads close blobs together, in the order of the pack. A text of
+  1 MB or more, like the search index, is stored in pieces of about 80 KB, cut where its content says so
+  (`ContentPieces`): the version after an edit shares with the previous one the pieces that did not change.
 - **A binary index, not `index.json`.** The 32k synthetic site has about 225,000 units; its index is 33 MB with every
   string stored once (`CacheIndex`), and JSON would be several times larger and slower to read at the start of every
   build. There is no `CacheJsonContext`.
