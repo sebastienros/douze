@@ -383,8 +383,8 @@ internal static partial class SnippetExtension
         return builder.ToString();
     }
 
-    // A word that starts like an id or a class is not a language.
-    [GeneratedRegex(@"^[^\s={}""'/.#][^\s={}""'/]*(?=\s|$)", RegexOptions.CultureInvariant)]
+    // A word that starts like an id or a class is not a language, nor is the key of an option (frame = terminal).
+    [GeneratedRegex(@"^[^\s={}""'/.#][^\s={}""'/]*(?=\s|$)(?!\s*=)", RegexOptions.CultureInvariant)]
     private static partial Regex Language();
 
     /// <summary>
