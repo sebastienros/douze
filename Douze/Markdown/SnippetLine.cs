@@ -226,4 +226,10 @@ internal sealed record SnippetLine(IReadOnlyList<SnippetSource> Sources, string 
 /// </summary>
 /// <param name="Path">The path of the file, with <c>/</c>.</param>
 /// <param name="Region">The name of the region, or those of several with <c>+</c> between them; null for the whole file.</param>
-internal sealed record SnippetSource(string Path, string? Region);
+internal sealed record SnippetSource(string Path, string? Region)
+{
+    /// <summary>
+    /// The name of the file, without its folders.
+    /// </summary>
+    public string Name => Path[(Path.LastIndexOf('/') + 1)..];
+}

@@ -48,6 +48,21 @@ public class TabsStepTests : CacheTestBase
     }
 
     [Fact]
+    public async Task ACodeGroupStaysMarkdownInATwinAndTabsInThePage()
+    {
+        const string group = ":::code-group\n```sh title=\"npm\"\nnpm install\n```\n```js\nlet a;\n```\n:::\n";
+        await Source.WriteTextFileAsync("/_content/a.md", group);
+        await Source.WriteTextFileAsync("/_content/b.md", "---\nmarkdown: false\npermalink: /b.md\n---\n" + group);
+        await UseMarkdownAsync();
+
+        await BuildCachedAsync();
+
+        Assert.Equal(["/a/index.html", "/assets/tabs/tabs.css", "/assets/tabs/tabs.js", "/b.md"], await OutputPathsAsync());
+        Assert.Equal(2, (await Output.ReadAllTextAsync("/a/index.html")).Split("douze-tabs__panel").Length - 1);
+        Assert.Equal(group, await Output.ReadAllTextAsync("/b.md"));
+    }
+
+    [Fact]
     public async Task TabsInAShortcodeAndInALayout()
     {
         await Source.WriteTextFileAsync("/_includes/shortcodes/box.liquid", "---\nblock: true\n---\n<div class=\"box\">{{ body }}</div>");

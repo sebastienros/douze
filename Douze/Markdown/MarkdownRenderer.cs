@@ -638,7 +638,7 @@ internal sealed class DouzeHtmlNodeRenderer(
                 return false;
 
             case MarkdownCustomContainerSyntax container when config.HasCustomContainers:
-                AsideExtension.WriteContainer(writer, container, tree, source, config, state, resolved, asideTitles, rewritten);
+                AsideExtension.WriteContainer(writer, container, tree, source, config, state, resolved, asideTitles, rewritten, snippets);
                 return true;
 
             case MarkdownAlertSyntax alert when config.HasAlerts:

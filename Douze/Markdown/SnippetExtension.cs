@@ -324,8 +324,7 @@ internal static partial class SnippetExtension
 
         if (lang.Length == 0)
         {
-            var path = import.Sources[0].Path;
-            var name = path[(path.LastIndexOf('/') + 1)..];
+            var name = import.Sources[0].Name;
             var extension = name[(name.LastIndexOf('.') + 1)..].ToLowerInvariant();
             lang = Languages.GetValueOrDefault(extension, extension);
         }

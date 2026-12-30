@@ -153,6 +153,59 @@ follow each other. It is also the name of the group for screen readers, so make 
 
 Give tabs inside a tab another name than the tabs around them when they share labels.
 
+### Code groups
+
+When every tab is a code fence, `:::code-group` makes each fence a tab, without a `:::tab` around it:
+
+````md
+:::code-group[Package manager]
+```bash title="npm"
+npm install --save-dev typescript
+```
+
+```bash title="pnpm"
+pnpm add --save-dev typescript
+```
+
+```json title="package.json" {3}
+{
+  "devDependencies": {
+    "typescript": "^5.9.0"
+  }
+}
+```
+:::
+````
+
+:::code-group[Package manager]
+
+```bash title="npm"
+npm install --save-dev typescript
+```
+
+```bash title="pnpm"
+pnpm add --save-dev typescript
+```
+
+```json title="package.json" {3}
+{
+  "devDependencies": {
+    "typescript": "^5.9.0"
+  }
+}
+```
+
+:::
+
+- A tab is named by the `title` of its fence, or by its language when it has none. Two fences of a group cannot have the
+  same name.
+- The name in brackets is optional, as for `::::tabs`, and groups of the same name change together, those of `::::tabs`
+  too.
+- The other options of a fence work as they do elsewhere. The [highlight step](syntax-highlighting.md) leaves out the
+  title and the terminal frame, which the tab replaces.
+- A fence with a `:::` line needs a group with more colons: `::::code-group`.
+- An [import of code](#import-code) is a tab too, named by its title, or by its first file when it has none.
+
 ### Links, keyboard, print and search
 
 - A link to a heading or an id inside a tab opens that tab: [on Windows](markdown.md#on-windows) goes to the second tab above,

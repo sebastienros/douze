@@ -253,6 +253,18 @@ test("never paints another tab while the page loads", async ({ page, baseURL }) 
   }
 });
 
+test("the code of a code group fills its tab, without another title", async ({ page }) => {
+  await page.goto(guide);
+  const list = page.locator(".douze-tabs--code");
+  await expect(list.getByRole("tab")).toHaveText(["npm", "pnpm", "package.json"]);
+  await tab(list, "package.json").click();
+  const panel = list.getByRole("tabpanel");
+  await expect(panel).toHaveCount(1);
+  await expect(panel.locator("figcaption")).toHaveCount(0);
+  const [outer, inner] = [(await panel.boundingBox())!, (await panel.locator("figure").boundingBox())!];
+  expect(inner).toEqual(outer);
+});
+
 test("print shows every panel under its label", async ({ page }) => {
   await page.goto(install);
   await expect(group(page)).toBeVisible();

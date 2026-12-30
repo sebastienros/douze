@@ -1,9 +1,13 @@
+using Douze.Highlighting;
+using Meziantou.Framework.Language;
 using Meziantou.Framework.Markdown;
 
 namespace Douze.Markdown;
 
 /// <summary>
-/// Renders <c>::::tabs[Group]</c> containers of <c>:::tab[Label]</c> containers (<c>customcontainers</c>). The HTML is
+/// Renders <c>::::tabs[Group]</c> containers of <c>:::tab[Label]</c> containers, and <c>:::code-group[Group]</c>
+/// containers of fences, each a tab named by its title or its language, and of imports of code
+/// (<see cref="SnippetExtension"/>), named by their title or their file (<c>customcontainers</c>). The HTML is
 /// every panel under its label, which is what a page without JavaScript, a printed page and a search index need;
 /// <c>tabs.js</c> makes it a tab list. The first tabs of a render load the script and the styles
 /// (<see cref="TabsAssets"/>), before the panels so that the browser never paints the wrong one.
@@ -12,6 +16,18 @@ internal static class TabsMarkup
 {
     public const string GroupKind = "tabs";
     public const string TabKind = "tab";
+    public const string CodeGroupKind = "code-group";
+
+    /// <summary>
+    /// The option in the meta of a fence that is a tab: the tab has its title and its frame, so highlighters write neither.
+    /// </summary>
+    public const string TabOption = "tab";
+
+    /// <summary>
+    /// Whether a kind of container is written here, and is not an aside.
+    /// </summary>
+    public static bool IsKind(ReadOnlySpan<char> kind) =>
+        kind.Equals(GroupKind, StringComparison.OrdinalIgnoreCase) || kind.Equals(TabKind, StringComparison.OrdinalIgnoreCase) || kind.Equals(CodeGroupKind, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Writes <paramref name="block"/> when it is a container of this syntax.
@@ -25,7 +41,8 @@ internal static class TabsMarkup
         string assetsUrl,
         MarkdownPipelineConfig config,
         MarkdownRenderState state,
-        ResolvedAttributes? resolved)
+        ResolvedAttributes? resolved,
+        Dictionary<SyntaxNode, Snippet>? snippets)
     {
         var (info, attrs) = CleanInfo(block, source, config, resolved);
 
@@ -33,6 +50,10 @@ internal static class TabsMarkup
         {
             case GroupKind:
                 WriteGroup(writer, block, tree, source, info, attrs, assetsUrl, config, state, resolved);
+                return true;
+
+            case CodeGroupKind:
+                WriteCodeGroup(writer, block, tree, info, attrs, assetsUrl, config, state, resolved, snippets);
                 return true;
 
             case TabKind:
@@ -67,14 +88,15 @@ internal static class TabsMarkup
         ResolvedAttributes? resolved)
     {
         var group = Name(block, tree, info);
-        var tabs = new List<(MarkdownCustomContainerSyntax Block, string Label, DouzeAttributes? Attributes)>();
+        var tabs = new List<(MarkdownBlockSyntax Block, string Label, DouzeAttributes? Attributes)>();
+        var labels = new HashSet<string>(StringComparer.Ordinal);
         var openCount = block.OpeningFenceToken.Text.Length;
         var colons = new string(':', openCount);
         var truncated = state.Truncated;
 
         foreach (var child in block.Blocks)
         {
-            if (child is MarkdownHtmlBlockSyntax html && html.Html.AsSpan().TrimStart().StartsWith("<!--", StringComparison.Ordinal))
+            if (IsSkipped(child, resolved))
             {
                 continue;
             }
@@ -103,7 +125,7 @@ internal static class TabsMarkup
                     : $"':::{tabInfo}' is not closed; add ':::' after its content");
             }
 
-            if (tabs.Exists(x => x.Label == label))
+            if (!labels.Add(label))
             {
                 throw Error(tab, tree, $"two tabs of the same group are named '{label}'");
             }
@@ -126,6 +148,126 @@ internal static class TabsMarkup
             throw Error(block, tree, $"'{colons}{info}' has no ':::tab[Label]' block");
         }
 
+        WritePanels(writer, "douze-tabs", group, groupAttributes, tabs, assetsUrl, state, tab => writer.WriteBlocks(((MarkdownCustomContainerSyntax)tab).Blocks));
+    }
+
+    private static void WriteCodeGroup(
+        MarkdownHtmlWriter writer,
+        MarkdownCustomContainerSyntax block,
+        MarkdownSyntaxTree tree,
+        string info,
+        DouzeAttributes? groupAttributes,
+        string assetsUrl,
+        MarkdownPipelineConfig config,
+        MarkdownRenderState state,
+        ResolvedAttributes? resolved,
+        Dictionary<SyntaxNode, Snippet>? snippets)
+    {
+        var group = Name(block, tree, info);
+        var tabs = new List<(MarkdownBlockSyntax Block, string Label, DouzeAttributes? Attributes)>();
+        var labels = new HashSet<string>(StringComparer.Ordinal);
+        var colons = new string(':', block.OpeningFenceToken.Text.Length);
+        var truncated = state.Truncated;
+
+        foreach (var child in block.Blocks)
+        {
+            if (IsSkipped(child, resolved))
+            {
+                continue;
+            }
+
+            if (snippets != null && snippets.TryGetValue(child, out var snippet))
+            {
+                // Files are told apart by their names: many have the same language.
+                var name = CodeMeta.ParseOrEmpty(snippet.Meta).GetString("title");
+                Add(child, string.IsNullOrWhiteSpace(name) ? snippet.Sources[0].Name : name.Trim());
+                continue;
+            }
+
+            if (child is not MarkdownCodeBlockSyntax { IsFenced: true } fence)
+            {
+                throw Error(child, tree, $"'{colons}{info}' can only contain code fences; use '::::tabs' for other content");
+            }
+
+            if (fence.ClosingFenceToken.Text.Length == 0 && !truncated)
+            {
+                throw Error(fence, tree, $"this fence is not closed in '{colons}{info}'; when its code has a '{colons}' line, give the group more colons");
+            }
+
+            var (language, meta, _) = CodeFenceRenderer.ReadInfo(fence, config);
+            var title = CodeMeta.ParseOrEmpty(meta).GetString("title");
+            var label = string.IsNullOrWhiteSpace(title) ? language : title.Trim();
+
+            if (label.Length == 0)
+            {
+                throw Error(fence, tree, "a fence of a code group needs a title or a language: '```sh title=\"npm\"'");
+            }
+
+            Add(fence, label);
+        }
+
+        if (block.ClosingFenceToken.Text.Length == 0 && !truncated)
+        {
+            throw Error(block, tree, $"'{colons}{info}' is not closed; add '{colons}' after its last fence");
+        }
+
+        if (tabs.Count == 0)
+        {
+            if (truncated)
+            {
+                return;   // cut before the first fence
+            }
+
+            throw Error(block, tree, $"'{colons}{info}' has no code fence");
+        }
+
+        WritePanels(writer, "douze-tabs douze-tabs--code", group, groupAttributes, tabs, assetsUrl, state, WriteCode);
+
+        void Add(MarkdownBlockSyntax tab, string label)
+        {
+            if (!labels.Add(label))
+            {
+                throw Error(tab, tree, $"two fences of the same code group are named '{label}'; give each its own title");
+            }
+
+            // Its attributes are those of its code, not of its panel.
+            tabs.Add((tab, label, null));
+        }
+
+        void WriteCode(MarkdownBlockSyntax tab)
+        {
+            var attributes = resolved?.TryGet(tab);
+
+            if (tab is MarkdownCodeBlockSyntax fence)
+            {
+                CodeFenceRenderer.Write(writer, fence, tree, config, state, attributes, isTab: true);
+            }
+            else
+            {
+                CodeFenceRenderer.WriteSnippet(writer, snippets![tab], config, state, attributes, isTab: true);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Whether a block of a group is not a tab: a comment, or the attributes of the next one.
+    /// </summary>
+    private static bool IsSkipped(MarkdownBlockSyntax block, ResolvedAttributes? resolved) =>
+        resolved?.IsSkippedBlock(block) == true || block is MarkdownHtmlBlockSyntax html && html.Html.AsSpan().TrimStart().StartsWith("<!--", StringComparison.Ordinal);
+
+    /// <summary>
+    /// Writes the panels under their labels.
+    /// </summary>
+    private static void WritePanels(
+        MarkdownHtmlWriter writer,
+        string cls,
+        string? group,
+        DouzeAttributes? groupAttributes,
+        List<(MarkdownBlockSyntax Block, string Label, DouzeAttributes? Attributes)> tabs,
+        string assetsUrl,
+        MarkdownRenderState state,
+        Action<MarkdownBlockSyntax> writeContent)
+    {
         writer.EnsureNewLine();
 
         if (!state.HasTabs)
@@ -140,7 +282,7 @@ internal static class TabsMarkup
         }
 
         writer.WriteRawHtml("<div");
-        WriteDivAttributes(writer, groupAttributes, "douze-tabs");
+        WriteDivAttributes(writer, groupAttributes, cls);
 
         if (group != null)
         {
@@ -159,7 +301,7 @@ internal static class TabsMarkup
             writer.WriteRawHtml("<div class=\"douze-tabs__label\">");
             writer.WriteText(label);
             writer.WriteRawHtml("</div>\n");
-            writer.WriteBlocks(tab.Blocks);
+            writeContent(tab);
             writer.EnsureNewLine();
             writer.WriteRawHtml("</div>\n");
         }
