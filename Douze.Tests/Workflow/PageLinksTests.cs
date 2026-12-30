@@ -4,6 +4,7 @@ using Douze.Nodes;
 using Douze.Progress;
 using Douze.Tests.Workflow.Cache;
 using Douze.Tests.Workflow.Watch;
+using Douze.Tests.Workflow.Steps;
 using Douze.Workflow;
 using Douze.Workflow.Watch;
 using Douze.Workflow.Yaml;
@@ -646,5 +647,44 @@ public class PageLinksTests : CacheTestBase
 
         var error = Assert.Throws<WorkflowValidationException>(() => WorkflowLoader.Load("markdown: { broken-links: error }", "douze.yml"));
         Assert.Contains("'broken-links' must be warn, fail or ignore", error.Message);
+    }
+
+    [Fact]
+    public async Task ACopyFollowsThePagesItLinksTo()
+    {
+        await Source.WriteTextFileAsync("/_content/docs/a.md", "[b](b.md)");
+        await Source.WriteTextFileAsync("/_content/docs/b.md", "B");
+        await Source.WriteTextFileAsync("/_content/docs/c.md", "C");
+        var workflow = ForkStepTests.LinkedTwins();
+        await BuildCachedAsync(workflow);
+
+        // Another page: the copy is reused.
+        await Source.WriteTextFileAsync("/_content/docs/c.md", "---\npermalink: /c/\n---\nC");
+        Assert.Empty(Executed(await BuildCachedAsync(workflow), "twins"));
+
+        await Source.WriteTextFileAsync("/_content/docs/b.md", "---\npermalink: /moved/\n---\nB");
+        var result = await BuildCachedAsync(workflow);
+        Assert.Equal(["/docs/a/index.md"], Executed(result, "twins"));
+        Assert.Equal("[b](/moved/index.html.md)", await StepTestBase.TextAsync(StepTestBase.Outputs(result["twins"]).Single(x => x.Path.FullName == "/copies/docs/a/index.html.md")));
+    }
+
+    [Fact]
+    public async Task ACopyWithRootRelativeLinksFollowsSiteUrl()
+    {
+        await Source.WriteTextFileAsync("/_data/site.yml", "title: Site");
+        await Source.WriteTextFileAsync("/_content/docs/a.md", "[r](/feed.xml)");
+        var workflow = ForkStepTests.LinkedTwins();
+        var initial = await BuildCachedAsync(workflow);
+        Assert.Equal("[r](/feed.xml)", await StepTestBase.TextAsync(StepTestBase.Outputs(initial["twins"]).Single(x => x.Path.FullName == "/copies/docs/a/index.html.md")));
+
+        // An unrelated key in site data: the copy is reused.
+        await Source.WriteTextFileAsync("/_data/site.yml", "title: Renamed");
+        Assert.Empty(Executed(await BuildCachedAsync(workflow), "twins"));
+
+        // Setting site.url: the copy rebuilds with an absolute url.
+        await Source.WriteTextFileAsync("/_data/site.yml", "title: Renamed\nurl: https://example.com/project/");
+        var updated = await BuildCachedAsync(workflow);
+        Assert.Equal(["/docs/a/index.md"], Executed(updated, "twins"));
+        Assert.Equal("[r](https://example.com/project/feed.xml)", await StepTestBase.TextAsync(StepTestBase.Outputs(updated["twins"]).Single(x => x.Path.FullName == "/copies/docs/a/index.html.md")));
     }
 }

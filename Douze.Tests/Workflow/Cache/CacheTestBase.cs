@@ -26,7 +26,7 @@ public abstract class CacheTestBase : SiteTestBase, IDisposable
         return result;
     }
 
-    internal BuildOptions Options(bool cache = true, int parallelism = 4, FailurePolicy failure = FailurePolicy.Default, bool warningsAsErrors = false) => new()
+    internal BuildOptions Options(bool cache = true, int parallelism = 4, FailurePolicy failure = FailurePolicy.Default, bool warningsAsErrors = false, DateTimeOffset? date = null) => new()
     {
         MaxDegreeOfParallelism = parallelism,
         KeepFiles = true,
@@ -37,6 +37,7 @@ public abstract class CacheTestBase : SiteTestBase, IDisposable
         Cancellation = TestContext.Current.CancellationToken,
         Failure = failure,
         WarningsAsErrors = warningsAsErrors,
+        Date = date,
     };
 
     /// <summary>

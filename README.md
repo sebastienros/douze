@@ -617,6 +617,7 @@ markdown: { needs: twins, uses: markdown, match: ["**/*.md", "!**/page.md"] }
 | `data` | none | merged over the copy's data; the copy's `url` is its path |
 | `content` | the file's | a template over the file's data, with the file's text as `content` |
 | `strip-regions` | `true` | replaces the raw regions of the copy (see "markdown") with what the shortcodes wrote, and the code it imports with fences |
+| `links` | none | the url of a link of the copy to another page, a template over the file's data and `link`, the url of that page (`"{{ link }}index.html.md"`); all relative and `api:` links are then rewritten, as absolute urls when the site has one |
 
 `uses: git` sets the dates and the authors of pages from the history of their files, following renames. It reads the
 history once, then the new commits only:

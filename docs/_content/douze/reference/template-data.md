@@ -70,6 +70,11 @@ already has its HTML url before the markdown step runs. Remove `index.html` for 
 
 A page does not see its own content as `content`.
 
+## link
+
+In a [fork step](steps/fork.md#links)'s `links` template, `link` is the url of the page a relative link leads to
+(`/guide/setup/`), without the query, the fragment, or percent-encoding.
+
 ## collections
 
 Published by the [collect step](steps/collect.md) (`collections` by default, or its `name`):

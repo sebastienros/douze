@@ -346,6 +346,77 @@ public sealed partial class ApiPagesTests : DotNetApiTestBase
         Assert.Contains($"<a href=\"{url}\">{text}</a>", await PageAsync("/guide/index.html"));
     }
 
+    [Theory]
+    [InlineData("[](api:Contoso.Widgets.Widget)", "[`Widget`](/api/contoso.widgets.widget/)")]
+    [InlineData("a <api:Contoso.Widgets.Bag{T}>.", "a [`Bag<T>`](/api/contoso.widgets.bag-1/).")]
+    [InlineData("[a *widget*](api:Contoso.Widgets.Widget \"Title\")", "[a *widget*](/api/contoso.widgets.widget/ \"Title\")")]
+    [InlineData("[`w`][w]\n\n[w]: api:Contoso.Widgets.Widget", "[`w`][w]\n\n[w]: /api/contoso.widgets.widget/")]
+    [InlineData("[](api:Contoso.Widgets.Widget.Resize(int,int))", "[`Widget.Resize`](/api/contoso.widgets.widget/#resize-system.int32-system.int32)")]
+    [InlineData("`<api:Contoso.Widgets.Widget>`", "`<api:Contoso.Widgets.Widget>`")]
+    public async Task LinksOfAMarkdownCopy(string markdown, string expected)
+    {
+        await CopySampleAsync();
+        await Source.WriteTextFileAsync("/_content/guide.md", markdown);
+        var with = StepTestBase.With(("permalink", "{{ url }}.md"), ("links", "{{ link }}index.html.md"));
+        var result = await BuildSuccessfullyAsync(StepTestBase.Workflow([.. DotNetSite().Steps.TakeWhile(x => x.Name != "markdown"), StepTestBase.Step("twins", "fork", needs: ["render"], match: ["**/*.md"], with: with)]));
+
+        Assert.Equal(expected, await StepTestBase.TextAsync(StepTestBase.Outputs(result["twins"]).Single(x => x.Path.FullName == "/guide/index.html.md")));
+    }
+
+    [Fact]
+    public async Task LinksOfAMarkdownCopyAreAbsoluteWithSiteUrl()
+    {
+        await CopySampleAsync();
+        await Source.WriteTextFileAsync("/_content/guide.md", "[](api:Contoso.Widgets.Widget) <api:Contoso.Widgets.Bag{T}> [w](api:Contoso.Widgets.Widget)");
+        Site = await SiteOptions.DetectAsync(Source, Output, null, null, settings: new SiteSettings { Url = "https://example.com/project/" });
+        var with = StepTestBase.With(("permalink", "{{ url }}.md"), ("links", "{{ link }}index.html.md"));
+        var workflow = StepTestBase.Workflow([.. DotNetSite().Steps.TakeWhile(x => x.Name != "markdown"), StepTestBase.Step("twins", "fork", needs: ["render"], match: ["**/*.md"], with: with)]);
+
+        var result = await BuildSuccessfullyAsync(workflow);
+        Assert.Equal(
+            "[`Widget`](https://example.com/project/api/contoso.widgets.widget/) [`Bag<T>`](https://example.com/project/api/contoso.widgets.bag-1/) [w](https://example.com/project/api/contoso.widgets.widget/)",
+            await StepTestBase.TextAsync(StepTestBase.Outputs(result["twins"]).Single(x => x.Path.FullName == "/guide/index.html.md")));
+    }
+
+    [Fact]
+    public async Task UnknownApiLinkInAMarkdownCopyReportsSourceLocation()
+    {
+        await CopySampleAsync();
+        await Source.WriteTextFileAsync("/_content/guide.md", "---\ntitle: Guide\n---\nIntro\n\nSee [](api:Contoso.Widgets.Wigdet).\n");
+        var with = StepTestBase.With(("permalink", "{{ url }}.md"), ("links", "{{ link }}index.html.md"));
+        var workflow = StepTestBase.Workflow([.. DotNetSite().Steps.TakeWhile(x => x.Name != "markdown"), StepTestBase.Step("twins", "fork", needs: ["render"], match: ["**/*.md"], with: with)]);
+
+        var result = await BuildAsync(workflow);
+
+        Assert.False(result.Succeeded);
+        var error = Assert.Single(result.Errors).ToString();
+        Assert.StartsWith("error: twins: /_content/guide.md(6,8): 'api:Contoso.Widgets.Wigdet' is not in the API reference; did you mean 'Contoso.Widgets.Widget'?", error);
+    }
+
+    [Fact]
+    public async Task ApiShortNamesWithBackticksAreFencedSafelyInMarkdownCopies()
+    {
+        await Source.WriteTextFileAsync("/_data/ref.json", """
+            {"url": "/api/", "namespaces": [{"name": "Lib", "url": "/api/lib/", "types": [
+              {"kind": "class", "name": "Foo`1", "url": "/api/lib.foo/"},
+              {"kind": "class", "name": "`Op`", "url": "/api/lib.op/"}]}]}
+            """);
+        await Source.WriteTextFileAsync("/_content/guide.md", "[](api:Lib.Foo`1) <api:Lib.`Op`>");
+
+        var site = SiteOf(StepTestBase.Step("data", "data", inputs: ["_data/**"], with: StepTestBase.With(("scope", "site"))));
+        var steps = site.Steps
+            .TakeWhile(x => x.Name != "markdown")
+            .Select(x => x.Name == "reference" ? StepTestBase.Step("reference", "api-pages", needs: ["data"], with: StepTestBase.With(("data", "ref"))) : x)
+            .Where(x => x.Name != "api");
+        var with = StepTestBase.With(("permalink", "{{ url }}.md"), ("links", "{{ link }}index.html.md"));
+        var workflow = StepTestBase.Workflow([.. steps, StepTestBase.Step("twins", "fork", needs: ["render"], match: ["**/*.md"], with: with)]);
+
+        var result = await BuildSuccessfullyAsync(workflow);
+        Assert.Equal(
+            "[``Foo`1``](/api/lib.foo/) [`` `Op` ``](/api/lib.op/)",
+            await StepTestBase.TextAsync(StepTestBase.Outputs(result["twins"]).Single(x => x.Path.FullName == "/guide/index.html.md")));
+    }
+
     [Fact]
     public async Task UnknownNamesAreErrorsWithTheirPositions()
     {

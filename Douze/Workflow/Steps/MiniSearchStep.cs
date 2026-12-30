@@ -111,11 +111,25 @@ internal sealed class MiniSearchStep : Step, IReduceStep, IGroupStep
     {
         var scopes = context.Scopes;
         var deps = context.Dependencies;
+        var cache = context.Build.Cache;
 
-        var parallel = new ParallelOptions { MaxDegreeOfParallelism = context.Build.MaxDegreeOfParallelism, CancellationToken = ct };
+        // The data of the pages that come from the cache is read together, before the loop that needs all of it.
+        if (cache != null && files.Count > 0)
+        {
+            var slots = context.Build.TakeFreeSlots(Math.Min(context.Build.MaxDegreeOfParallelism - 1, files.Count - 1));
 
-        // The data of the pages that come from the cache is read in parallel, before the loop that needs all of it.
-        Parallel.ForEach(files, parallel, static file => _ = file.Metadata.Own);
+            try
+            {
+                cache.LoadMetadata(files, [], slots + 1, ct);
+            }
+            finally
+            {
+                if (slots > 0)
+                {
+                    context.Build.Parallelism.Release(slots);
+                }
+            }
+        }
 
         // Filter candidates sequentially so DependencyTracker is never touched concurrently.
         var included = new List<(VirtualFile File, string Url, string? MetaTitle, string Keywords, Dictionary<string, string>? Extra, bool Symbol)>(files.Count);
@@ -144,31 +158,50 @@ internal sealed class MiniSearchStep : Step, IReduceStep, IGroupStep
         }
 
         // Extract HTML sections in parallel while preserving the sorted file order.
-        var extracted = new ExtractedPage[included.Count];
+        var extracted = new ExtractedPage?[included.Count];
 
         if (included.Count > 0)
         {
-            var cache = context.Build.Cache;
+            var slots = context.Build.TakeFreeSlots(Math.Min(context.Build.MaxDegreeOfParallelism - 1, included.Count - 1));
+            var parallelism = slots + 1;
 
-            // The index is made again when any page changes: the sections of the pages that did not are in the cache,
-            // which also saves reading their contents.
-            await Parallel.ForEachAsync(Enumerable.Range(0, included.Count), parallel, async (i, token) =>
+            try
             {
-                var content = included[i].File.Content;
-                var key = Hash128.Combine(_extraction, content.Hash);
+                List<Hash128>? keys = null;
 
-                if (cache != null && cache.TryGetMemo(Name, key, out var memo))
+                if (cache != null)
                 {
-                    extracted[i] = ExtractedPageCodec.Read(memo);
-                    return;
+                    keys = included.ConvertAll(x => Hash128.Combine(_extraction, x.File.Content.Hash));
+
+                    // The index is made again when any page changes: the sections of the pages that did not are in the cache,
+                    // which also saves reading their contents.
+                    cache.ReadMemos(Name, keys, parallelism, ct, (i, memo) => extracted[i] = ExtractedPageCodec.Read(memo));
                 }
 
-                extracted[i] = HtmlSearchExtractor.Extract(await content.ReadTextAsync(token), _levels, _indexCode, _ignoreClasses);
-                cache?.PutMemo(Name, key, ExtractedPageCodec.Write(extracted[i]));
+                var parallel = new ParallelOptions { MaxDegreeOfParallelism = parallelism, CancellationToken = ct };
 
-                // The site would be in memory otherwise.
-                content.Compact();
-            });
+                await Parallel.ForEachAsync(Enumerable.Range(0, included.Count).Where(i => extracted[i] == null), parallel, async (i, token) =>
+                {
+                    var content = included[i].File.Content;
+                    var page = HtmlSearchExtractor.Extract(await content.ReadTextAsync(token), _levels, _indexCode, _ignoreClasses);
+                    extracted[i] = page;
+
+                    if (cache != null)
+                    {
+                        cache.PutMemo(Name, keys![i], ExtractedPageCodec.Write(page));
+                    }
+
+                    // The site would be in memory otherwise.
+                    content.Compact();
+                });
+            }
+            finally
+            {
+                if (slots > 0)
+                {
+                    context.Build.Parallelism.Release(slots);
+                }
+            }
         }
 
         var documents = new List<SearchDocument>(included.Count * 2);
@@ -177,7 +210,7 @@ internal sealed class MiniSearchStep : Step, IReduceStep, IGroupStep
         for (var i = 0; i < included.Count; i++)
         {
             var entry = included[i];
-            var page = extracted[i];
+            var page = extracted[i]!.Value;
             var title = entry.MetaTitle ?? page.Title ?? FallbackTitle(entry.Url);
 
             if (page.Sections.Count == 0)

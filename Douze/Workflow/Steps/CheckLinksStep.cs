@@ -108,37 +108,53 @@ internal sealed class CheckLinksStep : Step, IReduceStep, IReplayObserver
         var broken = new List<Problem>();
         var external = new List<Problem>();
 
-        // Files are sorted by path and links by line: check files in parallel and merge in file order to stay deterministic.
-        if (files.Count >= 64)
+        var slots = files.Count > 1 ? context.Build.TakeFreeSlots(context.Build.MaxDegreeOfParallelism - 1) : 0;
+        var parallelism = slots + 1;
+
+        try
         {
-            var perFileBroken = new List<Problem>?[files.Count];
-            var perFileExternal = new List<Problem>?[files.Count];
+            // Every page is checked again when one changes: the links and anchors of the others come from the cache, read together.
+            context.Build.Cache?.LoadMetadata(files, _anchors ? [LinksStep.LinksKey, LinksStep.AnchorsKey] : [LinksStep.LinksKey], parallelism, ct);
 
-            Parallel.For(0, files.Count, new ParallelOptions { MaxDegreeOfParallelism = context.Build.MaxDegreeOfParallelism, CancellationToken = ct }, i =>
+            // Files are sorted by path and links by line: check files in parallel and merge in file order to stay deterministic.
+            if (files.Count >= 64)
             {
-                CheckFile(files[i], targets, anchorSets, ref perFileBroken[i], ref perFileExternal[i]);
-            });
+                var perFileBroken = new List<Problem>?[files.Count];
+                var perFileExternal = new List<Problem>?[files.Count];
 
-            for (var i = 0; i < files.Count; i++)
-            {
-                if (perFileBroken[i] is { } fileBroken)
+                Parallel.For(0, files.Count, new ParallelOptions { MaxDegreeOfParallelism = parallelism, CancellationToken = ct }, i =>
                 {
-                    broken.AddRange(fileBroken);
+                    CheckFile(files[i], targets, anchorSets, ref perFileBroken[i], ref perFileExternal[i]);
+                });
+
+                for (var i = 0; i < files.Count; i++)
+                {
+                    if (perFileBroken[i] is { } fileBroken)
+                    {
+                        broken.AddRange(fileBroken);
+                    }
+
+                    if (perFileExternal[i] is { } fileExternal)
+                    {
+                        external.AddRange(fileExternal);
+                    }
                 }
-
-                if (perFileExternal[i] is { } fileExternal)
+            }
+            else
+            {
+                for (var i = 0; i < files.Count; i++)
                 {
-                    external.AddRange(fileExternal);
+                    List<Problem>? fileBroken = broken;
+                    List<Problem>? fileExternal = external;
+                    CheckFile(files[i], targets, anchorSets, ref fileBroken, ref fileExternal);
                 }
             }
         }
-        else
+        finally
         {
-            for (var i = 0; i < files.Count; i++)
+            if (slots > 0)
             {
-                List<Problem>? fileBroken = broken;
-                List<Problem>? fileExternal = external;
-                CheckFile(files[i], targets, anchorSets, ref fileBroken, ref fileExternal);
+                context.Build.Parallelism.Release(slots);
             }
         }
 

@@ -63,6 +63,7 @@ steps:
     match: "**/*.md"
     with:
       permalink: "{{ url | replace: 'index.html', 'index.html.md' }}"
+      links: "{{ link }}index.html.md"
       data:
         markdown: false
   markdown:
@@ -77,6 +78,9 @@ steps:
 ```
 
 - `permalink` is a template over the page's data; `url` is the page's HTML path (`/guide/intro/index.html`).
+- `links` makes the links between pages lead from one copy to another, as absolute urls:
+  `[Setup](setup.md)` is `[Setup](https://example.com/guide/setup/index.html.md)` in the copy. See
+  [links](../reference/steps/fork.md#links) for pages that have no copy.
 - `data` is merged over the copy's data: `markdown: false` keeps the `markdown` step from rendering the copy to HTML,
   and since the copy is not an `.html` file, `layout` leaves it alone.
 - Code fences are not Liquid, so a page that shows `{{ }}` in a fence keeps it in its twin.

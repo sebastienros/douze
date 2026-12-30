@@ -1880,7 +1880,9 @@ A version mismatch in `index.json` discards the cache.
   hash) to a new pack file (`PackFile`), and the index makes them visible when it is saved (written to a temporary file
   and renamed): a build that stops before saving leaves a pack that nothing lists, deleted by the next build. The 32k
   synthetic site has about 130,000 blobs per clean build; creating that many files would cost what writing the site
-  costs (benchmark finding 4).
+  costs (benchmark finding 4). *Since then,* a build writes two packs: the contents of files, and the rest (metadata,
+  nodes, memos), which is 20 times smaller and which some steps need for every page. Those steps ask for it at once
+  (`BuildCache.LoadMetadata`, `ReadMemos`), and the cache reads close blobs together, in the order of the pack.
 - **A binary index, not `index.json`.** The 32k synthetic site has about 225,000 units; its index is 33 MB with every
   string stored once (`CacheIndex`), and JSON would be several times larger and slower to read at the start of every
   build. There is no `CacheJsonContext`.
@@ -1891,7 +1893,8 @@ A version mismatch in `index.json` discards the cache.
 - **What is stored.** For each unit that runs: its outputs (path, content hash and length, metadata hash, content
   type, source path and date) whose contents and metadata are stored unless they are those of an input (a replay takes
   them from the input), its dependency set (shared by every unit with the same set), and for a reduce unit its
-  contribution: each site scope's values as a node blob with the hashes of its keys, each folder scope's values. A
+  contribution: each site scope's values as a node blob with the hashes of its keys, each folder scope's values. The
+  keys that a `group-by` template gives to the files of a step are stored like a unit, unless it reads the clock. A
   replayed output reads its content and its metadata from the packs only if a step reads them; a replayed site scope
   reads its values only when a unit resolves one of its keys and runs (checking lookups needs the key hashes only).
 - **Source files** are not read when their length and modification time match the previous build's (`SourceStat`);
@@ -1906,7 +1909,8 @@ A version mismatch in `index.json` discards the cache.
 - **Retention.** A successful build keeps the units it used, replayed or ran: the results of an edited page's previous
   version, or of a deleted page, are dropped, so the cache does not grow with edits (switching between two branches
   rebuilds what differs). A failed or cancelled build keeps the previous units too. When less than half the bytes of
-  the packs are in use (and they hold more than 4 MB), the used blobs are copied to a new pack and the others deleted.
+  the packs are in use (and they hold more than 4 MB), the used blobs are copied to new packs and the others deleted.
+  *Since then,* the packs under 4 MB are also merged when there are more than 64 packs.
 - An index of another format or Douze version is discarded (info message); a damaged one is discarded with a
   warning, including an index whose packs are shorter than the blobs it places in them (the packs are not flushed to
   disk before the index is renamed into place, so a power loss can truncate one); a cache that another build holds

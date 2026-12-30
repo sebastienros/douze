@@ -81,7 +81,10 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
   `NodeObject`, but code that uses `NodeObject.Items` sees it. The
   scheduler replays a unit whose key is cached and whose dependencies did not change (`Scheduling/ReplayState`). A watch
   session keeps the cache open: each build commits to it in memory (`Commit`), the session writes the index once
-  (`Persist`).
+  (`Persist`). A step that reads the metadata of every file calls `BuildCache.LoadMetadata` first, with the properties
+  it reads: the packs are then read in order, close blobs together, instead of once per page. A build writes the contents
+  of files to a pack, and the metadata, nodes and memos, which are 20 times smaller, to another. The keys of a `group-by`
+  template are a cached result too (`UnitKey.GroupKeysUnit`), with what they read: a template that reads the clock is not.
 - `Douze/Workflow/Watch/`: watch mode and the dev server. `FileWatcher` batches the changes of the source folder into a
   `ChangeSet`; `IncrementalBuilder` runs the builds of a session, keeping the cache, the template loader (invalidating
   changed files) and the source snapshot; `DevServer` serves the output folder (`HttpListener`) and `LiveReload` sends
@@ -138,7 +141,7 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
   `MarkdownPipelineFactory` builds the immutable, thread-safe `MarkdownPipelineConfig` of a build, which `MarkdownRenderer` (`BuildContext.Markdown`)
   renders concurrently (using the zero-tree direct HTML renderer `MarkdownConverter.ToHtml` when no Douze syntax extensions or AST rewrites apply, and `MarkdownSyntaxTree` + `DouzeHtmlNodeRenderer` otherwise): anything that renders Markdown uses it, never a second configuration. Douze's own
   markup: raw regions (`RawRegionExtension`), asides (`AsideExtension`), tabs and code groups (`TabsMarkup`, with `tabs.js` and `tabs.css`), code fences (`CodeFenceRenderer`), relative
-  links and images (`LinkRewriter`), `{#id .class key=value}` (`AttributesExtension`, in place of built-in generic
+  links and images (`LinkRewriter`, which also rewrites them in the text of a copy for the `fork` step), `{#id .class key=value}` (`AttributesExtension`, in place of built-in generic
   attributes: anything else in braces stays text). `Workflow/SourceUrls` is the one place that turns a source file into
   its url; a unit that only looks whether a file exists records it with `DependencyTracker.RecordExistence`.
   `HeadingScanner` and `Slugger` give the `headings` step the headings of rendered HTML. `MarkdownChecker` finds the mistakes
