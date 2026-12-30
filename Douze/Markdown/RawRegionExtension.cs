@@ -64,6 +64,51 @@ internal static class RawRegionExtension
         return html.Replace(Marker.ToString(), "", StringComparison.Ordinal).Replace(NewLine, '\n');
     }
 
+    /// <summary>
+    /// The position in a text of one in what <see cref="StripMarkers"/> returns for it. A line of a region but the first is
+    /// at the start of the region, as those positions have no markers.
+    /// </summary>
+    public static (int Line, int Column) PositionBeforeStrip(string html, int line, int column)
+    {
+        var current = 1;
+        var stripped = 1;
+        var length = 0;
+        var region = 1;
+        var isOpen = false;
+        var isInside = false;
+
+        foreach (var c in html)
+        {
+            if (stripped == line)
+            {
+                break;
+            }
+
+            switch (c)
+            {
+                case '\n':
+                    current++;
+                    stripped++;
+                    length = 0;
+                    isInside = false;
+                    break;
+                case NewLine:
+                    stripped++;
+                    isInside = true;
+                    break;
+                case Marker:
+                    isOpen = !isOpen;
+                    region = isOpen ? length + 1 : region;
+                    break;
+                default:
+                    length++;
+                    break;
+            }
+        }
+
+        return (current, isInside ? region : column);
+    }
+
     public static bool IsRawRegion(MarkdownSyntaxNode node) =>
         node is MarkdownExtensionBlockSyntax { Name: ExtensionName };
 

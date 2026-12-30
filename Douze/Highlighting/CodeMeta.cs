@@ -26,7 +26,7 @@ internal sealed partial class CodeMeta
     /// The options that are a word alone, to tell them from a language where both can come first.
     /// </summary>
     public static readonly FrozenSet<string> Flags = FrozenSet.Create(StringComparer.OrdinalIgnoreCase,
-        "collapsePreserveIndent", "preserveIndent", "showLineNumbers", "twoslash", "useDiffSyntax", "wrap");
+        "collapsePreserveIndent", "nocheck", "preserveIndent", "showLineNumbers", "twoslash", "useDiffSyntax", "wrap");
 
     /// <summary>
     /// The option of a key and a text, which reads back as the text whatever it has.

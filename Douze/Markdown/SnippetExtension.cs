@@ -94,13 +94,12 @@ internal static partial class SnippetExtension
                 {
                     case MarkdownExtensionBlockSyntax { Name: Name }:
                         var start = StartOf(node);
-                        var end = text.IndexOf('\n', start);
-                        var line = text.AsSpan(start..(end < 0 ? text.Length : end)).TrimEnd();
+                        var line = LineAt(start);
                         (snippets ??= new(ReferenceEqualityComparer.Instance))[node] = Create(SnippetLine.Parse(line, config.HasAttributes)!, start, line.Length, PositionOf(node, start), isInCell: cellLine != null, isTab: IsTab(node, text), config);
                         break;
 
                     // A line of = or - under an import, or one that starts with a colon: Markdown reads both as one element.
-                    case MarkdownHeadingSyntax or MarkdownDefinitionTermSyntax when SnippetLine.IsImport(text.AsSpan(StartOf(node))):
+                    case MarkdownHeadingSyntax or MarkdownDefinitionTermSyntax when SnippetLine.IsImport(LineAt(StartOf(node))):
                         var at = PositionOf(node, StartOf(node));
                         throw new MarkdownException(at.Line, at.Column, "snippet: the line after an import must be empty");
 
@@ -113,6 +112,13 @@ internal static partial class SnippetExtension
 
                         break;
                 }
+            }
+
+            ReadOnlySpan<char> LineAt(int start)
+            {
+                var line = text.AsSpan(start);
+                var end = line.IndexOf('\n');
+                return (end < 0 ? line : line[..end]).TrimEnd();
             }
 
             int StartOf(SyntaxNode node)
@@ -336,6 +342,11 @@ internal static partial class SnippetExtension
             throw Error($"'{source.Path}' does not exist");
         }
 
+        if (content.Error is { } error)
+        {
+            throw Error($"'{source.Path}' {error}");
+        }
+
         if (content.Code is not { } code)
         {
             throw Error($"'{source.Path}' is not a text file");
@@ -406,7 +417,8 @@ internal static partial class SnippetExtension
         if (lang.Length == 0)
         {
             var extension = name[(name.LastIndexOf('.') + 1)..].ToLowerInvariant();
-            lang = Languages.GetValueOrDefault(extension, extension);
+            // A file without an extension can have any name, which a fence could not have as its language.
+            lang = Languages.GetValueOrDefault(extension, LanguageName().IsMatch(extension) ? extension : "text");
         }
 
         DouzeAttributes? attributes = null;
@@ -473,6 +485,9 @@ internal static partial class SnippetExtension
     // A word that starts like an id or a class is not a language, nor is the key of an option (frame = terminal).
     [GeneratedRegex(@"^[^\s={}""'/.#][^\s={}""'/]*(?=\s|$)(?!\s*=)", RegexOptions.CultureInvariant)]
     private static partial Regex Language();
+
+    [GeneratedRegex(@"^[\p{L}\p{Nd}_][\p{L}\p{Nd}_+#-]*$", RegexOptions.CultureInvariant)]
+    private static partial Regex LanguageName();
 
     /// <summary>
     /// The first line of a paragraph, when it is an import. What follows it is read again, as another paragraph.

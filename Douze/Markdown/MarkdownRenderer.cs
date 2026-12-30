@@ -66,7 +66,9 @@ internal sealed class MarkdownRenderer
     /// <exception cref="ApiLinkException">An <c>api:</c> link names nothing.</exception>
     public async ValueTask<string> RenderAsync(string markdown, LinkContext? links, IReadOnlyDictionary<string, string>? asideTitles = null, Action<MarkdownWarning>? warn = null, Action<VirtualFile>? addOutput = null, bool truncated = false, ApiLinkContext? api = null, StepContext? step = null, VirtualFile? file = null)
     {
-        if (TryGetDirectFenceMode(markdown, links, api, out var fenceMode))
+        var mayHaveSnippets = Config.HasSnippets && SnippetExtension.IsIn(markdown);
+
+        if (!mayHaveSnippets && TryGetDirectFenceMode(markdown, links, api, out var fenceMode))
         {
             var directHtml = MarkdownConverter.ToHtml(markdown, Config.DirectParseOptions, Config.DirectRenderOptions);
 
@@ -80,12 +82,12 @@ internal sealed class MarkdownRenderer
 
         var span = markdown.AsSpan();
         var mayHaveAttributes = Config.HasAttributes && AttributesExtension.MayHaveAttributes(span);
-        var parseOptions = Config.GetParseOptions(markdown, mayHaveAttributes);
+        var parseOptions = Config.GetParseOptions(markdown, mayHaveAttributes, mayHaveSnippets);
         var tree = MarkdownSyntaxTree.ParseText(markdown, parseOptions);
 
         Dictionary<SyntaxNode, Snippet>? snippets = null;
 
-        if (Config.HasSnippets && SnippetExtension.IsIn(markdown))
+        if (mayHaveSnippets)
         {
             snippets = SnippetExtension.Find(tree, markdown, Config);
 
@@ -181,10 +183,21 @@ internal sealed class MarkdownRenderer
     /// and the code it imports in fences.
     /// </summary>
     /// <exception cref="MarkdownException">The code that the page imports does not exist.</exception>
-    public ValueTask<string> ToPlainAsync(string markdown, VirtualFile file, StepContext step)
+    public async ValueTask<string> ToPlainAsync(string markdown, VirtualFile file, StepContext step)
     {
         // The output of a shortcode is part of the page, with its imports.
-        return ExpandImportsAsync(RawRegionExtension.StripMarkers(markdown), file, step);
+        var plain = RawRegionExtension.StripMarkers(markdown);
+
+        try
+        {
+            return await ExpandImportsAsync(plain, file, step);
+        }
+        catch (MarkdownException e) when (!ReferenceEquals(plain, markdown))
+        {
+            // The lines of a region are one line of the page.
+            var (line, column) = RawRegionExtension.PositionBeforeStrip(markdown, e.Line, e.Column);
+            throw new MarkdownException(line, column, e.Reason);
+        }
     }
 
     /// <summary>
@@ -217,7 +230,7 @@ internal sealed class MarkdownRenderer
     /// Determines whether <paramref name="markdown"/> can be rendered directly with
     /// <see cref="MarkdownConverter.ToHtml(string, MarkdownParseOptions, MarkdownHtmlRendererOptions)"/> without
     /// building a syntax tree. Every Douze customization is checked conservatively so the output is bit-for-bit
-    /// identical to the full path.
+    /// identical to the full path. The caller looks for imports, which are one too.
     /// </summary>
     private bool TryGetDirectFenceMode(string markdown, LinkContext? links, ApiLinkContext? api, out DirectFenceMode fenceMode)
     {
@@ -225,11 +238,6 @@ internal sealed class MarkdownRenderer
         var span = markdown.AsSpan();
 
         if (span.Contains(RawRegionExtension.Marker))
-        {
-            return false;
-        }
-
-        if (Config.HasSnippets && SnippetExtension.IsIn(markdown))
         {
             return false;
         }

@@ -412,6 +412,7 @@ public class WorkflowLoaderTests
     [InlineData("content: ../docs", "'content' must be a folder inside the source folder", 12)]
     [InlineData("shortcodes: ../components", "'shortcodes' must be a folder inside the source folder", 15)]
     [InlineData("shortcodes: [a]", "'shortcodes' must be a string", 15)]
+    [InlineData("code: ''", "'code' must be a folder: '.' is the source folder", 9)]
     [InlineData("url: [a]", "'url' must be a string", 8)]
     public void InvalidSiteValue(string setting, string message, int column)
     {

@@ -55,6 +55,7 @@ A rebuild runs only what the change affects, like a build from the cache:
 
 - Editing a page renders that page again, and the pages that list it when its title, tags or date changed.
 - Editing an include or a layout renders the pages that use it.
+- Editing a file whose [code](markdown.md#import-code) pages import renders them, also outside the source folder.
 - Editing a data file renders the pages that read what changed.
 - Editing `douze.yml` (or the file of `--workflow`) takes effect at the next rebuild. While it is invalid, its errors
   are printed and the session waits for the next change.

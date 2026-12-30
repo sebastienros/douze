@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
 
 namespace Douze.Snippets;
@@ -20,6 +21,10 @@ internal sealed partial class SnippetRegions
     // Where each line starts in the text, and where one after the last would.
     private readonly List<int> _starts = [0];
     private readonly List<(int Line, Regex Marker, bool IsEnd, string Name)> _marks = [];
+
+    // Many pages can import the same code.
+    private readonly ConcurrentDictionary<string, string?> _read = new(StringComparer.Ordinal);
+    private string? _all;
 
     public SnippetRegions(string text)
     {
@@ -59,7 +64,9 @@ internal sealed partial class SnippetRegions
     /// An end only closes a region of its form: that with its name and those opened in it, or else the innermost one, as
     /// compilers and editors read it: what follows <c>#endregion</c> can be any text (<c>#endregion // name</c>).
     /// </remarks>
-    public string? Read(string name)
+    public string? Read(string name) => _read.GetOrAdd(name, static (x, regions) => regions.ReadRegion(x), this);
+
+    private string? ReadRegion(string name)
     {
         var open = new List<int>();
         var regions = new List<(int Start, int End)>();
@@ -153,9 +160,14 @@ internal sealed partial class SnippetRegions
     /// </summary>
     public string ReadAll()
     {
-        var lines = new List<string>(_starts.Count);
-        AddLines(lines, 0, _starts.Count - 1);
-        return string.Join('\n', lines).TrimEnd('\n');
+        return _all ??= Read();
+
+        string Read()
+        {
+            var lines = new List<string>(_starts.Count);
+            AddLines(lines, 0, _starts.Count - 1);
+            return string.Join('\n', lines).TrimEnd('\n');
+        }
     }
 
     private void AddLines(List<string> lines, int from, int to)
@@ -228,13 +240,16 @@ internal sealed partial class SnippetRegions
     // The patterns read a line without the spaces around it, and a name with those around it: a run of spaces that two parts
     // of a pattern can take makes a long line slow.
 
+    // The end of the word: "#region-header {" and "#region.wide {" are selectors. An end has any text after it.
+    private const string Word = @"(?(end)\b|(?![\w.-]))";
+
     // // #region, // region, -- #region, :: #region, REM #region
-    [GeneratedRegex(@"^(?://\s*#?|(?:--|::|@?(?i:rem))\s*#)(?<end>end)?region\b(?<name>.*)$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^(?://\s*#?|(?:--|::|@?(?i:rem))\s*#)(?<end>end)?region" + Word + "(?<name>.*)$", RegexOptions.CultureInvariant)]
     private static partial Regex Line();
 
     // #region, # region, ## region, #pragma region, #Region "name", #End Region. Visual Basic takes any case, with a name in
     // quotes: "# REGION is where the bucket is" and "#REGION=us-east-1" are comments of a shell or an .env file.
-    [GeneratedRegex("""^(?:#(?i:region(?=\s*")|(?<end>end\s+region))|#\s*(?:#\s*|pragma\s+)?(?<end>[eE]nd\s*)?[rR]egion)\b(?<name>.*)$""", RegexOptions.CultureInvariant)]
+    [GeneratedRegex("""^(?:#(?i:region(?=\s*")|(?<end>end\s+region))|#\s*(?:#\s*|pragma\s+)?(?<end>[eE]nd\s*)?[rR]egion)""" + Word + "(?<name>.*)$", RegexOptions.CultureInvariant)]
     private static partial Regex Directive();
 
     [GeneratedRegex(@"^<!--\s*#?(?<end>end)?region\b(?<name>(?:(?!-->).)*)-->$", RegexOptions.CultureInvariant)]

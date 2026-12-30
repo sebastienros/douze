@@ -33,9 +33,9 @@ A unit runs again when one of these changed:
 - the files it received: their content and their data;
 - the [time zone](../reference/configuration.md#sitetimezone) of the site;
 - the step's options, and for the steps that render Markdown or templates, the `markdown` section, the folder of the
-  shortcodes (`site.shortcodes`), `site.liquid-tag`, and the `index` and `root` of the `permalink` steps, which links
+  shortcodes (`site.shortcodes`), that of the code that pages import (`site.code`), `site.liquid-tag`, and the `index` and `root` of the `permalink` steps, which links
   follow;
-- the layouts, includes, shortcodes and templates it read;
+- the layouts, includes, shortcodes and templates it read, and the files whose [code](markdown.md#import-code) it imports;
 - for a page with links to `.md` files, whether each file exists. Editing the file does not render the page again,
   deleting or renaming it does;
 - the data it read: folder data, site data, collections, `site` settings. Only the values it read count, so editing
