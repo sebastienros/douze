@@ -22,6 +22,7 @@ public class OutputFiltersTests : FilterTests
         Assert.Equal("https://example.com/a/", await RenderAsync("{{ '/a/' | absolute_url }}", scopes: scopes));
         Assert.Equal("https://example.com/a/", await RenderAsync("{{ 'a/' | absolute_url }}", scopes: scopes));
         Assert.Equal("https://other.org/x", await RenderAsync("{{ 'https://other.org/x' | absolute_url }}", scopes: scopes));
+        Assert.Equal("https://example.com/go?to=https://other.org", await RenderAsync("{{ '/go?to=https://other.org' | absolute_url }}", scopes: scopes));
         Assert.Equal("https://example.com/blog/a/", await RenderAsync("{{ '/a/' | absolute_url }}", scopes: SiteUrl("https://example.com/blog")));
 
         // Without site.url, the url from the root.
@@ -43,6 +44,7 @@ public class OutputFiltersTests : FilterTests
     public async Task RelativeUrl()
     {
         Assert.Equal("/blog/a/", await RenderAsync("{{ 'a/' | relative_url }}", scopes: SiteUrl("https://example.com/blog/")));
+        Assert.Equal("/blog/go?to=https://other.org", await RenderAsync("{{ '/go?to=https://other.org' | relative_url }}", scopes: SiteUrl("https://example.com/blog/")));
         Assert.Equal("/a/", await RenderAsync("{{ '/a/' | relative_url }}", scopes: SiteUrl("https://example.com")));
         Assert.Equal("/a/", await RenderAsync("{{ '/a/' | relative_url }}"));
     }

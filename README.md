@@ -503,6 +503,8 @@ step's). An unknown name is an error (`unknown Markdown extension 'tabels'; did 
   remembered. Without JavaScript and in print, every panel shows under its label. The first tabs of a page load
   `tabs.js` and `tabs.css` (3 KB compressed), which Douze writes to `tabs.output` when a page has tabs; the
   `--douze-tabs-*` CSS variables change the colors. Malformed tabs are errors.
+- Code groups: `:::code-group[Group]` ... `:::` around code fences is a group of tabs with a tab per fence, named by its
+  `title`, or else its language. Its fences have the option `tab` in their meta, for `highlight` to leave out the title.
 - Code: a fence renders as `<pre data-lang="csharp" data-meta="{3-4}"><code class="language-csharp">`, the meta being
   the rest of the info string, for highlighters; a `passthrough` language renders as `<pre class="mermaid">`.
 - Diagrams, charts and math: with `mermaid: true`, `graphviz: true` (`dot`/`graphviz` fences) or `charts: true` (`chart`
@@ -613,6 +615,7 @@ markdown: { needs: twins, uses: markdown, match: ["**/*.md", "!**/page.md"] }
 | `data` | none | merged over the copy's data; the copy's `url` is its path |
 | `content` | the file's | a template over the file's data, with the file's text as `content` |
 | `strip-regions` | `true` | replaces the raw regions of the copy (see "markdown") with what the shortcodes wrote |
+| `links` | none | the url of a link of the copy to another page, a template over the file's data and `link`, the url of that page (`"{{ link }}index.html.md"`); all relative and `api:` links are then rewritten, as absolute urls when the site has one |
 
 `uses: git` sets the dates and the authors of pages from the history of their files, following renames. It reads the
 history once, then the new commits only:
@@ -1083,7 +1086,7 @@ grammars and themes (the grammars of VS Code and of most highlighters for the we
   removed: `title-from-comment`), `frame=code|terminal|none` (terminal languages get a terminal frame), line markers
   `{1,3-5}`, `ins={2}`, `del={3}` (`{"Label":2-3}` labels them), inline markers `"text"` and `/regex/` (keyed the same
   way), `diff` fences (with `lang=ts` to highlight the code), `collapse={4-10}` with `collapseStyle`,
-  `showLineNumbers` and `startLineNumber=`, `wrap`. Every option is also given to the template.
+  `showLineNumbers` and `startLineNumber=`, `wrap`, and `tab` (in a code group: no title nor terminal frame). Every option is also given to the template.
 - Twoslash: a fence with a `data-twoslash` attribute (from `hover-typescript`, `hover-csharp` or `hover-go`) gets its
   popups: the hovered code wraps the hover's type (highlighted as a block of its own, in the fence's language),
   documentation (Markdown) and tags; errors, queries, highlights and custom tags too.
