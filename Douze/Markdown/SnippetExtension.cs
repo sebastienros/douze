@@ -159,15 +159,16 @@ internal static partial class SnippetExtension
 
     /// <summary>
     /// A text that stays Markdown, with its imports replaced by the fences they are, in the same list item or block quote,
-    /// also those in its raw regions, which stay regions.
+    /// also those in its raw regions, which stay regions. A container around code that has a line which closes it gets a
+    /// longer opening and end.
     /// </summary>
     /// <exception cref="MarkdownException">A file or a region does not exist.</exception>
     public static async ValueTask<string> ExpandAsync(string markdown, MarkdownPipelineConfig config, SnippetFiles files, FPath directory, DependencyTracker? dependencies)
     {
         var tree = MarkdownSyntaxTree.ParseText(markdown, config.GetParseOptions(markdown));
         var snippets = Find(tree, markdown, config);
-        StringBuilder? builder = null;
-        var copied = 0;
+        var edits = new List<(int Start, int Length, string Text)>();
+        Dictionary<SyntaxNode, int>? fences = null;
 
         if (snippets?.Values.FirstOrDefault(x => x.IsInCell) is { } cell)
         {
@@ -176,32 +177,77 @@ internal static partial class SnippetExtension
 
         foreach (var block in tree.GetRoot().DescendantNodes().OfType<MarkdownExtensionBlockSyntax>())
         {
-            string text;
-            int start;
-            int length;
-
             if (snippets != null && snippets.TryGetValue(block, out var snippet))
             {
-                (start, length) = (snippet.Start, snippet.Length);
+                var start = snippet.Start;
                 var code = await ReadAsync(snippet, files, directory, dependencies);
                 var lineStart = start == 0 ? 0 : markdown.LastIndexOf('\n', start - 1) + 1;
                 var prefix = TagPosition.PrefixOf(markdown.AsSpan(lineStart, start - lineStart));
-                text = Fence(snippet, code).Replace("\n", "\n" + prefix, StringComparison.Ordinal);
+                edits.Add((start, snippet.Length, Fence(snippet, code).Replace("\n", "\n" + prefix, StringComparison.Ordinal)));
+                Lengthen(block, code, ':');
+                Lengthen(block, code, '^');
             }
             else if (RawRegionExtension.IsRawRegion(block) && RawRegionExtension.DecodeHtml(block) is var html && IsIn(html))
             {
-                start = markdown.IndexOf(RawRegionExtension.Marker, block.Span.Start);
-                length = markdown.IndexOf(RawRegionExtension.Marker, start + 1) + 1 - start;
-                text = RawRegionExtension.Encode(await ExpandRegionAsync(html, block));
+                var start = markdown.IndexOf(RawRegionExtension.Marker, block.Span.Start);
+                var length = markdown.IndexOf(RawRegionExtension.Marker, start + 1) + 1 - start;
+                edits.Add((start, length, RawRegionExtension.Encode(await ExpandRegionAsync(html, block))));
             }
-            else
-            {
-                continue;
-            }
+        }
 
-            builder ??= new StringBuilder();
+        if (edits.Count == 0)
+        {
+            return markdown;
+        }
+
+        foreach (var (node, length) in fences ?? [])
+        {
+            var (opening, closing) = FencesOf(node);
+            AddToFence(opening, length);
+            AddToFence(closing, length);
+        }
+
+        edits.Sort((a, b) => a.Start.CompareTo(b.Start));
+        var builder = new StringBuilder();
+        var copied = 0;
+
+        foreach (var (start, length, text) in edits)
+        {
             builder.Append(markdown, copied, start - copied).Append(text);
             copied = start + length;
+        }
+
+        return builder.Append(markdown, copied, markdown.Length - copied).ToString();
+
+        // The parser ends a container at such a line, also in a fence.
+        void Lengthen(SyntaxNode block, string code, char character)
+        {
+            var length = LongestEnd(code, character) + 1;
+
+            if (length <= 3)
+            {
+                return;
+            }
+
+            for (var parent = block.Parent; parent != null; parent = parent.Parent)
+            {
+                var opening = FencesOf(parent).Opening.Text;
+
+                // One that is long enough stays, and one around another is longer than it.
+                if (opening.StartsWith(character) && (fences?.GetValueOrDefault(parent) is > 0 and var known ? known : opening.Length) < length)
+                {
+                    (fences ??= new(ReferenceEqualityComparer.Instance))[parent] = length++;
+                }
+            }
+        }
+
+        void AddToFence(SyntaxToken fence, int length)
+        {
+            // A container that the end of another one closes has no end.
+            if (fence.Text.Length > 0 && fence.Text.Length < length)
+            {
+                edits.Add((fence.Span.Start, 0, new string(fence.Text[0], length - fence.Text.Length)));
+            }
         }
 
         async ValueTask<string> ExpandRegionAsync(string html, MarkdownExtensionBlockSyntax region)
@@ -218,7 +264,38 @@ internal static partial class SnippetExtension
             }
         }
 
-        return builder == null ? markdown : builder.Append(markdown, copied, markdown.Length - copied).ToString();
+        static (SyntaxToken Opening, SyntaxToken Closing) FencesOf(SyntaxNode node) => node switch
+        {
+            MarkdownCustomContainerSyntax container => (container.OpeningFenceToken, container.ClosingFenceToken),
+            MarkdownFigureSyntax figure => (figure.OpeningFenceToken, figure.ClosingFenceToken),
+            _ => default,
+        };
+    }
+
+    /// <summary>
+    /// The length of the longest line of a code that ends a container (<c>:::</c>) or a figure (<c>^^^</c>, which a caption
+    /// can follow), or 0.
+    /// </summary>
+    private static int LongestEnd(string code, char character)
+    {
+        var longest = 0;
+
+        // Most code has none.
+        if (code.Contains(new string(character, 3), StringComparison.Ordinal))
+        {
+            foreach (var line in code.AsSpan().EnumerateLines())
+            {
+                var text = line.TrimStart(' ');
+                var rest = text.TrimStart(character);
+
+                if (character == '^' || rest.IsWhiteSpace())
+                {
+                    longest = Math.Max(longest, text.Length - rest.Length);
+                }
+            }
+        }
+
+        return longest;
     }
 
     private static async ValueTask<string> ReadAsync(Snippet snippet, SnippetFiles files, FPath? directory, DependencyTracker? dependencies)
