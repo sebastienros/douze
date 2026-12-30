@@ -60,6 +60,24 @@ public sealed class HighlightStepTests : CacheTestBase
         Assert.Contains("<figure class=\"code code-none\" data-language=\"bash\"><pre>", html);
     }
 
+    [Fact]
+    public async Task ATabHasTheTitleAndTheFrame()
+    {
+        var html = await RenderAsync(
+            Fence("bash", "# install\nnpm install", "title=\"npm\" tab")
+            + Fence("ts", "// src/main.ts\nconst b = 2;", "{2} tab")
+            + Fence("bash", "echo hi", "frame=none tab"));
+
+        Assert.DoesNotContain("figcaption", html);
+        Assert.DoesNotContain("has-title", html);
+
+        // The code to copy is still that of a terminal, and the comment that would be the title stays.
+        Assert.Contains("<figure class=\"code code-code\" data-language=\"bash\">", html);
+        Assert.Contains("data-code=\"npm install\"", html);
+        Assert.Contains("data-code=\"// src/main.ts&#xA;const b = 2;\"", html);
+        Assert.Contains("<figure class=\"code code-none\" data-language=\"bash\">", html);
+    }
+
     [Theory]
     [InlineData("csharp", "// Program.cs", "Program.cs")]
     [InlineData("csharp", "// Shop.Orders.cs", "Shop.Orders.cs")]

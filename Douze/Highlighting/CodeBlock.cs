@@ -122,6 +122,7 @@ internal sealed class CodeBlockSettings
 /// <item><c>collapse={1-5}</c> and <c>collapseStyle=github|collapsible-start|collapsible-end|collapsible-auto</c>,
 /// <c>collapsePreserveIndent</c>;</item>
 /// <item><c>showLineNumbers</c>, <c>startLineNumber=</c>, <c>wrap</c>, <c>preserveIndent</c>, <c>hangingIndent=</c>.</item>
+/// <item><c>tab</c>: the block is in a tab that has its title (a code group), so it has no title nor terminal frame.</item>
 /// </list>
 /// </summary>
 internal sealed partial class CodeBlockBuilder(CodeBlockSettings settings, Func<string, string, ValueTask<List<Token>[]>> tokenize, Func<PopupModel, ValueTask<string>> renderPopup, Func<string, string, ValueTask<string>> renderType, Func<string, ValueTask<string>> renderDocs)
@@ -158,6 +159,7 @@ internal sealed partial class CodeBlockBuilder(CodeBlockSettings settings, Func<
         var useDiff = false;
         string? title = null;
         var frame = "auto";
+        var tab = false;
         var wrap = false;
         var preserveIndent = true;
         var hangingIndent = 0;
@@ -178,6 +180,7 @@ internal sealed partial class CodeBlockBuilder(CodeBlockSettings settings, Func<
             useDiff = options.GetBoolean("useDiffSyntax") ?? useDiff;
 
             title = options.GetString("title");
+            tab = options.GetBoolean("tab") ?? false;
             frame = options.GetString("frame") is { } frameOption ? FrameType(frameOption) : "auto";
             wrap = options.GetBoolean("wrap") ?? false;
             preserveIndent = options.GetBoolean("preserveIndent") ?? true;
@@ -276,7 +279,7 @@ internal sealed partial class CodeBlockBuilder(CodeBlockSettings settings, Func<
             }
         }
 
-        var titleFromComment = title == null && frame != "none" && settings.TitleFromComment && !popup;
+        var titleFromComment = title == null && !tab && frame != "none" && settings.TitleFromComment && !popup;
 
         // Twoslash: the code without its notations replaces the lines, and the nodes annotate them: by line object, as
         // the markers, so that they follow lines removed above them.
@@ -477,8 +480,8 @@ internal sealed partial class CodeBlockBuilder(CodeBlockSettings settings, Func<
             language,
             CodeTokenizer.IsPlain(language) ? "" : language,
             options,
-            title,
-            resolvedFrame,
+            tab ? null : title,
+            tab && resolvedFrame == "terminal" ? "code" : resolvedFrame,
             copy,
             wrap,
             lineNumbers,

@@ -57,6 +57,7 @@ Keys compare case insensitively, and the last option of a key wins.
 | `collapse={4-10}` | collapsed sections; `collapseStyle=` `github`, `collapsible-start`, `collapsible-end` or `collapsible-auto`, `collapsePreserveIndent` |
 | `showLineNumbers`, `startLineNumber=10` | line numbers (`line-numbers` sets the default) |
 | `wrap`, `preserveIndent`, `hangingIndent=2` | line wrapping |
+| `tab` | no title and no terminal frame: `code.title` is empty, and `code.options.title` still has the title of the fence. The `markdown` step adds it to the fences of a [code group](../configuration.md#tabs), whose tabs have the titles |
 
 Every option is also given to the block template, in `code.options`.
 

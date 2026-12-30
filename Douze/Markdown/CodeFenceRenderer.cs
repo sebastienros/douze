@@ -11,6 +11,7 @@ namespace Douze.Markdown;
 /// A passthrough language (<c>mermaid</c>) renders as <c>&lt;pre class="mermaid"&gt;...&lt;/pre&gt;</c>, without a
 /// <c>code</c> element, a <c>mermaid</c> fence as a diagram and a <c>math</c> fence as a formula when the site turns them
 /// on (<see cref="RenderedMarkup"/>), and an indented block as <c>&lt;pre&gt;&lt;code&gt;</c>. The content is always escaped.
+/// A fence of a code group has the option <c>tab</c> in its meta (<see cref="TabsMarkup"/>).
 /// </summary>
 internal static class CodeFenceRenderer
 {
@@ -29,23 +30,17 @@ internal static class CodeFenceRenderer
         return code;
     }
 
-    public static void Write(
-        MarkdownHtmlWriter writer,
-        MarkdownCodeBlockSyntax block,
-        MarkdownSyntaxTree tree,
-        MarkdownPipelineConfig config,
-        MarkdownRenderState state,
-        DouzeAttributes? blockAttributes)
+    /// <summary>
+    /// The parts of the info string of a code block: its first word, the attributes, and the rest.
+    /// </summary>
+    public static (string Language, string Meta, DouzeAttributes? Attributes) ReadInfo(MarkdownCodeBlockSyntax block, MarkdownPipelineConfig config)
     {
-        writer.EnsureNewLine();
+        var info = block.IsFenced ? block.InfoToken.Text.TrimStart(' ', '\t') : "";
+        DouzeAttributes? attributes = null;
 
-        var rawInfo = block.IsFenced ? block.InfoToken.Text.TrimStart(' ', '\t') : "";
-        var info = rawInfo;
-        DouzeAttributes? lineAttributes = null;
-
-        if (block.IsFenced && config.HasAttributes && info.Contains('{'))
+        if (config.HasAttributes && info.Contains('{'))
         {
-            AttributesExtension.TryTakeFromLine(info, out info, out lineAttributes);
+            AttributesExtension.TryTakeFromLine(info, out info, out attributes);
         }
 
         SplitInfo(info, out var language, out var meta);
@@ -60,6 +55,28 @@ internal static class CodeFenceRenderer
         {
             meta = UnescapeInfo(meta);
         }
+
+        return (language, meta, attributes);
+    }
+
+    /// <param name="writer">Receives the HTML.</param>
+    /// <param name="block">The code block.</param>
+    /// <param name="tree">The document of the block.</param>
+    /// <param name="config">How the site renders Markdown.</param>
+    /// <param name="state">The state of the render.</param>
+    /// <param name="blockAttributes">The attributes of the paragraph before the block.</param>
+    /// <param name="isTab">Whether it is a tab of a code group.</param>
+    public static void Write(
+        MarkdownHtmlWriter writer,
+        MarkdownCodeBlockSyntax block,
+        MarkdownSyntaxTree tree,
+        MarkdownPipelineConfig config,
+        MarkdownRenderState state,
+        DouzeAttributes? blockAttributes,
+        bool isTab = false)
+    {
+        writer.EnsureNewLine();
+        var (language, meta, lineAttributes) = ReadInfo(block, config);
 
         // Merge attributes: info-line attributes first, then preceding-paragraph block attributes.
         DouzeAttributes? mergedAttributes = null;
@@ -114,6 +131,11 @@ internal static class CodeFenceRenderer
                 writer.WriteRawHtml("</pre>\n");
                 return;
             }
+        }
+
+        if (isTab)
+        {
+            meta = meta.Length == 0 ? TabsMarkup.TabOption : $"{meta} {TabsMarkup.TabOption}";
         }
 
         writer.WriteRawHtml("<pre");

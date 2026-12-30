@@ -15,8 +15,8 @@ internal sealed record AsideTitleData(MarkdownSyntaxTree Tree, string Text, int 
 /// one markup (<see cref="AsideOptions"/>). A container's title is the text in brackets after its kind
 /// (<c>:::tip[Before you start]</c>) or after a space (<c>:::tip Before you start</c>), and is Markdown, whose HTML is text;
 /// an alert has the default title of its kind. GitHub's alert kinds that are not aside kinds map to one: <c>important</c> to <c>note</c>, <c>warning</c>
-/// to <c>caution</c>. Any other kind renders as the first kind (<c>note</c>) with a warning. The <c>tabs</c> and
-/// <c>tab</c> containers are not asides: <see cref="TabsMarkup"/>.
+/// to <c>caution</c>. Any other kind renders as the first kind (<c>note</c>) with a warning. The <c>tabs</c>,
+/// <c>tab</c> and <c>code-group</c> containers are not asides: <see cref="TabsMarkup"/>.
 /// </summary>
 internal static class AsideExtension
 {
@@ -48,9 +48,7 @@ internal static class AsideExtension
             var (kindRange, titleRange) = SplitInfo(info);
             var kind = info.AsSpan(kindRange);
 
-            if (titleRange.Start.Value == titleRange.End.Value
-                || kind.Equals(TabsMarkup.GroupKind, StringComparison.OrdinalIgnoreCase)
-                || kind.Equals(TabsMarkup.TabKind, StringComparison.OrdinalIgnoreCase))
+            if (titleRange.Start.Value == titleRange.End.Value || TabsMarkup.IsKind(kind))
             {
                 continue;
             }
