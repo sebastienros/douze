@@ -15,8 +15,8 @@ namespace Douze.Workflow.Steps;
 /// <summary>
 /// <c>uses: highlight</c>. Highlights the code fences of HTML pages (<c>&lt;pre data-lang="..." data-meta="..."&gt;</c>
 /// as the <c>markdown</c> step writes them) with TextMate grammars, in one or more themes at once, and renders each
-/// block with a Liquid template: its frame, title, lines, markers, collapsed sections, line numbers and the copy button,
-/// and the twoslash popups of the fences that a code hover step annotated (<c>data-twoslash</c>).
+/// block with a Liquid template: its frame, title, attributes, lines, markers, collapsed sections, line numbers and the
+/// copy button, and the twoslash popups of the fences that a code hover step annotated (<c>data-twoslash</c>).
 /// </summary>
 /// <remarks>
 /// <para>The grammars of Tint (<see cref="CodeGrammar.Tint"/>: VS Code's), then the
@@ -323,7 +323,7 @@ internal sealed class HighlightStep : Step, IMapStep
             return FileList.Of(file);
         }
 
-        var fences = FindFences(html);
+        var fences = FindFences(html, context.Build.Site.Markdown.CodeClassPrefix);
 
         if (fences.Count == 0)
         {
@@ -337,7 +337,7 @@ internal sealed class HighlightStep : Step, IMapStep
         foreach (var fence in fences)
         {
             builder.Append(html, last, fence.Start - last);
-            builder.Append(await renderer.RenderFenceAsync(fence.Language, fence.Meta, fence.Code, fence.Twoslash, isPopup: false));
+            builder.Append(await renderer.RenderFenceAsync(fence.Language, fence.Meta, fence.Code, fence.Twoslash, fence.Attributes, isPopup: false));
             last = fence.End;
         }
 
@@ -387,7 +387,7 @@ internal sealed class HighlightStep : Step, IMapStep
 
         public int Memoized { get; private set; }
 
-        public async ValueTask<string> RenderFenceAsync(string language, string meta, string code, string? twoslash, bool isPopup)
+        public async ValueTask<string> RenderFenceAsync(string language, string meta, string code, string? twoslash, CodeAttributes? attributes, bool isPopup)
         {
             if (step._tabWidth > 0 && code.Contains('\t'))
             {
@@ -396,6 +396,11 @@ internal sealed class HighlightStep : Step, IMapStep
 
             var builder = new CodeBlockBuilder(step._settings!, TokenizeAsync, RenderPopupAsync, RenderTypeAsync, RenderDocsAsync);
             var model = await builder.BuildAsync(code, language, meta, twoslash, isPopup);
+
+            if (attributes != null)
+            {
+                model = model with { Attributes = attributes };
+            }
 
             if (block == null)
             {
@@ -408,14 +413,14 @@ internal sealed class HighlightStep : Step, IMapStep
             return (await block.RenderAsync(templateContext, OutputEncoders.Html)).TrimEnd('\r', '\n');
         }
 
-        private ValueTask<string> RenderTypeAsync(string code, string language) => RenderFenceAsync(language, "", code, null, isPopup: true);
+        private ValueTask<string> RenderTypeAsync(string code, string language) => RenderFenceAsync(language, "", code, null, null, isPopup: true);
 
         private async ValueTask<string> RenderDocsAsync(string markdown)
         {
             var html = (await step._docsMarkdown!.Value.RenderAsync(markdown, null)).TrimEnd();
 
             // The fences of the documentation, highlighted as types are.
-            var fences = FindFences(html);
+            var fences = FindFences(html, context.Build.Site.Markdown.CodeClassPrefix);
 
             if (fences.Count == 0)
             {
@@ -428,7 +433,7 @@ internal sealed class HighlightStep : Step, IMapStep
             foreach (var fence in fences)
             {
                 builder.Append(html, last, fence.Start - last);
-                builder.Append(await RenderFenceAsync(fence.Language, "", fence.Code, null, isPopup: true));
+                builder.Append(await RenderFenceAsync(fence.Language, "", fence.Code, null, null, isPopup: true));
                 last = fence.End;
             }
 
@@ -511,6 +516,8 @@ internal sealed class HighlightStep : Step, IMapStep
             return ValueTask.FromResult(tokenizer.Tokenize(code, grammar));
         }
 
+        private static readonly FluidValue EmptyObject = Object([]);
+
         private static FluidValue Raw(string html) => StringValue.Create(html, false);
 
         private static FluidValue Text(string? text) => text == null ? NilValue.Instance : StringValue.Create(text);
@@ -586,6 +593,11 @@ internal sealed class HighlightStep : Step, IMapStep
                 ["line_numbers"] = BooleanValue.Create(model.LineNumbers),
                 ["number_width"] = NumberValue.Create(Math.Max((model.Lines.Count == 0 ? 1 : model.Lines[0].Number).ToString(System.Globalization.CultureInfo.InvariantCulture).Length, lastNumber.ToString(System.Globalization.CultureInfo.InvariantCulture).Length)),
                 ["popup"] = BooleanValue.Create(model.Popup),
+                ["id"] = Text(model.Attributes?.Id),
+                ["class"] = Text(model.Attributes?.Class),
+                ["attributes"] = model.Attributes is { Others.Count: > 0 } attributes
+                    ? Object(attributes.Others.ToDictionary(x => x.Key, x => (FluidValue)StringValue.Create(x.Value)))
+                    : EmptyObject,
                 ["lines"] = ArrayValue.Create(lines),
                 ["rows"] = ArrayValue.Create(rows),
             });
@@ -614,9 +626,22 @@ internal sealed class HighlightStep : Step, IMapStep
             sb.Append(" has-title");
         }
 
+        if (model.Attributes?.Class is { } classes)
+        {
+            sb.Append(' ');
+            AppendHtml(sb, classes);
+        }
+
         sb.Append("\" data-language=\"");
         AppendHtml(sb, model.Language);
-        sb.Append("\">");
+        sb.Append('"');
+
+        if (model.Attributes is { } attributes)
+        {
+            AppendAttributes(sb, attributes);
+        }
+
+        sb.Append('>');
 
         if (model.Title != null || model.Frame == "terminal")
         {
@@ -670,6 +695,29 @@ internal sealed class HighlightStep : Step, IMapStep
 
         sb.Append("</figure>");
         return sb.ToString();
+
+        static void AppendAttributes(StringBuilder sb, CodeAttributes attributes)
+        {
+            if (attributes.Id != null)
+            {
+                sb.Append(" id=\"");
+                AppendHtml(sb, attributes.Id);
+                sb.Append('"');
+            }
+
+            foreach (var (name, value) in attributes.Others)
+            {
+                // The figure has its own.
+                if (name != "data-language")
+                {
+                    sb.Append(' ');
+                    AppendHtml(sb, name);
+                    sb.Append("=\"");
+                    AppendHtml(sb, value);
+                    sb.Append('"');
+                }
+            }
+        }
 
         static void AppendLines(StringBuilder sb, IReadOnlyList<CodeLine> lines, int start, int end, bool lineNumbers)
         {
@@ -802,7 +850,7 @@ internal sealed class HighlightStep : Step, IMapStep
         }
     }
 
-    private sealed record Fence(int Start, int End, string Language, string Meta, string Code, string? Twoslash);
+    private sealed record Fence(int Start, int End, string Language, string Meta, string Code, string? Twoslash, CodeAttributes? Attributes);
 
     /// <summary>
     /// The fences of a page, as the <c>markdown</c> step writes them: a <c>&lt;pre&gt;</c> with only <c>data-lang</c>,
@@ -810,7 +858,9 @@ internal sealed class HighlightStep : Step, IMapStep
     /// escaped text. Other <c>&lt;pre&gt;</c> elements (<c>class="mermaid"</c>, highlighted code) are left alone. The
     /// language is in lower case: names compare ignoring case.
     /// </summary>
-    private static List<Fence> FindFences(string html)
+    /// <param name="html">The page.</param>
+    /// <param name="classPrefix">What the class of a language starts with, which is not one of the fence's.</param>
+    private static List<Fence> FindFences(string html, string classPrefix)
     {
         var fences = new List<Fence>();
         var span = html.AsSpan();
@@ -901,39 +951,38 @@ internal sealed class HighlightStep : Step, IMapStep
             }
 
             p += 5;
-            int contentStart;
 
-            if (p < html.Length && html[p] == '>')
-            {
-                contentStart = p + 1;
-            }
-            else if (p < html.Length && char.IsWhiteSpace(html[p]))
-            {
-                var gt = html.IndexOf('>', p + 1);
-
-                if (gt < 0)
-                {
-                    index += 4;
-                    continue;
-                }
-
-                contentStart = gt + 1;
-            }
-            else
+            if (p == html.Length || (html[p] != '>' && !char.IsWhiteSpace(html[p])))
             {
                 index += 4;
                 continue;
             }
 
+            var language = langStart >= 0 ? DecodeSlice(html, langStart, langLen).ToLowerInvariant() : "";
+
+            var attributes = ReadAttributes(span[p..], language, out var tagLength);
+
+            if (tagLength < 0)
+            {
+                index += 4;
+                continue;
+            }
+
+            var contentStart = p + tagLength;
             var end = html.IndexOf("</code></pre>", contentStart, StringComparison.Ordinal);
 
-            if (end < 0 || span.Slice(contentStart, end - contentStart).Contains('<'))
+            if (end < 0)
+            {
+                // Nor is there one for a fence after it.
+                break;
+            }
+
+            if (span.Slice(contentStart, end - contentStart).Contains('<'))
             {
                 index = contentStart;
                 continue;
             }
 
-            var language = langStart >= 0 ? DecodeSlice(html, langStart, langLen).ToLowerInvariant() : "";
             var meta = metaStart >= 0 ? DecodeSlice(html, metaStart, metaLen) : "";
             var twoslash = twoStart >= 0 ? DecodeSlice(html, twoStart, twoLen) : null;
             var code = DecodeSlice(html, contentStart, end - contentStart);
@@ -948,11 +997,51 @@ internal sealed class HighlightStep : Step, IMapStep
                 code = code[..^1];
             }
 
-            fences.Add(new Fence(index, end + "</code></pre>".Length, language, meta, code, twoslash));
+            fences.Add(new Fence(index, end + "</code></pre>".Length, language, meta, code, twoslash, attributes));
             index = end + "</code></pre>".Length;
         }
 
         return fences;
+
+        CodeAttributes? ReadAttributes(ReadOnlySpan<char> text, string language, out int length)
+        {
+            if (text[0] == '>')
+            {
+                length = 1;
+                return null;
+            }
+
+            length = -1;
+            var end = text.IndexOf('>') + 1;
+
+            // Nothing closes it.
+            if (end == 0)
+            {
+                return null;
+            }
+
+            // Nearly always the end of the tag. Otherwise it is in a value, and the tag ends before the next <pre>, which one
+            // that nothing closes (in a comment, a script) does not hide.
+            var attributes = CodeAttributes.Read(UntilNextPre(text[..end]), language, classPrefix, out length);
+            return length < 0 ? CodeAttributes.Read(UntilNextPre(text), language, classPrefix, out length) : attributes;
+        }
+
+        // The text before the next <pre> element, which <preview> in the value of an attribute is not.
+        static ReadOnlySpan<char> UntilNextPre(ReadOnlySpan<char> text)
+        {
+            for (var from = 0; text[from..].IndexOf("<pre", StringComparison.Ordinal) is >= 0 and var offset;)
+            {
+                var start = from + offset;
+                from = start + 4;
+
+                if (from < text.Length && (text[from] == '>' || char.IsWhiteSpace(text[from])))
+                {
+                    return text[..start];
+                }
+            }
+
+            return text;
+        }
 
         static string DecodeSlice(string source, int start, int length)
         {
