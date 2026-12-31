@@ -25,7 +25,7 @@ section of `douze.yml`, and changes their extension to `.html`, so that the step
   becomes `/blog/post/index.html` when `permalink` ran first). The data does not change.
 - Adds `tabs.js` and `tabs.css` to the site when a page has [tabs](../configuration.md#tabs).
 - With the `snippets` extension, an [import](../../guide/markdown.md#import-code) (`<<< @/src/client.cs#create`) renders as a fence with
-  the code of the file.
+  the code of the file, or of several files (`<<< @/src/config.cs+@/src/client.cs#create`).
 - A file whose `markdown` resolves to `false` (front matter, folder data or site data) stays Markdown and keeps its path.
   Only its [raw regions](../../guide/markdown.md#raw-regions) change, replaced with what the tags and shortcodes wrote, and
   its imports of code, replaced with fences.

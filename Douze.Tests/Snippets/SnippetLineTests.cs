@@ -6,6 +6,17 @@ namespace Douze.Tests.Snippets;
 
 public class SnippetLineTests
 {
+    /// <summary>
+    /// What follows the files of an import, once they are the expected ones.
+    /// </summary>
+    private static (string Options, string Attributes, string? Title) Read(string text, bool attributes, params SnippetSource[] sources)
+    {
+        var line = SnippetLine.Parse(text, attributes);
+        Assert.NotNull(line);
+        Assert.Equal(sources, line.Sources);
+        return (line.Options, line.Attributes, line.Title);
+    }
+
     [Theory]
     [InlineData("@/app/[slug]/page.tsx", "@/app/[slug]/page.tsx", null, "", null)]
     [InlineData("@/app/[slug]/page.tsx[My page]", "@/app/[slug]/page.tsx", null, "", "My page")]
@@ -27,7 +38,29 @@ public class SnippetLineTests
     [InlineData("a.cs#", "a.cs#", null, "", null)]
     public void ThePathEndsWhereTheRestIsOptionsAndATitle(string line, string path, string? region, string options, string? title)
     {
-        Assert.Equal(new SnippetLine(path, region, options, "", title), SnippetLine.Parse("<<< " + line, attributes: true));
+        Assert.Equal((options, "", title), Read("<<< " + line, attributes: true, new SnippetSource(path, region)));
+    }
+
+    [Theory]
+    [InlineData("@/a.cs#x+@/b.cs#y", "@/a.cs|x", "@/b.cs|y")]
+    [InlineData("@/a.cs#x + ../b.cs#y", "@/a.cs|x", "../b.cs|y")]
+    [InlineData("a.cs+./b.cs", "a.cs|", "./b.cs|")]
+    [InlineData("/a.cs#x+y+@/b.cs#z+x+@/a.cs", "/a.cs|x+y", "@/b.cs|z+x", "@/a.cs|")]
+    [InlineData("..\\a.cs+..\\b.cs#y", "../a.cs|", "../b.cs|y")]
+    [InlineData("@/a.cs#C+++@/b.cs", "@/a.cs|C++", "@/b.cs|")]
+    [InlineData("@/post-[id].tsx+@/app/[slug]/b.tsx#y", "@/post-[id].tsx|", "@/app/[slug]/b.tsx|y")]
+    // The other ones are of the path, or of the region.
+    [InlineData("@/c++/a.cs", "@/c++/a.cs|")]
+    [InlineData("@/routes/+page.svelte", "@/routes/+page.svelte|")]
+    [InlineData("a+b.cs#x+b.cs", "a+b.cs|x+b.cs")]
+    [InlineData("a.cs#x+/b.cs", "a.cs#x+/b.cs|")]
+    [InlineData("+@/a.cs", "+@/a.cs|")]
+    public void AFileStartsAfterAPlus(string line, params string[] sources)
+    {
+        var expected = sources.Select(x => x.Split('|')).Select(x => new SnippetSource(x[0], x[1].Length > 0 ? x[1] : null)).ToArray();
+
+        Assert.Equal(("", "", null), Read("<<< " + line, attributes: true, expected));
+        Assert.Equal(("2 cs", "{.wide}", "A"), Read($"<<< {line}{{2 cs}}[A] {{.wide}}", attributes: true, expected));
     }
 
     [Theory]
@@ -41,13 +74,13 @@ public class SnippetLineTests
     [InlineData("a.cs{.wide wrap}", ".wide wrap", "", null)]
     public void Attributes(string line, string options, string attributes, string? title)
     {
-        Assert.Equal(new SnippetLine("a.cs", null, options, attributes, title), SnippetLine.Parse("<<< " + line, attributes: true));
+        Assert.Equal((options, attributes, title), Read("<<< " + line, attributes: true, new SnippetSource("a.cs", null)));
     }
 
     [Fact]
     public void WithoutTheExtensionThereAreNoAttributes()
     {
-        Assert.Equal(new SnippetLine("a.cs", null, ".wide", "", null), SnippetLine.Parse("<<< a.cs{.wide}", attributes: false));
+        Assert.Equal((".wide", "", null), Read("<<< a.cs{.wide}", attributes: false, new SnippetSource("a.cs", null)));
     }
 
     [Theory]
@@ -65,7 +98,7 @@ public class SnippetLineTests
     {
         await Task.Run(() =>
         {
-            foreach (var part in new[] { " ", "{", "[", "a ", "\"a ", "/", "#", "{a}", "[a]", "\\" })
+            foreach (var part in new[] { " ", "{", "[", "a ", "\"a ", "/", "#", "{a}", "[a]", "\\", "+", "+@/", "+ " })
             {
                 foreach (var end in new[] { "", "}", "]", "x{" })
                 {

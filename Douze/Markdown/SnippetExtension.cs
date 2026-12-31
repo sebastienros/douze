@@ -14,8 +14,9 @@ namespace Douze.Markdown;
 /// <summary>
 /// Imports of code (<c>snippets</c>): <c>&lt;&lt;&lt; @/src/Client.cs#region{2,4-6 cs meta}[Title]</c> on a line is a fence
 /// with the code of the file, or of its region. All that follows the path is optional: the lines to mark, the language
-/// (that of the file by default), the rest of the fence's meta, and its title. With the <c>attributes</c> extension, it
-/// takes the id and the classes that a fence does. <c>#usings+create</c> is the code of both regions.
+/// (that of the first file by default), the rest of the fence's meta, and its title. With the <c>attributes</c> extension, it
+/// takes the id and the classes that a fence does. <c>#usings+create</c> is the code of both regions, and
+/// <c>@/src/Config.cs+@/src/Client.cs#create</c> that of both files.
 /// </summary>
 /// <remarks>
 /// <see cref="SnippetLine"/> finds the parts of the line; what they mean is read by the code that reads those of a fence, so
@@ -368,14 +369,31 @@ internal static partial class SnippetExtension
 
     private static async ValueTask<string> ReadAsync(Snippet snippet, SnippetFiles files, FPath? directory, DependencyTracker? dependencies)
     {
-        if (directory == null && !SnippetFiles.IsFromFolder(snippet.Path))
+        if (snippet.Sources is [var single])
         {
-            throw Error($"'{snippet.Path}' is relative to a page, and there is none here: start it with '@/'");
+            return await ReadAsync(snippet, single, files, directory, dependencies);
         }
 
-        if (files.Resolve(directory ?? FPath.Root, snippet.Path) is not { } file)
+        var parts = new List<string>(snippet.Sources.Count);
+
+        foreach (var source in snippet.Sources)
         {
-            throw Error($"'{snippet.Path}' is outside the folder of 'site.code'");
+            parts.Add(await ReadAsync(snippet, source, files, directory, dependencies));
+        }
+
+        return JoinParts(parts);
+    }
+
+    private static async ValueTask<string> ReadAsync(Snippet snippet, SnippetSource source, SnippetFiles files, FPath? directory, DependencyTracker? dependencies)
+    {
+        if (directory == null && !SnippetFiles.IsFromFolder(source.Path))
+        {
+            throw Error($"'{source.Path}' is relative to a page, and there is none here: start it with '@/'");
+        }
+
+        if (files.Resolve(directory ?? FPath.Root, source.Path) is not { } file)
+        {
+            throw Error($"'{source.Path}' is outside the folder of 'site.code'");
         }
 
         var content = await files.ReadAsync(file);
@@ -383,20 +401,20 @@ internal static partial class SnippetExtension
 
         if (content == null)
         {
-            throw Error($"'{snippet.Path}' does not exist");
+            throw Error($"'{source.Path}' does not exist");
         }
 
         if (content.Error is { } error)
         {
-            throw Error($"'{snippet.Path}' {error}");
+            throw Error($"'{source.Path}' {error}");
         }
 
         if (content.Code is not { } code)
         {
-            throw Error($"'{snippet.Path}' is not a text file");
+            throw Error($"'{source.Path}' is not a text file");
         }
 
-        if (snippet.Region is not { } region)
+        if (source.Region is not { } region)
         {
             return code.ReadAll();
         }
@@ -408,18 +426,23 @@ internal static partial class SnippetExtension
 
             if (!names.Contains(""))
             {
-                return string.Join("\n\n", names.Select(ReadRegion).Where(x => x.Length > 0));
+                return JoinParts(names.Select(ReadRegion));
             }
         }
 
         return ReadRegion(region);
 
         string ReadRegion(string name) => code.Read(name) ?? throw Error(code.Names.Contains(name)
-            ? $"region '{name}' of '{snippet.Path}' has no end"
-            : $"'{snippet.Path}' has no region '{name}'{WorkflowValidationException.Suggest(name, code.Names)}");
+            ? $"region '{name}' of '{source.Path}' has no end"
+            : $"'{source.Path}' has no region '{name}'{WorkflowValidationException.Suggest(name, code.Names)}");
 
         MarkdownException Error(string reason) => new(snippet.Line, snippet.Column, $"snippet: {reason}");
     }
+
+    /// <summary>
+    /// The regions or the files of an import as one block: an empty one leaves no blank line.
+    /// </summary>
+    private static string JoinParts(IEnumerable<string> parts) => string.Join("\n\n", parts.Where(x => x.Length > 0));
 
     /// <summary>
     /// The import as the source of a fence, longer than those of its code. An info string with a backtick needs tildes.
@@ -451,7 +474,7 @@ internal static partial class SnippetExtension
     private static Snippet Create(SnippetLine import, int start, int length, (int Line, int Column) position, bool isInCell, bool isTab, MarkdownPipelineConfig config)
     {
         var (lang, lines, meta) = SplitOptions(import.Options);
-        var name = import.Path[(import.Path.LastIndexOf('/') + 1)..];
+        var name = import.Sources[0].Name;
 
         if (lang.Length == 0)
         {
@@ -478,8 +501,7 @@ internal static partial class SnippetExtension
 
         return new Snippet
         {
-            Path = import.Path,
-            Region = import.Region,
+            Sources = import.Sources,
             Lang = lang,
             Attributes = attributes,
             Meta = meta,
@@ -558,9 +580,7 @@ internal static partial class SnippetExtension
 /// </summary>
 internal sealed class Snippet
 {
-    public required string Path { get; init; }
-
-    public string? Region { get; init; }
+    public required IReadOnlyList<SnippetSource> Sources { get; init; }
 
     public required string Lang { get; init; }
 
