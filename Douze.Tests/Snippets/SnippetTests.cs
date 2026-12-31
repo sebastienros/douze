@@ -379,10 +379,10 @@ public class SnippetTests : CacheTestBase
         await Source.WriteTextFileAsync("/src/a.cs", "a");
         await Source.WriteTextFileAsync("/src/b.cs", "b");
 
-        var html = await RenderAsync("- b\n\n  :::code-group\n  <<< @/src/a.cs{.wide}\n  <<< @/src/b.cs+@/src/a.cs\n  :::\n");
+        var html = await RenderAsync("- b\n\n  :::code-group\n  <<< @/src/b.cs+@/src/a.cs\n  <<< @/src/a.cs{.wide}\n  :::\n");
 
-        Assert.Contains("<div class=\"douze-tabs__label\">a.cs</div>\n<pre data-lang=\"cs\" data-meta=\"title=&quot;a.cs&quot; tab\"><code class=\"wide language-cs\">a\n</code></pre>\n</div>\n", html);
-        Assert.Contains("<div class=\"douze-tabs__label\">b.cs</div>\n<pre data-lang=\"cs\" data-meta=\"title=&quot;b.cs&quot; tab\"><code class=\"language-cs\">b\n\na\n</code></pre>\n</div>\n</div>\n", html);
+        Assert.Contains("<div class=\"douze-tabs__label\">a.cs</div>\n<pre data-lang=\"cs\" data-meta=\"title=&quot;a.cs&quot; tab\"><code class=\"wide language-cs\">a\n</code></pre>\n</div>\n</div>\n", html);
+        Assert.Contains("<div class=\"douze-tabs__label\">b.cs</div>\n<pre data-lang=\"cs\" data-meta=\"title=&quot;b.cs&quot; tab\"><code class=\"language-cs\">b\n\na\n</code></pre>\n</div>\n", html);
     }
 
     /// <summary>
@@ -745,7 +745,9 @@ public class SnippetTests : CacheTestBase
         Assert.Equal([a, b], replayed.SnippetFiles);
 
         File.Delete(a);
-        Assert.Equal([a, b], (await BuildAsync(options: Options())).SnippetFiles);
+        var failed = await BuildAsync(options: Options());
+        Assert.False(failed.Succeeded);
+        Assert.Equal([a, b], failed.SnippetFiles);
     }
 
     [Theory]
