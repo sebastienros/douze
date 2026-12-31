@@ -206,6 +206,7 @@ steps:
   browser resolves it from the url of the page.
 - Link to a file that is not a page of the site (source code, a file outside the content folder) with its full url,
   `https://github.com/acme/acme/blob/main/src/app.cs`. `check-links` reports the relative ones.
+- To show source code in a page, [import it](../guide/markdown.md#import-code). GitHub shows the import as text.
 - Write the names of files with their case: GitHub and Douze both open `guides/README.md` and not `guides/readme.md`
   when the file is `README.md`.
 - The links are root-relative. For a site served under a path, such as a GitHub Pages project site, see

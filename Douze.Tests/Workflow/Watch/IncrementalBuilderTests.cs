@@ -1,4 +1,5 @@
 using Douze.FileSystems;
+using Douze.Markdown;
 using Douze.Progress;
 using Douze.Workflow;
 using Douze.Workflow.Watch;
@@ -353,6 +354,29 @@ public class IncrementalBuilderTests
         var site = await SiteOptions.DetectAsync(_source, output, null, null, file.Site, file.Markdown, file.Vars);
         return (file.Workflow ?? DefaultWorkflow.Create(site), site);
     });
+
+    [Fact]
+    public async Task ChangingTheFolderOfTheCodeRendersThePagesThatImportIt()
+    {
+        var folders = new Dictionary<string, MemoryFileSystem> { ["/v1"] = new(), ["/v2"] = new() };
+        await folders["/v1"].WriteTextFileAsync("/a.cs", "one");
+        await folders["/v2"].WriteTextFileAsync("/a.cs", "two");
+        await _source.WriteTextFileAsync("/_content/index.md", "<<< @/a.cs");
+        var folder = "/v1";
+
+        using var session = new TestSession(_source, load: output =>
+        {
+            var site = new SiteOptions { Source = _source, Output = output, CodeDirectory = folder, Code = folders[folder], Markdown = new MarkdownOptions { Extensions = ["snippets"] } };
+            return Task.FromResult((DefaultWorkflow.Create(site), site));
+        });
+
+        await session.BuildSuccessfullyAsync();
+        Assert.Contains("one", await session.Output.ReadAllTextAsync("/index.html"));
+
+        folder = "/v2";
+        await session.BuildSuccessfullyAsync(Changes(("/douze.yml", ChangeKind.Modified)));
+        Assert.Contains("two", await session.Output.ReadAllTextAsync("/index.html"));
+    }
 
     // The setting before and after the edit, a page that uses it, and what the page renders with each.
     [Theory]

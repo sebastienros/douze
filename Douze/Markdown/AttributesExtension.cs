@@ -999,6 +999,34 @@ internal static class AttributesExtension
         _ => block,
     };
 
+    /// <summary>
+    /// The group that <see cref="TryScan"/> reads as <paramref name="attributes"/>.
+    /// </summary>
+    internal static string Format(DouzeAttributes attributes)
+    {
+        var parts = new List<string>();
+
+        if (attributes.Id is { } id)
+        {
+            parts.Add(TokenLength(id) == id.Length && !id.Contains('#') ? $"#{id}" : Pair("id", id));
+        }
+
+        foreach (var name in attributes.Classes ?? [])
+        {
+            parts.Add(TokenLength(name) == name.Length && name[0] is not ('.' or '#') ? $".{name}" : Pair("class", name));
+        }
+
+        foreach (var (key, value) in attributes.Properties ?? [])
+        {
+            parts.Add(Pair(key, value ?? ""));
+        }
+
+        return $"{{{string.Join(' ', parts)}}}";
+
+        // A value never has both quotes: it was in one of them, or had none.
+        static string Pair(string key, string value) => value.Contains('"') ? $"{key}='{value}'" : $"{key}=\"{value}\"";
+    }
+
     private static int TokenLength(ReadOnlySpan<char> text)
     {
         for (var i = 0; i < text.Length; i++)

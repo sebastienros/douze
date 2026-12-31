@@ -191,6 +191,11 @@ title or a terminal frame.
 
 Every option is also given to the block template as `code.options`, so a template can read options of its own.
 
+## Code from files
+
+[`<<< @/src/client.cs#create`](markdown.md#import-code) is a fence with the code of a file, or of a region of it, so that
+the samples of a page are not copies.
+
 ## The markup
 
 The default template writes:

@@ -60,6 +60,7 @@ The folders of the site and the values every template sees under `site`.
 | `data` | folder | `_data` if it exists, else none | Site data files. |
 | `includes` | folder | `_includes` if it exists, else the source folder | Layouts, includes and templates. |
 | `shortcodes` | folder | `shortcodes` in the includes folder | Shortcode templates. |
+| `code` | folder | the source folder | The code that pages can [import](../guide/markdown.md#import-code). It can be outside the source folder: `..` is the repository of a `docs` folder. |
 | `output` | folder | `_site` in the current folder | The output folder, relative to the source folder. `-o` wins. |
 | `url` | string | none | The site's url: `site.url` in templates, used by `absolute_url` and `relative_url`. The default workflow then writes a [sitemap](steps/sitemap.md). |
 | `theme` | `docs` | none | Turns on the [documentation theme](theme.md): its files are added below those of the site, the folders default to `_content`, `_data` and `_includes`, the default workflow gets [more steps](theme.md#steps), and `markdown` its default extensions. |
@@ -69,7 +70,7 @@ The folders of the site and the values every template sees under `site`.
 | `sitemap` | boolean | `true` | `false` leaves the [sitemap](steps/sitemap.md) and its `robots.txt` out of the default workflow. |
 | `timezone` | IANA name | `UTC` | The time zone of dates, see [time zone](#sitetimezone). `--timezone` wins. |
 
-Folders are relative to the source folder and must stay inside it (no `..`). The output folder, the cache folder and
+Folders are relative to the source folder and, `code` and `output` aside, must stay inside it (no `..`). The output folder, the cache folder and
 `.douze` are never sources when they are inside the source folder.
 
 `site.url` is merged with the site data named `site` (`_data/site.json`): a template can read `site.title` from the
@@ -255,7 +256,7 @@ The available names are: `common`, `advanced`, `alerts`, `pipetables`, `gfm-pipe
 `emojis`, `definitionlists`, `customcontainers`, `figures`, `mathematics`, `bootstrap`, `medialinks`, `smartypants`,
 `tasklists`, `diagrams`, `nofollowlinks`, `noopenerlinks`, `noreferrerlinks`, `nohtml`, `yaml`, `nonascii-noescape`,
 `autolinks`, `globalization`, `cjk-friendly-emphasis`, plus `none`, and `strikethrough`, Douze's `emphasisextras`
-without subscript, superscript, inserted and marked text. [`attributes`](#attributes) is Douze's own. `advanced` is the full set without `autoidentifiers`:
+without subscript, superscript, inserted and marked text. `snippets` is Douze's too, for [imports of code](../guide/markdown.md#import-code). [`attributes`](#attributes) is Douze's own. `advanced` is the full set without `autoidentifiers`:
 heading ids are the [headings step](steps/headings.md)'s. `mathematics` and `diagrams` write markup for a script of the site,
 and are not needed for `math` and `mermaid`.
 
@@ -361,7 +362,8 @@ With `customcontainers`, `::::tabs[Group]` around `:::tab[Label]` blocks renders
 </div>
 ```
 
-A `:::code-group[Group]` of code fences is a group with a tab per fence, labeled with its `title`, or else its language:
+A `:::code-group[Group]` of code fences is a group with a tab per fence, labeled with its `title`, or else its language.
+An [import](../guide/markdown.md#import-code) in it is a tab labeled with its title, or else the name of its file:
 
 ```html
 <div class="douze-tabs douze-tabs--code" data-group="Group">

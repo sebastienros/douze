@@ -240,6 +240,7 @@ douze tools install -s site --cache-dir .cache/douze
 | data | `_data` if it exists, else none | site data |
 | includes | `_includes` if it exists, else the source folder | layouts, includes and templates |
 | shortcodes | `shortcodes` in the includes folder | shortcodes, see "shortcodes" |
+| code | the source folder | the code that pages import, see "code imports" |
 
 The output folder and the `.douze` folder are skipped when they are inside the source folder.
 
@@ -357,6 +358,7 @@ site:
   data: data             # default: _data if it exists, else none
   includes: templates    # default: _includes if it exists, else the source folder
   shortcodes: templates/components  # default: shortcodes in the includes folder
+  code: ..               # the code that pages import; default: the source folder, and it can be outside it
   output: public         # relative to the source folder; -o wins
   url: https://example.com  # site.url in templates
   parallelism: 8         # -p wins
@@ -504,7 +506,7 @@ step's). An unknown name is an error (`unknown Markdown extension 'tabels'; did 
   `tabs.js` and `tabs.css` (3 KB compressed), which Douze writes to `tabs.output` when a page has tabs; the
   `--douze-tabs-*` CSS variables change the colors. Malformed tabs are errors.
 - Code groups: `:::code-group[Group]` ... `:::` around code fences is a group of tabs with a tab per fence, named by its
-  `title`, or else its language. Its fences have the option `tab` in their meta, for `highlight` to leave out the title.
+  `title`, or else its language, and per import of code, named by its title or its file. Its fences have the option `tab` in their meta, for `highlight` to leave out the title.
 - Code: a fence renders as `<pre data-lang="csharp" data-meta="{3-4}"><code class="language-csharp">`, the meta being
   the rest of the info string, for highlighters; a `passthrough` language renders as `<pre class="mermaid">`.
 - Diagrams, charts and math: with `mermaid: true`, `graphviz: true` (`dot`/`graphviz` fences) or `charts: true` (`chart`
@@ -614,7 +616,7 @@ markdown: { needs: twins, uses: markdown, match: ["**/*.md", "!**/page.md"] }
 | `permalink` | | the copy's path, a template over the file's data; without an extension, a folder (`index.html` is added) |
 | `data` | none | merged over the copy's data; the copy's `url` is its path |
 | `content` | the file's | a template over the file's data, with the file's text as `content` |
-| `strip-regions` | `true` | replaces the raw regions of the copy (see "markdown") with what the shortcodes wrote |
+| `strip-regions` | `true` | replaces the raw regions of the copy (see "markdown") with what the shortcodes wrote, and the code it imports with fences |
 | `links` | none | the url of a link of the copy to another page, a template over the file's data and `link`, the url of that page (`"{{ link }}index.html.md"`); all relative and `api:` links are then rewritten, as absolute urls when the site has one |
 
 `uses: git` sets the dates and the authors of pages from the history of their files, following renames. It reads the
@@ -818,6 +820,28 @@ Install it with {% badge "v2", variant: "note" %}.
 - `{{ text | markdownify }}` renders a string as Markdown; `markdownify: inline: true` leaves a single paragraph without
   `<p>`. `{{ text | strip_markdown }}` is its plain text, `{{ text | excerpt }}` the first paragraph as HTML, or
   what comes before `<!-- more -->`.
+
+# code imports
+
+With the `snippets` extension, a line of a Markdown page can import code, so that its samples come from files that are
+compiled and tested:
+
+```md
+<<< @/src/Client.cs
+<<< @/src/Client.cs#create-order
+<<< @/src/Client.cs#create-order{2,4-6 cs showLineNumbers}[Create an order]
+```
+
+- `@/` is the folder of `site.code` (the source folder by default, `..` for the repository of a `docs` folder). Other
+  paths start from the folder of the page, and must lead inside the folder of `site.code`.
+- `#create-order` is the code between `#region create-order` and `#endregion`, also in comments (`// #region`,
+  `# region`, `/* #region */`, `<!-- #region -->`, `-- #region`), or between the comments `// begin-snippet: create-order`
+  and `// end-snippet`, without the markers and the shared indentation. Regions of the same name are joined. `#usings+create-order` is one block
+  with both regions, a blank line between them.
+- The braces have the lines to mark, the language (that of the file by default) and other options of a fence, and the
+  brackets its title. With the `attributes` extension, `{#id .class}` sets the id and the classes. The result is a fence
+  for every step (`highlight`, `check-code`), in a page that stays Markdown and in the Markdown copies of `fork`.
+- A missing file or region is an error, and the page renders again when the file changes.
 
 # diagnostics
 

@@ -211,7 +211,7 @@ internal abstract class FileContent
     /// <summary>
     /// Decodes UTF-8, without the byte order mark.
     /// </summary>
-    protected static string DecodeText(ReadOnlySpan<byte> bytes)
+    internal static string DecodeText(ReadOnlySpan<byte> bytes)
     {
         var preamble = Encoding.UTF8.Preamble;
 

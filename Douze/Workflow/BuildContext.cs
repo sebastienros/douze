@@ -7,6 +7,7 @@ using Douze.Liquid;
 using Douze.Liquid.Tags;
 using Douze.Images;
 using Douze.Markdown;
+using Douze.Snippets;
 using Douze.Tracing;
 using Douze.FileSystems;
 using Douze.Nodes;
@@ -51,6 +52,7 @@ internal sealed class BuildContext : IAsyncDisposable
         ProcessSlots = new SemaphoreSlim(parallelism, parallelism);
 
         Shortcodes = shortcodes;
+        Snippets = new SnippetFiles(site);
         Templates = options.Templates ?? new TemplateLoader(site.Source, [site.IncludesFolder], parser);
         LiquidOptions = Liquid.LiquidOptions.Create(Templates, options.Date, site.TimeZone);
         TimeZoneVersion = site.TimeZone == TimeZoneInfo.Utc ? Hash128.Empty : Hash128.OfText(site.TimeZone.ToSerializedString());
@@ -151,6 +153,7 @@ internal sealed class BuildContext : IAsyncDisposable
     public TemplateLoader Templates { get; }        // shared parsed template cache + include file provider
     public TemplateOptions LiquidOptions { get; }   // built once by LiquidOptions.Create
     public MarkdownRenderer Markdown { get; }       // the site's Markdown pipeline (the markdown section of douze.yml), built once
+    public SnippetFiles Snippets { get; }           // the files that pages import, in the folder of site.code
     public ShortcodeRegistry Shortcodes { get; }    // the shortcodes of site.shortcodes, registered on the parser of Templates
 
     /// <summary>
@@ -243,12 +246,13 @@ internal sealed class BuildContext : IAsyncDisposable
     /// The cache version of a step that renders Markdown with the site's renderer, or with <paramref name="renderer"/>, or
     /// templates, which can: the settings of the site that a render reads from the build, which records nothing. It has the
     /// folder of the shortcodes: a render depends on the file of a shortcode it used, which can still be there, unchanged,
-    /// when <c>site.shortcodes</c> names another folder. It has <c>site.liquid-tag</c>: a template that uses the tag is an
+    /// when <c>site.shortcodes</c> names another folder. It has that of <c>site.code</c>, which the paths of the imported
+    /// files start from. It has <c>site.liquid-tag</c>: a template that uses the tag is an
     /// error without it.
     /// </summary>
     public Hash128 MarkdownVersion(string step, MarkdownRenderer? renderer = null)
     {
-        return Hash128.Combine((renderer ?? Markdown).Hash, new Hash128(WarnsOfBrokenLinks(step) ? 1u : 0u, Site.LiquidTag ? 1u : 0u), Hash128.OfText(Site.ShortcodesFolder.FullName));
+        return Hash128.Combine((renderer ?? Markdown).Hash, new Hash128(WarnsOfBrokenLinks(step) ? 1u : 0u, Site.LiquidTag ? 1u : 0u), Hash128.OfText(Site.ShortcodesFolder.FullName), Hash128.OfText(Snippets.Folder));
     }
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _warned = new(StringComparer.Ordinal);

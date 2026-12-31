@@ -133,9 +133,9 @@ internal sealed class RenderedMarkup(MarkdownOptions options, MarkupCache cache,
     /// Writes a <c>mermaid</c> fence: a figure with the SVG, its caption when the fence has a <c>title</c>, and the source,
     /// hidden, for the search index and other tools that read the page.
     /// </summary>
-    public void WriteDiagram(MarkdownHtmlWriter writer, MarkdownCodeBlockSyntax fence, int fenceLine, string? language, string? meta, DouzeAttributes? attributes)
+    public void WriteDiagram(MarkdownHtmlWriter writer, string code, int fenceLine, string? language, string? meta, DouzeAttributes? attributes)
     {
-        var source = CodeFenceRenderer.TrimTrailingNewLine(fence.Code);
+        var source = CodeFenceRenderer.TrimTrailingNewLine(code);
         var title = new CodeMeta(meta ?? "").GetString("title");
         var diagram = Hash128.OfStrings(["diagram", title ?? "", source]);
         var key = Hash128.Combine(options.Hash, diagram);
@@ -173,9 +173,9 @@ internal sealed class RenderedMarkup(MarkdownOptions options, MarkupCache cache,
     /// <summary>
     /// Writes a <c>dot</c> or <c>graphviz</c> fence as a light/dark merged SVG figure.
     /// </summary>
-    public void WriteGraphviz(MarkdownHtmlWriter writer, MarkdownCodeBlockSyntax fence, int fenceLine, string? language, string? meta, DouzeAttributes? attributes)
+    public void WriteGraphviz(MarkdownHtmlWriter writer, string code, int fenceLine, string? language, string? meta, DouzeAttributes? attributes)
     {
-        var source = CodeFenceRenderer.TrimTrailingNewLine(fence.Code);
+        var source = CodeFenceRenderer.TrimTrailingNewLine(code);
         var title = new CodeMeta(meta ?? "").GetString("title");
         var diagram = Hash128.OfStrings(["graphviz", title ?? "", source]);
         var key = Hash128.Combine(options.Hash, diagram);
@@ -211,9 +211,9 @@ internal sealed class RenderedMarkup(MarkdownOptions options, MarkupCache cache,
     /// <summary>
     /// Writes a <c>chart</c> YAML fence as a light/dark merged SVG figure.
     /// </summary>
-    public void WriteChart(MarkdownHtmlWriter writer, MarkdownCodeBlockSyntax fence, int fenceLine, string? language, string? meta, DouzeAttributes? attributes)
+    public void WriteChart(MarkdownHtmlWriter writer, string code, int fenceLine, string? language, string? meta, DouzeAttributes? attributes)
     {
-        var source = CodeFenceRenderer.TrimTrailingNewLine(fence.Code);
+        var source = CodeFenceRenderer.TrimTrailingNewLine(code);
         var title = new CodeMeta(meta ?? "").GetString("title");
         var chart = Hash128.OfStrings(["chart", title ?? "", source]);
         var key = Hash128.Combine(options.Hash, chart);

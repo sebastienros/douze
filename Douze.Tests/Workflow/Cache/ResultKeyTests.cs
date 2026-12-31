@@ -113,6 +113,8 @@ public class ResultKeyTests
             "{ site: { shortcodes: tags }, markdown: { images: { loading: eager } } }",
             "{ site: { shortcodes: tags }, markdown: { graphviz: true } }",
             "{ site: { shortcodes: tags }, markdown: { charts: true } }",
+            "site: { shortcodes: tags, code: .. }",
+            "site: { shortcodes: tags, code: ../src }",
         ];
 
         var versions = new List<Hash128>();
@@ -121,7 +123,7 @@ public class ResultKeyTests
         {
             var file = WorkflowLoader.Load(text, "douze.yml");
             var graph = WorkflowGraph.Build(WorkflowLoader.Load($"steps: {{ step: {{ inputs: '**', uses: {uses}, with: {with} }} }}", "douze.yml").Workflow!);
-            var site = await SiteOptions.DetectAsync(new MemoryFileSystem(), new MemoryFileSystem(), null, null, file.Site, file.Markdown, file.Vars);
+            var site = await SiteOptions.DetectAsync(new MemoryFileSystem(), new MemoryFileSystem(), AppContext.BaseDirectory, null, file.Site, file.Markdown, file.Vars);
             await using var context = await BuildContext.CreateAsync(site, new BuildOptions { UseCache = false }, SilentProgressView.Discard, NullTraceRecorder.Instance, graph, TestContext.Current.CancellationToken);
 
             await using var step = graph.Nodes[0].Step;

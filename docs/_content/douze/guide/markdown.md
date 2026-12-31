@@ -204,6 +204,7 @@ pnpm add --save-dev typescript
 - The other options of a fence work as they do elsewhere. The [highlight step](syntax-highlighting.md) leaves out the
   title and the terminal frame, which the tab replaces.
 - A fence with a `:::` line needs a group with more colons: `::::code-group`.
+- An [import of code](#import-code) is a tab too, named by its title, or by its file when it has none.
 
 ### Links, keyboard, print and search
 
@@ -446,6 +447,127 @@ character, its newlines replaced by U+001D. The Markdown pass keeps it as it is,
 the list item or block quote of the tag. You rarely write one yourself, but it explains why a block shortcode inside a
 list keeps the list together. In a page that stays Markdown (`markdown: false`), the `markdown` step replaces the
 region with the HTML that the tag or shortcode wrote. See [Includes and shortcodes](shortcodes.md).
+
+## Import code
+
+A sample copied into a page is out of date when the code changes. With the `snippets` extension, `<<<` and the path of a
+file is a fence with its code as it is when the site builds, so that the samples can come from code that is compiled and
+tested:
+
+```yaml title="docs/douze.yml"
+site:
+  code: ..
+markdown:
+  extensions: [pipetables, alerts, attributes, snippets]
+```
+
+```md title="docs/_content/orders.md"
+<<< @/tests/OrderTests.cs#create-order
+```
+
+```cs title="tests/OrderTests.cs"
+[Fact]
+public async Task CreatesAnOrder()
+{
+    #region create-order
+    var client = new OrderClient();
+    var order = await client.CreateAsync("Coffee");
+    #endregion
+
+    Assert.Equal("Coffee", order.Product);
+}
+```
+
+The page shows the two lines of the region. The path starts from:
+
+- the folder of `site.code` with `@/`. It is the source folder by default, and here the repository that has the `docs`
+  folder;
+- the folder of the page otherwise (`<<< ./samples/client.cs`), also in an included file. The file must still be in the
+  folder of `site.code`.
+
+`#name` after the path takes the region with that name, and without it the import is the whole file. What a fence has
+after its opening can follow, in this order, all of it optional:
+
+| Import | Fence |
+|---|---|
+| `<<< @/src/client.ts` | ` ```ts ` |
+| `<<< @/src/client.ts#create{2,4-6}` | ` ```ts {2,4-6} ` |
+| `<<< @/src/client.ts#imports+create` | ` ```ts ` |
+| `<<< @/src/client.txt{http}` | ` ```http ` |
+| `<<< @/src/client.ts{2 showLineNumbers}` | ` ```ts {2} showLineNumbers ` |
+| `<<< @/src/client.ts{2 js showLineNumbers}` | ` ```js {2} showLineNumbers ` |
+| `<<< @/src/client.ts#create{2}[Create an order]` | ` ```ts {2} title="Create an order" ` |
+
+The braces have the lines first, in every form that a fence takes: `{2..4}`, or `{"Label":2-3}` to give them a label.
+The next word is the language, unless it is an option such as `wrap`. The language comes before any other word, such as
+the `trigger` of a check: `{cs check}`.
+
+With the `attributes` extension, an import takes the [id and the classes](#custom-ids-and-attributes) of a fence, in braces of their
+own: `<<< @/src/client.ts{#create .wide}`, or `<<< @/src/client.ts{2}[Create an order] {.wide}` with other options.
+
+A path can have brackets, such as `<<< @/app/[slug]/page.tsx[My page]`: the title is what is in the brackets at the end.
+
+The import is on a line of its own, between blank lines, in a list item or an aside too.
+[Highlighting](syntax-highlighting.md), [checks](syntax-highlighting.md#check-the-samples) and
+[hovers](code-hovers.md) see a fence like any other. A page that stays Markdown (`markdown: false`), and the Markdown
+copies of [`fork`](../reference/steps/fork.md), have the fence. There,
+an import in a cell of a grid table is an error: the fence does not fit in it. A container around code that has a `:::`
+line gets more colons.
+The code is neither Liquid nor Markdown. The page renders again when the file changes, in `douze serve` too. A CI
+workflow that only runs for changes in `docs/` has to run for the folders of the code as well.
+
+### Regions
+
+A region is between two lines that only have its markers. They can be plain comments, in any language,
+those of templates included:
+
+```cs
+// begin-snippet: create-order
+var order = await client.CreateAsync("Coffee");
+// end-snippet
+```
+
+Or they are those that editors fold for the language:
+
+| Languages | Start | End |
+|---|---|---|
+| C#, PowerShell | `#region name` | `#endregion` |
+| Visual Basic | `#Region "name"` | `#End Region` |
+| C and C++ | `#pragma region name` | `#pragma endregion` |
+| JavaScript, TypeScript, Java, Go, Rust... | `// #region name` or `// region name` | `// #endregion` |
+| CSS and other block comments | `/* #region name */` | `/* #endregion */` |
+| HTML, XML, Markdown | `<!-- #region name -->` | `<!-- #endregion -->` |
+| Python, YAML, shell | `# region name` or `# #region name` | `# endregion` |
+| SQL, Lua | `-- #region name` | `-- #endregion` |
+| Batch files | `:: #region name` or `REM #region name` | `:: #endregion` |
+| F#, OCaml | `(* #region name *)` | `(* #endregion *)` |
+| JSON | `"// #region name": ""` | `"// #endregion": ""` |
+
+The language of the file does not change what is read: `// #region name` and `// region name` work in C# too, for code
+that has no `#region`.
+
+The markers, the blank lines around the code and the indentation that its lines share are left out. Regions nest. An end
+with the name of an open region closes that region, and any other end closes the innermost one, whatever text follows it
+(`#endregion // name`). Regions of a file with the same name are joined, to leave out the code between them.
+The markers of a region inside another are left out when they have the same form, and those of `begin-snippet` always.
+Those of another form are code, and do not close it. So is a setting in a comment, such as `# region = "us-east-1"`,
+which has no end.
+
+`+` between the names shows several regions of a file as one block, in that order and with a blank line between them,
+such as the `using` lines that many samples share:
+
+```md
+<<< @/tests/OrderTests.cs#usings+create-order[Program.cs]
+```
+
+Each part loses the indentation of its own lines, and the lines to mark are those of the block. A region whose name has
+a `+`, such as `C++`, is imported alone.
+
+A file or a region that does not exist fails the build:
+
+```txt
+error: markdown: /orders/index.md(12,1): snippet: '@/tests/OrderTests.cs' has no region 'create-oder'; did you mean 'create-order'?
+```
 
 ## Markdown includes
 

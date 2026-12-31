@@ -1236,6 +1236,20 @@ internal sealed partial class CodeBlockBuilder(CodeBlockSettings settings, Func<
         return numbers;
     }
 
+    /// <summary>
+    /// The line numbers that a text starts with, as a range in braces has them (<c>1, 3-5</c>, <c>2..4</c>,
+    /// <c>"Label":2-3</c>), without the spaces around them, and what follows. The range is empty when it starts with none.
+    /// </summary>
+    internal static (string Range, string Other) SplitRange(string text)
+    {
+        if (LeadingRange().Match(text) is not { Success: true } match)
+        {
+            return ("", text);
+        }
+
+        return (match.Groups["label"].Value + Whitespace().Replace(match.Groups["lines"].Value, ""), text[match.Length..].TrimStart());
+    }
+
     private static List<(int From, int To)> ParseSections(string value)
     {
         var sections = new List<(int From, int To)>();
@@ -1441,6 +1455,9 @@ internal sealed partial class CodeBlockBuilder(CodeBlockSettings settings, Func<
 
     [GeneratedRegex(@"^-?\d+$")]
     private static partial Regex IntegerRegex();
+
+    [GeneratedRegex(@"^(?<label>([""'])(?:(?!\1).)+\1:)?\s*(?<lines>-?\d+(?:\s*(?:-|\.\.\.?|‥|…|⋯)\s*-?\d+)?(?:\s*,\s*-?\d+(?:\s*(?:-|\.\.\.?|‥|…|⋯)\s*-?\d+)?)*)(?=\s|$)")]
+    private static partial Regex LeadingRange();
 
     [GeneratedRegex(@"^(-?\d+)(-|\.\.\.?|‥|…|⋯)(-?\d+)$")]
     private static partial Regex RangePart();

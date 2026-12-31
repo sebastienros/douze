@@ -1,6 +1,7 @@
 using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.Text;
+using Meziantou.Framework.Language;
 using Meziantou.Framework.Markdown;
 
 namespace Douze.Markdown;
@@ -77,11 +78,12 @@ internal static class AsideExtension
         MarkdownRenderState state,
         ResolvedAttributes? resolved,
         Dictionary<MarkdownCustomContainerSyntax, AsideTitleData>? asideTitles,
-        RewrittenContent? rewritten)
+        RewrittenContent? rewritten,
+        Dictionary<SyntaxNode, Snippet>? snippets)
     {
         var tabsUrl = config.Options.TabsUrl ?? config.Options.TabsFolder;
 
-        if (TabsMarkup.TryWrite(writer, container, tree, source, tabsUrl, config, state, resolved))
+        if (TabsMarkup.TryWrite(writer, container, tree, source, tabsUrl, config, state, resolved, snippets))
         {
             return;
         }

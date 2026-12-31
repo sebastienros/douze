@@ -14,11 +14,13 @@ namespace Douze.Workflow.Steps;
 /// own metadata is the file's with <c>with.data</c> merged over it and <c>url</c> set to the copy's path; its content is
 /// the file's, shared, or <c>with.content</c> rendered with the file's model and the file's text as <c>content</c>.
 /// With <c>with.strip-regions</c> (default true), the raw regions of the copy's text are decoded
-/// (<see cref="RawRegionExtension"/>). With <c>with.links</c>, the links of the copy of a <c>.md</c> file lead where those
-/// of the page's HTML do, as absolute urls when the site has one; the option is a Liquid template of the url of a link to
-/// another page (<c>link</c>), which can lead to the copy of that page. A file for which <c>with.skip</c> (a Liquid
-/// expression) is true gets no copy. <c>with.strict: true</c> makes an undefined variable of the permalink, the content or
-/// the links an error. A permalink with an empty segment or an empty file name (<c>/.txt</c>, <c>/a//b.md</c>: a value that rendered nothing) is an error.
+/// (<see cref="RawRegionExtension"/>), and the code that a Markdown file imports is in fences: nothing after this step
+/// does either for a copy that is not rendered. With <c>with.links</c>, the links of the copy of a <c>.md</c> file lead
+/// where those of the page's HTML do, as absolute urls when the site has one; the option is a Liquid template of the url
+/// of a link to another page (<c>link</c>), which can lead to the copy of that page. A file for which <c>with.skip</c>
+/// (a Liquid expression) is true gets no copy. <c>with.strict: true</c> makes an undefined variable of the permalink, the
+/// content or the links an error. A permalink with an empty segment or an empty file name (<c>/.txt</c>, <c>/a//b.md</c>:
+/// a value that rendered nothing) is an error.
 /// </summary>
 /// <remarks>
 /// Templates render without HTML encoding: a path, a Markdown or a text copy must keep its characters.
@@ -143,12 +145,14 @@ internal sealed class ForkStep : Step, IMapStep
         }
 
         var content = file.Content;
-        var rewritesLinks = _links != null && file.Content.IsText && file.Path.GetExtensionWithDot() == ".md";
+        var isMarkdown = IsMarkdown(file.Path);
+        var rewritesLinks = _links != null && file.Content.IsText && isMarkdown;
 
         if (_content != null || rewritesLinks || (_stripRegions && file.Content.IsText))
         {
             var original = file.Content.IsText ? await file.Content.ReadTextAsync(ct) : "";
             var text = original;
+            var renderer = context.Build.Markdown;
 
             if (_content != null)
             {
@@ -161,6 +165,13 @@ internal sealed class ForkStep : Step, IMapStep
                     var contentTemplate = context.Build.Templates.GetOrParse(_contentHash, _content, $"content of step '{Name}'");
                     model ??= new MetadataValue(file.Metadata);
                     var templateContext = CreateTemplateContext(model, file, context, ct);
+
+                    // The template can put it in another format, where an import is no longer one.
+                    if (_stripRegions && isMarkdown && renderer.Config.HasSnippets)
+                    {
+                        text = await ReadImportsAsync(text, renderer.ExpandImportsAsync);
+                    }
+
                     templateContext.SetValue("content", StringValue.Create(text));
                     text = await contentTemplate.Template.RenderAsync(templateContext, NullEncoder.Default);
                 }
@@ -175,7 +186,21 @@ internal sealed class ForkStep : Step, IMapStep
 
             if (_stripRegions)
             {
-                text = RawRegionExtension.StripMarkers(text);
+                text = isMarkdown && renderer.Config.HasSnippets && (_content == null || IsMarkdown(path))
+                    ? await ReadImportsAsync(text, renderer.ToPlainAsync)
+                    : RawRegionExtension.StripMarkers(text);
+            }
+
+            async ValueTask<string> ReadImportsAsync(string markdown, Func<string, VirtualFile, StepContext, ValueTask<string>> read)
+            {
+                try
+                {
+                    return await read(markdown, file, context);
+                }
+                catch (MarkdownException e)
+                {
+                    throw await MarkdownStep.LocateAsync(e, markdown, file.SourcePath ?? file.Path, context);
+                }
             }
 
             // The same text keeps the same content instance.
@@ -194,6 +219,8 @@ internal sealed class ForkStep : Step, IMapStep
 
         return FileList.Of([file, file.With(Name, path: path, content: content, metadata: metadata)]);
     }
+
+    private static bool IsMarkdown(FPath path) => path.FullName.EndsWith(".md", StringComparison.Ordinal);
 
     private async ValueTask<string> RewriteLinksAsync(string text, MetadataValue model, VirtualFile file, StepContext context, CancellationToken ct)
     {

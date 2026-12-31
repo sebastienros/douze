@@ -51,6 +51,13 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
   `taxonomies` data; shared by `pagination.by` and the `group_by`, `term`, `terms` and `feed` filters (`Liquid/Filters/TaxonomyFilters.cs`, `FeedFilters.cs`). `Douze/Feeds/FeedWriter.cs` writes RSS, Atom and JSON Feed.
 - `Douze/Liquid/PageContent.cs`: the content of a collection item (`excerpt`, `page_content`, `reading_time`, `feed`), rendered from its source file when a template shows it. Collections never hold contents for it, and the unit depends on the source files it read. `PageContentCache` renders an excerpt or a word count once per build (`MarkdownFilters.CountWords` uses Unicode 18.0 UAX #29 word boundaries); whole contents are never kept.
 - `Douze/Workflow/LocaleSet.cs`: `site.locales` (`BuildContext.Locales`, `LocaleSet.None` without the section), also exposed to templates as `site.locales` in the settings scope; validates and canonicalizes BCP-47 tags and infers `dir` (`rtl`/`ltr`) without ICU. `LocaleFilters` implements `t` (with CLDR cardinal/ordinal plural rules), `format_date`, `format_list`, and `relative_time` (anchored to `BuildContext.Date`, setting `StepContext.SkipCache` when reading the build clock) with bounded formatter caches.
+- `Douze/Snippets/`: the code that pages import (`<<< @/src/a.cs#region`, `Markdown/SnippetExtension.cs`). `SnippetFiles`
+  (`BuildContext.Snippets`) is the only reader of the folder of `site.code`, which can be outside the source folder: units
+  record its files as template dependencies under a prefix of their own, and a watch session watches those outside
+  (`BuildResult.SnippetFiles`). A file is read, hashed and searched for regions once per build (`SnippetFile`), however
+  many pages import it. `SnippetRegions` reads the `#region` and `begin-snippet:` lines. `Markdown/SnippetLine.cs` only finds the parts of an
+  import's line: the lines, options and attributes are read by the code of fences (`CodeBlockBuilder.SplitRange`,
+  `AttributesExtension`), so that both take the same.
 - `Douze/Icons/`: `IconRegistry` loads IconifyJSON sets for the built-in `{% icon %}` tag (`Liquid/Tags/IconTag.cs`, registered in `LiquidOptions.CreateParser`), caching parsed sets per build by content hash, recording file and absence dependencies via `DependencyTracker.RecordTemplate`, and falling back to the local compile-time source-generated `theme` icons (`Theme/docs-icons.json`, never downloaded over the network).
 - `versions` (`Workflow/Steps/VersionsStep.cs`) is a metadata-only reduce that publishes `page_versions`, by url;
   `version-aliases` serves the other addresses of a version; `douze versions add` (`Cli/VersionsCommand.cs`) copies a
@@ -233,7 +240,7 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
   to files: the roots and prefixes of the `permalink` steps, the locale root and the `IndexNames` (the pages named `index`
   or `README` are the index of their folder). A link to a `.md` file asks `collections:sources` first. A step that renders
   Markdown or templates that can has `BuildContext.MarkdownVersion` in its `CacheVersion`, and is listed in
-  `ResultKeyTests`: it has the settings a render reads from the build, the folder of the shortcodes included. A new
+  `ResultKeyTests`: it has the settings a render reads from the build, the folders of the shortcodes and of `site.code` included. A new
   property of `SiteOptions` is compared in `IncrementalBuilder.SameSite`, or a watch session ignores its changes.
 - `permalink` removes the locale root (`site.locales.root`) from the paths under it, so that locale folders are url prefixes (`/ja/x/`).
 - Pagination pages (`pagination.pages`, `page.next`, ...) only link pages generated from the same template.

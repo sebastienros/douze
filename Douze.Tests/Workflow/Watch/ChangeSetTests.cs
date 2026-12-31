@@ -208,4 +208,188 @@ public class ChangeSetTests
             Directory.Delete(root, recursive: true);
         }
     }
+
+    [Fact]
+    public async Task TheWatcherSeesAFolderThatIsCreatedLater()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "douze-tests", Guid.NewGuid().ToString("N"));
+        var docs = Directory.CreateDirectory(Path.Combine(root, "docs")).FullName;
+        var folder = Path.Combine(root, "src", "new");
+        var file = Path.Combine(folder, "a.cs");
+        var ct = TestContext.Current.CancellationToken;
+
+        try
+        {
+            using var watcher = new FileWatcher(docs, _ => false, TimeSpan.FromMilliseconds(100));
+            watcher.WatchFile(file);
+
+            // Two folders deep, one after the other, then again after they were deleted, as a checkout does.
+            for (var i = 0; i < 2; i++)
+            {
+                Directory.CreateDirectory(Path.Combine(root, "src"));
+                await Task.Delay(300, ct);
+                Directory.CreateDirectory(folder);
+                await File.WriteAllTextAsync(file, "a", ct);
+                await SeeAsync(ChangeKind.Added, ChangeKind.Modified);
+
+                await File.WriteAllTextAsync(file, "changed", ct);
+                await SeeAsync(ChangeKind.Added, ChangeKind.Modified);
+
+                Directory.Delete(Path.Combine(root, "src"), recursive: true);
+                await SeeAsync(ChangeKind.Deleted);
+
+                // The next build looks for the file again.
+                watcher.WatchFile(file);
+            }
+
+            async Task SeeAsync(params ChangeKind[] kinds)
+            {
+                while (true)
+                {
+                    var batch = await watcher.WaitAsync(ct).WaitAsync(TimeSpan.FromSeconds(30), ct);
+                    Assert.All(batch.Changes, x => Assert.Equal(file.Replace(Path.DirectorySeparatorChar, '/'), x.Path.FullName));
+
+                    // On macOS, the deletion of a watched folder is an error of its watcher, which asks for a rescan.
+                    if (batch.Changes.Any(x => kinds.Contains(x.Kind)) || (batch.Rescan && kinds.Contains(ChangeKind.Deleted)))
+                    {
+                        return;
+                    }
+                }
+            }
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, "src")]
+    [InlineData(true, "src")]
+    [InlineData(false, "src/lib")]
+    [InlineData(true, "src/lib")]
+    public async Task TheWatcherSeesAFolderThatIsReplaced(bool renamed, string path)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "douze-tests", Guid.NewGuid().ToString("N"));
+        var docs = Directory.CreateDirectory(Path.Combine(root, "docs")).FullName;
+        var folder = Directory.CreateDirectory(Path.Combine(root, path)).FullName;
+        var file = Path.Combine(folder, "a.cs");
+        var ct = TestContext.Current.CancellationToken;
+
+        try
+        {
+            await File.WriteAllTextAsync(file, "a", ct);
+            using var watcher = new FileWatcher(docs, _ => false, TimeSpan.FromMilliseconds(100));
+            watcher.WatchFile(file);
+
+            // Within the debounce time: the folder is there again when the batch completes. A renamed folder keeps its files.
+            // Windows does not rename a folder with a watched one in it.
+            var top = Path.Combine(root, OperatingSystem.IsWindows() ? path : "src");
+
+            if (renamed)
+            {
+                Directory.Move(top, top + ".old");
+            }
+            else
+            {
+                Directory.Delete(top, recursive: true);
+            }
+
+            Directory.CreateDirectory(folder);
+            await File.WriteAllTextAsync(file, "b", ct);
+            Assert.True(await SeesAsync(TimeSpan.FromSeconds(30)));
+
+            while (await SeesAsync(TimeSpan.FromSeconds(1)))
+            {
+            }
+
+            await File.WriteAllTextAsync(file, "c", ct);
+            Assert.True(await SeesAsync(TimeSpan.FromSeconds(30)));
+            watcher.WatchFile(file);   // after the build
+
+            while (await SeesAsync(TimeSpan.FromSeconds(1)))
+            {
+            }
+
+            // The deletion of another file is not a change.
+            await File.WriteAllTextAsync(Path.Combine(folder, "a.cs~"), "c", ct);
+            File.Delete(Path.Combine(folder, "a.cs~"));
+            Assert.False(await SeesAsync(TimeSpan.FromSeconds(1)));
+
+            async Task<bool> SeesAsync(TimeSpan timeout)
+            {
+                using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                stop.CancelAfter(timeout);
+
+                try
+                {
+                    await watcher.WaitAsync(stop.Token);
+                    return true;
+                }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                {
+                    return false;
+                }
+            }
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task AFolderThatTakesThePlaceOfAnotherReportsItsFiles()
+    {
+        // Only the events of the folders: on some systems, the watcher of a folder that is renamed asks for a rescan too.
+        using var watcher = new FileWatcher(Disk("/docs"), _ => false, TimeSpan.FromMilliseconds(10), start: false);
+        var file = Disk("/src/a.cs");
+        watcher.WatchFile(file);
+        watcher.ReportRename(Disk("/src"), Disk("/src.old"));
+        watcher.ReportRename(Disk("/src.new"), Disk("/src"));
+
+        var ct = TestContext.Current.CancellationToken;
+        var batch = await watcher.WaitAsync(ct).WaitAsync(TimeSpan.FromSeconds(30), ct);
+
+        Assert.False(batch.Rescan);
+        Assert.Equal(file.Replace(Path.DirectorySeparatorChar, '/'), Assert.Single(batch.Changes).Path.FullName);
+    }
+
+    [Fact]
+    public async Task TheWatcherSeesTheFilesOutsideTheSourceFolder()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "douze-tests", Guid.NewGuid().ToString("N"));
+        var docs = Directory.CreateDirectory(Path.Combine(root, "docs")).FullName;
+        var src = Directory.CreateDirectory(Path.Combine(root, "src")).FullName;
+        var files = new[] { "a.cs", "b.cs" }.Select(x => Path.Combine(src, x)).ToArray();
+        var ct = TestContext.Current.CancellationToken;
+
+        try
+        {
+            using var watcher = new FileWatcher(docs, _ => false, TimeSpan.FromMilliseconds(100));
+
+            // Two files of a folder, one of them not there yet.
+            await File.WriteAllTextAsync(files[0], "a", ct);
+            watcher.WatchFile(files[0]);
+            watcher.WatchFile(files[1]);
+
+            await File.WriteAllTextAsync(Path.Combine(src, "other.cs"), "other", ct);
+            await File.WriteAllTextAsync(files[0], "changed", ct);
+            await File.WriteAllTextAsync(files[1], "b", ct);
+
+            var expected = files.Select(x => x.Replace(Path.DirectorySeparatorChar, '/')).ToHashSet();
+            var seen = new ChangeSet();
+
+            while (!expected.IsSubsetOf(seen.Changes.Select(x => x.Path.FullName)))
+            {
+                seen.Merge(await watcher.WaitAsync(ct).WaitAsync(TimeSpan.FromSeconds(30), ct));
+            }
+
+            Assert.Equal(expected.Order(StringComparer.Ordinal), seen.Changes.Select(x => x.Path.FullName).Order(StringComparer.Ordinal));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
 }

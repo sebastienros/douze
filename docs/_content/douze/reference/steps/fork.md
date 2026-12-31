@@ -28,7 +28,9 @@ For each consumed file, the step emits two files: the file itself, unchanged, an
 - With `links`, the [links of the copy](#links) are rewritten on the resulting Markdown text before raw regions are
   decoded. Without it they stay as they are in the source.
 - With `strip-regions` (the default), the [raw regions](../../guide/markdown.md#raw-regions) that block shortcodes leave
-  in a Markdown page are replaced with what the shortcodes wrote.
+  in a Markdown page are replaced with what the shortcodes wrote, and the
+  [code that a `.md` page imports](../../guide/markdown.md#import-code) is in the copy, as fences. With `content`, the
+  text that the template receives has the fences already.
 - A file for which `skip`, a Liquid condition, is true gets no copy (it still passes through).
 
 Templates render without HTML encoding, so paths and Markdown keep their characters.
@@ -73,7 +75,7 @@ The step must run after `collect`, like `markdown`, to know the urls of the page
 | `permalink` | string (Liquid) | required | The copy's path, rendered with the file's data |
 | `data` | mapping | none | Merged over the copy's data |
 | `content` | string (Liquid) | the file's content | The copy's content, rendered with the file's data and `content`, the file's text |
-| `strip-regions` | boolean | `true` | Replaces the raw regions of the copy with what the shortcodes wrote |
+| `strip-regions` | boolean | `true` | Replaces the raw regions of the copy with what the shortcodes wrote, and its imports of code with fences |
 | `links` | string (Liquid) | none | The url of a link of the copy to another page, rendered with the file's data and `link`, the url of that page |
 | `skip` | string (Liquid condition) | none | A condition such as `draft` or `twin == false`; when it is true the file gets no copy |
 | `strict` | boolean | `false` | An undefined variable of `permalink`, `content` or `links` is an error instead of nothing |
@@ -135,8 +137,8 @@ steps:
 
 ## Caching
 
-The result of a file depends on the data its templates read, and on the `markdown` section and the
-[index names](permalink.md#index-pages), since `content` can render Markdown. With `links`,
+The result of a file depends on the data its templates read, on the files whose code it imports, and on the `markdown`
+section and the [index names](permalink.md#index-pages), since `content` can render Markdown. With `links`,
 it also depends on the urls of the pages it links to, whether linked static files exist, `site.url`, and the targets of
 its `api:` links.
 

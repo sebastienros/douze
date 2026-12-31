@@ -138,6 +138,25 @@ internal sealed partial class LinkRewriter
     }
 
     /// <summary>
+    /// Whether a text can have a tag: a <c>&lt;</c> before a letter, which that of <c>a &lt; b</c> and of
+    /// <c>&lt;&lt;&lt; @/src/a.cs</c> are not.
+    /// </summary>
+    private static bool HasTag(ReadOnlySpan<char> text)
+    {
+        for (var index = text.IndexOf('<'); index >= 0; index = text.IndexOf('<'))
+        {
+            text = text[(index + 1)..];
+
+            if (text is [var next, ..] && char.IsAsciiLetter(next))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// Fast zero-allocation pre-check: returns <c>false</c> when <paramref name="markdown"/> definitely contains no
     /// relative Markdown link/image and no HTML link attribute, so the direct renderer can be used.
     /// </summary>
@@ -152,7 +171,7 @@ internal sealed partial class LinkRewriter
 
     private static bool MayHaveLinks(ReadOnlySpan<char> span, bool includeRootRelative)
     {
-        if (span.Contains('<') && span.ContainsAny(LinkAttributes))
+        if (HasTag(span) && span.ContainsAny(LinkAttributes))
         {
             return true;
         }
@@ -436,6 +455,11 @@ internal sealed partial class LinkRewriter
             html = html.Replace(RawRegionExtension.NewLine, '\n');
         }
 
+        if (node is MarkdownExtensionBlockSyntax)
+        {
+            html = WithoutFences(html, currentTree);
+        }
+
         var collector = new Collector(html, rootRelative: true);
         LinkScanner.Scan(html, ref collector);
 
@@ -622,6 +646,30 @@ internal sealed partial class LinkRewriter
                 }
             }
         });
+    }
+
+    /// <summary>
+    /// The text of a raw region with spaces for its fences: they are code once the copy has no markers, such as that of an
+    /// import, and code stays as it is.
+    /// </summary>
+    private static string WithoutFences(string html, MarkdownSyntaxTree tree)
+    {
+        if (!html.Contains("```", StringComparison.Ordinal) && !html.Contains("~~~", StringComparison.Ordinal))
+        {
+            return html;
+        }
+
+        char[]? characters = null;
+
+        foreach (var node in MarkdownSyntaxTree.ParseText(html, tree.Options).GetRoot().DescendantNodes())
+        {
+            if (node is MarkdownCodeBlockSyntax { IsFenced: true })
+            {
+                (characters ??= html.ToCharArray()).AsSpan(node.Span.Start, node.Span.Length).Fill(' ');
+            }
+        }
+
+        return characters == null ? html : new string(characters);
     }
 
     /// <summary>

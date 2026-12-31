@@ -81,15 +81,25 @@ internal sealed class MarkdownStep : Step, IMapStep
     {
         var markdown = await file.Content.ReadTextAsync(ct);
 
-        if (context.Scopes.TryResolve(file.Metadata, OptOutKey, null, context.Dependencies, out var optOut, out _) && optOut is NodeValue<bool> { Value: false })
-        {
-            // The page stays Markdown, with the output of its tags as they wrote it: nothing else decodes the regions.
-            var text = RawRegionExtension.StripMarkers(markdown);
-            return FileList.Of(ReferenceEquals(text, markdown) ? file : file.With(Name, content: FileContent.FromText(text)));
-        }
-
         var renderer = _renderer ?? context.Build.Markdown;
         var source = file.SourcePath ?? file.Path;
+
+        if (context.Scopes.TryResolve(file.Metadata, OptOutKey, null, context.Dependencies, out var optOut, out _) && optOut is NodeValue<bool> { Value: false })
+        {
+            // Nothing else decodes the regions of the page's tags, nor reads the code it imports.
+            string text;
+
+            try
+            {
+                text = await renderer.ToPlainAsync(markdown, file, context);
+            }
+            catch (MarkdownException e)
+            {
+                throw await LocateAsync(e, markdown, source, context);
+            }
+
+            return FileList.Of(ReferenceEquals(text, markdown) ? file : file.With(Name, content: FileContent.FromText(text)));
+        }
 
         string html;
 
@@ -105,8 +115,7 @@ internal sealed class MarkdownStep : Step, IMapStep
         }
         catch (MarkdownException e)
         {
-            var lines = await SourceLines.LoadAsync(markdown, source, context.Build.Site.Source);
-            throw new TemplateRenderException(null, lines.Find(e.Line) ?? e.Line, e.Column, e.Reason);
+            throw await LocateAsync(e, markdown, source, context);
         }
         catch (ApiLinkException e)
         {
@@ -116,5 +125,14 @@ internal sealed class MarkdownStep : Step, IMapStep
         var path = new FPath(Path.ChangeExtension(file.Path.FullName, ".html"));
 
         return FileList.Of(file.With(Name, path: path, content: FileContent.FromText(html)));
+    }
+
+    /// <summary>
+    /// The error at the line of the source file.
+    /// </summary>
+    internal static async ValueTask<TemplateRenderException> LocateAsync(MarkdownException e, string markdown, FPath source, StepContext context)
+    {
+        var lines = await SourceLines.LoadAsync(markdown, source, context.Build.Site.Source);
+        return new TemplateRenderException(null, lines.Find(e.Line) ?? e.Line, e.Column, e.Reason);
     }
 }

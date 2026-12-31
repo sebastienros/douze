@@ -29,7 +29,8 @@ public class CheckLinksLinesTests : CacheTestBase
 
     private async Task<string[]> ErrorsAsync(string settings = "site: {}\n")
     {
-        Site = await SiteOptions.DetectAsync(Source, Output, null, null, WorkflowLoader.Load(settings, "douze.yml").Site);
+        var file = WorkflowLoader.Load(settings, "douze.yml");
+        Site = await SiteOptions.DetectAsync(Source, Output, null, null, file.Site, file.Markdown);
         var result = await BuildAsync(Pages(), Options());
         Assert.False(result.Succeeded);
         return Assert.Single(result.Errors).Message.Split(Environment.NewLine);
@@ -92,6 +93,20 @@ public class CheckLinksLinesTests : CacheTestBase
                 "/index.html (/_content/index.md): broken link '/expression/' (line 20 of the HTML)",
             ],
             await ErrorsAsync());
+    }
+
+    /// <summary>
+    /// The code that a page imports has more lines than its import, and its links are code.
+    /// </summary>
+    [Fact]
+    public async Task LinksBelowAnImport()
+    {
+        await Source.WriteTextFileAsync("/samples/page.md", "# Sample\n\n[code](/code/)\n\n[more](/gone/)\n");
+        await Source.WriteTextFileAsync("/_content/a.md", "# A\n\n<<< @/samples/page.md\n\n[x](/gone/)\n");
+
+        Assert.Equal(
+            ["/a/index.html (/_content/a.md): broken link '/gone/' (line 5)"],
+            await ErrorsAsync("markdown:\n  extensions: [snippets]\n"));
     }
 
     [Fact]

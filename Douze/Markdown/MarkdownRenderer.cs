@@ -62,11 +62,13 @@ internal sealed class MarkdownRenderer
     /// <param name="file">The page, whose source positions the errors of formulas and diagrams are reported at.</param>
     /// <exception cref="TemplateRenderException">A formula or a diagram is invalid (a <see cref="DouzeException"/> when several are).</exception>
     /// <exception cref="DouzeException">A link is broken, with <see cref="BrokenLinks.Fail"/>.</exception>
-    /// <exception cref="MarkdownException">Tabs are malformed.</exception>
+    /// <exception cref="MarkdownException">Tabs are malformed, or the code that the page imports does not exist.</exception>
     /// <exception cref="ApiLinkException">An <c>api:</c> link names nothing.</exception>
     public async ValueTask<string> RenderAsync(string markdown, LinkContext? links, IReadOnlyDictionary<string, string>? asideTitles = null, Action<MarkdownWarning>? warn = null, Action<VirtualFile>? addOutput = null, bool truncated = false, ApiLinkContext? api = null, StepContext? step = null, VirtualFile? file = null)
     {
-        if (TryGetDirectFenceMode(markdown, links, api, out var fenceMode))
+        var mayHaveSnippets = Config.HasSnippets && SnippetExtension.IsIn(markdown);
+
+        if (!mayHaveSnippets && TryGetDirectFenceMode(markdown, links, api, out var fenceMode))
         {
             var directHtml = MarkdownConverter.ToHtml(markdown, Config.DirectParseOptions, Config.DirectRenderOptions);
 
@@ -80,8 +82,22 @@ internal sealed class MarkdownRenderer
 
         var span = markdown.AsSpan();
         var mayHaveAttributes = Config.HasAttributes && AttributesExtension.MayHaveAttributes(span);
-        var parseOptions = Config.GetParseOptions(markdown, mayHaveAttributes);
+        var parseOptions = Config.GetParseOptions(markdown, mayHaveAttributes, mayHaveSnippets);
         var tree = MarkdownSyntaxTree.ParseText(markdown, parseOptions);
+
+        Dictionary<SyntaxNode, Snippet>? snippets = null;
+
+        if (mayHaveSnippets)
+        {
+            snippets = SnippetExtension.Find(tree, markdown, Config);
+
+            if (snippets != null && step != null)
+            {
+                // The template of a group has no page.
+                var dependencies = links?.Dependencies ?? step.Dependencies;
+                await SnippetExtension.LoadAsync(snippets.Values, step.Build.Snippets, links == null ? (FPath?)null : SnippetDirectory(links.Page, dependencies, file), dependencies);
+            }
+        }
 
         ResolvedAttributes? resolved = null;
 
@@ -142,7 +158,7 @@ internal sealed class MarkdownRenderer
 
         var markup = _markup == null ? null : new RenderedMarkup(Options, _markup, step, warn);
         var state = new MarkdownRenderState(asideTitles, warn, truncated, markup);
-        var nodeRenderer = new DouzeHtmlNodeRenderer(tree, markdown, Config, state, resolved, parsedAsideTitles, rewritten, hasTaskMarkers, hasEscapedPipe, hasApostrophe);
+        var nodeRenderer = new DouzeHtmlNodeRenderer(tree, markdown, Config, state, resolved, parsedAsideTitles, rewritten, hasTaskMarkers, hasEscapedPipe, hasApostrophe, snippets);
         var renderOptions = Config.BaseRenderOptions with { NodeRenderers = [nodeRenderer] };
         var html = MarkdownHtmlRenderer.ToHtml(tree, renderOptions);
 
@@ -162,13 +178,59 @@ internal sealed class MarkdownRenderer
         return RawRegionExtension.StripMarkers(html);
     }
 
+    /// <summary>
+    /// What a page that stays Markdown (<c>markdown: false</c>, or a copy of <c>fork</c>) is written as: with the output of its tags as they wrote it,
+    /// and the code it imports in fences.
+    /// </summary>
+    /// <exception cref="MarkdownException">The code that the page imports does not exist.</exception>
+    public async ValueTask<string> ToPlainAsync(string markdown, VirtualFile file, StepContext step)
+    {
+        // The output of a shortcode is part of the page, with its imports.
+        var plain = RawRegionExtension.StripMarkers(markdown);
+
+        try
+        {
+            return await ExpandImportsAsync(plain, file, step);
+        }
+        catch (MarkdownException e) when (!ReferenceEquals(plain, markdown))
+        {
+            // The lines of a region are one line of the page.
+            var (line, column) = RawRegionExtension.PositionBeforeStrip(markdown, e.Line, e.Column);
+            throw new MarkdownException(line, column, e.Reason);
+        }
+    }
+
+    /// <summary>
+    /// The Markdown of a page with the code it imports in fences.
+    /// </summary>
+    /// <exception cref="MarkdownException">The code that the page imports does not exist.</exception>
+    public async ValueTask<string> ExpandImportsAsync(string markdown, VirtualFile file, StepContext step)
+    {
+        return Config.HasSnippets && SnippetExtension.IsIn(markdown)
+            ? await SnippetExtension.ExpandAsync(markdown, Config, step.Build.Snippets, SnippetDirectory(file.Metadata, step.Dependencies, file), step.Dependencies)
+            : markdown;
+    }
+
+    /// <summary>
+    /// The folder of the source file of a page. For a page without one, it comes from its path, which its variants do not share.
+    /// </summary>
+    private static FPath SnippetDirectory(Metadata page, DependencyTracker? dependencies, VirtualFile? file)
+    {
+        if (file is { SourcePath: null })
+        {
+            dependencies?.RecordPath();
+        }
+
+        return page.Directory;
+    }
+
     private enum DirectFenceMode { None, SimpleLangOnly }
 
     /// <summary>
     /// Determines whether <paramref name="markdown"/> can be rendered directly with
     /// <see cref="MarkdownConverter.ToHtml(string, MarkdownParseOptions, MarkdownHtmlRendererOptions)"/> without
     /// building a syntax tree. Every Douze customization is checked conservatively so the output is bit-for-bit
-    /// identical to the full path.
+    /// identical to the full path. The caller looks for imports, which are one too.
     /// </summary>
     private bool TryGetDirectFenceMode(string markdown, LinkContext? links, ApiLinkContext? api, out DirectFenceMode fenceMode)
     {
@@ -546,7 +608,8 @@ internal sealed class DouzeHtmlNodeRenderer(
     RewrittenContent? rewritten,
     bool hasTaskMarkers = true,
     bool hasEscapedPipe = true,
-    bool hasApostrophe = true) : MarkdownHtmlNodeRenderer
+    bool hasApostrophe = true,
+    Dictionary<SyntaxNode, Snippet>? snippets = null) : MarkdownHtmlNodeRenderer
 {
     private const string CheckedBox = "<input disabled=\"disabled\" type=\"checkbox\" checked=\"checked\" />";
     private const string UncheckedBox = "<input disabled=\"disabled\" type=\"checkbox\" />";
@@ -563,6 +626,10 @@ internal sealed class DouzeHtmlNodeRenderer(
 
         switch (node)
         {
+            case MarkdownExtensionBlockSyntax { Name: SnippetExtension.Name } import when snippets != null && snippets.TryGetValue(import, out var snippet):
+                CodeFenceRenderer.WriteSnippet(writer, snippet, config, state, resolved?.TryGet(import));
+                return true;
+
             case MarkdownExtensionBlockSyntax extBlock:
                 if (extBlock.Name == RawRegionExtension.ExtensionName)
                 {
@@ -612,7 +679,7 @@ internal sealed class DouzeHtmlNodeRenderer(
                 return false;
 
             case MarkdownCustomContainerSyntax container when config.HasCustomContainers:
-                AsideExtension.WriteContainer(writer, container, tree, source, config, state, resolved, asideTitles, rewritten);
+                AsideExtension.WriteContainer(writer, container, tree, source, config, state, resolved, asideTitles, rewritten, snippets);
                 return true;
 
             case MarkdownAlertSyntax alert when config.HasAlerts:
@@ -718,7 +785,7 @@ internal sealed class DouzeHtmlNodeRenderer(
             case MarkdownTableSyntax table when _hasInlineCustom:
                 return TryWriteTable(table, writer);
 
-            case MarkdownGridTableSyntax grid when resolved != null || rewritten != null:
+            case MarkdownGridTableSyntax grid when resolved != null || rewritten != null || snippets != null:
                 return TryWriteGridTable(grid, writer);
 
             case MarkdownAbbreviationSyntax abbr when resolved?.TryGet(abbr) is { } abbrAttrs:
@@ -1460,7 +1527,7 @@ internal sealed class DouzeHtmlNodeRenderer(
 
                 writer.WriteRawHtml(">");
                 var cellResolved = resolved?.TryGetGridCell(cell.Content.GetRoot());
-                var cellRenderer = new DouzeHtmlNodeRenderer(cell.Content, cell.Text, config, state, cellResolved, asideTitles: null, rewritten);
+                var cellRenderer = new DouzeHtmlNodeRenderer(cell.Content, cell.Text, config, state, cellResolved, asideTitles: null, rewritten, snippets: snippets);
                 var cellOptions = config.BaseRenderOptions with { NodeRenderers = [cellRenderer] };
                 var cellHtml = MarkdownHtmlRenderer.ToHtml(cell.Content, cellOptions).TrimEnd('\n');
 

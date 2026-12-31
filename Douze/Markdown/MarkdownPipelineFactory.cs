@@ -11,8 +11,8 @@ namespace Douze.Markdown;
 /// </summary>
 internal sealed class MarkdownPipelineConfig
 {
-    // Bitmask of optional syntax extensions: 1 = RawRegion, 2 = Attributes, 4 = Math.
-    private readonly MarkdownParseOptions[] _parseVariants = new MarkdownParseOptions[8];
+    // Bitmask of optional syntax extensions: 1 = RawRegion, 2 = Attributes, 4 = Math, 8 = Snippets.
+    private readonly MarkdownParseOptions[] _parseVariants = new MarkdownParseOptions[16];
 
     public MarkdownPipelineConfig(
         MarkdownOptions options,
@@ -27,6 +27,7 @@ internal sealed class MarkdownPipelineConfig
         bool hasGfmTables,
         bool hasFootnotes,
         bool hasMediaLinks,
+        bool hasSnippets,
         string? linkRel,
         bool escapeNonAsciiUrlCharacters)
     {
@@ -42,6 +43,7 @@ internal sealed class MarkdownPipelineConfig
         HasGfmTables = hasGfmTables;
         HasFootnotes = hasFootnotes;
         HasMediaLinks = hasMediaLinks;
+        HasSnippets = hasSnippets;
         HasMath = options.Math != null;
         HasDiagrams = options.Mermaid || options.Graphviz || options.Charts;
         LinkRel = linkRel;
@@ -54,7 +56,7 @@ internal sealed class MarkdownPipelineConfig
             DisableHtml = disableHtml,
         };
 
-        for (var mask = 0; mask < 8; mask++)
+        for (var mask = 0; mask < 16; mask++)
         {
             if (mask == 0)
             {
@@ -62,7 +64,13 @@ internal sealed class MarkdownPipelineConfig
                 continue;
             }
 
-            var list = ImmutableArray.CreateBuilder<MarkdownSyntaxExtension>(5);
+            var list = ImmutableArray.CreateBuilder<MarkdownSyntaxExtension>(6);
+
+            // Before the others, which take a line of a paragraph after the first one, and leave those before it.
+            if ((mask & 8) != 0)
+            {
+                list.Add(SnippetExtension.SyntaxExtension);
+            }
 
             if ((mask & 1) != 0)
             {
@@ -84,7 +92,7 @@ internal sealed class MarkdownPipelineConfig
             _parseVariants[mask] = DirectParseOptions with { SyntaxExtensions = list.ToImmutable() };
         }
 
-        var fullMask = 1 | (hasAttributes ? 2 : 0) | (HasMath ? 4 : 0);
+        var fullMask = 1 | (hasAttributes ? 2 : 0) | (HasMath ? 4 : 0) | (hasSnippets ? 8 : 0);
         FullParseOptions = _parseVariants[fullMask];
 
         // Aside titles are inline Markdown where HTML tags are literal text.
@@ -132,6 +140,8 @@ internal sealed class MarkdownPipelineConfig
 
     public bool HasMediaLinks { get; }
 
+    public bool HasSnippets { get; }
+
     public bool HasMath { get; }
 
     public bool HasDiagrams { get; }
@@ -157,9 +167,9 @@ internal sealed class MarkdownPipelineConfig
     /// <paramref name="markdown"/> can possibly trigger.
     /// </summary>
     public MarkdownParseOptions GetParseOptions(string markdown) =>
-        GetParseOptions(markdown, HasAttributes && AttributesExtension.MayHaveAttributes(markdown));
+        GetParseOptions(markdown, HasAttributes && AttributesExtension.MayHaveAttributes(markdown), HasSnippets && SnippetExtension.IsIn(markdown));
 
-    public MarkdownParseOptions GetParseOptions(string markdown, bool mayHaveAttributes)
+    public MarkdownParseOptions GetParseOptions(string markdown, bool mayHaveAttributes, bool mayHaveSnippets)
     {
         var mask = 0;
 
@@ -176,6 +186,11 @@ internal sealed class MarkdownPipelineConfig
         if (HasMath && markdown.Contains('$'))
         {
             mask |= 4;
+        }
+
+        if (mayHaveSnippets)
+        {
+            mask |= 8;
         }
 
         return _parseVariants[mask];
@@ -211,6 +226,7 @@ internal static class MarkdownPipelineFactory
         "tasklists", "diagrams", "nofollowlinks", "noopenerlinks", "noreferrerlinks", "nohtml", "yaml",
         "nonascii-noescape", "autolinks", "globalization", "cjk-friendly-emphasis",
         "strikethrough",   // Douze's: strikethrough without subscript, superscript, inserted and marked
+        SnippetExtension.Name,   // Douze's: imports of code
     }.ToFrozenSet(StringComparer.Ordinal);
 
     // Other spellings people use for an extension, for the suggestion of an unknown name.
@@ -225,6 +241,7 @@ internal static class MarkdownPipelineFactory
         ["math"] = "mathematics",
         ["genericattributes"] = "attributes",
         ["definitions"] = "definitionlists",
+        ["imports"] = SnippetExtension.Name,
     }.ToFrozenDictionary(StringComparer.Ordinal);
 
     /// <summary>
@@ -267,6 +284,7 @@ internal static class MarkdownPipelineFactory
         var hasGfmTables = false;
         var hasFootnotes = false;
         var hasMediaLinks = false;
+        var hasSnippets = false;
         var escapeNonAscii = true;
         List<string>? rels = null;
 
@@ -352,6 +370,9 @@ internal static class MarkdownPipelineFactory
                     extensions |= MarkdownExtensions.MediaLinks;
                     hasMediaLinks = true;
                     break;
+                case SnippetExtension.Name:
+                    hasSnippets = true;
+                    break;
                 case "smartypants":
                     extensions |= MarkdownExtensions.SmartyPants;
                     hasSmartyPants = true;
@@ -414,6 +435,7 @@ internal static class MarkdownPipelineFactory
             hasGfmTables,
             hasFootnotes,
             hasMediaLinks,
+            hasSnippets,
             linkRel,
             escapeNonAscii);
     }

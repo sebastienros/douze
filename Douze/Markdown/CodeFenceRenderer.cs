@@ -77,7 +77,31 @@ internal static class CodeFenceRenderer
     {
         writer.EnsureNewLine();
         var (language, meta, lineAttributes) = ReadInfo(block, config);
+        Write(writer, block.Code, tree.GetLineSpan(block.Span).Start.Line, block.IsFenced, language, meta, config, state, lineAttributes, blockAttributes, isTab);
+    }
 
+    /// <summary>
+    /// Writes an import as the fence it is.
+    /// </summary>
+    public static void WriteSnippet(MarkdownHtmlWriter writer, Snippet snippet, MarkdownPipelineConfig config, MarkdownRenderState state, DouzeAttributes? blockAttributes, bool isTab = false)
+    {
+        writer.EnsureNewLine();
+        Write(writer, snippet.Code.Length == 0 ? "" : snippet.Code + "\n", snippet.Line - 1, isFenced: true, snippet.Lang, snippet.Meta, config, state, snippet.Attributes, blockAttributes, isTab);
+    }
+
+    private static void Write(
+        MarkdownHtmlWriter writer,
+        string code,
+        int line,
+        bool isFenced,
+        string language,
+        string meta,
+        MarkdownPipelineConfig config,
+        MarkdownRenderState state,
+        DouzeAttributes? lineAttributes,
+        DouzeAttributes? blockAttributes,
+        bool isTab)
+    {
         // Merge attributes: info-line attributes first, then preceding-paragraph block attributes.
         DouzeAttributes? mergedAttributes = null;
 
@@ -96,29 +120,29 @@ internal static class CodeFenceRenderer
             }
         }
 
-        if (block.IsFenced)
+        if (isFenced)
         {
             if (config.Options.Mermaid && string.Equals(language, "mermaid", StringComparison.OrdinalIgnoreCase))
             {
-                state.Markup!.WriteDiagram(writer, block, tree.GetLineSpan(block.Span).Start.Line, language, meta, mergedAttributes);
+                state.Markup!.WriteDiagram(writer, code, line, language, meta, mergedAttributes);
                 return;
             }
 
             if (config.Options.Graphviz && (string.Equals(language, "dot", StringComparison.OrdinalIgnoreCase) || string.Equals(language, "graphviz", StringComparison.OrdinalIgnoreCase)))
             {
-                state.Markup!.WriteGraphviz(writer, block, tree.GetLineSpan(block.Span).Start.Line, language, meta, mergedAttributes);
+                state.Markup!.WriteGraphviz(writer, code, line, language, meta, mergedAttributes);
                 return;
             }
 
             if (config.Options.Charts && string.Equals(language, "chart", StringComparison.OrdinalIgnoreCase))
             {
-                state.Markup!.WriteChart(writer, block, tree.GetLineSpan(block.Span).Start.Line, language, meta, mergedAttributes);
+                state.Markup!.WriteChart(writer, code, line, language, meta, mergedAttributes);
                 return;
             }
 
             if (config.HasMath && string.Equals(language, "math", StringComparison.OrdinalIgnoreCase))
             {
-                MathExtension.WriteFormula(writer, state.Markup!, TrimTrailingNewLine(block.Code), tree.GetLineSpan(block.Span).Start.Line + 2);
+                MathExtension.WriteFormula(writer, state.Markup!, TrimTrailingNewLine(code), line + 2);
                 return;
             }
 
@@ -127,7 +151,7 @@ internal static class CodeFenceRenderer
                 writer.WriteRawHtml("<pre");
                 WriteCodeAttributes(writer, lineAttributes, blockAttributes, language.ToLowerInvariant());
                 writer.WriteRawHtml(">");
-                writer.WriteText(block.Code);
+                writer.WriteText(code);
                 writer.WriteRawHtml("</pre>\n");
                 return;
             }
@@ -158,7 +182,7 @@ internal static class CodeFenceRenderer
         var langClass = language.Length > 0 ? config.Options.CodeClassPrefix + language : null;
         WriteCodeAttributes(writer, lineAttributes, blockAttributes, langClass);
         writer.WriteRawHtml(">");
-        writer.WriteText(block.Code);
+        writer.WriteText(code);
         writer.WriteRawHtml("</code></pre>\n");
     }
 

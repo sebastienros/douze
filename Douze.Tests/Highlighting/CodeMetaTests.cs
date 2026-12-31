@@ -40,6 +40,18 @@ public class CodeMetaTests
     }
 
     [Theory]
+    [InlineData("The \"default\" case")]
+    [InlineData("C:\\src\\")]
+    [InlineData("\\\"")]
+    public void AFormattedOptionReadsBack(string value)
+    {
+        var meta = new CodeMeta($"{{2}} {CodeMeta.Format("title", value)} wrap");
+
+        Assert.Equal(value, meta.GetString("title"));
+        Assert.Equal(3, meta.Options.Count);
+    }
+
+    [Theory]
     [InlineData("1,3-5", new[] { 1, 3, 4, 5 })]
     [InlineData("2..4", new[] { 2, 3, 4 })]
     [InlineData("2...4", new[] { 2, 3 })]

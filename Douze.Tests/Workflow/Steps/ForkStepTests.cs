@@ -95,6 +95,102 @@ public class ForkStepTests : StepTestBase
         Assert.Equal("---\ntitle: A & B\n---\nintro\n\n<div>\n\ncomponent\n</div>\n\nend", await TextAsync(twin));
     }
 
+    private static readonly MarkdownOptions Snippets = new() { Extensions = [.. MarkdownOptions.DefaultExtensions, "snippets"] };
+
+    [Fact]
+    public async Task ACopyHasTheCodeThatThePageImports()
+    {
+        Site = new SiteOptions { Source = Source, Output = Output, Markdown = Snippets };
+        await Source.WriteTextFileAsync("/src/a.cs", "#region b\nclass A;\n#endregion");
+        await Source.WriteTextFileAsync("/docs/a.md", "---\ntitle: A\n---\n# {{ title }}\n\n<<< @/src/a.cs#b[A]\n\n" + RawRegionExtension.Encode("<div>\n\n<<< ../src/a.cs#b\n\n</div>") + "\n");
+
+        await BuildSuccessfullyAsync(Twins(TwinOptions()));
+
+        Assert.Contains("class A;\n</code>", await Output.ReadAllTextAsync("/docs/a/index.html"));
+        Assert.Equal("# A\n\n```cs title=\"A\"\nclass A;\n```\n\n<div>\n\n```cs\nclass A;\n```\n\n</div>\n", await Output.ReadAllTextAsync("/docs/a/page.md"));
+    }
+
+    [Theory]
+    [InlineData("/copy.md", "---\ntitle: A\n---\n{{ content }}", "---\ntitle: A\n---\n```cs\nclass A;\n```\n")]
+    [InlineData("/copy.json", "{{ content | json }}", "\"\\u0060\\u0060\\u0060cs\\nclass A;\\n\\u0060\\u0060\\u0060\\n\"")]
+    public async Task AContentTemplateHasTheCodeThatThePageImports(string permalink, string template, string expected)
+    {
+        Site = new SiteOptions { Source = Source, Output = Output, Markdown = Snippets };
+        await Source.WriteTextFileAsync("/src/a.cs", "class A;");
+        await Source.WriteTextFileAsync("/a.md", "<<< @/src/a.cs\n");
+
+        var with = With(("permalink", NodeValue.Create(permalink)), ("content", NodeValue.Create(template)));
+        var result = await BuildSuccessfullyAsync(Workflow(Step("pages", "frontmatter", inputs: ["*.md"]), Step("copy", "fork", needs: ["pages"], with: with)));
+
+        Assert.Equal(expected, await TextAsync(Outputs(result["copy"]).Single(x => x.Path.FullName == permalink)));
+    }
+
+    [Theory]
+    [InlineData("/copy.txt")]
+    [InlineData("/copy.md")]
+    public async Task AContentTemplateHasTheCodeThatARawRegionImports(string permalink)
+    {
+        Site = new SiteOptions { Source = Source, Output = Output, Markdown = Snippets };
+        await Source.WriteTextFileAsync("/src/a.cs", "class A;");
+        await Source.WriteTextFileAsync("/a.md", "start\n\n- " + RawRegionExtension.Encode("<div>\n\n<<< @/src/a.cs\n\n</div>") + "\n\nend\n");
+
+        async Task<string> CopyAsync(params (string, NodeValue?)[] with)
+        {
+            var result = await BuildSuccessfullyAsync(Workflow(Step("pages", "frontmatter", inputs: ["*.md"]), Step("copy", "fork", needs: ["pages"], with: With([("permalink", NodeValue.Create(permalink)), .. with]))));
+            return await TextAsync(Outputs(result["copy"]).Single(x => x.Path.FullName == permalink));
+        }
+
+        const string expected = "start\n\n- <div>\n\n```cs\nclass A;\n```\n\n</div>\n\nend\n";
+        Assert.Equal(expected, await CopyAsync());
+        Assert.Equal(expected, await CopyAsync(("content", NodeValue.Create("{{ content }}"))));
+
+        await Source.WriteTextFileAsync("/a.md", "start\n\n" + RawRegionExtension.Encode("<div>\n\n<<< @/nope.cs\n\n</div>") + "\n");
+        var failed = await BuildAsync(Workflow(Step("pages", "frontmatter", inputs: ["*.md"]), Step("copy", "fork", needs: ["pages"], with: With(("permalink", NodeValue.Create(permalink)), ("content", NodeValue.Create("{{ content }}"))))));
+        Assert.Equal("error: copy: /a.md(3,1): snippet: '@/nope.cs' does not exist", Assert.Single(failed.Errors).ToString());
+    }
+
+    /// <summary>
+    /// The code of a raw region ends the containers around the region, once the copy has no markers.
+    /// </summary>
+    [Theory]
+    [InlineData(":::tip\n[<div>|<<< @/tip.md|</div>]\n:::\nafter\n", "::::tip\n<div>\n\n{code}\n\n</div>\n::::\nafter\n")]
+    [InlineData("::::tabs\n:::tab[A]\n[<div>|<<< @/tip.md|</div>]\n:::\n::::\n", ":::::tabs\n::::tab[A]\n<div>\n\n{code}\n\n</div>\n::::\n:::::\n")]
+    // A container of the region is in the one around it.
+    [InlineData("::::note\n[<div>|:::tip\n<<< @/tip.md\n:::|</div>]\n::::\n", ":::::note\n<div>\n\n::::tip\n{code}\n::::\n\n</div>\n:::::\n")]
+    [InlineData("^^^\n[<div>|<<< @/figure.md|</div>]\n^^^ The caption\n", "^^^^\n<div>\n\n{figure}\n\n</div>\n^^^^ The caption\n")]
+    [InlineData("::::tip\n[<div>|<<< @/tip.md|</div>]\n::::\n", "::::tip\n<div>\n\n{code}\n\n</div>\n::::\n")]
+    public async Task TheContainersOfARawRegionAreLongerThanTheLinesOfItsCode(string page, string expected)
+    {
+        const string code = ":::tip\na\n:::";
+        const string figure = "^^^\na\n^^^";
+        Site = new SiteOptions { Source = Source, Output = Output, Markdown = new MarkdownOptions { Extensions = [.. Snippets.Extensions, "figures"] } };
+        await Source.WriteTextFileAsync("/tip.md", code);
+        await Source.WriteTextFileAsync("/figure.md", figure);
+        var region = page[(page.IndexOf("[<div>", StringComparison.Ordinal) + 1)..page.LastIndexOf(']')];
+        await Source.WriteTextFileAsync("/a.md", page.Replace($"[{region}]", RawRegionExtension.Encode(region.Replace("|", "\n\n"))));
+        expected = expected.Replace("{code}", $"```md\n{code}\n```").Replace("{figure}", $"```md\n{figure}\n```");
+
+        async Task<string> CopyAsync(params (string, NodeValue?)[] with)
+        {
+            var result = await BuildSuccessfullyAsync(Workflow(Step("pages", "frontmatter", inputs: ["a.md"]), Step("copy", "fork", needs: ["pages"], with: With([("permalink", NodeValue.Create("/copy.md")), .. with]))));
+            return await TextAsync(Outputs(result["copy"]).Single(x => x.Path.FullName == "/copy.md"));
+        }
+
+        Assert.Equal(expected, await CopyAsync());
+        Assert.Equal(expected, await CopyAsync(("content", NodeValue.Create("{{ content }}"))));
+    }
+
+    [Fact]
+    public async Task AnImportOfACopyThatDoesNotExistIsAnErrorOfThePage()
+    {
+        Site = new SiteOptions { Source = Source, Output = Output, Markdown = Snippets };
+        await Source.WriteTextFileAsync("/a.md", "---\ntitle: A\n---\ntext\n\n<<< @/nope.cs\n");
+
+        var result = await BuildAsync(Workflow(Step("pages", "frontmatter", inputs: ["*.md"]), Step("copy", "fork", needs: ["pages"], with: With(("permalink", NodeValue.Create("/copy.md"))))));
+
+        Assert.Equal("error: copy: /a.md(6,1): snippet: '@/nope.cs' does not exist", Assert.Single(result.Errors).ToString());
+    }
+
     [Fact]
     public async Task RegionMarkersKeptOnRequest()
     {
@@ -301,6 +397,26 @@ public class ForkStepTests : StepTestBase
     public async Task LinksOfAContentTemplate()
     {
         Assert.Equal("[b](/docs/b/index.html.md)\n\n[b](/docs/b/index.html.md)", await LinkedTwinAsync("[b](b.md)", LinkedTwins(content: "[b](b.md)\n\n{{ content }}")));
+    }
+
+    /// <summary>
+    /// The links around an import are rewritten, and the code it imports stays as it is in the file.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("{{ content }}")]
+    public async Task LinksOfAPageWithImports(string? template)
+    {
+        const string code = "<a href=\"b.md\">b</a>\n[b](b.md)\n\n[b]: b.md";
+        const string link = "<p><a href=\"b.md\">b</a></p>";
+        Site = await SiteOptions.DetectAsync(Source, Output, null, null, markdown: Snippets);
+        await Source.WriteTextFileAsync("/code.html", code);
+
+        var copy = await LinkedTwinAsync($"[b](b.md)\n\n<<< @/code.html\n\n{RawRegionExtension.Encode($"{link}\n\n- <<< @/code.html\n\n{link}")}\n", LinkedTwins(content: template));
+
+        var rewritten = link.Replace("b.md", "/docs/b/index.html.md");
+        var fence = $"```html\n{code}\n```";
+        Assert.Equal($"[b](/docs/b/index.html.md)\n\n{fence}\n\n{rewritten}\n\n- {fence.Replace("\n", "\n  ")}\n\n{rewritten}\n", copy);
     }
 
     [Fact]

@@ -93,7 +93,7 @@ internal static class WatchCommand
 
             while (true)
             {
-                foreach (var file in builder.Graph?.Nodes.SelectMany(x => x.Step.WatchedFiles) ?? [])
+                foreach (var file in (builder.Graph?.Nodes.SelectMany(x => x.Step.WatchedFiles) ?? []).Concat(result?.Build.SnippetFiles ?? []))
                 {
                     watcher.WatchFile(file);
                 }
@@ -116,6 +116,8 @@ internal static class WatchCommand
                 {
                     continue;
                 }
+
+                result = rebuilt;
 
                 if (rebuilt.Build.Cancelled)
                 {
