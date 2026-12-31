@@ -282,7 +282,10 @@ internal sealed class FileWatcher : IDisposable
         _timer.Change(_debounce, Timeout.InfiniteTimeSpan);
     }
 
-    private void Flush()
+    /// <summary>
+    /// Ends the batch, which the debounce time does; tests call it themselves.
+    /// </summary>
+    internal void Flush()
     {
         ChangeSet batch;
 

@@ -156,6 +156,19 @@ and the `+` and `-` are removed:
 ```
 ````
 
+### Ids, classes and attributes
+
+With the `attributes` Markdown extension, [attributes](markdown.md#custom-ids-and-attributes) in braces are set on the
+block, to link to it or to style it:
+
+````md
+```js title="hello.js" {#hello .wide}
+console.log("hello");
+```
+````
+
+renders as `<figure class="code code-code has-title wide" data-language="js" id="hello">`.
+
 ### Collapse, line numbers and wrap
 
 ````md
@@ -225,11 +238,11 @@ highlight:
 </div>
 ```
 
-The block template gets `code`: `language`, `grammar`, `meta`, `options`, `title`, `frame`, `terminal`, `copy`,
-`wrap`, `line_numbers`, `popup` (true for a type shown in a popup), `lines` (each with `html`, `text`, `number`,
-`marker`, `label`, `indent`) and `rows` (the lines grouped in collapsed `section`s). Douze's own template is
-`Douze/Highlighting/Templates/block.liquid` in the repository, a good starting point. Templates read the page's data
-like any template, so they can use its `lang` or the `t` filter.
+The block template gets `code`: `language`, `grammar`, `meta`, `options`, `id`, `class`, `attributes`, `title`, `frame`,
+`terminal`, `copy`, `wrap`, `line_numbers`, `popup` (true for a type shown in a popup), `lines` (each with `html`,
+`text`, `number`, `marker`, `label`, `indent`) and `rows` (the lines grouped in collapsed `section`s). Douze's own
+template is `Douze/Highlighting/Templates/block.liquid` in the repository, a good starting point. Templates read the
+page's data like any template, so they can use its `lang` or the `t` filter.
 
 ## Check the samples
 

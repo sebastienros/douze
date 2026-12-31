@@ -293,7 +293,7 @@ with `.` or `#`.
 | Elsewhere in the text of a paragraph: `Text {.lead}` | the paragraph, or the `<li>` or `<dd>` that shows it without a `<p>` |
 | Elsewhere in a cell of a table | the table |
 | Alone in a paragraph, or on the line before a list | the next block: a heading, a paragraph, a list, a table, a quote, a fence, an aside |
-| After the language of a fence, or at the end of its line: `js {.wide} title="a.js"` | the `<code>` element, or the `<pre>` of a `passthrough` language |
+| After the language of a fence, or at the end of its line: `js {.wide} title="a.js"` | the `<code>` element, or the `<pre>` of a `passthrough` language; the [`highlight`](steps/highlight.md#attributes) step moves them to its `<figure>` |
 | After the kind of an aside, or at the end of its line: `:::tip{#first}` | the aside |
 
 The spaces between the text and the group are removed with it. Classes add up. Of two ids, or two values of an

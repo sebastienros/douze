@@ -120,8 +120,9 @@ Douze builds a site by running a workflow (`docs/workflow-engine-plan.md` is the
   `CodeTokenizer` tokenizes with Tint (the first grammar of a scope wins: site files, Tint.Grammars, tm-grammars; one Tint registry per language, whose tokenizers are pooled: a tokenizer is used by one
   thread at a time) and styles tokens in every theme at once;
   `CodeTheme` normalizes themes and resolves styles with vscode-textmate's rule trie, `Color` is the contrast arithmetic;
-  `CodeMeta` parses fence metas, `CodeBlockBuilder` builds the block model (frames, markers, sections, twoslash nodes)
-  that the Liquid templates render (`Templates/`, the defaults).
+  `CodeMeta` parses fence metas, `CodeAttributes` reads the id, classes and attributes of a fence from its `<code>`,
+  `CodeBlockBuilder` builds the block model (frames, markers, sections, twoslash nodes) that the Liquid templates
+  render (`Templates/`, the defaults).
 - `Douze/DotNetApi/`: the `dotnet-api` step's engine (`Workflow/Steps/DotNetApiStep.cs`). `AssemblyReader` reads the
   public API of an assembly from its metadata (`System.Reflection.Metadata`, nothing is loaded: AOT safe; it keeps only
   the names of what is not public, which `ApiNodeBuilder.CheckComments` does not report as missing) with

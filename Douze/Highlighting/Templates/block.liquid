@@ -1,9 +1,15 @@
 {%- comment -%}
   Douze's default markup of a highlighted code block (the `highlight` step's `templates.block`). `code` is the block:
   language, title, frame (code, terminal, none), copy (the text to copy), lines and rows (lines grouped in collapsed
-  sections), line_numbers, popup (a type in a twoslash popup). Each line's `html` is its highlighted code.
+  sections), line_numbers, popup (a type in a twoslash popup), and the id, class and other attributes of the fence. Each
+  line's `html` is its highlighted code.
 {%- endcomment -%}
-<figure class="code code-{{ code.frame }}{% if code.title %} has-title{% endif %}" data-language="{{ code.language }}">
+<figure class="code code-{{ code.frame }}{% if code.title %} has-title{% endif %}{% if code.class %} {{ code.class }}{% endif %}" data-language="{{ code.language }}"
+{%- if code.id %} id="{{ code.id }}"{% endif -%}
+{%- for attribute in code.attributes -%}
+{%- unless attribute[0] == 'data-language' %} {{ attribute[0] }}="{{ attribute[1] }}"{% endunless -%}
+{%- endfor -%}
+>
 {%- if code.title or code.frame == 'terminal' %}<figcaption class="code-title">{{ code.title }}</figcaption>{% endif -%}
 <pre{% if code.wrap %} class="wrap"{% endif %}><code>
 {%- for row in code.rows -%}

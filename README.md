@@ -1117,12 +1117,13 @@ grammars and themes (the grammars of VS Code and of most highlighters for the we
   documentation (Markdown) and tags; errors, queries, highlights and custom tags too.
 - Markup: Liquid templates of the includes folder render a block (`templates: { block: code/block.liquid }`, given
   `code`: `language`, `title`, `frame`, `terminal`, `copy` (the code to copy, without the comment lines of a terminal),
-  `options`, `lines` (each with `html`, `text`, `number`, `marker`, `label`, `indent`), `rows` (the lines grouped in
-  collapsed `section`s), `line_numbers`, `wrap`, `popup`) and an annotation (`templates: { popup: ... }`, given `node`:
-  `kind`, `content`, `type`, `docs`, `tags`, `text`...). Douze's defaults write
+  `options`, `id`, `class`, `attributes`, `lines` (each with `html`, `text`, `number`, `marker`, `label`, `indent`),
+  `rows` (the lines grouped in collapsed `section`s), `line_numbers`, `wrap`, `popup`) and an annotation
+  (`templates: { popup: ... }`, given `node`: `kind`, `content`, `type`, `docs`, `tags`, `text`...). Douze's defaults write
   `<figure class="code"><figcaption>...</figcaption><pre><code><span class="line">...` and the twoslash classes of
   other renderers (`twoslash-hover`, `twoslash-popup`); `stylesheet` writes a stylesheet for them. The templates read
   the page's data like any template (its `lang`, the `t` filter).
+- Attributes: those of a fence (`{#id .class key=value}`) are set on the `<figure>`.
 - `tab-width` replaces tabs; the code is trimmed as Markdown highlighters do (trailing spaces, blank lines around it).
 
 The tokens of each fence are kept in the cache by its language and code, so that a changed page highlights only its

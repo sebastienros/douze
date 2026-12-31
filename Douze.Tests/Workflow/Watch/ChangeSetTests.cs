@@ -10,6 +10,16 @@ public class ChangeSetTests
 
     private static string Disk(string path) => Path.Combine(Root, path.TrimStart('/').Replace('/', Path.DirectorySeparatorChar));
 
+    // The tests end the batches: with a debounce time, a slow machine can end one between two events.
+    private static FileWatcher CreateWatcher(Func<FPath, bool> ignore) => new(Root, ignore, Timeout.InfiniteTimeSpan, start: false);
+
+    private static async Task<ChangeSet> FlushAsync(FileWatcher watcher)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        watcher.Flush();
+        return await watcher.WaitAsync(ct).WaitAsync(TimeSpan.FromSeconds(10), ct);
+    }
+
     [Fact]
     public void EventsOfAPathMerge()
     {
@@ -47,17 +57,16 @@ public class ChangeSetTests
     }
 
     [Fact]
-    public async Task EventsAreDebouncedIntoOneBatch()
+    public async Task EventsMergeIntoOneBatch()
     {
-        using var watcher = new FileWatcher(Root, _ => false, TimeSpan.FromMilliseconds(100), start: false);
-        var ct = TestContext.Current.CancellationToken;
+        using var watcher = CreateWatcher(_ => false);
 
         watcher.Report(ChangeKind.Added, Disk("/_content/a.md~"));
         watcher.ReportRename(Disk("/_content/a.md~"), Disk("/_content/a.md"));
         watcher.Report(ChangeKind.Modified, Disk("/_content/a.md"));
         watcher.Report(ChangeKind.Modified, Disk("/_includes/nav.liquid"));
 
-        var batch = await watcher.WaitAsync(ct).WaitAsync(TimeSpan.FromSeconds(10), ct);
+        var batch = await FlushAsync(watcher);
 
         Assert.Equal(
             [("/_content/a.md", ChangeKind.Added), ("/_content/a.md~", ChangeKind.Deleted), ("/_includes/nav.liquid", ChangeKind.Modified)],
@@ -65,12 +74,12 @@ public class ChangeSetTests
 
         // A later event is another batch.
         watcher.Report(ChangeKind.Deleted, Disk("/_content/a.md"));
-        batch = await watcher.WaitAsync(ct).WaitAsync(TimeSpan.FromSeconds(10), ct);
+        batch = await FlushAsync(watcher);
         Assert.Equal("_content/a.md deleted", batch.ToString());
 
         // Lost events: anything may have changed.
         watcher.ReportLost();
-        batch = await watcher.WaitAsync(ct).WaitAsync(TimeSpan.FromSeconds(10), ct);
+        batch = await FlushAsync(watcher);
         Assert.True(batch.Rescan);
         Assert.True(batch.Contains("/anything.md"));
     }
@@ -78,8 +87,7 @@ public class ChangeSetTests
     [Fact]
     public async Task IgnoredPathsAreDropped()
     {
-        using var watcher = new FileWatcher(Root, path => path.FullName.StartsWith("/_site/", StringComparison.Ordinal), TimeSpan.FromMilliseconds(50), start: false);
-        var ct = TestContext.Current.CancellationToken;
+        using var watcher = CreateWatcher(path => path.FullName.StartsWith("/_site/", StringComparison.Ordinal));
 
         watcher.Report(ChangeKind.Modified, Disk("/_site/index.html"));
         watcher.Report(ChangeKind.Modified, Root);
@@ -93,7 +101,7 @@ public class ChangeSetTests
         // Any other path outside the source folder is dropped.
         watcher.Report(ChangeKind.Modified, Path.Combine(Path.GetTempPath(), "other.yml"));
 
-        var batch = await watcher.WaitAsync(ct).WaitAsync(TimeSpan.FromSeconds(10), ct);
+        var batch = await FlushAsync(watcher);
 
         Assert.Equal(
             new[] { "/index.md", outside.Replace(Path.DirectorySeparatorChar, '/') }.Order(StringComparer.Ordinal),
@@ -103,8 +111,7 @@ public class ChangeSetTests
     [Fact]
     public async Task PathsWithDotsNeverThrow()
     {
-        using var watcher = new FileWatcher(Root, _ => false, TimeSpan.FromMilliseconds(50), start: false);
-        var ct = TestContext.Current.CancellationToken;
+        using var watcher = CreateWatcher(_ => false);
 
         // Names with two dots: rsync's temporary file of a dot file, a range.
         watcher.Report(ChangeKind.Added, Disk("/_data/..gitignore.Xb3k9"));
@@ -115,7 +122,7 @@ public class ChangeSetTests
         watcher.Report(ChangeKind.Modified, Disk("/_content/posts/../index.md"));
         watcher.Report(ChangeKind.Modified, Disk("/../elsewhere/index.md"));
 
-        var batch = await watcher.WaitAsync(ct).WaitAsync(TimeSpan.FromSeconds(10), ct);
+        var batch = await FlushAsync(watcher);
 
         Assert.False(batch.Rescan);
         Assert.Equal(
@@ -124,7 +131,7 @@ public class ChangeSetTests
 
         // A path that can't be mapped asks for a rescan.
         watcher.Report(ChangeKind.Modified, "");
-        batch = await watcher.WaitAsync(ct).WaitAsync(TimeSpan.FromSeconds(10), ct);
+        batch = await FlushAsync(watcher);
         Assert.True(batch.Rescan);
     }
 
