@@ -351,14 +351,14 @@ internal static class ChartRenderer
         var (minimum, maximum) = (low, high);
 
         // A longer axis has more units in a pixel, hence the labels need more of them.
-        for (var i = 0; i < 8; i++)
+        for (var i = 0; i < 32; i++)
         {
             var unit = (maximum - minimum) / length;
 
             foreach (var (_, end, text) in labels)
             {
-                // A label is at most a third of the axis, or a long one would leave no room for the bars.
-                var size = Math.Min(Gap + (horizontal ? Measure(text!) : LineHeight), length / 3) * unit;
+                // A label longer than two thirds of the axis is cut, or it would leave no room for the bars.
+                var size = Math.Min(Gap + (horizontal ? Measure(text!) : LineHeight), length * 2 / 3) * unit;
                 minimum = end < 0 ? Math.Min(minimum, end - size) : minimum;
                 maximum = end >= 0 ? Math.Max(maximum, end + size) : maximum;
             }

@@ -281,6 +281,15 @@ public class ChartTests : CacheTestBase
     }
 
     [Fact]
+    public void LongLabelsFitInANarrowChart()
+    {
+        var svg = Chart("type: bar\nhorizontal: true\nwidth: 360\ndata:\n  YantraJS: { value: 120, text: 120 µs · 85× slower }\n  Okojo: { value: 418, text: 418 µs · 297× slower }");
+        var label = svg.Descendants("text").Single(x => x.Value.StartsWith("418", StringComparison.Ordinal));
+
+        Assert.InRange(Number(label, "x") + AfmTextMeasurer.Default.Measure(label.Value, new SceneFont(12, SceneFont.NormalWeight)).Width, 200, 360);
+    }
+
+    [Fact]
     public void BarWithoutAValueKeepsItsPlaceAndItsText()
     {
         var texts = Texts(Chart("type: bar\nhorizontal: true\ndata:\n  - { name: Fast, value: 3 }\n  - { name: Broken, text: cannot run }\n  - { name: Unknown, value: ~ }"));
