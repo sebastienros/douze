@@ -124,10 +124,11 @@ test.describe("without JavaScript", () => {
   test("diagrams and formulas are there", async ({ page }) => {
     await page.goto(url);
     await expect(page.locator(".diagram svg")).toHaveCount(3);
-    await expect(page.locator(".chart svg")).toHaveCount(1);
+    await expect(page.locator(".chart svg")).toHaveCount(3);
     await expect(page.locator(".diagram svg").first()).toBeVisible();
     await expect(page.locator(".diagram svg").first()).toContainText("Commit");
     await expect(page.locator(".chart svg").first()).toBeVisible();
+    await expect(page.locator(".chart svg").nth(1)).toContainText("cannot run");
     await expect(page.locator(".math math").first()).toBeVisible();
     await expect(page.locator("pre.mermaid").first()).toContainText("flowchart LR");
     await expect(page.locator("pre.graphviz").first()).toContainText("digraph Pipeline");
