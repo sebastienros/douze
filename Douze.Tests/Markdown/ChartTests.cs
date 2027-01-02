@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Douze.FileSystems;
@@ -6,6 +7,8 @@ using Douze.Markdown;
 using Douze.Search;
 using Douze.Tests.Workflow.Cache;
 using Douze.Workflow;
+using Meziantou.Framework.Charts;
+using Meziantou.Framework.VectorGraphics;
 using Xunit;
 
 namespace Douze.Tests.Markdown;
@@ -246,6 +249,130 @@ public class ChartTests : CacheTestBase
         Assert.Contains("Alpha: 10", MarkdownFilters.StripTags(RenderedMarkup.WithoutDrawings(html)));
     }
 
+    private static XElement Chart(string yaml)
+    {
+        var result = ChartRenderer.Render("c1", yaml, null);
+        Assert.Null(result.Error);
+        return XElement.Parse(result.Svg);
+    }
+
+    private static string[] Texts(XElement svg) => [.. svg.Descendants("text").Select(x => x.Value)];
+
+    private static double Number(XElement element, string name) => double.Parse(element.Attribute(name)!.Value, CultureInfo.InvariantCulture);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BarsShowTheirValuesInsideTheChart(bool horizontal)
+    {
+        var svg = Chart($"type: bar\nhorizontal: {(horizontal ? "true" : "false")}\nshow-values: true\ndata:\n  A: 1.41\n  B: {{ value: 396, text: 396 microseconds }}\n  C: -250.5");
+        var texts = Texts(svg);
+
+        Assert.Contains("1.41", texts);
+        Assert.Contains("396 microseconds", texts);
+        Assert.Contains("-250.5", texts);
+        Assert.DoesNotContain("396", texts);
+
+        // The label of the longest bar, which starts after it, ends in the chart.
+        var label = svg.Descendants("text").Single(x => x.Value == "396 microseconds");
+        var width = AfmTextMeasurer.Default.Measure(label.Value, new SceneFont(12, SceneFont.NormalWeight)).Width;
+        Assert.InRange(Number(label, "x") + (horizontal ? width : width / 2), 0, 640);
+        Assert.InRange(Number(label, "y"), 10, 400);
+    }
+
+    [Fact]
+    public void LongLabelsFitInANarrowChart()
+    {
+        var svg = Chart("type: bar\nhorizontal: true\nwidth: 360\ndata:\n  YantraJS: { value: 120, text: 120 µs · 85× slower }\n  Okojo: { value: 418, text: 418 µs · 297× slower }");
+        var label = svg.Descendants("text").Single(x => x.Value.StartsWith("418", StringComparison.Ordinal));
+
+        Assert.InRange(Number(label, "x") + AfmTextMeasurer.Default.Measure(label.Value, new SceneFont(12, SceneFont.NormalWeight)).Width, 200, 360);
+    }
+
+    [Fact]
+    public void BarWithoutAValueKeepsItsPlaceAndItsText()
+    {
+        var texts = Texts(Chart("type: bar\nhorizontal: true\ndata:\n  - { name: Fast, value: 3 }\n  - { name: Broken, text: cannot run }\n  - { name: Unknown, value: ~ }"));
+
+        Assert.Contains("Broken", texts);
+        Assert.Contains("cannot run", texts);
+        Assert.Contains("Unknown", texts);
+
+        // Without show-values, only the texts are shown.
+        Assert.Equal(1, texts.Count(x => x is "cannot run" or "NaN"));
+    }
+
+    [Theory]
+    [InlineData("type: bar\nlabels: [a, b, c]\nseries: { One: [1, ~, 3], Two: [3, 2, 1] }")]
+    [InlineData("type: line\nlabels: [a, b, c]\nseries: { One: [1, ~, 3], Two: [3, 2, 1] }")]
+    [InlineData("type: heatmap\ndata: [[1, ~], [{ text: none }, 4]]")]
+    public void MissingValuesAreGaps(string yaml) => Assert.DoesNotContain("NaN", Chart(yaml).ToString());
+
+    [Fact]
+    public void ColorsFollowTheNameInEveryChart()
+    {
+        const string Colors = "colors:\n  Jint: '#112233'\n  V8: { light: '#445566', dark: '#778899' }\n  Absent: teal\n";
+
+        foreach (var chart in new[]
+        {
+            "type: bar\ndata: { V8: 1, Jint: 2, Other: 3 }\n",
+            "type: pie\ndata: { Other: 3, V8: 1, Jint: 2 }\n",
+            "type: line\nseries: { Jint: [1, 2], Other: [2, 3], V8: [3, 4] }\n",
+            "type: area\nseries: { Jint: [1, 2], Other: [2, 3], V8: [3, 4] }\n",
+            "type: bar\nstacked: true\nseries: { Other: [1, 2], V8: [2, 3], Jint: [3, 4] }\n",
+            "type: scatter\ndata: [{ x: 1, y: 2, series: Jint }, { x: 2, y: 2, series: V8 }]\n",
+        })
+        {
+            var svg = ChartRenderer.Render("c1", chart + Colors, null);
+
+            Assert.Null(svg.Error);
+            Assert.Contains("#112233", svg.Svg);
+            Assert.Matches("(--c\\d+):#445566;.*\\1:#778899;", svg.Svg);
+            Assert.DoesNotContain("#008080", svg.Svg);
+        }
+    }
+
+    [Fact]
+    public void BarsWithoutAColorKeepTheirsAndNeedNoLegend()
+    {
+        var svg = Chart("type: bar\ndata: { A: 1, B: 2, C: 3 }\ncolors: { B: '#112233' }");
+
+        Assert.Equal(2, svg.Descendants().Count(x => x.Attribute("fill")?.Value == "#4269d0"));
+        Assert.Equal(1, svg.Descendants().Count(x => x.Attribute("fill")?.Value == "#112233"));
+        Assert.Equal(1, Texts(svg).Count(x => x == "B"));
+    }
+
+    [Fact]
+    public void HeatmapShowsTextsAroundAMidpoint()
+    {
+        var svg = Chart("type: heatmap\nmidpoint: 0\nx-labels: [V8, Other]\ndata:\n  - [{ value: -2, text: 4x faster }, { value: 0, text: same }]\n  - [{ value: 4, text: 16x slower }, { text: n/a }]");
+
+        Assert.Superset(new HashSet<string> { "4x faster", "same", "16x slower", "n/a" }, Texts(svg).ToHashSet());
+
+        // The cell of 0 has the middle of the scheme, although 0 is not in the middle of -2 and 4. A layer below
+        // gives the one without a value the color of the theme.
+        var cells = svg.Descendants("g").First(x => x.Attribute("class")?.Value == "marks").Descendants("rect").Select(x => x.Attribute("fill")!.Value).ToList();
+        Assert.Equal(4 + 3, cells.Count);
+        Assert.All(cells[..4], x => Assert.StartsWith("var(--c", x));
+        Assert.Equal("#f5f2f0", cells[5]);
+    }
+
+    /// <summary>
+    /// A fence of a page is not Liquid, but what an include writes is: the way to draw the data of a data file.
+    /// </summary>
+    [Fact]
+    public async Task IncludeWritesAChartFromSiteData()
+    {
+        await Source.WriteTextFileAsync("/_data/speed.json", """{ "bars": [{ "name": "Jint", "time": 1.5 }, { "name": "V8" }] }""");
+        await Source.WriteTextFileAsync("/_includes/speed.liquid", "```chart\ntype: bar\nshow-values: true\ndata:\n{%- for bar in speed.bars %}\n  - { name: {{ bar.name | json }}, value: {{ bar.time | json }} }\n{%- endfor %}\n```\n");
+        await Source.WriteTextFileAsync("/_content/index.md", "{% include 'speed' %}\n");
+        Site = await SiteOptions.DetectAsync(Source, Output, null, null, null, new MarkdownOptions { Charts = true });
+        var result = await BuildAsync(null, Options(cache: false));
+
+        Assert.True(result.Succeeded, string.Join('\n', result.Errors));
+        Assert.Contains("1.5", Texts(XElement.Parse(Svg(await Output.ReadAllTextAsync("/index.html")))));
+    }
+
     [Theory]
     [InlineData("data: { a: 1 }", "missing required key 'type'", 1)]
     [InlineData("type: radar\ndata: { a: 1 }", "unknown chart type 'radar'", 1)]
@@ -255,6 +382,13 @@ public class ChartTests : CacheTestBase
     [InlineData("type: pie\ndata:\n  a: -5", "non-negative", 1)]
     [InlineData("type: treemap\ndata:\n  - ~\n", "treemap node must be a mapping", 3)]
     [InlineData("type: bar\ndata: [unterminated", "", 2)]
+    [InlineData("type: bar\ndata:\n  a: ~\n  b: ~", "chart has no values", 3)]
+    [InlineData("type: bar\ndata:\n  - { name: a, vlaue: 1 }", "missing required key 'y'", 3)]
+    [InlineData("type: area\ndata:\n  a: 1\n  b: ~", "'b' must be a finite number", 4)]
+    [InlineData("type: bar\nshow-values: true\nseries: { a: [1], b: [2] }", "bars without series", 2)]
+    [InlineData("type: bar\ndata: { a: 1 }\ncolors:\n  a: nope", "the color of 'a'", 4)]
+    [InlineData("type: bar\ndata: { a: 1 }\ncolors:\n  a: { light: red }", "the color of 'a'", 4)]
+    [InlineData("type: line\ndata: { a: 1, b: 2 }\ncolors: { a: red }", "'colors' needs", 3)]
     public void InvalidChartSpecsReportExactErrors(string yaml, string expectedMessage, int expectedLine)
     {
         var result = ChartRenderer.Render("c1", yaml, null);
