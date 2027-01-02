@@ -120,7 +120,7 @@ internal sealed record MarkdownOptions
     /// renders Markdown folds <see cref="Hash"/> into its cache version. Version 2: typographic apostrophes. Version 3:
     /// <see cref="AttributesExtension"/>, relative images and files, links that follow permalinks. Version 4: tabs, whose
     /// script and styles are part of the rendering. Version 5: task markers only where GitHub reads them. Version 6:
-    /// Meziantou.Framework.Markdown renderer. Version 7: code groups.
+    /// Meziantou.Framework.Markdown renderer. Version 7: code groups. Version 8: texts and missing values in charts.
     /// </summary>
     private static readonly Hash128 RenderingVersion = Hash128.Combine(Hash128.OfText("markdown-8"), TabsAssets.Hash);
 
