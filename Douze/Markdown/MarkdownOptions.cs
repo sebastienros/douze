@@ -122,7 +122,7 @@ internal sealed record MarkdownOptions
     /// script and styles are part of the rendering. Version 5: task markers only where GitHub reads them. Version 6:
     /// Meziantou.Framework.Markdown renderer. Version 7: code groups.
     /// </summary>
-    private static readonly Hash128 RenderingVersion = Hash128.Combine(Hash128.OfText("markdown-7"), TabsAssets.Hash);
+    private static readonly Hash128 RenderingVersion = Hash128.Combine(Hash128.OfText("markdown-8"), TabsAssets.Hash);
 
     /// <summary>
     /// A hash of every option: a result rendered with other options is not reused.

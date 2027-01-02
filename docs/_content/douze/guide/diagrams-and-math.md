@@ -190,12 +190,12 @@ series:
 
 | Type | Options | Data |
 |---|---|---|
-| `bar` | `stacked`, `horizontal`, `corner-radius` | `data` or `series` (with optional `labels`) |
+| `bar` | `stacked`, `horizontal`, `show-values`, `corner-radius` | `data` or `series` (with optional `labels`) |
 | `line` | `curve`, `markers`, `stroke-width` | `data` or `series` (numeric or categorical `x`) |
 | `area` | `stacked`, `curve`, `opacity` | `data` or `series` |
 | `pie`, `donut` | `inner-radius` (default `0.5` for `donut`), `show-labels`, `show-values` | `data` (non-negative values) |
 | `scatter` | `radius`, `opacity` | `data` or `series`; optional `size` on points for bubbles |
-| `heatmap` | `color-scheme`, `show-values`, `corner-radius` | `data` as `{ x, y, value }` rows or a 2D matrix with `x-labels` and `y-labels` |
+| `heatmap` | `color-scheme`, `midpoint`, `show-values`, `corner-radius` | `data` as `{ x, y, value }` rows or a 2D matrix with `x-labels` and `y-labels` |
 | `treemap` | `show-values` | `data` as nested mappings, `/`-separated path mappings, `{ name, value, children }` nodes, or `{ path, value }` rows |
 
 Common keys work on every chart:
@@ -206,6 +206,7 @@ Common keys work on every chart:
 | `width`, `height` | Dimensions in pixels, up to `4096`. `pie` and `donut` default to `420` by `360`. |
 | `x`, `y` | Axis label string, or a mapping with `label`, `grid`, `visible`, `line` and `tick-rotation`. |
 | `legend` | `true`, `false`, `top`, `bottom`, `right`, `none`, or a mapping with `visible`, `position` and `title`. |
+| `colors` | [Colors by name](#colors), for every type but `heatmap` and `treemap`. |
 
 `curve` is `linear`, `smooth` (also `monotone`, `monotone-x`), `catmull-rom`, `step`, `step-before` or `step-after`.
 `markers` is `true`, `false` or a radius. `color-scheme` is `blues` (default), `viridis`, `magma`, `greens`, `oranges`,
@@ -215,6 +216,106 @@ For `bar`, `line`, `area`, `pie`, `donut` and `scatter`, `data` can be a mapping
 (`{ x: 100, y: 80, series: AOT, size: 10 }`, also accepting `label`, `name` or `category` for `x`, `value` for `y`, and
 `group` or `color` for `series`). `series` can be a list of `{ name, values }` (or `data`) or a mapping of series names to
 value lists or mappings.
+
+### Values, texts and missing values
+
+`show-values: true` writes the value after each bar. A `text` is shown in place of the value, such as a value with its
+unit, or the reason why there is none:
+
+````md
+```chart title="Time to start"
+type: bar
+horizontal: true
+height: 220
+show-values: true
+data:
+  Ours: { value: 1.4, text: 1.4 ms }
+  Before: { value: 2.6, text: 2.6 ms }
+  Other: { value: 39, text: 39 ms * }
+  Old: { text: cannot run }
+colors:
+  Ours: "#d97706"
+  Before: { light: "#f5c07a", dark: "#8a5a1c" }
+  Other: gray
+```
+````
+
+```chart title="Time to start"
+type: bar
+horizontal: true
+height: 220
+show-values: true
+data:
+  Ours: { value: 1.4, text: 1.4 ms }
+  Before: { value: 2.6, text: 2.6 ms }
+  Other: { value: 39, text: 39 ms * }
+  Old: { text: cannot run }
+colors:
+  Ours: "#d97706"
+  Before: { light: "#f5c07a", dark: "#8a5a1c" }
+  Other: gray
+```
+
+- A `text` is shown without `show-values` too. A list of mappings has it as a key: `{ name: Ours, value: 1.4, text: 1.4 ms }`.
+- A missing value is `~`, or a mapping with a `text` and no `value`. It leaves a gap in `bar`, `line` and `heatmap`, and is
+  an error in the other types.
+- Bars with values have no grid lines, unless `y` has `grid: true`.
+- `bar` and `heatmap` show a `text`. Values and texts of bars are for charts without `series`.
+
+### Colors
+
+`colors` gives a color to a series, or to a bar or a slice of a chart without series. A color is a CSS color (`"#d97706"`,
+`teal`, `rgb(...)`), or a mapping with one for each theme, `light` and `dark`. The other names keep the color of the
+palette. A name that the chart does not have is ignored, so several charts can have the same `colors`.
+
+### Heat maps around a value
+
+With `midpoint`, the value in the middle of the scheme is this one, and both sides use their whole half of the scheme.
+`color-scheme` is then `red-blue` by default. A cell can have a `text`, which is shown when it fits:
+
+```chart title="Against the version before"
+type: heatmap
+midpoint: 0
+height: 220
+legend: none
+x-labels: [Linux, macOS, Windows]
+y-labels: [Start, Build]
+data:
+  - [{ value: -1, text: 2× slower }, { value: 0, text: same }, { value: 0.6, text: 1.5× faster }]
+  - [{ value: 2, text: 4× faster }, { text: not measured }, { value: 1, text: 2× faster }]
+```
+
+```yaml
+type: heatmap
+midpoint: 0
+height: 220
+legend: none
+x-labels: [Linux, macOS, Windows]
+y-labels: [Start, Build]
+data:
+  - [{ value: -1, text: 2× slower }, { value: 0, text: same }, { value: 0.6, text: 1.5× faster }]
+  - [{ value: 2, text: 4× faster }, { text: not measured }, { value: 1, text: 2× faster }]
+```
+
+### A chart of a data file
+
+Liquid leaves the fences of a page as they are, but not those of an include. An include can write the chart of a
+[data file](data.md), such as the results of a benchmark in `_data/speed.json`:
+
+````liquid title="_includes/speed.liquid"
+```chart title="Time to start"
+type: bar
+horizontal: true
+show-values: true
+data:
+{%- for bar in speed.bars %}
+  - { name: {{ bar.name | json }}, value: {{ bar.ms | json }}, text: {{ bar.text | json }} }
+{%- endfor %}
+```
+````
+
+`{% include "speed" %}` on a line of its own in the page shows it. `json` quotes the texts, and writes `null` for a value
+that the file does not have.
 
 ## Formulas
 
@@ -315,7 +416,8 @@ error: markdown: /index.md: /_content/index.md(30,3): formula: Unsupported comma
 ## With Liquid
 
 Liquid runs before Markdown, and LaTeX has double braces too. Douze leaves the content of fences (`mermaid`, `dot`,
-`graphviz`, `chart`, `math`), `$$` blocks and `$` formulas to them. One case is ambiguous: `${{ price }}` is a price, so a
+`graphviz`, `chart`, `math`), `$$` blocks and `$` formulas of a page to them; an include can
+[write a chart from data](#a-chart-of-a-data-file). One case is ambiguous: `${{ price }}` is a price, so a
 `$` formula that starts with `{{` is Liquid. Start it with `{}`, or set `liquid: false` in the front matter of the page.
 
 Formulas, diagrams and charts work in [shortcode](shortcodes.md) bodies, `{% markdown %}` blocks and included Markdown files,

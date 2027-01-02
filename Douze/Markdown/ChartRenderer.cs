@@ -21,7 +21,7 @@ internal static class ChartRenderer
         "x", "y", "legend", "data", "series", "labels", "x-labels", "y-labels",
         "stacked", "horizontal", "curve", "markers", "inner-radius",
         "color-scheme", "show-values", "show-labels", "radius", "opacity",
-        "corner-radius", "stroke-width",
+        "corner-radius", "stroke-width", "colors", "midpoint",
     };
 
     /// <summary>
@@ -34,7 +34,27 @@ internal static class ChartRenderer
     /// </summary>
     public readonly record struct Result(string Svg, string? Error, int Line, int Column);
 
-    private sealed record ChartRow(object X, object Y, double Value, string? Series, double? Size);
+    /// <summary>
+    /// A point of the data. A missing value is a null <c>Y</c> and a NaN <c>Value</c>; <c>Text</c> is shown in place of the value.
+    /// </summary>
+    private sealed record ChartRow(object X, object? Y, double Value, string? Series, double? Size, string? Text = null)
+    {
+        public bool IsMissing => double.IsNaN(Value);
+    }
+
+    /// <summary>
+    /// The <c>colors</c> of a chart, by name, for the names it draws. The others keep the color they have without it.
+    /// </summary>
+    private sealed record NamedColors(IReadOnlyList<string> Names, IReadOnlyDictionary<string, (SceneColor Light, SceneColor Dark)> Colors, bool OneDefault)
+    {
+        public OrdinalColorScale GetScale(ChartTheme theme) => new()
+        {
+            Domain = Names,
+            Palette = [.. Names.Select((name, i) => Colors.TryGetValue(name, out var color)
+                ? theme == ChartRenderer.Dark ? color.Dark : color.Light
+                : theme.GetPaletteColor(OneDefault ? 0 : i))],
+        };
+    }
 
     private sealed record TreeItem(string Name, double Value, IReadOnlyList<TreeItem> Children);
 
@@ -77,20 +97,24 @@ internal static class ChartRenderer
 
         try
         {
-            var (plot, chartType) = ParsePlot(root);
+            var (plot, chartType, restyle) = ParsePlot(root);
             var options = new SvgRenderOptions { IdPrefix = id, IncludeNamespace = false };
 
-            plot.Theme = Light;
-            var lightSvg = plot.ToSvg(options);
-
-            plot.Theme = Dark;
-            var darkSvg = plot.ToSvg(options);
+            var lightSvg = Draw(Light);
+            var darkSvg = Draw(Dark);
 
             var svg = DiagramRenderer.Merge(id, lightSvg, darkSvg, figureClass: "chart");
             var accessibleName = fenceTitle ?? plot.Title ?? $"{chartType} chart";
             svg = DiagramRenderer.AnnotateSvg(svg, id, accessibleName);
 
             return new Result(svg, null, 0, 0);
+
+            string Draw(ChartTheme theme)
+            {
+                plot.Theme = theme;
+                restyle?.Invoke(theme);
+                return plot.ToSvg(options);
+            }
         }
         catch (ChartParseException e)
         {
@@ -102,7 +126,7 @@ internal static class ChartRenderer
         }
     }
 
-    private static (Plot Plot, string ChartType) ParsePlot(YamlMapping root)
+    private static (Plot Plot, string ChartType, Action<ChartTheme>? Restyle) ParsePlot(YamlMapping root)
     {
         var fields = new Dictionary<string, (YamlElement Key, YamlElement? Value)>(StringComparer.Ordinal);
 
@@ -197,38 +221,52 @@ internal static class ChartRenderer
             ApplyLegend(plot.Legend, legendNode);
         }
 
+        NamedColors? colors = null;
+        Action<ChartTheme>? restyle = null;
+
         switch (chartType)
         {
             case "bar":
-                BuildBar(plot, root, fields);
+                colors = BuildBar(plot, root, fields);
                 break;
             case "line":
-                BuildLine(plot, root, fields);
+                colors = BuildLine(plot, root, fields);
                 break;
             case "area":
-                BuildArea(plot, root, fields);
+                colors = BuildArea(plot, root, fields);
                 break;
             case "pie":
             case "donut":
-                BuildArc(plot, root, fields, isDonut: chartType == "donut");
+                colors = BuildArc(plot, root, fields, isDonut: chartType == "donut");
                 break;
             case "scatter":
-                BuildScatter(plot, root, fields);
+                colors = BuildScatter(plot, root, fields);
                 break;
             case "heatmap":
-                BuildHeatmap(plot, root, fields);
+                restyle = BuildHeatmap(plot, root, fields);
                 break;
             case "treemap":
                 BuildTreemap(plot, root, fields);
                 break;
         }
 
-        return (plot, chartType);
+        if (colors == null && TryGet(fields, "colors", out var colorsNode))
+        {
+            throw Error("'colors' needs bars, slices or series to give colors to", colorsNode);
+        }
+
+        if (colors != null)
+        {
+            restyle = theme => plot.ColorScale = colors.GetScale(theme);
+        }
+
+        return (plot, chartType, restyle);
     }
 
-    private static void BuildBar(Plot plot, YamlMapping root, Dictionary<string, (YamlElement Key, YamlElement? Value)> fields)
+    private static NamedColors? BuildBar(Plot plot, YamlMapping root, Dictionary<string, (YamlElement Key, YamlElement? Value)> fields)
     {
-        var (rows, hasSeries) = ReadXYRows(root, fields, categoricalX: true);
+        var (rows, hasSeries) = ReadXYRows(root, fields, categoricalX: true, allowMissing: true);
+        var showValues = TryGet(fields, "show-values", out var svNode) && ReadBool(svNode, "show-values");
         var stacked = TryGet(fields, "stacked", out var sNode) && ReadBool(sNode, "stacked");
         var horizontal = TryGet(fields, "horizontal", out var hNode) && ReadBool(hNode, "horizontal");
 
@@ -237,7 +275,7 @@ internal static class ChartRenderer
             plot.Coordinates = new CartesianCoordinates { Transposed = true };
         }
 
-        var mark = new BarMark<ChartRow>(rows, r => r.X, r => r.Value);
+        var mark = new BarMark<ChartRow>(rows, r => r.X, r => r.Y);
 
         if (hasSeries)
         {
@@ -258,13 +296,105 @@ internal static class ChartRenderer
             mark.CornerRadius = ReadNonNegativeDouble(crNode, "corner-radius");
         }
 
+        var colors = ReadColors(fields, rows, hasSeries, categories: true);
+
+        if (colors != null && !hasSeries)
+        {
+            // The names of the bars are on the axis.
+            colors = colors with { OneDefault = true };
+            mark.Fill = r => r.X;
+            plot.Legend.Visible ??= false;
+        }
+
         plot.Add(mark);
+
+        if (showValues || rows.Any(r => r.Text != null))
+        {
+            if (hasSeries)
+            {
+                throw Error("'show-values' and 'text' are for bars without series", showValues ? svNode : root);
+            }
+
+            AddBarLabels(plot, rows, showValues, horizontal);
+        }
+
+        return colors;
     }
 
-    private static void BuildLine(Plot plot, YamlMapping root, Dictionary<string, (YamlElement Key, YamlElement? Value)> fields)
+    /// <summary>
+    /// Writes the value or the text of each bar after its end, and makes the axis long enough for them.
+    /// </summary>
+    private static void AddBarLabels(Plot plot, List<ChartRow> rows, bool showValues, bool horizontal)
     {
-        var (rows, hasSeries) = ReadXYRows(root, fields, categoricalX: false);
-        var mark = new LineMark<ChartRow>(rows, r => r.X, r => r.Value);
+        const double Gap = 6;
+        const double LineHeight = 14;
+
+        var labels = rows
+            .Select(row => (Row: row, End: row.IsMissing ? 0 : row.Value, Text: LabelOf(row, showValues)))
+            .Where(x => !string.IsNullOrEmpty(x.Text))
+            .ToList();
+
+        // The labels say what the lines are for, and would be crossed by them.
+        plot.YAxis.Grid ??= false;
+
+        Add(negative: false);
+        Add(negative: true);
+
+        // The plot area is known once the chart is laid out: this is less than its length, so the labels have enough room.
+        var length = horizontal
+            ? plot.Width - rows.Max(r => Measure(r.X.ToString()!)) - 60
+            : plot.Height - 130;
+        length = Math.Max(length, 80);
+
+        var low = Math.Min(0, rows.Where(r => !r.IsMissing).Min(r => r.Value));
+        var high = Math.Max(0, rows.Where(r => !r.IsMissing).Max(r => r.Value));
+        var (minimum, maximum) = (low, high);
+
+        // A longer axis has more units in a pixel, hence the labels need more of them.
+        for (var i = 0; i < 8; i++)
+        {
+            var unit = (maximum - minimum) / length;
+
+            foreach (var (_, end, text) in labels)
+            {
+                // A label is at most a third of the axis, or a long one would leave no room for the bars.
+                var size = Math.Min(Gap + (horizontal ? Measure(text!) : LineHeight), length / 3) * unit;
+                minimum = end < 0 ? Math.Min(minimum, end - size) : minimum;
+                maximum = end >= 0 ? Math.Max(maximum, end + size) : maximum;
+            }
+        }
+
+        plot.YScale = new LinearScale
+        {
+            Minimum = minimum < low ? minimum : null,
+            Maximum = maximum > high ? maximum : null,
+        };
+
+        void Add(bool negative)
+        {
+            var side = labels.Where(x => x.End < 0 == negative).ToList();
+
+            if (side.Count == 0)
+            {
+                return;
+            }
+
+            var direction = negative ? -1 : 1;
+            plot.Add(new TextMark<(ChartRow Row, double End, string? Text)>(side, x => x.Text, x => x.Row.X, x => x.End)
+            {
+                Anchor = !horizontal ? SceneTextAnchor.Middle : negative ? SceneTextAnchor.End : SceneTextAnchor.Start,
+                OffsetX = horizontal ? direction * Gap : 0,
+                OffsetY = horizontal ? 0 : -direction * (Gap + LineHeight) / 2,
+            });
+        }
+
+        double Measure(string text) => AfmTextMeasurer.Default.Measure(text, new SceneFont(Light.FontSize, SceneFont.NormalWeight)).Width;
+    }
+
+    private static NamedColors? BuildLine(Plot plot, YamlMapping root, Dictionary<string, (YamlElement Key, YamlElement? Value)> fields)
+    {
+        var (rows, hasSeries) = ReadXYRows(root, fields, categoricalX: false, allowMissing: true);
+        var mark = new LineMark<ChartRow>(rows, r => r.X, r => r.Y);
 
         if (hasSeries)
         {
@@ -288,9 +418,10 @@ internal static class ChartRenderer
         }
 
         plot.Add(mark);
+        return ReadColors(fields, rows, hasSeries);
     }
 
-    private static void BuildArea(Plot plot, YamlMapping root, Dictionary<string, (YamlElement Key, YamlElement? Value)> fields)
+    private static NamedColors? BuildArea(Plot plot, YamlMapping root, Dictionary<string, (YamlElement Key, YamlElement? Value)> fields)
     {
         var (rows, hasSeries) = ReadXYRows(root, fields, categoricalX: false);
         var stacked = TryGet(fields, "stacked", out var sNode) && ReadBool(sNode, "stacked");
@@ -325,9 +456,10 @@ internal static class ChartRenderer
         }
 
         plot.Add(mark);
+        return ReadColors(fields, rows, hasSeries);
     }
 
-    private static void BuildArc(Plot plot, YamlMapping root, Dictionary<string, (YamlElement Key, YamlElement? Value)> fields, bool isDonut)
+    private static NamedColors? BuildArc(Plot plot, YamlMapping root, Dictionary<string, (YamlElement Key, YamlElement? Value)> fields, bool isDonut)
     {
         var (rows, _) = ReadXYRows(root, fields, categoricalX: true);
 
@@ -374,9 +506,10 @@ internal static class ChartRenderer
         }
 
         plot.Add(mark);
+        return ReadColors(fields, rows, hasSeries: false, categories: true);
     }
 
-    private static void BuildScatter(Plot plot, YamlMapping root, Dictionary<string, (YamlElement Key, YamlElement? Value)> fields)
+    private static NamedColors? BuildScatter(Plot plot, YamlMapping root, Dictionary<string, (YamlElement Key, YamlElement? Value)> fields)
     {
         var (rows, hasSeries) = ReadXYRows(root, fields, categoricalX: false);
         var mark = new DotMark<ChartRow>(rows, r => r.X, r => r.Value)
@@ -406,15 +539,17 @@ internal static class ChartRenderer
         }
 
         plot.Add(mark);
+        return ReadColors(fields, rows, hasSeries);
     }
 
-    private static void BuildHeatmap(Plot plot, YamlMapping root, Dictionary<string, (YamlElement Key, YamlElement? Value)> fields)
+    private static Action<ChartTheme> BuildHeatmap(Plot plot, YamlMapping root, Dictionary<string, (YamlElement Key, YamlElement? Value)> fields)
     {
         if (!TryGet(fields, "data", out var dataNode))
         {
             throw Error("heatmap chart requires 'data'", root);
         }
 
+        double? midpoint = TryGet(fields, "midpoint", out var midpointNode) ? ReadDouble(midpointNode, "midpoint") : null;
         var rows = new List<ChartRow>();
 
         if (dataNode is not YamlSequence seq || seq.Count == 0)
@@ -439,10 +574,9 @@ internal static class ChartRenderer
 
                 for (var c = 0; c < rowSeq.Count; c++)
                 {
-                    var cell = rowSeq[c] ?? throw Error("heatmap cell must be a number", rowSeq);
-                    var value = ReadDouble(cell, "value");
+                    var (value, text) = ReadPoint(rowSeq[c], rowSeq, "value", allowMissing: true);
                     var xLabel = xLabels != null && c < xLabels.Count ? xLabels[c] : (c + 1).ToString(CultureInfo.InvariantCulture);
-                    rows.Add(new ChartRow(xLabel, yLabel, value, null, null));
+                    rows.Add(new ChartRow(xLabel, yLabel, value, null, null, text));
                 }
             }
         }
@@ -458,8 +592,8 @@ internal static class ChartRenderer
 
                 var xVal = ReadRequiredMapString(map, ["x", "col", "column"], "x");
                 var yVal = ReadRequiredMapString(map, ["y", "row"], "y");
-                var numVal = ReadRequiredMapDouble(map, ["value", "v", "z"], "value");
-                rows.Add(new ChartRow(xVal, yVal, numVal, null, null));
+                var (value, text) = ReadMapPoint(map, ["value", "v", "z"], "value", allowMissing: true);
+                rows.Add(new ChartRow(xVal, yVal, value, null, null, text));
             }
         }
 
@@ -468,30 +602,44 @@ internal static class ChartRenderer
             throw Error("heatmap has no data points", dataNode);
         }
 
+        if (rows.All(x => x.IsMissing))
+        {
+            throw Error("heatmap has no values", dataNode);
+        }
+
         var scheme = TryGet(fields, "color-scheme", out var csNode)
             ? ReadColorScheme(csNode)
-            : ColorScheme.Blues;
+            : midpoint.HasValue ? ColorScheme.RedBlue : ColorScheme.Blues;
 
-        plot.ColorScale = new SequentialColorScale { Scheme = scheme };
+        plot.ColorScale = midpoint is { } middle
+            ? new DivergingColorScale { Scheme = scheme, Midpoint = middle }
+            : new SequentialColorScale { Scheme = scheme };
 
-        var mark = new RectMark<ChartRow>(rows)
+        var showValues = TryGet(fields, "show-values", out var svNode) && ReadBool(svNode, "show-values");
+        var cornerRadius = TryGet(fields, "corner-radius", out var crNode) ? ReadNonNegativeDouble(crNode, "corner-radius") : 0;
+        RectMark<ChartRow>? background = null;
+
+        if (rows.Any(x => x.IsMissing))
+        {
+            // The scheme has no color for a missing value. All the cells are below, for the order of the rows and columns.
+            background = CreateMark(rows);
+            background.Text = r => r.IsMissing ? r.Text : null;
+            plot.Add(background);
+        }
+
+        var mark = CreateMark(rows.Where(x => !x.IsMissing));
+        mark.Fill = r => r.Value;
+        mark.Text = r => LabelOf(r, showValues);
+        plot.Add(mark);
+
+        return theme => background?.FillColor = theme.GridColor;
+
+        RectMark<ChartRow> CreateMark(IEnumerable<ChartRow> cells) => new(cells)
         {
             X = r => r.X,
             Y = r => r.Y,
-            Fill = r => r.Value,
+            CornerRadius = cornerRadius,
         };
-
-        if (TryGet(fields, "show-values", out var svNode) && ReadBool(svNode, "show-values"))
-        {
-            mark.Text = r => FormatNumber(r.Value);
-        }
-
-        if (TryGet(fields, "corner-radius", out var crNode))
-        {
-            mark.CornerRadius = ReadNonNegativeDouble(crNode, "corner-radius");
-        }
-
-        plot.Add(mark);
     }
 
     private static void BuildTreemap(Plot plot, YamlMapping root, Dictionary<string, (YamlElement Key, YamlElement? Value)> fields)
@@ -651,7 +799,8 @@ internal static class ChartRenderer
     private static (List<ChartRow> Rows, bool HasSeries) ReadXYRows(
         YamlMapping root,
         Dictionary<string, (YamlElement Key, YamlElement? Value)> fields,
-        bool categoricalX)
+        bool categoricalX,
+        bool allowMissing = false)
     {
         var rows = new List<ChartRow>();
         var rawX = new List<(string Text, bool IsNumeric, double Numeric)>();
@@ -687,7 +836,7 @@ internal static class ChartRenderer
                         throw Error($"series '{seriesName}' must have 'values' or 'data'", map);
                     }
 
-                    AppendSeriesData(rows, rawX, seriesName, valuesNode, labels);
+                    AppendSeriesData(rows, rawX, seriesName, valuesNode, labels, allowMissing);
                 }
             }
             else if (seriesNode is YamlMapping seriesMap)
@@ -700,7 +849,7 @@ internal static class ChartRenderer
                         throw Error($"series '{seriesName}' must have values", k);
                     }
 
-                    AppendSeriesData(rows, rawX, seriesName, v, labels);
+                    AppendSeriesData(rows, rawX, seriesName, v, labels, allowMissing);
                 }
             }
             else
@@ -715,9 +864,9 @@ internal static class ChartRenderer
                 foreach (var (k, v) in dataMap)
                 {
                     var xScalar = ReadXScalar(k);
-                    var yVal = ReadDouble(v ?? k, xScalar.Text);
+                    var (value, text) = ReadPoint(v, k, xScalar.Text, allowMissing);
                     rawX.Add(xScalar);
-                    rows.Add(new ChartRow(xScalar.Text, yVal, yVal, null, null));
+                    rows.Add(CreateRow(xScalar.Text, value, null, null, text));
                 }
             }
             else if (dataNode is YamlSequence dataSeq)
@@ -731,7 +880,7 @@ internal static class ChartRenderer
 
                     var xElem = FindKey(map, ["x", "label", "name", "category"]) ?? throw Error("data row is missing 'x' (or 'label'/'name')", map);
                     var xScalar = ReadXScalar(xElem);
-                    var yVal = ReadRequiredMapDouble(map, ["y", "value"], "y");
+                    var (value, text) = ReadMapPoint(map, ["y", "value"], "y", allowMissing);
                     var seriesElem = FindKey(map, ["series", "group", "color"]);
                     var seriesName = seriesElem != null && !YamlSource.IsNull(seriesElem) ? ReadString(seriesElem, "series") : null;
                     var sizeElem = FindKey(map, ["size"]);
@@ -743,7 +892,7 @@ internal static class ChartRenderer
                     }
 
                     rawX.Add(xScalar);
-                    rows.Add(new ChartRow(xScalar.Text, yVal, yVal, seriesName, size));
+                    rows.Add(CreateRow(xScalar.Text, value, seriesName, size, text));
                 }
             }
             else
@@ -755,6 +904,11 @@ internal static class ChartRenderer
         if (rows.Count == 0)
         {
             throw Error("chart has no data points", hasSeriesKey ? seriesNode! : dataNode!);
+        }
+
+        if (rows.All(x => x.IsMissing))
+        {
+            throw Error("chart has no values", hasSeriesKey ? seriesNode! : dataNode!);
         }
 
         // For non-categorical charts (line, area, scatter), use numeric X when every X is a plain numeric scalar.
@@ -769,47 +923,128 @@ internal static class ChartRenderer
         return (rows, hasSeries);
     }
 
+    private static ChartRow CreateRow(string x, double value, string? series, double? size, string? text) =>
+        new(x, double.IsNaN(value) ? null : value, value, series, size, text);
+
+    /// <summary>
+    /// Reads a value: a number, a mapping with <c>value</c> and <c>text</c>, or nothing, which gives NaN when
+    /// <paramref name="allowMissing"/> is true, else an error at <paramref name="node"/> or its <paramref name="parent"/>.
+    /// </summary>
+    private static (double Value, string? Text) ReadPoint(YamlElement? node, YamlElement parent, string name, bool allowMissing)
+    {
+        if (node is YamlMapping map)
+        {
+            return ReadMapPoint(map, ["value", "y"], "value", allowMissing);
+        }
+
+        return allowMissing && YamlSource.IsNull(node) ? (double.NaN, null) : (ReadDouble(node ?? parent, name), null);
+    }
+
+    /// <summary>
+    /// Reads the value and the <c>text</c> of a mapping. A missing value has a text or is written as null, so that a
+    /// misspelled key is an error.
+    /// </summary>
+    private static (double Value, string? Text) ReadMapPoint(YamlMapping map, ReadOnlySpan<string> names, string canonical, bool allowMissing)
+    {
+        var textNode = FindKey(map, ["text"]);
+        var text = YamlSource.IsNull(textNode) ? null : ReadString(textNode!, "text");
+
+        if (allowMissing && YamlSource.IsNull(FindKey(map, names, out var found)) && (found || text != null))
+        {
+            return (double.NaN, text);
+        }
+
+        return (ReadRequiredMapDouble(map, names, canonical), text);
+    }
+
+    /// <summary>
+    /// What a bar or a cell shows, if anything.
+    /// </summary>
+    private static string? LabelOf(ChartRow row, bool showValues) => row.Text ?? (showValues && !row.IsMissing ? FormatNumber(row.Value) : null);
+
+    /// <summary>
+    /// Reads <c>colors</c>: a color by name of series, or of bar or slice in a chart without series. A name that the chart
+    /// does not have is fine, so that several charts can share their colors.
+    /// </summary>
+    private static NamedColors? ReadColors(Dictionary<string, (YamlElement Key, YamlElement? Value)> fields, List<ChartRow> rows, bool hasSeries, bool categories = false)
+    {
+        if (!TryGet(fields, "colors", out var node) || !hasSeries && !categories)
+        {
+            return null;
+        }
+
+        if (node is not YamlMapping map)
+        {
+            throw Error("'colors' must be a mapping of names to colors", node);
+        }
+
+        var colors = new Dictionary<string, (SceneColor Light, SceneColor Dark)>(StringComparer.Ordinal);
+
+        foreach (var (k, v) in map)
+        {
+            var name = ReadString(k, "colors");
+
+            if (v is YamlMapping themes)
+            {
+                colors[name] = (Read(FindKey(themes, ["light"])), Read(FindKey(themes, ["dark"])));
+            }
+            else
+            {
+                var color = Read(v);
+                colors[name] = (color, color);
+            }
+
+            SceneColor Read(YamlElement? value) => value is YamlValue scalar && SceneColor.TryParse(scalar.Value, out var color)
+                ? color
+                : throw Error($"the color of '{name}' must be a color such as '#4269d0' or 'teal', or a mapping with 'light' and 'dark'", value ?? v ?? k);
+        }
+
+        var names = rows.Select(x => hasSeries ? x.Series : x.X.ToString()).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
+        return new NamedColors(names, colors, OneDefault: false);
+    }
+
     private static void AppendSeriesData(
         List<ChartRow> rows,
         List<(string Text, bool IsNumeric, double Numeric)> rawX,
         string seriesName,
         YamlElement valuesNode,
-        List<(string Text, bool IsNumeric, double Numeric)>? labels)
+        List<(string Text, bool IsNumeric, double Numeric)>? labels,
+        bool allowMissing)
     {
         if (valuesNode is YamlMapping valueMap)
         {
             foreach (var (k, v) in valueMap)
             {
                 var xScalar = ReadXScalar(k);
-                var yVal = ReadDouble(v ?? k, xScalar.Text);
+                var (value, text) = ReadPoint(v, k, xScalar.Text, allowMissing);
                 rawX.Add(xScalar);
-                rows.Add(new ChartRow(xScalar.Text, yVal, yVal, seriesName, null));
+                rows.Add(CreateRow(xScalar.Text, value, seriesName, null, text));
             }
         }
         else if (valuesNode is YamlSequence valueSeq)
         {
             for (var i = 0; i < valueSeq.Count; i++)
             {
-                var item = valueSeq[i] ?? throw Error("series value must not be null", valueSeq);
+                var item = valueSeq[i];
 
                 if (item is YamlMapping pointMap)
                 {
                     var xElem = FindKey(pointMap, ["x", "label", "name"]) ?? throw Error("point is missing 'x'", pointMap);
                     var xScalar = ReadXScalar(xElem);
-                    var yVal = ReadRequiredMapDouble(pointMap, ["y", "value"], "y");
+                    var (value, text) = ReadMapPoint(pointMap, ["y", "value"], "y", allowMissing);
                     var sizeElem = FindKey(pointMap, ["size"]);
                     double? size = sizeElem != null && !YamlSource.IsNull(sizeElem) ? ReadPositiveDouble(sizeElem, "size") : null;
                     rawX.Add(xScalar);
-                    rows.Add(new ChartRow(xScalar.Text, yVal, yVal, seriesName, size));
+                    rows.Add(CreateRow(xScalar.Text, value, seriesName, size, text));
                 }
                 else
                 {
-                    var yVal = ReadDouble(item, "value");
+                    var (value, text) = ReadPoint(item, valueSeq, "value", allowMissing);
                     (string Text, bool IsNumeric, double Numeric) xScalar = labels != null && i < labels.Count
                         ? labels[i]
                         : ((i + 1).ToString(CultureInfo.InvariantCulture), true, (double)(i + 1));
                     rawX.Add(xScalar);
-                    rows.Add(new ChartRow(xScalar.Text, yVal, yVal, seriesName, null));
+                    rows.Add(CreateRow(xScalar.Text, value, seriesName, null, text));
                 }
             }
         }
@@ -988,7 +1223,9 @@ internal static class ChartRenderer
         return false;
     }
 
-    private static YamlElement? FindKey(YamlMapping map, ReadOnlySpan<string> names)
+    private static YamlElement? FindKey(YamlMapping map, ReadOnlySpan<string> names) => FindKey(map, names, out _);
+
+    private static YamlElement? FindKey(YamlMapping map, ReadOnlySpan<string> names, out bool found)
     {
         foreach (var (k, v) in map)
         {
@@ -998,12 +1235,14 @@ internal static class ChartRenderer
                 {
                     if (string.Equals(key, name, StringComparison.Ordinal))
                     {
+                        found = true;
                         return v;
                     }
                 }
             }
         }
 
+        found = false;
         return null;
     }
 
